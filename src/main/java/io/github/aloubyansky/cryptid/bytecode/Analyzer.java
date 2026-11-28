@@ -6,6 +6,7 @@ import io.smallrye.classfile.AnnotationValue;
 import io.smallrye.classfile.Attributes;
 import io.smallrye.classfile.ClassFile;
 import io.smallrye.classfile.ClassModel;
+import io.smallrye.classfile.Instruction;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.CodeModel;
 import io.smallrye.classfile.Label;
@@ -41,6 +42,7 @@ import io.smallrye.classfile.instruction.TableSwitchInstruction;
 import io.smallrye.classfile.instruction.ThrowInstruction;
 import io.smallrye.classfile.instruction.TypeCheckInstruction;
 import java.io.IOException;
+import java.lang.constant.ClassDesc;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Files;
@@ -616,6 +618,11 @@ public final class Analyzer {
                     field(s, fi, method);
                 } else if (el instanceof InvokeInstruction ii) {
                     invoke(s, ii, method, source, i, lines[i], calls, newSites);
+                    final String name = className(previousInstruction(elements, i), ii);
+                    if (name != null) {
+                        s.pop();
+                        s.push(AVal.constant(name, 1));
+                    }
                 } else if (el instanceof InvokeDynamicInstruction id) {
                     invokeDynamic(s, id, method, source, i, lines[i], calls);
                 } else if (el instanceof NewObjectInstruction n) {
@@ -704,6 +711,45 @@ public final class Analyzer {
         } else if (states[target].merge(s)) {
             work.add(target);
         }
+    }
+
+    /** The instruction before an element, skipping labels and line numbers; {@code null} if none. */
+    private static CodeElement previousInstruction(List<CodeElement> elements, int i) {
+        for (int j = i - 1; j >= 0; j--) {
+            final CodeElement el = elements.get(j);
+            if (el instanceof LabelTarget) {
+                return null;
+            }
+            if (el instanceof Instruction) {
+                return el;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Folds {@code X.class.getName()} and {@code getSimpleName()}: the call right after the class
+     * literal is loaded, as in {@code PREFIX = Blowfish.class.getName()}. The class literal itself
+     * stays an unknown value, so only the name becomes a constant.
+     *
+     * @return the name, or {@code null} if the call isn't one of these on a class literal
+     */
+    private static String className(CodeElement previous, InvokeInstruction ii) {
+        if (!(previous instanceof ConstantInstruction ci) || !(ci.constantValue() instanceof ClassDesc cd) || cd.isArray()
+                || cd.isPrimitive() || ii.opcode() != Opcode.INVOKEVIRTUAL || !ii.owner().asInternalName().equals("java/lang/Class")
+                || !ii.type().stringValue().equals("()Ljava/lang/String;")) {
+            return null;
+        }
+        final String desc = cd.descriptorString();
+        final String binary = desc.substring(1, desc.length() - 1).replace('/', '.');
+        return switch (ii.name().stringValue()) {
+            case "getName" -> binary;
+            case "getSimpleName" -> {
+                final String simple = binary.substring(Math.max(binary.lastIndexOf('.'), binary.lastIndexOf('$')) + 1);
+                yield simple.isEmpty() || Character.isDigit(simple.charAt(0)) ? null : simple;
+            }
+            default -> null;
+        };
     }
 
     private static AVal constant(ConstantInstruction ci) {

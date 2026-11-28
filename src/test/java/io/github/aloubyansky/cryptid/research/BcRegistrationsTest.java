@@ -202,6 +202,10 @@ class BcRegistrationsTest {
         /** The outermost method of each evaluation giving a partial key, with counts. */
         final Map<String, Integer> partialAt = new TreeMap<>();
         final Map<String, String> aliases = new TreeMap<>();
+        /** Service key, as read -> the class names registered for it. */
+        final Map<String, Set<String>> services = new TreeMap<>();
+        /** The analyzed JAR. */
+        Program program;
     }
 
     static Extraction extract(Path jar) {
@@ -226,6 +230,8 @@ class BcRegistrationsTest {
                 }
             }
             e.aliases.putAll(program.aliases);
+            e.services.putAll(program.services);
+            e.program = program;
             return e;
         }
     }
@@ -247,7 +253,7 @@ class BcRegistrationsTest {
     private record Context(String method, List<CallSite> callers) {}
 
     /** The analyzed JAR's call sites, indexed. */
-    private static final class Program {
+    static final class Program {
 
         final List<CallSite> calls = new ArrayList<>();
         final Map<Integer, CallSite> creators = new HashMap<>();
@@ -259,6 +265,8 @@ class BcRegistrationsTest {
         private final Set<List<Object>> inProgress = new HashSet<>();
         /** Alias key, upper case -> the name it is an alias for, as read. */
         final Map<String, String> aliases = new TreeMap<>();
+        /** Service key -> registered class names. */
+        final Map<String, Set<String>> services = new TreeMap<>();
 
         Program(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
             this.classes = classes;
@@ -331,8 +339,7 @@ class BcRegistrationsTest {
             try {
                 // key and value in the same frames, so that an alias is paired with its own target
                 final Set<String> keys = eval(sink.args()[0], top, 0);
-                final Set<String> values = keys.stream().anyMatch(k -> k.startsWith("Alg.Alias."))
-                        ? eval(sink.args()[1], top, 0) : Set.of();
+                final Set<String> values = eval(sink.args()[1], top, 0);
                 final String debug = System.getProperty("research.bc.debug");
                 if (debug != null && keys.stream().anyMatch(k -> k.toUpperCase(Locale.ROOT).contains(debug))) {
                     System.out.println("DEBUG " + keys + " -> " + values.stream().map(x -> x.replace(UNKNOWN, "?")).toList()
@@ -340,6 +347,13 @@ class BcRegistrationsTest {
                 }
                 for (String k : keys) {
                     out.accept(k, method);
+                    if (!k.startsWith("Alg.Alias.") && !k.contains(UNKNOWN) && !k.contains(" ")) {
+                        for (String v : values) {
+                            if (!v.contains(UNKNOWN)) {
+                                services.computeIfAbsent(k, x -> new TreeSet<>()).add(v);
+                            }
+                        }
+                    }
                     if (k.startsWith("Alg.Alias.") && !k.contains(UNKNOWN) && values.size() == 1
                             && !values.iterator().next().contains(UNKNOWN)) {
                         aliases.merge(k.toUpperCase(Locale.ROOT), values.iterator().next(),

@@ -146,6 +146,41 @@ class AnalyzerTest {
         assertEquals(Set.of(new AVal.StoredParam("org/acme/Holder.<init>(Ljava/lang/String;)V", 0)), cs.args()[0].stored());
     }
 
+    private static final String CLASS_NAMES = """
+            package org.acme;
+
+            import java.security.MessageDigest;
+            import java.util.Map;
+
+            public class Names {
+                // Bouncy Castle's mappings name their SPI classes this way
+                private static final String PREFIX = Names.class.getName();
+
+                static class SHA256 {}
+
+                void register(Map<String, String> services) {
+                    services.put("MessageDigest.SHA-256", PREFIX + "$SHA256");
+                }
+
+                MessageDigest simple() throws Exception {
+                    return MessageDigest.getInstance(SHA256.class.getSimpleName());
+                }
+
+                MessageDigest unknown(Class<?> c) throws Exception {
+                    return MessageDigest.getInstance(c.getName());
+                }
+            }
+            """;
+
+    /** {@code X.class.getName()} is a constant; the name of a class known only at run time isn't. */
+    @Test
+    void namesOfClassLiteralsAreConstants() throws Exception {
+        final List<Analyzer.MethodResult> methods = analyze("org/acme/Names.java", CLASS_NAMES);
+        assertEquals(Set.of("org.acme.Names$SHA256"), call(methods, "register", "put").args()[1].consts());
+        assertEquals(Set.of("SHA256"), arg(methods, "simple", "getInstance"));
+        assertEquals(Set.of(), arg(methods, "unknown", "getInstance"));
+    }
+
     private static Set<Object> arg(List<Analyzer.MethodResult> methods, String caller, String callee) {
         return call(methods, caller, callee).args()[0].consts();
     }
