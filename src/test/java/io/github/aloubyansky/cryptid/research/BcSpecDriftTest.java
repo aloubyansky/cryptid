@@ -213,7 +213,7 @@ class BcSpecDriftTest {
     }
 
     /** The releases with all three JARs, oldest first, without vendor builds. */
-    private static List<Release> releases(Path bc) throws IOException {
+    static List<Release> releases(Path bc) throws IOException {
         final Path prov = bc.resolve("bcprov-jdk18on");
         if (!Files.isDirectory(prov)) {
             return List.of();
