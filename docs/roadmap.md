@@ -104,6 +104,30 @@ The idea came from comparing with bc-java's `generateCbom` (`gradle/cbom.gradle`
 
 Independent of steps 3.4 to 3.6.
 
+#### Decision: where specs end and discovery begins (2026-11-28)
+
+Practical quality comes before cataloging. Keycloak's numbers settle it: 2,555 of the 2,584 occurrences detected through Bouncy Castle specs are Bouncy Castle describing its own capabilities. Most of it is never reached, and only 29 are other code calling it. Deriving that catalog from Bouncy Castle's internals would replace the noisiest part of the CBOM with something more fragile. The registration reading depends on Bouncy Castle's coding habits, which already changed once for post-quantum algorithms (recall 99.5% → 87%), and the bridge depends on SPI internals that any refactor can change.
+
+Specs, maintained by hand, hold the contracts and the meanings code can't state:
+- the JCA/JCE API: which argument carries the algorithm and in what unit, what links to what, `returnsReceiver`. The JDK adds to it and doesn't break it;
+- the crypto APIs applications call outside the JCA, kept small and chosen from real SBOMs. On Keycloak: `JcaContentSignerBuilder`, `AESWrapEngine`, `ConcatenationKDFGenerator`, Argon2, plus bc-fips' API;
+- framework contracts: the entry-point specs, and the implementation markers that tell provisions from uses (`crypto-implementation-specs.yaml`);
+- meanings that aren't in any code: security levels and quantum vulnerability, CycloneDX primitive classes, and name normalization where no library states it.
+
+Discovered from the analyzed JARs, read and never run:
+- values where they're chosen: constants through any number of wrappers, fields, returns, concatenations and class names;
+- object composition: which engine a cipher wraps, which digest an HMAC uses;
+- name resolution: a provider's registrations, read from the version in the SBOM, as a lookup table (aliases, OIDs, canonical names, the serving class) for the uses that are reached, not as assets of their own (approach 5);
+- relevance: entry points, the call graph and reachability;
+- drift checks: a warning when spec entries don't match the library version in the SBOM, and the simple-name bridge (approach 4) as a fallback for moved classes.
+
+Not done: a provider's whole catalog reported as assets; naming lightweight classes from SPI internals as primary data (approach 7 stays a measurement); loading or running analyzed code. Case by case on cost: parameter sets read from static fields with constants. Security categories stay a table until Bouncy Castle ships them.
+
+What follows from it:
+1. Provisions are reported only where a reached use resolves to them; a provider's own occurrences that nothing reaches leave the default CBOM.
+2. The research tests become regression checks run against each new Bouncy Castle release: `BcSpecDriftTest` for the specs, `BcRegistrationsTest` for the reading.
+3. Next for the quality of what users see, from the detection backlog: xmlsec's `JCEMapper` registry (about 400 occurrences, 386 of its 410 marked reached), values merged across branches (webauthn4j PSS, DESede sizes), then the Keycloak misses.
+
 #### Approaches to try
 
 Each approach is measured for:
@@ -129,7 +153,7 @@ The approaches:
    - Four entries match no release. They were exported from sonar-cryptography's rules and were never right: `crypto.MessageSigner`, which is `pqc.crypto.MessageSigner` and bridged by simple name; `IsapEngine(IsapEngine$IsapType)`, where BC has `ISAPEngine`; `crypto.engines.NTRUEngine`; and a `GMSSPrivateKeyParameters` constructor with a signature BC never had.
    - Method signatures barely drift: no entry misses only its method from 1.82 on. Before that, the misses are methods added later (`newInstance` on the modes in 1.72, a `JcaContentSignerBuilder` constructor in 1.80). So in Bouncy Castle drift is about where classes live, not about their signatures.
 
-   What this means for the other approaches: a hand-maintained list falls 15% behind within two releases (1.85 to 1.87) when nobody maintains it. A cheap bridge from simple names would recover about half of the loss. The other half is BC removing algorithms. A CBOM should report those too when an application ships an old release, so the specs would have to cover every version, not only the latest one. Facts read from the JAR in the SBOM (approaches 2 and 3) don't have that problem.
+   What this means for the other approaches: a hand-maintained list falls 15% behind within two releases (1.85 to 1.87) when nobody maintains it. A cheap bridge from simple names would recover about half of the loss. The other half is BC removing algorithms. A CBOM should report those too when an application ships an old release, so the specs would have to cover every version, not only the latest one. Facts read from the JAR in the SBOM (approaches 2 and 3) don't have that problem, but they turned out to be fragile in another way: they depend on how Bouncy Castle writes its code (see the decision above).
 2. **Self-description in bytecode.** Facts a library states in constants, read with the existing `Analyzer`:
    - provider registrations: `addAlgorithm` and `put` names, aliases and OIDs, given as constant strings and concatenations of static finals. `AES$Mappings` alone makes 202 such calls in 1.86;
    - OID constants: `*ObjectIdentifiers` static fields, built in `<clinit>` by `ASN1ObjectIdentifier` and `branch`, which needs a model of those two;
@@ -168,9 +192,22 @@ The approaches:
    *Findings, 2026-11-28:*
    - **Where Keycloak's findings come from.** These counts are by the API at each occurrence (`additionalContext`). 1,040 of the 4,320 occurrences are JCA calls, 696 are values passed to wrappers, which are JCA underneath except for a few, and 2,584 come from Bouncy Castle API specs. Of those 2,584, 2,555 are inside Bouncy Castle's own JARs: the library describing itself, which its registrations state without specs. Only 29 are other code calling Bouncy Castle: 23 `JcaContentSignerBuilder`, which takes a JCA name; 4 `AESWrapEngine` (Keycloak's crypto providers); 1 `ConcatenationKDFGenerator`; and 1 `Argon2BytesGenerator`.
    - **The bridge** (`BcSpiBridgeTest`). It follows each registered class's methods and those of its superclasses in the JAR, and their nested and anonymous classes, through static calls, constructors and constructor references, not virtual calls. In 1.87 it builds 196 of the 263 classes the specs construct; in 1.71, 190 of 247. What it doesn't build has no JCA service in Bouncy Castle (the lightweight-cryptography candidates Elephant, ISAP, PhotonBeetle, Sparkle and Xoodyak; `AESFastEngine` and `AESLightEngine`; `NullEngine`; parameter classes; legacy SABER), or is built through a virtual call (`RSAEngine`, the KDF generators, `MGF1BytesGenerator`). It also builds 242 lightweight classes in 1.87 that no spec constructs. Among them are 1.87's renamed Ascon classes (`AsconHash256`, `AsconXof128`, `AsconCXof128`), which the specs miss, though helpers and base classes inflate that count.
-   - **Limit.** A shared primitive is built by many services: `SHA1Digest` by 144, `KeccakDigest` by 143. To name a class, the service whose SPI keeps it directly has to be told apart from services that use it inside something else. That isn't done yet.
+   - **Naming** (measured on 2026-11-28 with a test not kept in the repository, since the approach was set aside). A shared primitive is built by many services (`SHA1Digest` by 144, `KeccakDigest` by 143), so naming a class needs the service built with it directly. That service is found by following the SPI's no-argument constructor, the one the JCA calls, to the objects it hands its superclass, through `this(...)`. Anonymous providers are looked through to what they return (`new BlockCipherProvider() { get() { return AESEngine.newInstance(); } }`), and static factories to what they build from their arguments (`DigestFactory.createSHA256()`, `CBCBlockCipher.newInstance(engine)`). Each service gets a tree of objects, such as `CBCBlockCipher(AESEngine) + SHA256Digest + SHA256Digest` for a PBE cipher. A service names a class when its whole tree is that one object.
 
-   Next: name each lightweight class from the services building it directly; then put the registrations and the bridge in the pipeline for Bouncy Castle's JARs in place of their specs, and compare Keycloak's CBOM.
+     | Release | Spec classes | Named | One name | One type, several names | Several types | Only inside others | In no tree |
+     | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+     | 1.71 | 247 | 92 | 77 | 14 | 1 | 46 | 109 |
+     | 1.85 | 283 | 94 | 69 | 13 | 12 | 44 | 145 |
+     | 1.87 | 263 | 89 | 66 | 11 | 12 | 46 | 128 |
+
+     - **One name.** All 66 agree with the kind of object the spec gives them: `MessageDigest` for `DigestContext`, `Cipher` for `CipherContext`, and so on. Examples: `AESEngine` → `Cipher.AES`, `Poly1305` → `Mac.POLY1305`, `SM2Signer` → `Signature.SM3WITHSM2`, `Blake3Digest` → `MessageDigest.BLAKE3-256`.
+     - **One type, several names.** These are families of parameter sets in one class, the constructor's constants telling them apart: `Blake2b-160` to `-512`, `Falcon-512` and `-1024`, `Threefish-256` to `-1024`.
+     - **Several types.** These come from SPIs built with one part of the algorithm that complete the rest at init. The SM2 ciphers are built with their digest only, so `SHA1Digest` is also `Cipher.SM2WITHSHA1`; the HKDF factories likewise get only the digest, and RSA-PSS only `RSABlindedEngine`.
+     - **Only inside others.** These are generic constructions and parts, named by the structure they appear in rather than by a service: `HMac(SkeinDigest)`, `GMac(GCMBlockCipher)`, `ECDSASigner(HMacDSAKCalculator(SHA3Digest))`, `ECDHRawAgreement + KDF2BytesGenerator(SHA256Digest)`. That is the composition the specs encode with `link` arguments.
+     - **In no tree.** The rest have no JCA service, or are built through virtual calls (the bridge's first finding).
+     - **Post-quantum signers.** Their SPIs are built with a signer and a parameter object (`SnovaSigner + SnovaParameters`, 88 services; UOV, SDitH, FAEST and AIMer likewise). The name lies in which parameter set, a static field built from constants, which is approach 2's *parameter sets*.
+
+   Outcome: approach 7 stays a measurement (see *Decision: where specs end and discovery begins*). The registrations are used as a name lookup for reached uses (approach 5); the trees and the naming don't replace specs, since they depend on Bouncy Castle's SPI internals.
 
 #### References to measure against
 
@@ -261,5 +298,5 @@ Collected from the design docs, so that none of them gets lost:
 - **The rule-based reference tests** after the sonar-cryptography step: keep them as test-only, or retire them with a frozen baseline.
 - **Name of the Quarkus extension**: `quarkus-cbom` or `quarkus-cryptid`.
 - **Shared data**: check how much of `mapper` the CycloneDX registry covers. This decides how far the alignment can go.
-- **Which approaches to combine** for finding crypto assets, from the findings of step 3b.
+- ~~**Which approaches to combine** for finding crypto assets.~~ Decided 2026-11-28: see *Decision: where specs end and discovery begins* in step 3b.
 - **Certificate-handling APIs** as PKIX evidence, without calling them certificates: set aside, and not ruled out.
