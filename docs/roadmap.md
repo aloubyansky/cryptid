@@ -128,6 +128,23 @@ What follows from it:
 2. The research tests become regression checks run against each new Bouncy Castle release: `BcSpecDriftTest` for the specs, `BcRegistrationsTest` for the reading.
 3. Next for the quality of what users see, from the detection backlog: xmlsec's `JCEMapper` registry (about 400 occurrences, 386 of its 410 marked reached), values merged across branches (webauthn4j PSS, DESede sizes), then the Keycloak misses.
 
+#### In progress: xmlsec's `JCEMapper` registry (stopped 2026-11-28, decision pending)
+
+What it is: xmlsec's table from XML Signature and Encryption URIs to JCA names. `registerDefaultAlgorithms()` makes `algorithmsMap.put(uri, new Algorithm(keyAlg, jceName, class, ...))` calls with constants, and `translateURItoJCEID(uri)` returns `algorithmsMap.get(uri).jceName`.
+
+Findings:
+- **Keycloak doesn't choose these rows.** It signs XML through JSR-105 (`javax.xml.crypto.dsig`, in `XMLSignatureUtil`), whose implementation names its algorithms itself, without `JCEMapper`. It encrypts through `XMLCipher.getInstance(uri)` in `XMLEncryptionUtil`, which the `XMLCipher` specs and the hand `w3c-xml-encryption` table cover.
+- **The 276 occurrences at `JCEMapper.java` (68 assets) come from xmlsec's own lookups.** There the key is a run-time value: `this.engineGetURI()` per subclass, or a URI from the incoming document. `Algorithm`'s constructor stores its arguments in fields, and field values are merged over all objects. So every `getInstance` fed by `translateURItoJCEID` resolves through every caller of the constructor, and each registration line becomes a finding "chosen" there. `KeyUtils$KeyType` (72 occurrences) is likely the same pattern; not checked.
+- **Tracking maps alone wouldn't remove them.** With an unknown key, "any row of the table" is a correct answer. The question is what to report for an object that comes out of a registry under a key known only at run time.
+
+Options:
+- **A, recommended, in two steps.**
+  1. Field values per object (the backlog's *fields merged over objects*): a field read on objects with known allocation sites gets only their values, and on an object of unknown origin (a map lookup, an injected parameter) no constants, instead of every constructor caller's. Measure on Keycloak and review each difference.
+  2. Maps with constant keys (`put` and `get`), so that lookups with known keys are precise, and the `w3c-xml-encryption` table can be read from xmlsec instead of maintained.
+- **B, narrow.** Don't resolve values a constructor stores when the object passes through a collection. Removes the noise, adds no precision, keeps the hand table.
+
+To decide: for a field read on an object of unknown origin, report nothing (practical) or everything ever stored there (sound, as today).
+
 #### Approaches to try
 
 Each approach is measured for:
