@@ -520,6 +520,111 @@ class BytecodeScannerTest {
         assertEquals(7, o.getLine());
     }
 
+    private static final String DEEP_WRAPPER = """
+            package org.acme.deep;
+
+            import java.security.MessageDigest;
+
+            public final class Layers {
+                public static MessageDigest level1(String algorithm) throws Exception {
+                    return level2(algorithm);
+                }
+
+                public static MessageDigest level2(String algorithm) throws Exception {
+                    return level3(algorithm);
+                }
+
+                public static MessageDigest level3(String algorithm) throws Exception {
+                    return level4(algorithm);
+                }
+
+                public static MessageDigest level4(String algorithm) throws Exception {
+                    return level5(algorithm);
+                }
+
+                public static MessageDigest level5(String algorithm) throws Exception {
+                    return level6(algorithm);
+                }
+
+                public static MessageDigest level6(String algorithm) throws Exception {
+                    return level7(algorithm);
+                }
+
+                public static MessageDigest level7(String algorithm) throws Exception {
+                    return level8(algorithm);
+                }
+
+                public static MessageDigest level8(String algorithm) throws Exception {
+                    return MessageDigest.getInstance(algorithm);
+                }
+            }
+            """;
+
+    private static final String DEEP_CALLER = """
+            package org.acme.app;
+
+            import org.acme.deep.Layers;
+
+            public class App {
+                public void run() throws Exception {
+                    Layers.level1("SHA3-256");
+                }
+            }
+            """;
+
+    /** A value passed down any number of wrappers, here 8 in another JAR, is found where it's chosen. */
+    @Test
+    void resolvesValuesPassedDownManyWrappers() throws Exception {
+        final Path wrapper = compile("deep", "org/acme/deep/Layers.java", DEEP_WRAPPER, null);
+        final Path app = compile("deepapp", "org/acme/app/App.java", DEEP_CALLER, wrapper);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            final ArtifactCoordinates deep = coords("org.acme/deep/1.0");
+            final Analysis a = read(jars, Map.of(deep, wrapper, coords("org.acme/deepapp/1.0"), app));
+            bom = bom(a.scan(new BytecodeScanner(), wrapper, deep, jars));
+        }
+        final Component digest = bom.getComponents().stream()
+                .filter(c -> c.getName().replace("-", "").equalsIgnoreCase("SHA3256"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(names(bom)));
+        assertEquals("org.acme/deepapp/1.0/org/acme/app/App.java", digest.getEvidence().getOccurrences().get(0).getLocation());
+    }
+
+    private static final String DEEP_OBJECT = """
+            package org.acme.objects;
+
+            import javax.crypto.KeyGenerator;
+
+            public class Keys {
+                public void run() throws Exception {
+                    KeyGenerator kg = KeyGenerator.getInstance("AES");
+                    h1(kg);
+                }
+
+                private void h1(KeyGenerator kg) { h2(kg); }
+                private void h2(KeyGenerator kg) { h3(kg); }
+                private void h3(KeyGenerator kg) { h4(kg); }
+                private void h4(KeyGenerator kg) { h5(kg); }
+                private void h5(KeyGenerator kg) { h6(kg); }
+                private void h6(KeyGenerator kg) { kg.init(192); }
+
+                // recursion on the path ends
+                private void loop(KeyGenerator kg, int n) { if (n > 0) { loop(kg, n - 1); } }
+            }
+            """;
+
+    /** An object passed through any number of helpers, here 6, keeps the calls made on it. */
+    @Test
+    void followsObjectsThroughManyHelpers() throws Exception {
+        final Path jar = compile("objects", "org/acme/objects/Keys.java", DEEP_OBJECT, null);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/objects/1.0"), List.of(), jars, null));
+        }
+        final List<String> names = names(bom);
+        assertTrue(names.stream().anyMatch(n -> n.startsWith("AES-192")), names.toString());
+    }
+
     private static final String SERVICE = """
             package org.acme.spi;
 

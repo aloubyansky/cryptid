@@ -136,9 +136,9 @@ Values merge at control-flow joins; static and instance fields reach a fixpoint 
 - depending rules are matched against the calls that created or received the argument object;
 - next rules are matched against calls on the object the matched call created, e.g. `init` on the `Cipher` from `getInstance`;
 - a detectable argument with several possible constants yields one finding per value, up to 16 combinations per match;
-- a detectable argument passed in through the enclosing method's parameters is resolved from its callers (`DemandCallIndex`: callers found through the call graph, each interpreted as a closure in every artifact containing its class, once per run), up to 6 caller hops, through superclasses and interfaces (a call to `T.m` reaches implementations of `m` in subtypes of `T`). Each value becomes a separate finding located at the caller, where the value is chosen.
+- a detectable argument passed in through the enclosing method's parameters is resolved from its callers (`DemandCallIndex`: callers found through the call graph, each interpreted as a closure in every artifact containing its class, once per run), as far up the callers as the value is passed on, each method and parameter set once, through superclasses and interfaces (a call to `T.m` reaches implementations of `m` in subtypes of `T`). Each value becomes a separate finding located at the caller, where the value is chosen.
 
-Crypto objects are followed across the methods of a JAR (`CryptoObjectGraph`, through arguments and return values, up to 4 calls away); constant values across methods and JARs.
+Crypto objects are followed across the methods of a JAR (`CryptoObjectGraph`, through arguments and return values, as far as they go; a call site already on the path isn't entered again); constant values across methods and JARs.
 
 ## What the runner JAR contains
 

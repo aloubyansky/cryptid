@@ -48,13 +48,13 @@ import java.util.TreeMap;
  * empty (the method of the call being resolved), a returned object goes to all callers in the
  * graph, but a parameter isn't resolved: each caller passing an object in is a finding of its own,
  * entering the method on its path. Callees are matched by exact method signature; calls
- * dispatched to an overriding method, and methods outside the graph, aren't followed. At most
- * {@value #MAX_HOPS} hops are followed.
+ * dispatched to an overriding method, and methods outside the graph, aren't followed.
+ *
+ * <p>Objects are followed as far as they go, with no limit on the number of calls: a call site
+ * already on the path isn't entered again, so recursion ends, and the paths, made of distinct call
+ * sites, are finite.
  */
 public final class CryptoObjectGraph {
-
-    /** Calls between methods followed at most, into callees and out to callers together. */
-    static final int MAX_HOPS = 4;
 
     /**
      * A call to a specified crypto API.
@@ -368,13 +368,16 @@ public final class CryptoObjectGraph {
                     add(obj.creations(), path, hops);
                     add(obj.events(), path, hops);
                 }
-                if (m == null || hops >= MAX_HOPS) {
+                if (m == null) {
                     continue;
                 }
                 // passed to callees
                 for (CallSite cs : m.calls()) {
                     final Analyzer.MethodResult callee = methods.get(signature(cs));
                     if (callee == null) {
+                        continue;
+                    }
+                    if (path.frames().contains(cs)) {
                         continue;
                     }
                     for (int k = 0; k < cs.args().length; k++) {
@@ -388,7 +391,7 @@ public final class CryptoObjectGraph {
                     returnedBy(method, path, hops + 1);
                 }
             }
-            if (m != null && hops < MAX_HOPS) {
+            if (m != null) {
                 for (int p : bits(params)) {
                     argumentOf(method, p, path, hops + 1);
                 }
@@ -402,13 +405,13 @@ public final class CryptoObjectGraph {
             }
             add(parameterEvents.getOrDefault(method, Map.of()).getOrDefault(k, List.of()), path, hops);
             final Analyzer.MethodResult m = methods.get(method);
-            if (m == null || hops >= MAX_HOPS) {
+            if (m == null) {
                 return;
             }
             // passed on to further callees
             for (CallSite cs : m.calls()) {
                 final Analyzer.MethodResult callee = methods.get(signature(cs));
-                if (callee == null) {
+                if (callee == null || path.frames().contains(cs)) {
                     continue;
                 }
                 for (int j = 0; j < cs.args().length; j++) {

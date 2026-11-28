@@ -23,6 +23,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,8 +43,6 @@ import java.util.Set;
  * a choice too, giving one finding per object.
  */
 public final class CryptoEventDetector {
-
-    private static final int MAX_DEPTH = 8;
 
     /**
      * Most findings one match is split into, one per combination of the possible values of its
@@ -148,7 +147,7 @@ public final class CryptoEventDetector {
         final List<Reached> start = List.of(new Reached(root, Path.ROOT));
         multiValued = new LinkedHashMap<>();
         final CryptoEvent merged = CryptoEvent.of(root.spec(), root.spec().context(), file);
-        process(merged, start, graph, 0);
+        process(merged, start, graph, Set.of());
         final Map<Point, List<Object>> points = multiValued;
         multiValued = null;
         long count = 1;
@@ -176,7 +175,7 @@ public final class CryptoEventDetector {
         for (Map<Point, Object> c : combinations) {
             chosen = c;
             final CryptoEvent d = CryptoEvent.of(root.spec(), root.spec().context(), file);
-            process(d, start, graph, 0);
+            process(d, start, graph, Set.of());
             events.add(d);
         }
         chosen = Map.of();
@@ -197,7 +196,18 @@ public final class CryptoEventDetector {
     }
 
     @SuppressWarnings("unchecked")
-    private void process(CryptoEvent store, List<Reached> calls, CryptoObjectGraph graph, int depth) {
+    /**
+     * Fills an event from its calls, and attaches the events of the objects they link.
+     *
+     * @param ancestors the ids of the call sites of the events above this one: a linked call
+     *     among them is a cycle between objects and isn't attached again, which is what bounds
+     *     the tree
+     */
+    private void process(CryptoEvent store, List<Reached> calls, CryptoObjectGraph graph, Set<Integer> ancestors) {
+        final Set<Integer> chain = new HashSet<>(ancestors);
+        for (Reached r : calls) {
+            chain.add(r.call().site().id());
+        }
         final ApiSpec spec = store.spec();
         final Context context = store.context();
         final String file = store.file();
@@ -247,7 +257,7 @@ public final class CryptoEventDetector {
                     }
                 }
                 if (arg.link()) {
-                    follow(store, k, linked(cs, k, value, path, graph), arg.roles(), context, graph, depth);
+                    follow(store, k, linked(cs, k, value, path, graph), arg.roles(), context, graph, chain);
                 }
             }
             if (!spec.next().isEmpty() && cs.created() >= 0) {
@@ -257,7 +267,7 @@ public final class CryptoEventDetector {
                         .filter(r -> spec.next().contains(r.call().spec().api()))
                         .sorted(Comparator.comparingInt(r -> spec.next().indexOf(r.call().spec().api())))
                         .toList();
-                follow(store, -1, next, spec.nextRoles(), context, graph, depth);
+                follow(store, -1, next, spec.nextRoles(), context, graph, chain);
             }
         }
     }
@@ -296,8 +306,9 @@ public final class CryptoEventDetector {
      * calls, as rule trees held all calls of a rule.
      */
     private void follow(CryptoEvent parent, int index, List<Reached> related, List<Role> roles, Context parentContext,
-            CryptoObjectGraph graph, int depth) {
-        if (related.isEmpty() || depth >= MAX_DEPTH) {
+            CryptoObjectGraph graph, Set<Integer> ancestors) {
+        related = related.stream().filter(r -> !ancestors.contains(r.call().site().id())).toList();
+        if (related.isEmpty()) {
             return;
         }
         // one child event per API and source file, holding all its calls there, as rule trees
@@ -310,7 +321,7 @@ public final class CryptoEventDetector {
         byApi.forEach((spec, byFile) -> byFile.forEach((file, calls) -> {
             final CryptoEvent child = CryptoEvent.of(spec, role(roles, parentContext, spec), file);
             parent.attach(index, child);
-            process(child, calls, graph, depth + 1);
+            process(child, calls, graph, ancestors);
         }));
     }
 

@@ -27,9 +27,6 @@ import java.util.function.Function;
  */
 public final class Callers {
 
-    /** Hops followed up the callers; deeper chains are rare and their cost grows quickly. */
-    static final int MAX_DEPTH = 6;
-
     private Callers() {}
 
     /**
@@ -145,13 +142,14 @@ public final class Callers {
     static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
             long params) {
         final List<Hit> hits = new ArrayList<>();
-        resolve(hierarchy, sitesOf, method, params, 0, new HashSet<>(), hits);
+        resolve(hierarchy, sitesOf, method, params, new HashSet<>(), hits);
         return hits;
     }
 
     private static void resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
-            long params, int depth, Set<String> visited, List<Hit> hits) {
-        if (depth >= MAX_DEPTH || !visited.add(method + "#" + params)) {
+            long params, Set<String> visited, List<Hit> hits) {
+        // as far up the callers as values are passed on: each method and parameter set once
+        if (!visited.add(method + "#" + params)) {
             return;
         }
         final List<Site> sites = new ArrayList<>();
@@ -171,11 +169,11 @@ public final class Callers {
                 callerParams |= a.params();
                 // a field the caller passes on: from the callers of the method that stored it
                 for (AVal.StoredParam sp : a.stored()) {
-                    resolve(hierarchy, sitesOf, sp.method(), 1L << sp.index(), depth + 1, visited, hits);
+                    resolve(hierarchy, sitesOf, sp.method(), 1L << sp.index(), visited, hits);
                 }
             }
             if (callerParams != 0) {
-                resolve(hierarchy, sitesOf, site.callerMethod(), callerParams, depth + 1, visited, hits);
+                resolve(hierarchy, sitesOf, site.callerMethod(), callerParams, visited, hits);
             }
         }
     }
