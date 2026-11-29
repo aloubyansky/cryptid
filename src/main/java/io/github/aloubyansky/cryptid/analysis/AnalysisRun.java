@@ -20,6 +20,8 @@ import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
 import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
+import io.github.aloubyansky.cryptid.scan.RegistryTables;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -147,7 +149,12 @@ public final class AnalysisRun {
             final boolean application = artifacts.stream().anyMatch(InputArtifact::application);
             final DemandCallIndex callers = cached.size() < artifacts.size() || application ? read(jarCache) : null;
 
-            // phase B: detect per artifact, interpreting its candidate methods and the callers asked about
+            // phase B: detect per artifact, interpreting its candidate methods and the callers asked about,
+            // with names of registries read from the copy of their class each artifact sees
+            final Map<String, Path> jarsByPath = new HashMap<>();
+            artifacts.forEach(a -> jarsByPath.put(ArtifactPaths.of(a.coordinates()), a.jar()));
+            final RegistryTables registries = callers == null ? null
+                    : new RegistryTables(scanner.registries(), hierarchy, jarsByPath::get, jarCache);
             final long t1 = System.currentTimeMillis();
             scans = parallel(artifacts, a -> {
                 final ArtifactScan reused = cached.get(a.coordinates());
@@ -155,7 +162,8 @@ public final class AnalysisRun {
                     return new ArtifactScan(reused.analysis().withOutcome(ArtifactAnalysis.Outcome.CACHED), reused.assets());
                 }
                 try {
-                    final ArtifactScan scan = scanner.scan(a.jar(), a.coordinates(), types(a), jarCache, callers, null);
+                    final ArtifactScan scan = scanner.scan(a.jar(), a.coordinates(), types(a), jarCache, callers, null,
+                            registries == null ? RegistryNames.NONE : registries.of(hierarchy.view(preference(a))));
                     if (resultsDir != null) {
                         InventoryJson.write(scan, resultFile(resultsDir, a));
                     }

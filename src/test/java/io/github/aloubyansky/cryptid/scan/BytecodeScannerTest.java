@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.AnalysisOptions;
+import io.github.aloubyansky.cryptid.AnalysisInput;
+import io.github.aloubyansky.cryptid.Cryptid;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.MethodId;
@@ -207,6 +211,40 @@ class BytecodeScannerTest {
             }
             """;
 
+    /** xmlsec's registry, as {@code JCEMapper.registerDefaultAlgorithms} fills it, constructors chained. */
+    private static final String JCEMAPPER_STUB = """
+            package org.apache.xml.security.algorithms;
+
+            import java.util.Map;
+            import java.util.concurrent.ConcurrentHashMap;
+
+            public class JCEMapper {
+                private static Map<String, Algorithm> algorithmsMap = new ConcurrentHashMap<>();
+
+                public static void registerDefaultAlgorithms() {
+                    algorithmsMap.put("http://www.w3.org/2001/04/xmlenc#aes128-cbc", new Algorithm("AES", "AES/CBC/ISO10126Padding", 128));
+                    algorithmsMap.put("http://www.w3.org/2001/04/xmlenc#aes256-cbc", new Algorithm("AES", "AES/CBC/ISO10126Padding", 256));
+                    algorithmsMap.put("http://www.w3.org/2009/xmlenc11#rsa-oaep", new Algorithm("RSA", "RSA/ECB/OAEPPadding"));
+                }
+
+                public static class Algorithm {
+                    final String requiredKey;
+                    final String jceName;
+                    final int keyLength;
+
+                    public Algorithm(String requiredKey, String jceName) {
+                        this(requiredKey, jceName, 0);
+                    }
+
+                    public Algorithm(String requiredKey, String jceName, int keyLength) {
+                        this.requiredKey = requiredKey;
+                        this.jceName = jceName;
+                        this.keyLength = keyLength;
+                    }
+                }
+            }
+            """;
+
     private static final String XML_ENCRYPTION = """
             package org.acme.saml;
 
@@ -234,15 +272,22 @@ class BytecodeScannerTest {
             }
             """;
 
-    /** xmlsec's algorithm URIs are translated to the JCA names xmlsec uses; other URIs are dropped. */
+    /**
+     * xmlsec's algorithm URIs are translated to the JCA names xmlsec registers them under, read
+     * from the analyzed xmlsec's {@code JCEMapper}; other URIs are dropped.
+     */
     @Test
     void detectsXmlEncryptionAlgorithms() throws Exception {
+        compile("xmlsec", "org/apache/xml/security/algorithms/JCEMapper.java", JCEMAPPER_STUB, null);
         final Path stub = compile("xmlsec", "org/apache/xml/security/encryption/XMLCipher.java", XMLCIPHER_STUB, null);
         final Path jar = compile("saml", "org/acme/saml/Encrypt.java", XML_ENCRYPTION, stub);
-        final Bom bom;
-        try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/saml/1.0"), List.of(stub), jars, null));
-        }
+        final ArtifactCoordinates xmlsec = coords("org.apache.santuario/xmlsec/1.0");
+        final ArtifactCoordinates saml = coords("org.acme/saml/1.0");
+        final CryptoInventory inventory = Cryptid.builder().build().analyze(AnalysisInput.builder()
+                .artifacts(List.of(InputArtifact.builder(xmlsec, stub).dependencies(List.of()).build(),
+                        InputArtifact.builder(saml, jar).dependencies(List.of(xmlsec)).build()))
+                .build(), AnalysisOptions.defaults());
+        final Bom bom = CbomWriter.toBom(inventory, c -> List.of(), null);
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
         assertTrue(byName.keySet().containsAll(Set.of("AES-128-CBC-ISO 10126", "AES-256-CBC-ISO 10126", "RSA-OAEP")), byName.keySet().toString());

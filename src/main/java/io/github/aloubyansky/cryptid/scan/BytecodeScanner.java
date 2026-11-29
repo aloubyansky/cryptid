@@ -21,6 +21,7 @@ import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import io.github.aloubyansky.cryptid.spec.CryptoImplementationSpecs;
 import java.io.IOException;
@@ -226,16 +227,50 @@ public final class BytecodeScanner {
      */
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
             CandidateMethods candidates) {
+        return scan(jar, artifact, types, jarCache, callIndex, candidates, RegistryNames.NONE);
+    }
+
+    /**
+     * Scans a JAR, with supertypes from the class table, and names translated with the specs'
+     * registries as read from the analyzed artifacts.
+     *
+     * @param jar the JAR to scan
+     * @param artifact the JAR's artifact
+     * @param types the class hierarchy as the JAR sees it
+     * @param jarCache the shared JAR cache
+     * @param callIndex resolves values passed in from callers, or {@code null}
+     * @param candidates the JAR's candidate methods from {@link #prepare}, or {@code null}
+     * @param registries the registries' names as the JAR sees the analyzed classes
+     * @return what scanning the JAR amounted to, and the assets found
+     */
+    public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
+            CandidateMethods candidates, RegistryNames registries) {
         final CandidateMethods c = candidates != null ? candidates : prepare(jar, types, jarCache);
         return detect(jar, artifact, types, jarCache, callIndex, c.methods(), c.closure(), c.failedMethods(),
-                c.unknownOriginReads());
+                c.unknownOriginReads(), registries);
+    }
+
+    /**
+     * The registries the specs read names from.
+     *
+     * @return the registries, by table name
+     */
+    public Map<String, CryptoApiSpecs.Registry> registries() {
+        return matcher.registries();
     }
 
     private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
             CallResolver callIndex, List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> closure,
             int failedMethods, int unknownOriginReads) {
+        return detect(jar, artifact, types, jarCache, callIndex, methods, closure, failedMethods, unknownOriginReads,
+                RegistryNames.NONE);
+    }
+
+    private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
+            CallResolver callIndex, List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> closure,
+            int failedMethods, int unknownOriginReads, RegistryNames registries) {
         final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
-                Flow.of(callIndex, closure, artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"));
+                Flow.of(callIndex, closure, artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"), registries);
         final CryptoAssetModeler modeler = modelers.get();
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);

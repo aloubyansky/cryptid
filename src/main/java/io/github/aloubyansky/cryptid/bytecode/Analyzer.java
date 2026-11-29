@@ -50,16 +50,20 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -1120,6 +1124,72 @@ public final class Analyzer {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Reads a registry: a map held in a static field, and the fields of the objects stored in it,
+     * by key. Interprets the methods putting into the map and those storing into the fields, and
+     * reads each object's fields through the calls that created it, e.g. xmlsec's {@code new
+     * Algorithm("AES", "AES/CBC/ISO10126Padding", 128)} under {@code XMLCipher.AES_128}.
+     *
+     * @param mapField the map's field, {@code internal/Owner.field}
+     * @param valueFields the fields of the stored objects, {@code internal/Owner.field}
+     * @return key -> field -> the constants the objects stored under the key hold in it, keys in
+     *     their string order; empty if the map has no entry with a constant key
+     */
+    public Map<Object, Map<String, Set<Object>>> readRegistry(String mapField, List<String> valueFields) {
+        final Set<String> roots = new HashSet<>(mapPutters.getOrDefault(mapField, List.of()));
+        roots.addAll(fieldWriters.getOrDefault(mapField, List.of()));
+        for (String f : valueFields) {
+            roots.addAll(fieldWriters.getOrDefault(f, List.of()));
+            // and the constructors delegating to those writers, e.g. this(requiredKey, jceName, 0)
+            final String owner = f.substring(0, f.lastIndexOf('.'));
+            for (ClassModel cm : classes) {
+                if (cm.thisClass().asInternalName().equals(owner)) {
+                    for (MethodModel mm : cm.methods()) {
+                        if (mm.methodName().stringValue().equals("<init>")) {
+                            roots.add(owner + ".<init>" + mm.methodType().stringValue());
+                        }
+                    }
+                }
+            }
+        }
+        final List<MethodResult> results = analyze(closure(roots));
+        final Flow.ObjectCalls calls = new Flow.ObjectCalls(results);
+        final Map<Object, Map<String, Set<Object>>> registry = new TreeMap<>(Comparator.comparing(String::valueOf));
+        final AVal map = fields.get(mapField);
+        if (map == null) {
+            return registry;
+        }
+        final Set<Integer> maps = new HashSet<>();
+        for (int o : map.origins()) {
+            objects(o, maps, new HashSet<>(), null, v -> v);
+        }
+        for (int m : sorted(maps)) {
+            for (Map.Entry<Object, AVal> e : mapEntries.getOrDefault(m, Map.of()).entrySet()) {
+                final Set<Integer> stored = new HashSet<>();
+                for (int o : e.getValue().origins()) {
+                    objects(o, stored, new HashSet<>(), null, v -> v);
+                }
+                final Map<String, Set<Object>> row = registry.computeIfAbsent(e.getKey(), k -> new TreeMap<>());
+                for (String field : valueFields) {
+                    final Set<Object> consts = row.computeIfAbsent(field, k -> new TreeSet<>(Comparator.comparing(String::valueOf)));
+                    final AVal value = fields.getOrDefault(field, AVal.UNKNOWN);
+                    for (AVal.StoredParam p : value.stored()) {
+                        for (int o : sorted(stored)) {
+                            if (o < 0) {
+                                continue;
+                            }
+                            final List<Callers.Hit> hits = new ArrayList<>();
+                            calls.expand(new AVal.StoredParam(p.method(), p.index(), List.of(o)), null, "", new HashSet<>(), hits,
+                                    new LinkedHashSet<>());
+                            hits.forEach(h -> consts.add(h.value()));
+                        }
+                    }
+                }
+            }
+        }
+        return registry;
     }
 
     /**

@@ -98,6 +98,7 @@ public interface Flow {
 
         private final List<Analyzer.MethodResult> methods;
         private Map<Integer, List<On>> byObject;
+        private Map<String, Analyzer.MethodResult> bySignature;
 
         ObjectCalls(List<Analyzer.MethodResult> methods) {
             this.methods = methods;
@@ -121,6 +122,58 @@ public interface Flow {
                 }
             }
             return byObject.getOrDefault(object, List.of());
+        }
+
+        private Analyzer.MethodResult method(String signature) {
+            if (bySignature == null) {
+                bySignature = new HashMap<>();
+                for (Analyzer.MethodResult m : methods) {
+                    bySignature.putIfAbsent(m.method(), m);
+                }
+            }
+            return bySignature.get(signature);
+        }
+
+        /**
+         * The arguments a call on an object passes to the storing method, also through calls the
+         * called method makes on its own receiver, e.g. a constructor delegating to another with
+         * {@code this(...)}: in the terms of the method making the outer call.
+         *
+         * @param args the call's arguments, in those terms
+         * @return the arguments of each call to the storing method reached, in those terms
+         */
+        private List<AVal[]> storingCalls(CallSite cs, AVal[] args, String storing, Set<String> visited) {
+            if ((cs.owner() + "." + cs.name() + cs.descriptor()).equals(storing)) {
+                return List.<AVal[]>of(args);
+            }
+            final Analyzer.MethodResult callee = method(cs.owner() + "." + cs.name() + cs.descriptor());
+            if (callee == null || !visited.add(callee.method())) {
+                return List.of();
+            }
+            final List<AVal[]> result = new ArrayList<>();
+            for (CallSite inner : callee.calls()) {
+                if (!inner.receiver().self() || !inner.receiver().origins().isEmpty() || inner.receiver().params() != 0) {
+                    continue;
+                }
+                final AVal[] outer = new AVal[inner.args().length];
+                for (int k = 0; k < outer.length; k++) {
+                    outer[k] = inTermsOf(inner.args()[k], args);
+                }
+                result.addAll(storingCalls(inner, outer, storing, visited));
+            }
+            return result;
+        }
+
+        /** A callee's value in the caller's terms: its parameters replaced with the call's arguments. */
+        private static AVal inTermsOf(AVal v, AVal[] args) {
+            AVal result = new AVal(v.consts(), v.anyConst(), 0, v.stored(), Set.of(), v.wide());
+            for (int k = 0; k < AVal.MAX_PARAMS && k < args.length; k++) {
+                if ((v.params() & (1L << k)) != 0) {
+                    result = result.merge(new AVal(args[k].consts(), args[k].anyConst(), args[k].params(), args[k].stored(),
+                            Set.of(), v.wide()));
+                }
+            }
+            return result;
         }
 
         /**
@@ -159,24 +212,27 @@ public interface Flow {
                 boolean found = false;
                 for (On on : on(o)) {
                     final CallSite cs = on.call();
-                    if (!(cs.owner() + "." + cs.name() + cs.descriptor()).equals(p.method()) || p.index() >= cs.args().length) {
-                        continue;
-                    }
-                    found = true;
-                    final AVal arg = cs.args()[p.index()];
-                    final Callers.Site at = Callers.site(on.method(), cs, artifact, prefix);
-                    if (at != null) {
-                        for (Object c : arg.consts()) {
-                            hits.add(new Callers.Hit(c, at));
+                    for (AVal[] args : storingCalls(cs, cs.args(), p.method(), new HashSet<>())) {
+                        if (p.index() >= args.length) {
+                            continue;
                         }
-                    }
-                    for (int k = 0; k < AVal.MAX_PARAMS; k++) {
-                        if ((arg.params() & (1L << k)) != 0) {
-                            rest.add(new AVal.StoredParam(cs.method(), k));
+                        found = true;
+                        final AVal arg = args[p.index()];
+                        // chosen at the call on the object, also where a constructor it calls passes it on
+                        final Callers.Site at = arg.consts().isEmpty() ? null : Callers.site(on.method(), cs, artifact, prefix);
+                        if (at != null) {
+                            for (Object c : arg.consts()) {
+                                hits.add(new Callers.Hit(c, at));
+                            }
                         }
-                    }
-                    for (AVal.StoredParam sp : arg.stored()) {
-                        expand(sp, artifact, prefix, visited, hits, rest);
+                        for (int k = 0; k < AVal.MAX_PARAMS; k++) {
+                            if ((arg.params() & (1L << k)) != 0) {
+                                rest.add(new AVal.StoredParam(cs.method(), k));
+                            }
+                        }
+                        for (AVal.StoredParam sp : arg.stored()) {
+                            expand(sp, artifact, prefix, visited, hits, rest);
+                        }
                     }
                 }
                 anyObject |= !found;

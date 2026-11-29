@@ -15,6 +15,7 @@ import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Path;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Reached;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
@@ -55,6 +56,7 @@ public final class CryptoEventDetector {
     private final ArtifactCoordinates artifact;
     private final String locationPrefix;
     private final Flow flow;
+    private final RegistryNames registries;
 
     /**
      * A choice in a finding: the constant of a detectable argument, or the object of a linking
@@ -76,6 +78,21 @@ public final class CryptoEventDetector {
      * @param flow the values of arguments, e.g. {@code Flow.of(null)} for within methods only
      */
     public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow) {
+        this(matcher, types, artifact, flow, RegistryNames.NONE);
+    }
+
+    /**
+     * Creates a detector for one JAR, translating names with registries read from the analyzed code.
+     *
+     * @param matcher the spec matcher
+     * @param types the class hierarchy
+     * @param artifact the JAR's artifact, or {@code null}
+     * @param flow the values of arguments
+     * @param registries the names of the specs' registries, as the JAR sees the analyzed classes
+     */
+    public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow,
+            RegistryNames registries) {
+        this.registries = registries;
         this.matcher = matcher;
         this.types = types;
         this.artifact = artifact;
@@ -232,7 +249,7 @@ public final class CryptoEventDetector {
                     final Flow.Values values = flow.values(cs, k);
                     final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
                     for (Object constant : values(cs, k, values.local())) {
-                        final Object c = matcher.name(arg.value(), constant);
+                        final Object c = matcher.name(arg.value(), constant, registries);
                         if (c == null) {
                             continue;
                         }
@@ -365,7 +382,7 @@ public final class CryptoEventDetector {
                 continue;
             }
             final Loc at = new Loc(site.file(), site.line(), site.signature(), site.name(), CodeLocations.of(site));
-            final Object c = matcher.name(arg.value(), hit.value());
+            final Object c = matcher.name(arg.value(), hit.value(), registries);
             if (c == null) {
                 continue;
             }

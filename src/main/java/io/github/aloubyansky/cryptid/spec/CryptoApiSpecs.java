@@ -22,19 +22,62 @@ import java.util.TreeMap;
  * @param source where the specs come from
  * @param apis one entry per API method, sorted by {@link ApiSpec#api()}
  * @param names tables translating the names of a vocabulary to the names the translators read, by
- *     table name, e.g. the W3C XML Encryption URIs to JCA names; see {@link Factory#names()}
+ *     table name, e.g. Bouncy Castle's signature aliases; see {@link Factory#names()}
+ * @param registries tables of the same kind read from the analyzed code, by table name, e.g. the
+ *     W3C XML Encryption URIs to JCA names from xmlsec's {@code JCEMapper}; see {@link Registry}
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
-@JsonPropertyOrder({"specVersion", "source", "apis", "names"})
-public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis, Map<String, Map<String, String>> names) {
+@JsonPropertyOrder({"specVersion", "source", "apis", "names", "registries"})
+public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis, Map<String, Map<String, String>> names,
+        Map<String, Registry> registries) {
 
-    /** Normalizes missing tables to an empty map; keeps tables and their entries sorted. */
+    /** Normalizes missing tables to empty maps; keeps tables and their entries sorted. */
     public CryptoApiSpecs {
         final Map<String, Map<String, String>> tables = new TreeMap<>();
         if (names != null) {
             names.forEach((table, entries) -> tables.put(table, sorted(entries)));
         }
         names = Collections.unmodifiableMap(tables);
+        registries = registries == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(registries));
+    }
+
+    /**
+     * Specs with hand-maintained name tables only.
+     *
+     * @param specVersion the format version
+     * @param source where the specs come from
+     * @param apis one entry per API method
+     * @param names the name tables
+     */
+    public CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis, Map<String, Map<String, String>> names) {
+        this(specVersion, source, apis, names, Map.of());
+    }
+
+    /**
+     * A name table read from the analyzed code: the map a library registers its names in, and
+     * the fields of the objects it registers under each name. Which map to read, and how its
+     * entries become the names the translators read, are what the spec states; the entries are the
+     * facts of the analyzed version, read from its bytecode wherever an analyzed artifact has the
+     * class, never run.
+     *
+     * @param map the static field holding the map, {@code binary.Class.field}
+     * @param name the field of the registered objects holding the translated name, {@code
+     *     binary.Class.field}
+     * @param keySize the field holding a key size in bits, or {@code null}
+     * @param keySizeIn the algorithms whose translated names carry the key size, e.g. {@code AES}
+     *     for {@code AES_128/CBC/ISO10126Padding}: the translators' name format
+     * @param corrections names the registry doesn't state, by key, e.g. a mask generation
+     *     function's digest the library sets in code; they replace the registry's
+     */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    @JsonPropertyOrder({"map", "name", "keySize", "keySizeIn", "corrections"})
+    public record Registry(String map, String name, String keySize, List<String> keySizeIn, Map<String, String> corrections) {
+
+        /** Normalizes missing lists and maps to empty ones. */
+        public Registry {
+            keySizeIn = keySizeIn == null ? List.of() : List.copyOf(keySizeIn);
+            corrections = corrections == null ? Map.of() : sorted(corrections);
+        }
     }
 
     /**

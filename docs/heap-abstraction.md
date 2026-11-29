@@ -235,3 +235,17 @@ Keycloak 26.8.2:
 | An enum's getter on a constant and on a lookup's result | both constants | the constant's | the constant's |
 
 Left: the setter, whose getter isn't an exact method; factories, which need a caller's context; the library case, reads on `this` at the API's call resolved through the callers' objects; budgets; the `w3c-xml-encryption` table read from xmlsec's registrations; and the sound mode's removal once the differences are reviewed.
+
+## Step 4: the `w3c-xml-encryption` table read from xmlsec (2026-11-29)
+
+Decided 2026-11-29: **the spec says where a name table is, the analyzed code gives its rows.** The rows are read from the copy of the registry's class each scanned artifact sees, wherever an analyzed artifact has it: xmlsec, a shaded copy, a fork under other coordinates. Not from the SBOM's metadata, and with nothing to read, a name of the table translates to nothing.
+
+What it adds:
+- **`registries` in `crypto-api-specs.yaml`**, beside the hand-maintained `names`. A value's `names` may name a registry. `w3c-xml-encryption` is now xmlsec's `JCEMapper.algorithmsMap`: the name is the registered `Algorithm`'s `jceName`, the key size its `keyLength`, put into the name for `AES` and `AESWrap` (`AES_128/CBC/ISO10126Padding`, `AESWrap_128`), the translators' format. One correction stays: `rsa-oaep-mgf1p` is `RSA/ECB/OAEPWithSHA1AndMGF1Padding`, MGF1 with SHA-1, which xmlsec sets in an `OAEPParameterSpec` and registers as `RSA/ECB/OAEPPadding`. The spec file carries no comments (it's in the mapper's layout, `RuleSpecDriftTest`), so these reasons are kept here.
+- **`Analyzer.readRegistry`**: interprets the methods putting into the map, the writers of the value fields and their class's constructors, and reads each registered object's fields through the calls that created it.
+- **Constructor delegation**: `Flow.ObjectCalls` follows the calls a constructor makes on its own receiver, e.g. `this(requiredKey, jceName, 0)`, with the outer call's arguments, the values located at the outer call.
+- **`RegistryTables`**, per run: each registry read once per copy of its class, logged ("Read 72 names of w3c-xml-encryption from org.apache.santuario/xmlsec/3.0.6"), given to each artifact's detection through `RegistryNames`.
+
+Against the hand table's 22 rows: all 22 URIs are in xmlsec 3.0.6's registry with the same names in that format, but for the correction. xmlsec registers 73 URIs, 72 with a JCA name (`xmlenc#dh` has none); the 50 not in the hand table are signature, MAC and digest URIs, which `XMLCipher` doesn't take.
+
+Keycloak 26.8.2: the CBOM is step 3's, per occurrence, with the table read from xmlsec instead of the spec; about 26 s. Unit tests pass; `BytecodeScannerTest` now detects XML encryption against a stub xmlsec with a registry, through the library API.

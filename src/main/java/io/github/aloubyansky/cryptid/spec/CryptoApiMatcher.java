@@ -38,6 +38,7 @@ public final class CryptoApiMatcher {
     /** {@code name/parameter count}, or {@code name/...} for any parameters -> specs, in api order. */
     private final Map<String, List<Entry>> byMethod = new HashMap<>();
     private final Map<String, Map<String, String>> names;
+    private final Map<String, CryptoApiSpecs.Registry> registries;
 
     /**
      * Indexes specs.
@@ -47,13 +48,14 @@ public final class CryptoApiMatcher {
      */
     public CryptoApiMatcher(CryptoApiSpecs specs) {
         this.names = specs.names();
+        this.registries = specs.registries();
         for (ApiSpec spec : specs.apis()) {
             for (CryptoApiSpecs.Arg arg : spec.args()) {
                 if (arg.value() == null) {
                     continue;
                 }
                 for (String table : new String[] {arg.value().names(), arg.value().aliases()}) {
-                    if (table != null && !names.containsKey(table)) {
+                    if (table != null && !names.containsKey(table) && (table == arg.value().aliases() || !registries.containsKey(table))) {
                         throw new IllegalArgumentException(spec.api() + " names the missing table " + table);
                     }
                 }
@@ -76,6 +78,15 @@ public final class CryptoApiMatcher {
     }
 
     /**
+     * The registries the specs read names from.
+     *
+     * @return the registries, by table name
+     */
+    public Map<String, CryptoApiSpecs.Registry> registries() {
+        return registries;
+    }
+
+    /**
      * Translates a constant with a value's name table.
      *
      * @param value the value's factory spec
@@ -86,11 +97,30 @@ public final class CryptoApiMatcher {
      *     the table
      */
     public Object name(CryptoApiSpecs.Factory value, Object constant) {
+        return name(value, constant, RegistryNames.NONE);
+    }
+
+    /**
+     * Translates a constant with a value's name table, or with the names of its registry as read
+     * from the analyzed code.
+     *
+     * @param value the value's factory spec
+     * @param constant the argument's constant
+     * @param registries the registries' names, as the JAR detected in sees the analyzed classes
+     * @return as {@link #name(CryptoApiSpecs.Factory, Object)}; {@code null} for a registry name
+     *     that the registry, if it was read, doesn't have
+     */
+    public Object name(CryptoApiSpecs.Factory value, Object constant, RegistryNames registries) {
         if ("".equals(constant)) {
             return null;
         }
+        if (value.names() != null && this.registries.containsKey(value.names())) {
+            return registries.table(value.names()).get(String.valueOf(constant));
+        }
         if (value.names() != null) {
-            return names.get(value.names()).get(String.valueOf(constant));
+            final Map<String, String> table = names.get(value.names());
+            // a registry's names are read from the analyzed code, by the detection of a JAR
+            return table == null ? null : table.get(String.valueOf(constant));
         }
         if (value.aliases() != null) {
             final String name = names.get(value.aliases()).get(String.valueOf(constant).toUpperCase(Locale.ROOT));
