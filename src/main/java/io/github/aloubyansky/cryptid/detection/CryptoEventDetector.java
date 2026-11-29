@@ -8,8 +8,8 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Path;
@@ -37,8 +37,8 @@ import java.util.Set;
  *
  * <p>Event trees are built the way the rule-based detection built sonar-cryptography's detection
  * stores: multi-valued arguments give one finding per value combination (up to {@link
- * #MAX_VARIANTS}), and arguments passed in from callers are resolved through a {@link CallResolver}
- * into findings located at the caller. Unlike rule trees, a link accepts any object a specified
+ * #MAX_VARIANTS}), and arguments passed in from callers, which the {@link Flow} resolves, are
+ * findings located at the caller. Unlike rule trees, a link accepts any object a specified
  * API creates, not only those a rule lists, and a link that may be one of several such objects is
  * a choice too, giving one finding per object.
  */
@@ -54,7 +54,7 @@ public final class CryptoEventDetector {
     private final Types types;
     private final ArtifactCoordinates artifact;
     private final String locationPrefix;
-    private final CallResolver callIndex;
+    private final Flow flow;
 
     /**
      * A choice in a finding: the constant of a detectable argument, or the object of a linking
@@ -73,14 +73,14 @@ public final class CryptoEventDetector {
      * @param types the class hierarchy
      * @param artifact the JAR's artifact, whose path is prepended to source file paths; {@code null}
      *     for none, and for locations without code locations, e.g. in tests
-     * @param callIndex resolves values passed in from callers; {@code null} for within methods only
+     * @param flow the values of arguments, e.g. {@code Flow.of(null)} for within methods only
      */
-    public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, CallResolver callIndex) {
+    public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow) {
         this.matcher = matcher;
         this.types = types;
         this.artifact = artifact;
         this.locationPrefix = artifact == null ? "" : ArtifactPaths.of(artifact) + "/";
-        this.callIndex = callIndex;
+        this.flow = flow;
     }
 
     /**
@@ -183,16 +183,16 @@ public final class CryptoEventDetector {
         return events;
     }
 
-    private Collection<Object> values(CallSite cs, int index, AVal arg) {
+    private Collection<Object> values(CallSite cs, int index, Set<Object> local) {
         final Point point = new Point(cs, index, false);
         final Object v = chosen.get(point);
         if (v != null) {
             return List.of(v);
         }
-        if (multiValued != null && arg.consts().size() > 1) {
-            multiValued.putIfAbsent(point, List.copyOf(arg.consts()));
+        if (multiValued != null && local.size() > 1) {
+            multiValued.putIfAbsent(point, List.copyOf(local));
         }
-        return arg.consts();
+        return local;
     }
 
     @SuppressWarnings("unchecked")
@@ -228,10 +228,10 @@ public final class CryptoEventDetector {
                 if (k >= cs.args().length) {
                     continue;
                 }
-                final AVal value = cs.args()[k];
                 if (arg.value() != null) {
+                    final Flow.Values values = flow.values(cs, k);
                     final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
-                    for (Object constant : values(cs, k, value)) {
+                    for (Object constant : values(cs, k, values.local())) {
                         final Object c = matcher.name(arg.value(), constant);
                         if (c == null) {
                             continue;
@@ -246,18 +246,10 @@ public final class CryptoEventDetector {
                             }
                         });
                     }
-                    if (callIndex != null) {
-                        if (value.params() != 0) {
-                            resolveFromCallers(spec, context, arg, factory, cs, cs.method(), value.params());
-                        }
-                        // a field set from a parameter, e.g. a constructor's: from the storing method's callers
-                        for (AVal.StoredParam p : value.stored()) {
-                            resolveFromCallers(spec, context, arg, factory, cs, p.method(), 1L << p.index());
-                        }
-                    }
+                    fromCallers(spec, context, arg, factory, cs, values.fromCallers());
                 }
                 if (arg.link()) {
-                    follow(store, k, linked(cs, k, value, path, graph), arg.roles(), context, graph, chain);
+                    follow(store, k, linked(cs, k, cs.args()[k], path, graph), arg.roles(), context, graph, chain);
                 }
             }
             if (!spec.next().isEmpty() && cs.created() >= 0) {
@@ -364,10 +356,10 @@ public final class CryptoEventDetector {
     }
 
     @SuppressWarnings("unchecked")
-    private void resolveFromCallers(ApiSpec spec, Context context, Arg arg, IValueFactory<Loc> factory, CallSite cs,
-            String method, long params) {
+    private void fromCallers(ApiSpec spec, Context context, Arg arg, IValueFactory<Loc> factory, CallSite cs,
+            List<Callers.Hit> hits) {
         final int index = arg.movedUnder() != null ? arg.movedUnder() : arg.index();
-        for (Callers.Hit hit : callIndex.resolve(method, params)) {
+        for (Callers.Hit hit : hits) {
             final Callers.Site site = hit.site();
             if (reportedAtCaller(site)) {
                 continue;

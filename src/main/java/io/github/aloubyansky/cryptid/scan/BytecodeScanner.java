@@ -15,6 +15,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
@@ -158,7 +159,7 @@ public final class BytecodeScanner {
     public CandidateMethods prepare(Path jar, Types types, JarCache jarCache) {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
-        final CryptoEventDetector screen = new CryptoEventDetector(matcher, types, null, null);
+        final CryptoEventDetector screen = new CryptoEventDetector(matcher, types, null, Flow.of(null));
         final Set<String> found = analyzer.methodsCalling(screen::mayDetect);
         final List<Analyzer.MethodResult> methods = analyzer.analyze(analyzer.closure(found)).stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
@@ -225,7 +226,7 @@ public final class BytecodeScanner {
 
     private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
             CallResolver callIndex, List<Analyzer.MethodResult> methods, int failedMethods) {
-        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact, callIndex);
+        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact, Flow.of(callIndex));
         final CryptoAssetModeler modeler = modelers.get();
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);

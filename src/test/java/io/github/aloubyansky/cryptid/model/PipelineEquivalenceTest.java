@@ -7,6 +7,7 @@ import com.ibm.mapper.model.INode;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.detection.Loc;
@@ -131,7 +132,7 @@ class PipelineEquivalenceTest {
     private static void compare(List<Analyzer.MethodResult> methods, List<IDetectionRule<Loc>> rules, CryptoApiMatcher matcher,
             Types types, CryptoAssetModeler modeler, Map<String, List<INode>> before, Map<String, List<INode>> after) {
         final RuleDetector rulesDetector = new RuleDetector(rules, types, "", null);
-        final CryptoEventDetector specDetector = new CryptoEventDetector(matcher, types, null, null);
+        final CryptoEventDetector specDetector = new CryptoEventDetector(matcher, types, null, Flow.of(null));
         final RuleAssetModeler ruleModeler = new RuleAssetModeler(modeler);
         for (Analyzer.MethodResult m : methods) {
             for (RuleDetector.RuleFinding f : rulesDetector.detect(m)) {

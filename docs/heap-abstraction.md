@@ -124,6 +124,10 @@ Decided 2026-11-29:
 - **The field-based table is kept for the measurement only.** During the prototype, a sound mode reports the field-based union as today, and each Keycloak difference between the two is reviewed. Then the table and the mode are removed, leaving one way to compute fields; the count of unknown-origin reads stays.
 - **Budgets count steps, not time**: the call sites entered and the fields resolved for one question, with a fixed limit, so that results are the same on any machine and under any load (`ReproducibilityIT`). An exhausted budget gives `BUDGET`, treated as an unknown origin. The limit is set from Keycloak: measured with a very high one, then set well above the largest question, so that `BUDGET` marks an outlier, not routine work.
 
+As built in step 1 (2026-11-29), the boundary covers values only: `Flow.values(CallSite, int)` returns `Values(local, fromCallers, gap)`. Detection uses the two kinds differently: constants chosen in the method are values of the call's own finding, split into variants; values from callers are findings of their own, located at the caller. So the answer keeps them apart instead of one list of `Choice`s. Objects already have a query API, `CryptoObjectGraph.related`, and values don't depend on the `Path`, so neither is part of it yet. `Gap` has `NONE` and `TOO_MANY` today; `UNKNOWN_ORIGIN` and `BUDGET` come with step 2.
+
+Step 2 changes what `fromCallers` holds: a field stored from a constructor's parameter resolves through the calls that created the receiver's objects, not every caller of the constructor, so values stay located where they're chosen.
+
 ### Places and objects in the engine
 
 ```java

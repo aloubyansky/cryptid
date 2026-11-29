@@ -9,6 +9,7 @@ import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.detection.Loc;
@@ -185,7 +186,7 @@ public class FixtureConformanceTest {
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
         index.addCalls(methods, "");
         index.finish();
-        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, index);
+        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(index));
         // all methods of the unit at once, as the scanner does, so objects are followed between them
         for (Finding f : detector.detect(methods)) {
             final List<INode> nodes = modeler.process(f.event());

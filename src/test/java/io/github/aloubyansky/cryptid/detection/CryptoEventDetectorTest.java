@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.ibm.mapper.model.INode;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -57,7 +58,7 @@ class CryptoEventDetectorTest {
     void oneFindingPerPossibleObject() throws Exception {
         final List<Analyzer.MethodResult> methods = analyze("org/acme/Pss.java", ONE_OF_SEVERAL);
         final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()),
-                new Types(getClass().getClassLoader()), null, null);
+                new Types(getClass().getClassLoader()), null, Flow.of(null));
         final List<Finding> findings = detector.detect(methods).stream()
                 .filter(f -> f.call().owner().equals("java/security/Signature")).toList();
         assertEquals(3, findings.size(), findings.toString());
