@@ -128,7 +128,7 @@ What follows from it:
 2. The research tests become regression checks run against each new Bouncy Castle release: `BcSpecDriftTest` for the specs, `BcRegistrationsTest` for the reading.
 3. Next for the quality of what users see, from the detection backlog: xmlsec's `JCEMapper` registry (about 400 occurrences, 386 of its 410 marked reached), values merged across branches (webauthn4j PSS, DESede sizes), then the Keycloak misses.
 
-#### In progress: xmlsec's `JCEMapper` registry (stopped 2026-11-28, decision pending)
+#### In progress: xmlsec's `JCEMapper` registry (stopped 2026-11-28, waits on the heap abstraction research below)
 
 What it is: xmlsec's table from XML Signature and Encryption URIs to JCA names. `registerDefaultAlgorithms()` makes `algorithmsMap.put(uri, new Algorithm(keyAlg, jceName, class, ...))` calls with constants, and `translateURItoJCEID(uri)` returns `algorithmsMap.get(uri).jceName`.
 
@@ -144,6 +144,41 @@ Options:
 - **B, narrow.** Don't resolve values a constructor stores when the object passes through a collection. Removes the noise, adds no precision, keeps the hand table.
 
 To decide: for a field read on an object of unknown origin, report nothing (practical) or everything ever stored there (sound, as today).
+
+#### Direction: a heap abstraction, chosen after research (2026-11-29)
+
+Where cryptid is going, recognized early: discovering facts from the JARs and reporting only what is reached and chosen both come down to one question, which values reach a call and on which objects. Past one method, that means objects named by allocation site, fields per object, and collections by their contracts: the core of a points-to analysis. `Analyzer` is already an abstract interpreter over `AVal`, and `AVal.origins` already names the call sites that create crypto objects. Option A above makes that explicit, and the backlog keeps adding to it: values merged across branches needs control flow and bounded path sensitivity, and overriding dispatch in the object graph is the same kind of work. Option B and hand tables don't scale to the next registry.
+
+The direction is settled. What builds it is not: our own engine, or an existing framework. That is decided by research, before option A is started.
+
+Lines that hold either way:
+- **Read, never run.** No `<clinit>`, no concrete execution, no loops unrolled.
+- **Library internals not interpreted.** `Map.put` and `get` are modeled by contract, as data, like the JCA specs. `HashMap`'s buckets aren't interpreted.
+- **Demand-driven.** Allocation sites are tracked for the objects that reach crypto values, from the detections backward, not for the whole program.
+- **Context only where measured.** Allocation sites alone first; one level of caller (factories) only if Keycloak shows it matters.
+- **A boundary.** Detection and the model builder ask a few questions: the possible values of argument *i* at a call site, the objects a receiver may be, where they were created. The engine answers them, so that it can be replaced without touching specs, detection or the CBOM.
+
+##### Research: our own engine or a framework
+
+Candidates: our own, extending `Analyzer` and `CryptoObjectGraph` (a prototype of option A step 1 on a branch, as the baseline), and SootUp, WALA, OPAL, Tai-e and Doop.
+
+Measured for each:
+- **Precision** on the known cases: xmlsec's `JCEMapper` registry, `KeyUtils$KeyType`, the 41 algorithms on one secret key, a factory method called from several places, and webauthn4j PSS and DESede sizes across branches.
+- **Scale** on Keycloak 26.8.2: 786,908 methods, a 2 GB heap, about 12 s today, a minute as the reachability target.
+- **Demand-driven queries**, or whole-program only.
+- **Bytecode only**, read and never loaded, current class file versions, and the JDK read from `jrt:/`.
+- **A class per copy**, so that shaded copies stay apart, as the call graph has them since step 2b.2.
+- **Library models as data**: collections and other contracts supplied without code in the framework.
+- **Reproducible results**, as `ReproducibilityIT` checks.
+- **License** (cryptid is Apache-2.0), activity of the project, and the size of the dependency.
+
+Each candidate is time-boxed: if it can't answer the boundary's questions on Keycloak's `JCEMapper` and a few fixtures within it, that is the finding.
+
+What follows from the outcome:
+1. The boundary, over today's engine, with output identical per occurrence.
+2. Option A step 1, field values per allocation site, in the chosen engine. The unknown-origin question above is answered by then, informed by what the frameworks do.
+3. Option A step 2, maps with constant keys, and the `w3c-xml-encryption` table read from xmlsec.
+4. Values merged across branches, on the same engine.
 
 #### Approaches to try
 
@@ -315,5 +350,6 @@ Collected from the design docs, so that none of them gets lost:
 - **The rule-based reference tests** after the sonar-cryptography step: keep them as test-only, or retire them with a frozen baseline.
 - **Name of the Quarkus extension**: `quarkus-cbom` or `quarkus-cryptid`.
 - **Shared data**: check how much of `mapper` the CycloneDX registry covers. This decides how far the alignment can go.
+- **The engine for the heap abstraction**: our own or a framework, and what a field read on an object of unknown origin reports. See *Direction: a heap abstraction* in step 3b.
 - ~~**Which approaches to combine** for finding crypto assets.~~ Decided 2026-11-28: see *Decision: where specs end and discovery begins* in step 3b.
 - **Certificate-handling APIs** as PKIX evidence, without calling them certificates: set aside, and not ruled out.
