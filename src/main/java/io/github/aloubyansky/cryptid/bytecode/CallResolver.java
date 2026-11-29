@@ -16,4 +16,17 @@ public interface CallResolver {
      *     order; empty if none
      */
     List<Callers.Hit> resolve(String method, long params);
+
+    /**
+     * Resolves a field read on the receiver of a method, {@code this.f}, from its callers: through
+     * the objects each call's receiver is, in the caller's analysis, as far up as receivers are
+     * passed on. A method nothing calls gives nothing.
+     *
+     * @param method the method reading the field, {@code owner.name+descriptor}
+     * @param stored the field's stored parameter, tagged with the receiver only
+     * @return the constants chosen for the callers' objects, each with the call site choosing it
+     */
+    default List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
+        return resolve(stored.method(), 1L << stored.index());
+    }
 }

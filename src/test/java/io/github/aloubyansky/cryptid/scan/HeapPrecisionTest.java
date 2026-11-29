@@ -232,14 +232,15 @@ class HeapPrecisionTest {
 
     /**
      * A library's object handed out by a public method and used by a public method, with no caller
-     * in the JAR: the receiver of {@code digest} is of unknown origin there. Today the value comes
-     * from the constructor's callers. With objects per site, it's a provision: reported where a
-     * caller in another JAR resolves it, as decided on 2026-11-28, and not from the library alone.
+     * in the JAR: the receiver of {@code digest} is the objects its callers call it on, and it has
+     * none. It's a provision: reported where a caller in another JAR resolves it, as decided on
+     * 2026-11-28, and not from the library alone. Before reads on the receiver were resolved through
+     * the callers' objects, the value came from every caller of the constructor.
      */
     @Test
     void libraryObjectWithoutCallers() throws Exception {
         pin(scan("api", Map.of("Api", LIBRARY_API)),
-                List.of("SHA-256" + AT + "Api.java:13"),
+                List.of(),
                 List.of());
     }
 

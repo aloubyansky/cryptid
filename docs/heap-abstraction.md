@@ -278,3 +278,14 @@ What it adds:
 | A registry looked up with a constant key and with a document's | all rows | the constant key's row | the constant key's row |
 | A library's object with no caller in its JAR | the value | the value | nothing from the library alone |
 | An enum's getter on a constant and on a lookup's result | both constants | the constant's | the constant's |
+
+## Step 6: reads on the receiver resolved through the callers' objects (2026-11-29)
+
+What it adds:
+- **A question for callers, `CallResolver.resolveOnReceiver`.** A field read on `this` at the API's call resolves through each call to the method, in any JAR: the caller's analysis replaces the receiver with the call's receiver objects (`Heap.onCall`) and expands them through the calls on those objects in its artifact, as far up as receivers are passed on. A method no analyzed code calls gives nothing; a receiver whose objects aren't known gives every caller of the storing method, as before. `Callers.resolveOnReceiver` is shared by `DemandCallIndex` and the tests' reference `CallIndex`.
+- **Methods returning their receiver**, as interpreted, make a call's result the receiver's objects (`Heap.receiverResult`): a builder's setters, e.g. JGroups' `new SslContextFactory().sslProtocol("TLS")...build()`. The closure takes the methods returning their own class.
+- **Callbacks only the JDK calls keep the earlier answer** (decided 2026-11-29, until provider resolution). A method nothing analyzed calls, which overrides a JDK method, e.g. a provider's `engineGenerateKey`, gives every caller of the storing method. Without this, 398 occurrences in 181 of Bouncy Castle's provider classes left the CBOM (127 assets), SPI implementations the JCA creates from registrations and only the JDK calls; 224 of them marked reached. Provider resolution is to bring back those reached uses resolve to, and no others.
+
+Keycloak 26.8.2: the CBOM is step 5's, per occurrence, in about 24 s. `HeapPrecisionTest`'s library case is precise; `resolvesFieldsSetFromConstructorParameters` reports the object `hash` is called on only. Unit tests pass, the fixture conformance is unchanged.
+
+All six cases of `HeapPrecisionTest` are now precise.

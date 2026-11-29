@@ -80,8 +80,18 @@ public interface Flow {
             if (value.params() != 0) {
                 hits.addAll(callers.resolve(site.method(), value.params()));
             }
-            // a field set from a parameter, e.g. a constructor's: from the calls that set it
+            // a field set from a parameter, e.g. a constructor's: from the calls that set it, and,
+            // read on this, from the objects the method's callers call it on
             for (AVal.StoredParam p : value.stored()) {
+                final List<AVal.Ref> refs = new ArrayList<>(p.objects());
+                if (refs.remove(AVal.RECEIVER)) {
+                    hits.addAll(callers.resolveOnReceiver(site.method(),
+                            new AVal.StoredParam(p.method(), p.index(), List.of(AVal.RECEIVER))));
+                    if (refs.isEmpty()) {
+                        continue;
+                    }
+                    p = new AVal.StoredParam(p.method(), p.index(), List.copyOf(refs));
+                }
                 objects.resolve(p, callers, artifact, prefix, new HashSet<>(), hits);
             }
             return new Values(value.consts(), hits, gap);

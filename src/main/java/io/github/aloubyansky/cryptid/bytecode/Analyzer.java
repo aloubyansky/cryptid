@@ -312,7 +312,9 @@ public final class Analyzer {
             }
             final String descriptor = mm.methodType().stringValue();
             if (mm.code().isPresent() && !exactMethods.contains(method) && !name.startsWith("<")
-                    && (descriptor.endsWith(")Ljava/lang/String;") || descriptor.endsWith(")I"))) {
+                    && (descriptor.endsWith(")Ljava/lang/String;") || descriptor.endsWith(")I")
+                            // and a builder's setters, which may return their receiver
+                            || descriptor.endsWith(")L" + className + ";"))) {
                 dispatchable.add(method);
             }
             if (mm.code().isEmpty()) {
@@ -450,9 +452,12 @@ public final class Analyzer {
     private final Map<String, ClassModel> classModels = new HashMap<>();
     /**
      * Methods with code, not exact, returning a {@code String} or an {@code int}, the values specs
-     * read: a virtual call runs them where its receiver's objects are of their class.
+     * read, or their own class, as a builder's setters do: a virtual call runs them where its
+     * receiver's objects are of their class.
      */
     private final Set<String> dispatchable = new HashSet<>();
+    /** Methods returning their receiver, as interpreted, e.g. a builder's setters. */
+    private final Set<String> returnsReceiver = new HashSet<>();
 
     /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
     public int failedMethods;
@@ -503,6 +508,9 @@ public final class Analyzer {
                     }
                     if (exactMethods.contains(method) || dispatchable.contains(method)) {
                         putReturn(method, returned);
+                    }
+                    if (returned.self() && returnsReceiver.add(method)) {
+                        changed = true;
                     }
                     results.add(new MethodResult(className, method, source, calls, returned));
                 }
@@ -921,6 +929,21 @@ public final class Analyzer {
     }
 
     /**
+     * A field read on the receiver of a method, as one of this analysis's calls to the method sees
+     * it: tagged with the call's receiver objects, the receiver of the calling method again, any
+     * object's if they aren't known, or nothing for objects only opaque calls return.
+     *
+     * @param stored the stored parameter, tagged with the receiver
+     * @param call the call to the method
+     * @param caller the calling method
+     * @return the stored parameters, in the caller's terms
+     */
+    public synchronized Set<AVal.StoredParam> onReceiver(AVal.StoredParam stored, CallSite call, String caller) {
+        final AVal v = new AVal(Set.of(), false, 0, Set.of(stored), Set.of(), false);
+        return heap.onCall(v, call.receiver(), call.args(), call.signature(), caller, caller + "#" + call.id()).stored();
+    }
+
+    /**
      * The field reads on objects of unknown origin, which give nothing: {@code method#index}.
      *
      * @return the reads, in no particular order
@@ -1055,6 +1078,12 @@ public final class Analyzer {
             // a call runs one method exactly, or does by the class its receiver's objects are
             final String target = exactMethods.contains(callee) ? callee : dispatch(ii, receiver);
             heap.callResult(id, target == null ? callee : target, target != null, cs.args);
+            // a call to a method returning its receiver, as the class referenced implements it
+            final String implemented = target != null ? target
+                    : isStatic ? null : implementation(ii.owner().asInternalName(), name + ii.type().stringValue());
+            if (implemented != null && returnsReceiver.contains(implemented)) {
+                heap.receiverResult(id, cs.receiver);
+            }
             if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
                 heap.lookup(id, method, cs.receiver, cs.args[contract.key()]);
             } else if (contract != null && contract.value() != null && contract.value() < args.length) {

@@ -861,18 +861,20 @@ class BytecodeScannerTest {
     /**
      * A value a constructor stores in a field, as Keycloak's {@code Pbkdf2PasswordHashProvider}
      * keeps its algorithm, resolves from the constructor's callers, not from the callers of the
-     * method reading the field ({@code "MD5"} is the text hashed).
+     * method reading the field ({@code "MD5"} is the text hashed). Read on {@code this}, it's the
+     * value of the objects the method is called on: {@code hash} is called on the SHA-256 object
+     * only; the SHA-512 one {@code create} returns is called on by no analyzed code.
      */
     @Test
     void resolvesFieldsSetFromConstructorParameters() throws Exception {
         final Bom bom = scanWithCallers(jar("field", Map.of("Hasher", FIELD_FROM_CONSTRUCTOR, "HasherFactory", FIELD_FACTORY)));
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
-        assertEquals(Set.of("SHA-256", "SHA-512"), byName.keySet());
+        assertEquals(Set.of("SHA-256"), byName.keySet());
         // located where the value is chosen, as for parameters
         final Set<Integer> lines = new HashSet<>();
         byName.values().forEach(c -> c.getEvidence().getOccurrences().forEach(o -> lines.add(o.getLine())));
-        assertEquals(Set.of(5, 9), lines);
+        assertEquals(Set.of(9), lines);
     }
 
     private static final String PASS_ON = """

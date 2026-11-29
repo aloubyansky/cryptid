@@ -15,6 +15,22 @@ Each step is checked the usual way: `FixtureConformanceTest`, `PipelineEquivalen
 
 ## Next
 
+### Sequence (reviewed 2026-11-29)
+
+The order from here. The sections below keep their detail and history; this list says what comes first.
+
+1. **Merge the heap abstraction** (3b, `heap-abstraction` branch): fields per object, maps by contract, the `w3c-xml-encryption` table read from xmlsec, dispatch by allocated class, factories, reads on the receiver through the callers' objects. Against `main`: 348 occurrences and 75 assets of xmlsec's catalog fewer, nothing else; all of `HeapPrecisionTest` precise. Callbacks only the JDK calls keep the earlier answer until step 3.
+2. **Arrays and varargs, constant contents only.** Two of the backlog's Keycloak misses (`SAMLEncryptionAlgorithms`, `SHAPasswordEncoder`), and the main recall gap of reading Bouncy Castle's registrations: post-quantum registrations built from `String[][]` (3b, approach 2).
+3. **Provider resolution** (3b, approach 5):
+   1. registrations read in the pipeline, as a table per run and per copy of the provider class, cached by JAR content;
+   2. a provider order for `getInstance` without a provider argument (to decide);
+   3. a use linked to the SPI class serving it, its provisions resolved through that class's constructor, so that only the provisions reached uses resolve to are reported; the JDK-callback exception of step 1 goes;
+   4. the JDK's providers, read from `jrt:/`.
+4. **Values merged across branches** (backlog): control flow, then bounded path sensitivity. Wrong results in webauthn4j's PSS and DESede sizes, and the PSS aliases that keep `bc-signature-aliases` hand-maintained.
+5. **The CBOM's links:** services (3.4), dependencies per occurrence (backlog), then the encoding review (3.5).
+6. **Stability and caching:** order-independent attachment (1.3), F6 leftovers (1.4), the per-JAR cache by validation (2.4), the facts cache (3.6), and closures across JARs (2.5), to re-scope first: the heap abstraction's expansion at callers covers part of it.
+7. **Library and CLI split** (4), **independence from sonar-cryptography** (5), **Quarkus extension** (6).
+
 ### 1. Housekeeping before more measurements
 
 These are small and independent. Each one makes the comparisons in later steps more reliable.
@@ -169,6 +185,7 @@ Findings in [heap-abstraction.md](heap-abstraction.md).
 - Step 3, 2026-11-29: maps by contract (`map-contracts.yaml`), keys resolved through exact calls, and tagged fields expanded at callers in other JARs. Keycloak's CBOM is step 2b's; the registry case is precise. See [heap-abstraction.md](heap-abstraction.md#step-3-maps-by-contract-measured-2026-11-29).
 - Step 4, 2026-11-29: the `w3c-xml-encryption` table read from xmlsec's `JCEMapper`, wherever an analyzed artifact has the class; the spec keeps where it is, the name format and one correction. Keycloak's CBOM unchanged. See [heap-abstraction.md](heap-abstraction.md#step-4-the-w3c-xml-encryption-table-read-from-xmlsec-2026-11-29).
 - Step 5, 2026-11-29: dispatch by the class a receiver's objects are, and one level of context for factories; the setter and factory cases precise, Keycloak's CBOM unchanged. See [heap-abstraction.md](heap-abstraction.md#step-5-dispatch-by-allocated-class-and-factories-2026-11-29).
+- Step 6, 2026-11-29: reads on the receiver resolved through the callers' objects, in any JAR; methods returning their receiver followed; callbacks only the JDK calls keep the earlier answer until provider resolution. Keycloak's CBOM unchanged; all of `HeapPrecisionTest` precise. See [heap-abstraction.md](heap-abstraction.md#step-6-reads-on-the-receiver-resolved-through-the-callers-objects-2026-11-29).
 
 Candidates: our own, extending `Analyzer` and `CryptoObjectGraph` (a prototype of option A step 1 on a branch, as the baseline), and SootUp, WALA, OPAL, Tai-e and Doop.
 
@@ -323,8 +340,8 @@ Pull from this list between steps, or when a coverage comparison points at an it
 | Item | Why now | Source |
 | --- | --- | --- |
 | Values derived from parameters (concatenation recipes, arrays and varargs) | 3 Keycloak misses: `SHAPasswordEncoder`, and `SAMLEncryptionAlgorithms` ×2 | backlog, coverage gaps |
-| Overriding dispatch in the object graph | 1 Keycloak miss: `DefaultRsaKeyEncryption256JWEAlgorithmProvider`. Reuses the `Hierarchy` from the call graph | coverage gaps, *Object flow limits* |
-| Fields merged over objects (field values per allocation site) | xmlsec's `JCEMapper` over-approximation; 41 algorithms on one secret key | backlog |
+| Overriding dispatch in the object graph | 1 Keycloak miss: `DefaultRsaKeyEncryption256JWEAlgorithmProvider`. Reuses the `Hierarchy` from the call graph. For values, calls dispatch by the class a receiver's objects are since 2026-11-29 (heap abstraction, step 5); objects in `CryptoObjectGraph` don't yet | coverage gaps, *Object flow limits* |
+| ~~Fields merged over objects (field values per allocation site)~~ | Done on the `heap-abstraction` branch, 2026-11-29: see [heap-abstraction.md](heap-abstraction.md) | backlog |
 | Alternative calls merged, and values merged across branches | Wrong results (webauthn4j PSS, DESede sizes). Needs control flow, then bounded path sensitivity | backlog |
 | Variants an API rejects, for more APIs | Only `Signature`, `Mac`, `MessageDigest` and secret keys are checked | backlog |
 | Bouncy Castle FIPS API | `keycloak-crypto-fips1402` is unreported by any tool. Needs owner-qualified static fields and a names table | backlog |

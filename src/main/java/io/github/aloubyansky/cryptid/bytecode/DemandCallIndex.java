@@ -41,6 +41,8 @@ public final class DemandCallIndex implements CallResolver {
 
     /** declaring method key -> the call sites reaching it, in {@link Callers#SITE_ORDER} */
     private final Map<String, List<Callers.Site>> sites = new ConcurrentHashMap<>();
+    /** method, by its declaring key -> the calls reaching it, with their callers' analyses */
+    private final Map<String, List<Callers.Call>> calls = new ConcurrentHashMap<>();
     /** artifact path -> method key -> its interpretation there */
     private final Map<String, Map<String, Analyzer.MethodResult>> interpreted = new ConcurrentHashMap<>();
     /** artifact path -> its classes, read once and kept for further closures */
@@ -71,6 +73,65 @@ public final class DemandCallIndex implements CallResolver {
     @Override
     public List<Callers.Hit> resolve(String method, long params) {
         return Callers.resolve(hierarchy, this::sitesOf, method, params);
+    }
+
+    @Override
+    public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
+        return Callers.resolveOnReceiver(hierarchy, this::callsTo, this, method, stored);
+    }
+
+    /** The calls reaching a method, by its declaring key, with their callers' analyses; computed once. */
+    private List<Callers.Call> callsTo(String source) {
+        final List<Callers.Call> known = calls.get(source);
+        if (known != null) {
+            return known;
+        }
+        final List<Callers.Call> found = new ArrayList<>();
+        callerKeysByArtifact(source).forEach((artifact, callers) -> {
+            final Source src = artifacts.get(artifact);
+            final Map<String, Analyzer.MethodResult> results = interpret(artifact, callers);
+            final Analyzer analyzer = analyzers.get(artifact);
+            if (analyzer == null) {
+                return;
+            }
+            final ObjectCalls objects;
+            synchronized (results) {
+                objects = new ObjectCalls(List.copyOf(results.values()));
+            }
+            for (String key : callers) {
+                final Analyzer.MethodResult m = results.get(key);
+                if (m == null) {
+                    continue;
+                }
+                for (CallSite cs : m.calls()) {
+                    if (analyzedClasses.contains(cs.owner)
+                            && hierarchy.declaring(cs.owner + "." + cs.name + cs.descriptor).equals(source)) {
+                        found.add(new Callers.Call(analyzer, objects, m, cs, src == null ? null : src.coordinates(),
+                                artifact.isEmpty() ? "" : artifact + "/"));
+                    }
+                }
+            }
+        });
+        found.sort(Callers.Call.ORDER);
+        final List<Callers.Call> raced = calls.putIfAbsent(source, List.copyOf(found));
+        return raced == null ? List.copyOf(found) : raced;
+    }
+
+    /** The methods calling every copy of a method, by the artifacts containing their class, in the class table's order. */
+    private Map<String, List<String>> callerKeysByArtifact(String source) {
+        final Set<String> callerKeys = new TreeSet<>();
+        for (int id : graph.methods(source)) {
+            for (int caller : graph.callers(id)) {
+                callerKeys.add(graph.methodKey(caller));
+            }
+        }
+        final Map<String, List<String>> byArtifact = new TreeMap<>(hierarchy::compare);
+        for (String key : callerKeys) {
+            for (String artifact : hierarchy.artifacts(key.substring(0, key.indexOf('.')))) {
+                byArtifact.computeIfAbsent(artifact, k -> new ArrayList<>()).add(key);
+            }
+        }
+        return byArtifact;
     }
 
     /**
@@ -195,8 +256,11 @@ public final class DemandCallIndex implements CallResolver {
                 return a;
             });
             final Map<String, Analyzer.MethodResult> results = new HashMap<>();
-            for (Analyzer.MethodResult m : analyzer.analyze(analyzer.closure(still))) {
-                results.put(m.method(), m);
+            // under the analyzer's lock too, which questions about receivers take to read its heap
+            synchronized (analyzer) {
+                for (Analyzer.MethodResult m : analyzer.analyze(analyzer.closure(still))) {
+                    results.put(m.method(), m);
+                }
             }
             methodsInterpreted.addAndGet(results.size());
             // a method the JAR doesn't have, e.g. of a copy the class table didn't keep, has no result

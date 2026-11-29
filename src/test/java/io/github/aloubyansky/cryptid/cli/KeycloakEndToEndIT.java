@@ -39,7 +39,7 @@ class KeycloakEndToEndIT {
         cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
                 .then()
                     .stdout()
-                        .hasLinesContaining("Resolved 548 of 548 artifacts", "Analyzed 548 artifacts", ", 0 failed", "Call graph: ")
+                        .hasLinesContaining("Resolved 548 of 548 artifacts", "Analyzed 548 artifacts", ", 0 failed", "call graph: ")
                         .doesNotHaveLinesContaining("Exception", "ERROR")
                     .exitCodeIs(0)
                 .execute(Duration.ofMinutes(20))
@@ -48,7 +48,8 @@ class KeycloakEndToEndIT {
         final Cli.Cbom cbom = Cli.Cbom.read(output);
         assertEquals("pkg:maven/org.keycloak/keycloak-quarkus-dist@26.8.2?type=zip",
                 cbom.bom().getMetadata().getComponent().getPurl());
-        assertTrue(cbom.assets().size() >= 700, "crypto assets: " + cbom.assets().size());
+        // 650 since fields are read per object: xmlsec's registration rows no lookup chooses are gone
+        assertTrue(cbom.assets().size() >= 600, "crypto assets: " + cbom.assets().size());
         assertTrue(cbom.occurrenceCount() >= 2400, "occurrences: " + cbom.occurrenceCount());
         assertTrue(cbom.assetsByComponent().size() >= 70, "components with assets: " + cbom.assetsByComponent().size());
 

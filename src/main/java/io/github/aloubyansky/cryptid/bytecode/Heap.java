@@ -53,6 +53,8 @@ final class Heap {
     private final Set<Integer> opaqueResults = new HashSet<>();
     /** Ids of calls returning an object from a method analyzed exactly -> that method. */
     private final Map<Integer, String> exactResults = new HashMap<>();
+    /** Ids of calls to methods returning their receiver, e.g. a builder's setter -> the receiver. */
+    private final Map<Integer, AVal> receiverResults = new HashMap<>();
     /** Ids of calls to exact methods -> their arguments, as merged over the call's interpretations. */
     private final Map<Integer, AVal[]> exactCallArgs = new HashMap<>();
     /** Exact method -> the origins of the objects it may return, in its own and callees' terms. */
@@ -157,6 +159,17 @@ final class Heap {
         } else {
             opaqueResults.add(id);
         }
+    }
+
+    /**
+     * Records a call to a method that returns its receiver, e.g. a builder's {@code setProvider}:
+     * its result is the receiver's objects.
+     *
+     * @param id the call's site id
+     * @param receiver the call's receiver, as merged over its interpretations
+     */
+    void receiverResult(int id, AVal receiver) {
+        receiverResults.put(id, receiver);
     }
 
     /** Records a map lookup: a call to a map's get, by contract. */
@@ -350,6 +363,21 @@ final class Heap {
         }
         if (allocations.contains(origin)) {
             found.add(new Alloc(origin, via >= 0 ? via : -1));
+            return true;
+        }
+        final AVal receiver = receiverResults.get(origin);
+        if (receiver != null) {
+            if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
+                return false;
+            }
+            if (receiver.self()) {
+                found.add(AVal.RECEIVER);
+            }
+            for (int o : receiver.origins()) {
+                if (!objects(o, found, visited, in, toIn, via)) {
+                    return false;
+                }
+            }
             return true;
         }
         final Lookup lookup = lookups.get(origin);

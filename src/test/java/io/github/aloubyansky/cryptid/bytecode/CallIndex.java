@@ -39,6 +39,8 @@ public final class CallIndex implements CallResolver {
     private final Hierarchy hierarchy;
     private final Map<String, List<Site>> byInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Site>> byDeclaring;
+    private final Map<String, List<Callers.Call>> callsByInvoked = new ConcurrentHashMap<>();
+    private Map<String, List<Callers.Call>> callsByDeclaring;
 
     /**
      * Creates an empty index.
@@ -112,7 +114,23 @@ public final class CallIndex implements CallResolver {
      * @param locationPrefix the artifact path, prepended to source files
      */
     public void addCalls(List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix) {
+        addCalls(methods, artifact, locationPrefix, null);
+    }
+
+    /**
+     * Records the calls of an artifact's methods, with the analysis they come from, for questions
+     * about the objects calls are made on.
+     *
+     * @param methods the artifact's methods with their call sites
+     * @param artifact the artifact, or {@code null} if not known
+     * @param locationPrefix the artifact path, prepended to source files
+     * @param analyzer the analysis the methods come from, or {@code null}: then a field read on a
+     *     receiver resolves through every caller of the storing method
+     */
+    public void addCalls(List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix,
+            Analyzer analyzer) {
         final String prefix = locationPrefix.isEmpty() ? "" : locationPrefix + "/";
+        final Map<String, List<Callers.Call>> localCalls = new HashMap<>();
         final Map<String, List<Site>> local = new HashMap<>();
         // fields of objects expanded through the calls on them in the artifact, as DemandCallIndex does
         final ObjectCalls objects = new ObjectCalls(methods);
@@ -121,12 +139,19 @@ public final class CallIndex implements CallResolver {
                 if (!analyzedClasses.contains(cs.owner)) {
                     continue;
                 }
+                localCalls.computeIfAbsent(cs.owner + "." + cs.name + cs.descriptor, k -> new ArrayList<>())
+                        .add(new Callers.Call(analyzer, objects, m, cs, artifact, prefix));
                 final Site site = Callers.site(m, cs, artifact, prefix, objects);
                 if (site != null) {
                     local.computeIfAbsent(cs.owner + "." + cs.name + cs.descriptor, k -> new ArrayList<>()).add(site);
                 }
             }
         }
+        localCalls.forEach((key, calls) -> callsByInvoked.merge(key, calls, (a, b) -> {
+            final List<Callers.Call> all = new ArrayList<>(a);
+            all.addAll(b);
+            return all;
+        }));
         // ConcurrentHashMap.merge is atomic per key
         local.forEach((key, sites) -> byInvoked.merge(key, sites, (a, b) -> {
             final List<Site> all = new ArrayList<>(a);
@@ -145,11 +170,21 @@ public final class CallIndex implements CallResolver {
         // artifacts are indexed in parallel: order the sites, so values resolve in the same order in every run
         result.values().forEach(sites -> sites.sort(Callers.SITE_ORDER));
         byDeclaring = result;
+        final Map<String, List<Callers.Call>> calls = new HashMap<>();
+        callsByInvoked.forEach((key, c) -> calls.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(c));
+        calls.values().forEach(c -> c.sort(Callers.Call.ORDER));
+        callsByDeclaring = calls;
     }
 
     @Override
     public List<Hit> resolve(String method, long params) {
         return Callers.resolve(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, params);
+    }
+
+    @Override
+    public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
+        return Callers.resolveOnReceiver(hierarchy, source -> callsByDeclaring.getOrDefault(source, List.of()), this, method,
+                stored);
     }
 
     /**

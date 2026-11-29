@@ -3,8 +3,10 @@ package io.github.aloubyansky.cryptid.bytecode;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -74,6 +76,118 @@ public final class Callers {
      * @param site the call site passing it
      */
     public record Hit(Object value, Site site) {}
+
+    /**
+     * A call into an analyzed class, with the analysis of the caller's artifact, for questions
+     * about its receiver's objects.
+     *
+     * @param analyzer the caller's artifact's analysis, or {@code null} if not kept
+     * @param objects the calls on objects among that analysis's methods
+     * @param caller the calling method
+     * @param call the call
+     * @param artifact the caller's artifact, or {@code null}
+     * @param prefix the caller's artifact path followed by {@code /}, or empty
+     */
+    public record Call(Analyzer analyzer, ObjectCalls objects, Analyzer.MethodResult caller, CallSite call,
+            ArtifactCoordinates artifact, String prefix) {
+
+        /** The order calls are resolved in, as for sites. */
+        static final Comparator<Call> ORDER = Comparator.comparing((Call c) -> c.prefix() + c.caller().sourceFile())
+                .thenComparingInt(c -> c.call().line())
+                .thenComparing(c -> c.caller().method())
+                .thenComparing(c -> c.call().signature());
+    }
+
+    /**
+     * Resolves a field read on the receiver of a method from its callers (see {@link
+     * CallResolver#resolveOnReceiver}).
+     *
+     * @param hierarchy the class table, for the methods a call may dispatch to
+     * @param callsTo the calls reaching a method, by its declaring key, in {@link Call#ORDER}
+     * @param params resolves parameters left over, through all callers of their methods
+     * @param method the method reading the field
+     * @param stored its stored parameter, tagged with the receiver
+     * @return the constants found, each with the call site choosing it
+     */
+    static List<Hit> resolveOnReceiver(Hierarchy hierarchy, Function<String, List<Call>> callsTo, CallResolver params,
+            String method, AVal.StoredParam stored) {
+        final List<Hit> hits = new ArrayList<>();
+        onReceiver(hierarchy, callsTo, params, method, stored, new HashSet<>(), hits);
+        return hits;
+    }
+
+    private static void onReceiver(Hierarchy hierarchy, Function<String, List<Call>> callsTo, CallResolver params,
+            String method, AVal.StoredParam stored, Set<String> visited, List<Hit> hits) {
+        // as far up the callers as receivers are passed on: each method once
+        if (!visited.add(method + "#" + stored)) {
+            return;
+        }
+        // a callback only the JDK calls, e.g. a provider's engineGenerateKey, on objects it creates
+        // from registrations: every caller of the storing method, until uses are resolved to the
+        // registrations that serve them (roadmap: provider resolution)
+        if (dispatchSources(hierarchy, method).stream().allMatch(src -> callsTo.apply(src).isEmpty())
+                && overridesJdk(hierarchy, method)) {
+            hits.addAll(params.resolve(stored.method(), 1L << stored.index()));
+            return;
+        }
+        for (String source : dispatchSources(hierarchy, method)) {
+            for (Call c : callsTo.apply(source)) {
+                if (c.analyzer() == null) {
+                    // the caller's objects aren't known: every caller of the storing method
+                    hits.addAll(params.resolve(stored.method(), 1L << stored.index()));
+                    continue;
+                }
+                for (AVal.StoredParam sp : c.analyzer().onReceiver(stored, c.call(), c.caller().method())) {
+                    final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
+                    if (objects.remove(AVal.RECEIVER)) {
+                        // the caller's own receiver: from its callers
+                        onReceiver(hierarchy, callsTo, params, c.caller().method(),
+                                new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), visited, hits);
+                        if (objects.isEmpty()) {
+                            continue;
+                        }
+                    }
+                    final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
+                    c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), c.artifact(),
+                            c.prefix(), new HashSet<>(), hits, rest);
+                    for (AVal.StoredParam r : rest) {
+                        hits.addAll(params.resolve(r.method(), 1L << r.index()));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a method overrides a method of the JDK, which the JDK may call on an object of its
+     * class, e.g. an SPI's {@code engineGenerateKey}.
+     *
+     * @param hierarchy the class table
+     * @param method {@code owner.name+descriptor}
+     * @return {@code true} if a JDK supertype of its class declares or inherits it
+     */
+    static boolean overridesJdk(Hierarchy hierarchy, String method) {
+        final int dot = method.indexOf('.');
+        final String member = method.substring(dot + 1);
+        final Deque<String> todo = new ArrayDeque<>(List.of(method.substring(0, dot)));
+        final Set<String> seen = new HashSet<>();
+        while (!todo.isEmpty()) {
+            final String name = todo.pop();
+            if (!seen.add(name)) {
+                continue;
+            }
+            final ClassInfo info = hierarchy.get(name);
+            if (info == null) {
+                if (Types.jdkMembers(name).contains(member)) {
+                    return true;
+                }
+                continue;
+            }
+            todo.add(info.superclass() == null ? "java/lang/Object" : info.superclass());
+            todo.addAll(info.interfaces());
+        }
+        return false;
+    }
 
     /** The order call sites are resolved in, independent of the order they were found in. */
     static final Comparator<Site> SITE_ORDER = Comparator.comparing(Site::file)

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
+import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
@@ -80,6 +81,11 @@ class DemandCallIndexEquivalenceTest {
             questions.add(method + "#" + params);
             return delegate.resolve(method, params);
         }
+
+        @Override
+        public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
+            return delegate.resolveOnReceiver(method, stored);
+        }
     }
 
     private static Path jarOf(Class<?> c) throws Exception {
@@ -114,7 +120,7 @@ class DemandCallIndexEquivalenceTest {
                 final Analyzer analyzer = new Analyzer();
                 analyzer.addJar(e.getValue(), cache);
                 final List<Analyzer.MethodResult> all = analyzer.analyze();
-                index.addCalls(all, c, ArtifactPaths.of(c));
+                index.addCalls(all, c, ArtifactPaths.of(c), analyzer);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
                 final CryptoEventDetector screen = new CryptoEventDetector(matcher, types(hierarchy, c), null, Flow.of(null));
                 final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method).toList();
