@@ -32,17 +32,40 @@ import java.util.Set;
  *     {@value #MAX_STORED}
  * @param origins ids of the call sites that may have created the object
  * @param wide whether the value takes two stack slots ({@code long}, {@code double})
+ * @param self whether the value may be the receiver of the enclosing method, {@code this}
  */
 public record AVal(Set<Object> consts, boolean anyConst, long params, Set<StoredParam> stored, Set<Integer> origins,
-        boolean wide) {
+        boolean wide, boolean self) {
+
+    /**
+     * A value that isn't the enclosing method's receiver.
+     *
+     * @param consts possible constant values
+     * @param anyConst whether the value may be too many constants to track
+     * @param params the enclosing method's parameters it may be
+     * @param stored parameters of other methods it may be passed through from, by way of a field
+     * @param origins ids of the sites that may have created the object
+     * @param wide whether the value takes two stack slots
+     */
+    public AVal(Set<Object> consts, boolean anyConst, long params, Set<StoredParam> stored, Set<Integer> origins,
+            boolean wide) {
+        this(consts, anyConst, params, stored, origins, wide, false);
+    }
+
+    /** In {@link StoredParam#objects}: the receiver of the method reading the field. */
+    static final int RECEIVER = -1;
+
+    /** The enclosing method's receiver, {@code this}. */
+    static final AVal SELF = new AVal(Set.of(), false, 0, Set.of(), Set.of(), false, true);
 
     /**
      * A parameter of a method that stored it into a field, passed through unchanged.
      *
      * @param method the storing method, as in {@link CallSite#method()}
      * @param index the parameter index, not the local variable slot
-     * @param objects the allocation sites of the objects whose field it was read from, ascending;
-     *     empty if any object's: then every caller of the storing method passes it
+     * @param objects the allocation sites of the objects whose field it was read from, ascending,
+     *     {@link #RECEIVER} for the receiver of the method reading it; empty if any object's: then
+     *     every caller of the storing method passes it
      */
     public record StoredParam(String method, int index, List<Integer> objects) {
 
@@ -134,7 +157,7 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
      * @return this value if its size is already that, otherwise a copy
      */
     AVal withSize(int size) {
-        return (size == 2) == wide ? this : new AVal(consts, anyConst, params, stored, origins, size == 2);
+        return (size == 2) == wide ? this : new AVal(consts, anyConst, params, stored, origins, size == 2, self);
     }
 
     /**
@@ -161,7 +184,7 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
         final boolean sameOrigins = origins.containsAll(o.origins);
         final boolean sameParams = (params | o.params) == params;
         final boolean sameStored = stored.containsAll(o.stored) || stored.size() >= MAX_STORED;
-        if (sameConsts && sameOrigins && sameParams && sameStored && (wide || !o.wide)) {
+        if (sameConsts && sameOrigins && sameParams && sameStored && (wide || !o.wide) && (self || !o.self)) {
             return this;
         }
         Set<Object> c;
@@ -186,7 +209,7 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
             u.addAll(o.origins);
             r = ordered(u);
         }
-        return new AVal(c, anyResult, params | o.params, union(stored, o.stored), r, wide || o.wide);
+        return new AVal(c, anyResult, params | o.params, union(stored, o.stored), r, wide || o.wide, self || o.self);
     }
 
     /**

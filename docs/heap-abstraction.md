@@ -194,3 +194,17 @@ Keycloak 26.8.2, against `main`, per occurrence:
 | A library's object with no caller in its JAR | the value | the value | nothing from the library alone |
 
 Not changed by 2a: `KeyUtils$KeyType` (72 occurrences) and the 41 algorithms on one secret key are other patterns. Not built yet: budgets, since no new walk is unbounded (`Flow`'s resolution visits each stored parameter once); reads on `this` and on parameters resolved through the callers' objects, which the library case needs; maps by contract, which the registry's constant key needs.
+
+## Step 2b: reads on the receiver, measured (2026-11-29)
+
+What it adds:
+- **`this` is marked** (`AVal.self`). A field read on it gives the stored parameters tagged with the receiver (`AVal.RECEIVER`). At a call to an exact method, e.g. a getter, the tag is replaced with the call's receiver objects; for objects only opaque calls return it gives nothing, counted as above. A tagged value stored into a field is untagged, since its receiver is no longer the method's.
+- **`Flow` sees the whole closure** the pipeline interprets, not only the candidate methods, so that the calls creating the objects are found where they are, e.g. an enum's `<clinit>`. An enum constant read from its static field is the object `<clinit>` allocates.
+
+Keycloak 26.8.2, against step 2a:
+- **72 occurrences fewer, all at xmlsec's `KeyUtils.java`, and nothing else changed.** They are the lines of the `KeyType` enum's constants: `generateEphemeralDHKeyPair` calls `KeyType.getByOid(oid).getName()`, and `getByOid` returns a stream's `findFirst().orElse(null)`, an opaque result. Against `main`: 348 occurrences fewer, 725 assets to 650.
+- **55 reads of unknown origin in 6 artifacts**, smallrye-private-key-pem-parser and JGroups added; neither changed the CBOM.
+- **The sound mode is `main`'s CBOM**, per occurrence. Time and memory unchanged, about 24 to 25 s and 2.4 GB.
+- Unit tests pass; the fixture conformance is unchanged. `HeapPrecisionTest` gains the enum case: a getter on a constant gives the constant's own value, and on a lookup's result nothing.
+
+The 41 algorithms on one secret key were xmlsec's secret keys merged into one asset, which depended on every algorithm `JCEMapper` resolved. Assets merge by content over the SBOM, so it is the generic `secret-key`: on `main` it depends on 192 algorithms, after 2b on 176. The rest is the union over its 312 occurrences, the backlog's *dependencies per occurrence*, not merged fields.

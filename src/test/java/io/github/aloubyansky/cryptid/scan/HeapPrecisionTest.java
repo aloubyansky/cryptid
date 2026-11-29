@@ -24,6 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
 class HeapPrecisionTest {
 
     private static final String AT = " @ org.acme/hash/1.0/org/acme/hash/";
+    /** The generic key asset a key pair generator also reports. */
+    private static final String KEY = "key@c15b22f0-7559-3353-839f-695af68cd583";
 
     @TempDir
     Path tmp;
@@ -238,6 +240,63 @@ class HeapPrecisionTest {
         pin(scan("api", Map.of("Api", LIBRARY_API)),
                 List.of("SHA-256" + AT + "Api.java:13"),
                 List.of());
+    }
+
+    private static final String KIND = """
+            package org.acme.hash;
+
+            import java.util.Arrays;
+
+            enum Kind {
+                RSA("RSA", "1.2.840.113549.1.1.1"),
+                EC("EC", "1.2.840.10045.2.1");
+
+                private final String name;
+                private final String oid;
+
+                Kind(String name, String oid) {
+                    this.name = name;
+                    this.oid = oid;
+                }
+
+                String getName() {
+                    return name;
+                }
+
+                static Kind byOid(String oid) {
+                    return Arrays.stream(values()).filter(k -> k.oid.equals(oid)).findFirst().orElse(null);
+                }
+            }
+            """;
+
+    private static final String KEYS = """
+            package org.acme.hash;
+
+            import java.security.KeyPairGenerator;
+
+            public class Keys {
+                public static KeyPairGenerator rsa() throws Exception {
+                    return KeyPairGenerator.getInstance(Kind.RSA.getName());
+                }
+
+                public static KeyPairGenerator fromDocument(String oid) throws Exception {
+                    return KeyPairGenerator.getInstance(Kind.byOid(oid).getName());
+                }
+            }
+            """;
+
+    /**
+     * xmlsec's {@code KeyUtils.KeyType}: an enum's getter returning a field, called on a constant
+     * ({@code rsa}) and on the result of a lookup ({@code fromDocument}). Precise: the constant's
+     * name, and nothing chosen for the lookup. The getter's read is on its receiver, which the
+     * call replaces with the call's: an enum constant is the object its {@code <clinit>} allocates.
+     * Before reads on the receiver, both calls reported both constants. A key pair generator's
+     * asset is the key's, e.g. {@code RSA-2048}, and a generic key.
+     */
+    @Test
+    void getterOfEnumConstants() throws Exception {
+        final List<String> rsa = List.of("RSA-2048" + AT + "Kind.java:6", KEY + AT + "Kind.java:6");
+        pin(scan("kind", Map.of("Kind", KIND, "Keys", KEYS)), rsa, rsa);
     }
 
     private Bom scan(String name, Map<String, String> sources) throws Exception {

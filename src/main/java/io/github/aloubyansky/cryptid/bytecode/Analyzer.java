@@ -592,6 +592,9 @@ public final class Analyzer {
         final State entry = new State(8);
         final MethodTypeDesc type = mm.methodTypeSymbol();
         int slot = mm.flags().has(AccessFlag.STATIC) ? 0 : 1;
+        if (slot == 1) {
+            entry.store(0, AVal.SELF);
+        }
         for (int p = 0; p < type.parameterCount(); p++) {
             final int size = TypeKind.from(type.parameterType(p)).slotSize();
             entry.store(slot, AVal.param(p, size));
@@ -833,7 +836,14 @@ public final class Analyzer {
      * the value over all objects.
      */
     private AVal read(AVal value, AVal receiver, String at) {
-        if (MERGED_FIELDS || receiver.params() != 0 || !receiver.stored().isEmpty() || receiver.origins().isEmpty()) {
+        if (MERGED_FIELDS || receiver.params() != 0 || !receiver.stored().isEmpty()) {
+            return value;
+        }
+        if (receiver.origins().isEmpty()) {
+            // on this: tagged with the receiver, which a call to the method, e.g. a getter's, replaces
+            return receiver.self() ? tag(value, List.of(AVal.RECEIVER)) : value;
+        }
+        if (receiver.self()) {
             return value;
         }
         final Set<Integer> found = new HashSet<>();
@@ -848,11 +858,66 @@ public final class Analyzer {
         }
         final List<Integer> objects = new ArrayList<>(found);
         objects.sort(null);
+        return tag(value, objects);
+    }
+
+    /** A field's value with its untagged stored parameters tagged with objects. */
+    private static AVal tag(AVal value, List<Integer> objects) {
         final Set<AVal.StoredParam> tagged = new HashSet<>();
         for (AVal.StoredParam p : value.stored()) {
             tagged.add(p.objects().isEmpty() ? new AVal.StoredParam(p.method(), p.index(), List.copyOf(objects)) : p);
         }
         return new AVal(value.consts(), value.anyConst(), 0, AVal.union(Set.of(), tagged), value.origins(), false);
+    }
+
+    /**
+     * What an exact method returned, as seen by a call: stored parameters tagged with the callee's
+     * receiver are tagged with the call's receiver objects instead; none if they're only what
+     * opaque calls return, which is counted as a read of unknown origin; any object's if they
+     * aren't known.
+     */
+    private AVal onReceiver(AVal returned, AVal receiver, String at) {
+        if (returned.stored().stream().noneMatch(p -> p.objects().contains(AVal.RECEIVER))) {
+            return returned;
+        }
+        List<Integer> objects = null;
+        if (receiver.self() && receiver.origins().isEmpty() && receiver.params() == 0 && receiver.stored().isEmpty()) {
+            objects = List.of(AVal.RECEIVER);
+        } else if (!receiver.self() && !receiver.origins().isEmpty() && receiver.params() == 0
+                && receiver.stored().isEmpty()) {
+            final Set<Integer> found = new HashSet<>();
+            boolean known = true;
+            for (int o : receiver.origins()) {
+                known &= objects(o, found, new HashSet<>());
+            }
+            if (known) {
+                objects = new ArrayList<>(found);
+                objects.sort(null);
+            }
+        }
+        final Set<AVal.StoredParam> stored = new HashSet<>();
+        for (AVal.StoredParam p : returned.stored()) {
+            if (!p.objects().contains(AVal.RECEIVER)) {
+                stored.add(p);
+                continue;
+            }
+            final Set<Integer> o = new HashSet<>(p.objects());
+            o.remove(AVal.RECEIVER);
+            if (objects == null) {
+                stored.add(new AVal.StoredParam(p.method(), p.index()));
+                continue;
+            }
+            o.addAll(objects);
+            if (o.isEmpty()) {
+                unknownOriginReads.add(at);
+                continue;
+            }
+            final List<Integer> sorted = new ArrayList<>(o);
+            sorted.sort(null);
+            stored.add(new AVal.StoredParam(p.method(), p.index(), List.copyOf(sorted)));
+        }
+        return new AVal(returned.consts(), returned.anyConst(), returned.params(), AVal.union(Set.of(), stored),
+                returned.origins(), returned.wide(), returned.self());
     }
 
     /**
@@ -913,7 +978,12 @@ public final class Analyzer {
                 params.add(new AVal.StoredParam(method, p));
             }
         }
-        final AVal v = new AVal(stored.consts(), stored.anyConst(), 0, AVal.union(stored.stored(), params), stored.origins(), false);
+        // a field read on this, stored elsewhere: its receiver is no longer this method's
+        final Set<AVal.StoredParam> kept = new HashSet<>();
+        for (AVal.StoredParam p : stored.stored()) {
+            kept.add(p.objects().contains(AVal.RECEIVER) ? new AVal.StoredParam(p.method(), p.index()) : p);
+        }
+        final AVal v = new AVal(stored.consts(), stored.anyConst(), 0, AVal.union(AVal.ordered(kept), params), stored.origins(), false);
         final AVal prev = fields.get(key);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
@@ -943,11 +1013,12 @@ public final class Analyzer {
      * What a call returns, as far as known from the method it runs: its constants, and the
      * arguments it returns unchanged, with their constants and the caller's parameters.
      */
-    private AVal returnedBy(InvokeInstruction ii, AVal[] args) {
-        final AVal r = returns.get(ii.owner().asInternalName() + "." + ii.name().stringValue() + ii.type().stringValue());
-        if (r == null) {
+    private AVal returnedBy(InvokeInstruction ii, AVal[] args, AVal receiver, String at) {
+        final AVal returned = returns.get(ii.owner().asInternalName() + "." + ii.name().stringValue() + ii.type().stringValue());
+        if (returned == null) {
             return AVal.UNKNOWN;
         }
+        final AVal r = MERGED_FIELDS ? returned : onReceiver(returned, receiver, at);
         AVal result = new AVal(r.consts(), r.anyConst(), 0, r.stored(), Set.of(), false);
         for (int p = 0; p < args.length && p < AVal.MAX_PARAMS; p++) {
             if ((r.params() & (1L << p)) != 0) {
@@ -992,7 +1063,7 @@ public final class Analyzer {
             } else {
                 opaqueResults.add(id);
             }
-            result = stringResult(cs, receiver, args).merge(returnedBy(ii, args));
+            result = stringResult(cs, receiver, args).merge(returnedBy(ii, args, receiver, method + "#" + index));
         }
         if (!t.returnType().descriptorString().equals("V")) {
             s.push(result.withSize(TypeKind.from(t.returnType()).slotSize()));

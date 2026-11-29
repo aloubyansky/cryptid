@@ -142,8 +142,10 @@ class AnalyzerTest {
         final List<Analyzer.MethodResult> methods = analyze("org/acme/Holder.java", FIELDS);
         final CallSite cs = call(methods, "hash", "getInstance");
         assertEquals(0, cs.args()[0].params(), cs.args()[0].toString());
-        // but the constructor's parameter it was stored from
-        assertEquals(Set.of(new AVal.StoredParam("org/acme/Holder.<init>(Ljava/lang/String;)V", 0)), cs.args()[0].stored());
+        // but the constructor's parameter it was stored from, read on the receiver: a call to the
+        // method on an object would resolve it through that object
+        assertEquals(Set.of(new AVal.StoredParam("org/acme/Holder.<init>(Ljava/lang/String;)V", 0, List.of(AVal.RECEIVER))),
+                cs.args()[0].stored());
     }
 
     private static final String CLASS_NAMES = """

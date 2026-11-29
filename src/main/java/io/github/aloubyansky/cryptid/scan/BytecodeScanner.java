@@ -94,8 +94,11 @@ public final class BytecodeScanner {
      *     analysis order
      * @param failedMethods the number of methods whose bytecode couldn't be interpreted
      * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
+     * @param closure all methods interpreted with the candidates, e.g. the static initializer
+     *     creating the objects whose fields they read: where values stored into fields are chosen
      */
-    public record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads) {}
+    public record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
+            List<Analyzer.MethodResult> closure) {}
 
     /**
      * Records a JAR's classes in the class table and, optionally, its methods' calls in the call
@@ -162,10 +165,11 @@ public final class BytecodeScanner {
         analyzer.addJar(jar, jarCache);
         final CryptoEventDetector screen = new CryptoEventDetector(matcher, types, null, Flow.of(null));
         final Set<String> found = analyzer.methodsCalling(screen::mayDetect);
-        final List<Analyzer.MethodResult> methods = analyzer.analyze(analyzer.closure(found)).stream()
+        final List<Analyzer.MethodResult> closure = analyzer.analyze(analyzer.closure(found));
+        final List<Analyzer.MethodResult> methods = closure.stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
-        return new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size());
+        return new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), closure);
     }
 
     /**
@@ -186,8 +190,8 @@ public final class BytecodeScanner {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, methods, analyzer.failedMethods,
-                analyzer.unknownOriginReads().size());
+        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, methods, methods,
+                analyzer.failedMethods, analyzer.unknownOriginReads().size());
     }
 
     /**
@@ -205,7 +209,7 @@ public final class BytecodeScanner {
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, List<Path> classpath, JarCache jarCache,
             CallResolver callIndex, CandidateMethods candidates) {
         return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, candidates.methods(),
-                candidates.failedMethods(), candidates.unknownOriginReads());
+                candidates.closure(), candidates.failedMethods(), candidates.unknownOriginReads());
     }
 
     /**
@@ -223,13 +227,15 @@ public final class BytecodeScanner {
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
             CandidateMethods candidates) {
         final CandidateMethods c = candidates != null ? candidates : prepare(jar, types, jarCache);
-        return detect(jar, artifact, types, jarCache, callIndex, c.methods(), c.failedMethods(), c.unknownOriginReads());
+        return detect(jar, artifact, types, jarCache, callIndex, c.methods(), c.closure(), c.failedMethods(),
+                c.unknownOriginReads());
     }
 
     private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
-            CallResolver callIndex, List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads) {
+            CallResolver callIndex, List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> closure,
+            int failedMethods, int unknownOriginReads) {
         final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
-                Flow.of(callIndex, methods, artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"));
+                Flow.of(callIndex, closure, artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"));
         final CryptoAssetModeler modeler = modelers.get();
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
