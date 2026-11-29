@@ -301,6 +301,7 @@ public final class Analyzer {
         classes.add(cm);
         final String className = cm.thisClass().asInternalName();
         analyzedClasses.add(className);
+        classModels.putIfAbsent(className, cm);
         final boolean finalClass = cm.flags().has(AccessFlag.FINAL);
         for (MethodModel mm : cm.methods()) {
             final String name = mm.methodName().stringValue();
@@ -308,6 +309,11 @@ public final class Analyzer {
             if (!name.startsWith("<") && (finalClass || mm.flags().has(AccessFlag.STATIC)
                     || mm.flags().has(AccessFlag.PRIVATE) || mm.flags().has(AccessFlag.FINAL))) {
                 exactMethods.add(method);
+            }
+            final String descriptor = mm.methodType().stringValue();
+            if (mm.code().isPresent() && !exactMethods.contains(method) && !name.startsWith("<")
+                    && (descriptor.endsWith(")Ljava/lang/String;") || descriptor.endsWith(")I"))) {
+                dispatchable.add(method);
             }
             if (mm.code().isEmpty()) {
                 continue;
@@ -375,7 +381,8 @@ public final class Analyzer {
                 }
             }
             for (String callee : methodsCalled.getOrDefault(m, Set.of())) {
-                if (exactMethods.contains(callee) && result.add(callee)) {
+                // exact methods, and those a virtual call may dispatch to by its receiver's class
+                if ((exactMethods.contains(callee) || dispatchable.contains(callee)) && result.add(callee)) {
                     todo.add(callee);
                 }
             }
@@ -439,6 +446,13 @@ public final class Analyzer {
     }
 
     private final Set<String> analyzedClasses = new HashSet<>();
+    /** class -> its model, for dispatch by the class a receiver's objects are */
+    private final Map<String, ClassModel> classModels = new HashMap<>();
+    /**
+     * Methods with code, not exact, returning a {@code String} or an {@code int}, the values specs
+     * read: a virtual call runs them where its receiver's objects are of their class.
+     */
+    private final Set<String> dispatchable = new HashSet<>();
 
     /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
     public int failedMethods;
@@ -487,7 +501,7 @@ public final class Analyzer {
                             failedMethods++;
                         }
                     }
-                    if (exactMethods.contains(method)) {
+                    if (exactMethods.contains(method) || dispatchable.contains(method)) {
                         putReturn(method, returned);
                     }
                     results.add(new MethodResult(className, method, source, calls, returned));
@@ -673,7 +687,7 @@ public final class Analyzer {
                 } else if (el instanceof NewObjectInstruction n) {
                     final int id = siteId(method, i);
                     newSites.put(id, i);
-                    heap.allocation(id);
+                    heap.allocation(id, n.className().asInternalName());
                     s.push(AVal.origin(id));
                 } else if (el instanceof NewPrimitiveArrayInstruction n) {
                     s.pop();
@@ -956,13 +970,55 @@ public final class Analyzer {
      * What a call returns, as far as known from the method it runs: its constants, and the
      * arguments it returns unchanged, with their constants and the caller's parameters.
      */
-    private AVal returnedBy(InvokeInstruction ii, AVal[] args, AVal receiver, String method, String at) {
-        final String key = ii.owner().asInternalName() + "." + ii.name().stringValue() + ii.type().stringValue();
+    private AVal returnedBy(String key, AVal[] args, AVal receiver, String method, String at) {
         final AVal returned = returns.get(key);
         if (returned == null) {
             return AVal.UNKNOWN;
         }
         return heap.onCall(returned, receiver, args, key, method, at).inCaller(args);
+    }
+
+    /**
+     * The method a virtual call runs where all its receiver's objects are of known classes, which
+     * resolve it to the same analyzed implementation, e.g. a getter of a class that isn't final.
+     *
+     * @return the method, {@code owner.name+descriptor}, or {@code null} if it isn't known
+     */
+    private String dispatch(InvokeInstruction ii, AVal receiver) {
+        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
+            return null;
+        }
+        final Set<String> types = heap.allocatedTypes(receiver);
+        if (types == null) {
+            return null;
+        }
+        final String member = ii.name().stringValue() + ii.type().stringValue();
+        String target = null;
+        for (String type : types) {
+            final String m = implementation(type, member);
+            if (m == null || (target != null && !target.equals(m))) {
+                return null;
+            }
+            target = m;
+        }
+        return target != null && (dispatchable.contains(target) || exactMethods.contains(target)) ? target : null;
+    }
+
+    /** The implementation of a method a class runs: its own or a superclass's, among the analyzed classes. */
+    private String implementation(String type, String member) {
+        for (String t = type; t != null; ) {
+            final ClassModel cm = classModels.get(t);
+            if (cm == null) {
+                return null;
+            }
+            for (MethodModel mm : cm.methods()) {
+                if ((mm.methodName().stringValue() + mm.methodType().stringValue()).equals(member)) {
+                    return mm.flags().has(AccessFlag.ABSTRACT) ? null : t + "." + member;
+                }
+            }
+            t = cm.superclass().map(c -> c.asInternalName()).orElse(null);
+        }
+        return null;
     }
 
     private void invoke(State s, InvokeInstruction ii, String method, String source, int index, int line,
@@ -996,13 +1052,16 @@ public final class Analyzer {
             cs.created = id;
             final String callee = ii.owner().asInternalName() + "." + name + ii.type().stringValue();
             final MapContracts.Method contract = MAPS.match(ii.owner().asInternalName(), name, ii.type().stringValue());
-            heap.callResult(id, callee, exactMethods.contains(callee), cs.args);
+            // a call runs one method exactly, or does by the class its receiver's objects are
+            final String target = exactMethods.contains(callee) ? callee : dispatch(ii, receiver);
+            heap.callResult(id, target == null ? callee : target, target != null, cs.args);
             if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
                 heap.lookup(id, method, cs.receiver, cs.args[contract.key()]);
             } else if (contract != null && contract.value() != null && contract.value() < args.length) {
                 heap.put(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]);
             }
-            result = stringResult(cs, receiver, args).merge(returnedBy(ii, args, receiver, method, method + "#" + index));
+            result = stringResult(cs, receiver, args).merge(
+                    target == null ? AVal.UNKNOWN : returnedBy(target, args, receiver, method, method + "#" + index));
         }
         if (!t.returnType().descriptorString().equals("V")) {
             s.push(result.withSize(TypeKind.from(t.returnType()).slotSize()));

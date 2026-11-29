@@ -22,6 +22,7 @@ final class ObjectCalls {
     private final List<Analyzer.MethodResult> methods;
     private Map<Integer, List<On>> byObject;
     private Map<String, Analyzer.MethodResult> bySignature;
+    private Map<Integer, On> byId;
 
     ObjectCalls(List<Analyzer.MethodResult> methods) {
         this.methods = methods;
@@ -45,6 +46,32 @@ final class ObjectCalls {
             }
         }
         return byObject.getOrDefault(object, List.of());
+    }
+
+    /** A call site by its id, with its method. */
+    private On call(int id) {
+        if (byId == null) {
+            byId = new HashMap<>();
+            for (Analyzer.MethodResult m : methods) {
+                for (CallSite cs : m.calls()) {
+                    byId.put(cs.id(), new On(m, cs));
+                }
+            }
+        }
+        return byId.get(id);
+    }
+
+    /** The parameters of a method a value is passed through from, to resolve through its callers. */
+    private static void params(long params, String method, Set<AVal.StoredParam> rest) {
+        for (int k = 0; k < AVal.MAX_PARAMS; k++) {
+            if ((params & (1L << k)) != 0) {
+                rest.add(new AVal.StoredParam(method, k));
+            }
+        }
+    }
+
+    private static String signature(CallSite cs) {
+        return cs.owner() + "." + cs.name() + cs.descriptor();
     }
 
     private Analyzer.MethodResult method(String signature) {
@@ -143,13 +170,28 @@ final class ObjectCalls {
                             hits.add(new Callers.Hit(c, at));
                         }
                     }
-                    for (int k = 0; k < AVal.MAX_PARAMS; k++) {
-                        if ((arg.params() & (1L << k)) != 0) {
-                            rest.add(new AVal.StoredParam(cs.method(), k));
-                        }
-                    }
                     for (AVal.StoredParam sp : arg.stored()) {
                         expand(sp, artifact, prefix, visited, hits, rest);
+                    }
+                    // the objects one call to the method creating them returned, e.g. a factory's: its
+                    // parameters are that call's arguments, chosen there
+                    final On via = alloc.via() < 0 || arg.params() == 0 ? null : call(alloc.via());
+                    if (via != null && signature(via.call()).equals(on.method().method())) {
+                        final AVal outer = new AVal(Set.of(), false, arg.params(), Set.of(), Set.of(), false)
+                                .inCaller(via.call().args());
+                        final Callers.Site viaAt = outer.consts().isEmpty() ? null
+                                : Callers.site(via.method(), via.call(), artifact, prefix);
+                        if (viaAt != null) {
+                            for (Object c : outer.consts()) {
+                                hits.add(new Callers.Hit(c, viaAt));
+                            }
+                        }
+                        params(outer.params(), via.call().method(), rest);
+                        for (AVal.StoredParam sp : outer.stored()) {
+                            expand(sp, artifact, prefix, visited, hits, rest);
+                        }
+                    } else {
+                        params(arg.params(), cs.method(), rest);
                     }
                 }
             }

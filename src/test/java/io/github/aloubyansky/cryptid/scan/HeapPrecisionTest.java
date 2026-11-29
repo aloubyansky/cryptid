@@ -108,14 +108,14 @@ class HeapPrecisionTest {
             """;
 
     /**
-     * Values set through a setter and read through a getter, per object as for constructors. Today
-     * nothing is found: the getter's value isn't resolved to the setter's callers, a miss rather
-     * than an over-approximation.
+     * Values set through a setter and read through a getter, per object as for constructors. The
+     * getter isn't an exact method, but its receiver's objects are of one class, which runs it:
+     * the call dispatches by that class. Before, nothing was found, a miss.
      */
     @Test
     void settersOfTwoObjects() throws Exception {
         pin(scan("setters", Map.of("Config", CONFIG, "Setters", SETTERS)),
-                List.of(),
+                List.of("SHA-384" + AT + "Setters.java:8"),
                 List.of("SHA-384" + AT + "Setters.java:8"));
     }
 
@@ -140,14 +140,14 @@ class HeapPrecisionTest {
             """;
 
     /**
-     * Objects created by one factory method: one allocation site, so fields per site alone still
-     * merge them. Precise with one level of caller context, which comes only if Keycloak shows it
-     * matters.
+     * Objects created by one factory method: one allocation site, so fields per site alone merged
+     * them. An object the factory's call returns keeps that call, one level of context, whose
+     * arguments are the factory's parameters for it: the value is chosen there.
      */
     @Test
     void factoryObjects() throws Exception {
         pin(scan("factory", Map.of("Holder", HOLDER, "Factory", FACTORY)),
-                List.of("SHA-1" + AT + "Factory.java:15", "SHA-256" + AT + "Factory.java:11"),
+                List.of("SHA-256" + AT + "Factory.java:11"),
                 List.of("SHA-256" + AT + "Factory.java:11"));
     }
 

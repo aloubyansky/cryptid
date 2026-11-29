@@ -47,6 +47,8 @@ final class Heap {
     private final Function<String, AVal> returns;
     /** Ids of {@code new} sites. */
     private final Set<Integer> allocations = new HashSet<>();
+    /** Id of a {@code new} site -> the class it allocates, internal name. */
+    private final Map<Integer, String> allocated = new HashMap<>();
     /** Ids of calls returning an object from a method that isn't analyzed exactly, e.g. {@code Map.get}. */
     private final Set<Integer> opaqueResults = new HashSet<>();
     /** Ids of calls returning an object from a method analyzed exactly -> that method. */
@@ -101,9 +103,43 @@ final class Heap {
         return Collections.unmodifiableSet(unknownOriginReads);
     }
 
-    /** Records a {@code new} site. */
-    void allocation(int site) {
+    /**
+     * Records a {@code new} site.
+     *
+     * @param site its id
+     * @param type the class it allocates, internal name
+     */
+    void allocation(int site, String type) {
         allocations.add(site);
+        allocated.put(site, type);
+    }
+
+    /**
+     * The classes a receiver's objects are, if all of them are known: objects of known allocation
+     * sites, as far as followed, and not the method's receiver or parameters.
+     *
+     * @param receiver the receiver
+     * @return the allocated classes, or {@code null} if any of its objects isn't known
+     */
+    Set<String> allocatedTypes(AVal receiver) {
+        if (receiver.self() || receiver.params() != 0 || !receiver.stored().isEmpty() || receiver.origins().isEmpty()) {
+            return null;
+        }
+        final Set<Ref> found = new HashSet<>();
+        for (int o : receiver.origins()) {
+            if (!objects(o, found, new HashSet<>(), null, v -> v, -1)) {
+                return null;
+            }
+        }
+        final Set<String> types = new HashSet<>();
+        for (Ref o : found) {
+            final String t = o instanceof Alloc a ? allocated.get(a.site()) : null;
+            if (t == null) {
+                return null;
+            }
+            types.add(t);
+        }
+        return types.isEmpty() ? null : types;
     }
 
     /**
@@ -164,16 +200,17 @@ final class Heap {
      * @return the allocation sites, ascending
      */
     List<Integer> allocationsOf(Set<Integer> origins) {
-        final Set<Integer> found = new HashSet<>();
+        final Set<Ref> found = new HashSet<>();
         for (int o : origins) {
-            objects(o, found, new HashSet<>(), null, v -> v);
+            objects(o, found, new HashSet<>(), null, v -> v, -2);
         }
-        final List<Integer> result = new ArrayList<>();
-        for (int o : found) {
-            if (o >= 0) {
-                result.add(o);
+        final Set<Integer> sites = new HashSet<>();
+        for (Ref o : found) {
+            if (o instanceof Alloc a) {
+                sites.add(a.site());
             }
         }
+        final List<Integer> result = new ArrayList<>(sites);
         result.sort(null);
         return result;
     }
@@ -207,9 +244,9 @@ final class Heap {
         if (receiver.self()) {
             return value;
         }
-        final Set<Integer> found = new HashSet<>();
+        final Set<Ref> found = new HashSet<>();
         for (int o : receiver.origins()) {
-            if (!objects(o, found, new HashSet<>(), method, v -> v)) {
+            if (!objects(o, found, new HashSet<>(), method, v -> v, -1)) {
                 return value;
             }
         }
@@ -217,7 +254,7 @@ final class Heap {
             unknownOriginReads.add(at);
             return AVal.UNKNOWN;
         }
-        return tag(value, refs(found));
+        return tag(value, sorted(found));
     }
 
     /**
@@ -236,13 +273,13 @@ final class Heap {
             receiverObjects = List.of(AVal.RECEIVER);
         } else if (!receiver.self() && !receiver.origins().isEmpty() && receiver.params() == 0
                 && receiver.stored().isEmpty()) {
-            final Set<Integer> found = new HashSet<>();
+            final Set<Ref> found = new HashSet<>();
             boolean known = true;
             for (int o : receiver.origins()) {
-                known &= objects(o, found, new HashSet<>(), method, v -> v);
+                known &= objects(o, found, new HashSet<>(), method, v -> v, -1);
             }
             if (known) {
-                receiverObjects = refs(found);
+                receiverObjects = sorted(found);
             }
         }
         final Set<AVal.StoredParam> stored = new HashSet<>();
@@ -258,10 +295,10 @@ final class Heap {
                     }
                 } else if (resolvedAt(o, callee)) {
                     final Pending pending = pendings.get(((PendingKey) o).id());
-                    final Set<Integer> found = new HashSet<>();
+                    final Set<Ref> found = new HashSet<>();
                     final AVal key = new AVal(Set.of(), false, pending.params(), Set.of(), Set.of(), false).inCaller(args);
                     lookupObjects(pending.lookup(), key, found, new HashSet<>(), method);
-                    objects.addAll(refs(found));
+                    objects.addAll(found);
                 } else {
                     objects.add(o);
                 }
@@ -296,19 +333,23 @@ final class Heap {
      * objects stored under its key; none for the result of another opaque call; for the result of
      * an exact method, the objects that method returns, its lookups keyed by the call's arguments.
      * A lookup keyed by a parameter of the method the objects are collected for adds a pending key.
+     * An object an exact call returns from its own {@code new} keeps that call, whose arguments are
+     * the method's parameters for it: one level of context, e.g. for a factory.
      *
-     * @param found allocation sites, and pending keys, from {@value #FIRST_PENDING} down
+     * @param found allocation sites, and pending keys
      * @param in the method whose parameters values are in terms of, after {@code toIn}
      * @param toIn turns a value of the method the origin is in into one of {@code in}
      * @return {@code false} if the origin's objects aren't known, e.g. an exact method returning
      *     what it was given
+     * @param via the exact call returning the origin, -1 for none yet, -2 for no context
      */
-    private boolean objects(int origin, Set<Integer> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn) {
+    private boolean objects(int origin, Set<Ref> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn,
+            int via) {
         if (!visited.add(origin)) {
             return true;
         }
         if (allocations.contains(origin)) {
-            found.add(origin);
+            found.add(new Alloc(origin, via >= 0 ? via : -1));
             return true;
         }
         final Lookup lookup = lookups.get(origin);
@@ -332,7 +373,7 @@ final class Heap {
         final UnaryOperator<AVal> inCaller = args == null ? toIn : v -> toIn.apply(v.inCaller(args));
         // none yet in this round: later rounds add them
         for (int o : new ArrayList<>(returnedObjects.getOrDefault(callee, Set.of()))) {
-            if (!objects(o, found, visited, in, inCaller)) {
+            if (!objects(o, found, visited, in, inCaller, via == -1 ? origin : -2)) {
                 return false;
             }
         }
@@ -344,14 +385,14 @@ final class Heap {
      * under keys that aren't known; a pending key for its parameters; none for a key that isn't
      * known, as for any object of unknown origin.
      */
-    private void lookupObjects(int lookup, AVal key, Set<Integer> found, Set<Integer> visited, String in) {
+    private void lookupObjects(int lookup, AVal key, Set<Ref> found, Set<Integer> visited, String in) {
         final Lookup l = lookups.get(lookup);
         if (key.params() != 0 && in != null) {
-            found.add(pendingIds.computeIfAbsent(new Pending(lookup, in, key.params()), k -> {
+            found.add(new PendingKey(pendingIds.computeIfAbsent(new Pending(lookup, in, key.params()), k -> {
                 final int id = FIRST_PENDING - pendings.size();
                 pendings.put(id, k);
                 return id;
-            }));
+            })));
         }
         if (key.consts().isEmpty() || key.anyConst()) {
             return;
@@ -370,7 +411,7 @@ final class Heap {
             }
             for (AVal v : values) {
                 for (int o : v.origins()) {
-                    objects(o, found, visited, null, x -> x);
+                    objects(o, found, visited, null, x -> x, -2);
                 }
             }
         }
@@ -383,15 +424,6 @@ final class Heap {
             tagged.add(p.objects().isEmpty() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
         }
         return new AVal(value.consts(), value.anyConst(), 0, AVal.union(Set.of(), tagged), value.origins(), false);
-    }
-
-    /** Allocation sites and pending keys as refs, ascending. */
-    private static List<Ref> refs(Set<Integer> ids) {
-        final List<Ref> result = new ArrayList<>();
-        for (int id : ids) {
-            result.add(id >= 0 ? new Alloc(id) : new PendingKey(id));
-        }
-        return sorted(result);
     }
 
     private static List<Ref> sorted(Collection<Ref> refs) {

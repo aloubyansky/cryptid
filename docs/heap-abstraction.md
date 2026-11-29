@@ -261,3 +261,20 @@ No output changed: Keycloak's CBOM per occurrence, the unknown-origin count and 
 - **One substitution**, `AVal.inCaller(args)`, replaces three copies of "a callee's value in the caller's terms".
 - **`ObjectCalls`** is a class of its own, and the scanner passes `CandidateMethods` to detection instead of its parts.
 - **A regression test** for the case only Keycloak caught: a caller in another JAR passing a field of an object it created (`BytecodeScannerTest.resolvesFieldsOfObjectsCallersInOtherJarsPass`), which reports both values without the expansion at the caller's site.
+
+## Step 5: dispatch by allocated class, and factories (2026-11-29)
+
+What it adds:
+- **Dispatch by the class a receiver's objects are.** A virtual call whose receiver's objects are all of known allocation sites, of classes resolving the method to the same analyzed implementation, runs that implementation: its returned value and its reads on `this` reach the call as an exact method's do. The closure takes the methods a call may dispatch to that return a `String` or an `int`, the values specs read, so that it grows little (4,554 methods interpreted for questions about callers on Keycloak, instead of 3,781).
+- **One level of context for factories.** An object an exact call returns from its own `new` keeps that call (`AVal.Alloc.via`): its field's stored parameters resolve through the factory's parameters to that call's arguments, chosen and located there. A factory calling a factory keeps no context.
+
+`HeapPrecisionTest`: the setter case, a miss before, is precise, the getter dispatched by the receiver's class; the factory case is precise. Keycloak 26.8.2: the CBOM is step 4's, per occurrence, in about 24 to 26 s; unit tests pass, the fixture conformance is unchanged.
+
+| Case | `main` | Branch | Precise |
+| --- | --- | --- | --- |
+| Two objects of one class, one used as a label | both values | the used one | the used one |
+| A setter and a getter | nothing | the used one | the used one |
+| One factory method's objects | both values | the used one | the used one |
+| A registry looked up with a constant key and with a document's | all rows | the constant key's row | the constant key's row |
+| A library's object with no caller in its JAR | the value | the value | nothing from the library alone |
+| An enum's getter on a constant and on a lookup's result | both constants | the constant's | the constant's |

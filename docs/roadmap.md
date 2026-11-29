@@ -168,6 +168,7 @@ Findings in [heap-abstraction.md](heap-abstraction.md).
 - Step 2b, 2026-11-29: reads on the receiver, e.g. getters, and the creating calls found in the whole closure. Keycloak: xmlsec's `KeyType` enum, 72 occurrences, gone too; against `main`, 348 occurrences and 75 assets fewer, nothing else changed. See [heap-abstraction.md](heap-abstraction.md#step-2b-reads-on-the-receiver-measured-2026-11-29).
 - Step 3, 2026-11-29: maps by contract (`map-contracts.yaml`), keys resolved through exact calls, and tagged fields expanded at callers in other JARs. Keycloak's CBOM is step 2b's; the registry case is precise. See [heap-abstraction.md](heap-abstraction.md#step-3-maps-by-contract-measured-2026-11-29).
 - Step 4, 2026-11-29: the `w3c-xml-encryption` table read from xmlsec's `JCEMapper`, wherever an analyzed artifact has the class; the spec keeps where it is, the name format and one correction. Keycloak's CBOM unchanged. See [heap-abstraction.md](heap-abstraction.md#step-4-the-w3c-xml-encryption-table-read-from-xmlsec-2026-11-29).
+- Step 5, 2026-11-29: dispatch by the class a receiver's objects are, and one level of context for factories; the setter and factory cases precise, Keycloak's CBOM unchanged. See [heap-abstraction.md](heap-abstraction.md#step-5-dispatch-by-allocated-class-and-factories-2026-11-29).
 
 Candidates: our own, extending `Analyzer` and `CryptoObjectGraph` (a prototype of option A step 1 on a branch, as the baseline), and SootUp, WALA, OPAL, Tai-e and Doop.
 

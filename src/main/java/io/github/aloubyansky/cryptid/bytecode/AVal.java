@@ -73,19 +73,37 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
     }
 
     /**
-     * The objects a {@code new} creates.
+     * The objects a {@code new} creates, possibly those an exact call returned only.
      *
      * @param site the id of the {@code new}
+     * @param via the id of the call to the exact method returning them, e.g. a factory's, whose
+     *     arguments are the method's parameters for them; -1 for any call
      */
-    public record Alloc(int site) implements Ref {
+    public record Alloc(int site, int via) implements Ref {
+
+        /**
+         * The objects a {@code new} creates, however they were returned.
+         *
+         * @param site the id of the {@code new}
+         */
+        public Alloc(int site) {
+            this(site, -1);
+        }
+
         @Override
         public int key() {
             return site;
         }
 
         @Override
+        public int compareTo(Ref o) {
+            final int c = Integer.compare(key(), o.key());
+            return c != 0 || !(o instanceof Alloc a) ? c : Integer.compare(via, a.via);
+        }
+
+        @Override
         public String toString() {
-            return String.valueOf(site);
+            return via < 0 ? String.valueOf(site) : site + "@" + via;
         }
     }
 
