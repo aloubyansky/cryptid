@@ -5,6 +5,7 @@ import com.ibm.engine.model.IAction;
 import com.ibm.engine.model.factory.IActionFactory;
 import com.ibm.engine.model.factory.IValueFactory;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
@@ -23,12 +24,14 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Detects crypto events from the crypto API specs: each call to an API that reports on its own is
@@ -65,6 +68,7 @@ public final class CryptoEventDetector {
     private record Point(CallSite call, int index, boolean object) {}
 
     private List<Finding> resolved = new ArrayList<>();
+    private final List<JcaUse> uses = new ArrayList<>();
     private Map<Point, List<Object>> multiValued;
     private Map<Point, Object> chosen = Map.of();
 
@@ -149,6 +153,7 @@ public final class CryptoEventDetector {
         final CryptoObjectGraph graph = CryptoObjectGraph.of(methods, matcher, types);
         final List<Finding> findings = new ArrayList<>();
         for (CryptoApiCall root : graph.roots()) {
+            use(root.site());
             final List<CryptoEvent> events = variants(root, graph);
             for (CryptoEvent d : events) {
                 findings.add(new Finding(Loc.of(root.site(), artifact), root.site(), d, events.size() > 1));
@@ -157,6 +162,57 @@ public final class CryptoEventDetector {
             resolved = new ArrayList<>();
         }
         return findings;
+    }
+
+    /**
+     * The JCA uses among the calls detected, in detection order: each root call to an engine
+     * class's {@code getInstance}, once.
+     *
+     * @return the uses found by the {@link #detect} calls so far
+     */
+    public List<JcaUse> uses() {
+        return List.copyOf(uses);
+    }
+
+    /** Records a call to a JCA engine class's getInstance, with the names and providers it may take. */
+    private void use(CallSite cs) {
+        final String type = JcaUse.ENGINES.get(cs.owner());
+        final CodeLocation at = artifact == null ? null : Loc.of(cs, artifact).code();
+        if (type == null || at == null || !cs.name().equals("getInstance") || !cs.isStatic() || cs.args().length == 0
+                || uses.stream().anyMatch(u -> u.at().equals(at))) {
+            return;
+        }
+        final List<String> params = MethodTypeDesc.ofDescriptor(cs.descriptor()).parameterList().stream()
+                .map(d -> d.descriptorString()).toList();
+        if (!params.get(0).equals("Ljava/lang/String;")) {
+            return;
+        }
+        final Set<String> names = new TreeSet<>(strings(flow.values(cs, 0)));
+        final Set<String> providers = new TreeSet<>();
+        if (params.size() > 1) {
+            final Set<String> given = params.get(1).equals("Ljava/lang/String;") ? strings(flow.values(cs, 1)) : Set.of();
+            providers.addAll(given);
+            if (given.isEmpty() || !params.get(1).equals("Ljava/lang/String;")) {
+                providers.add("?");
+            }
+        }
+        uses.add(new JcaUse(type, Collections.unmodifiableSet(names), Collections.unmodifiableSet(providers), at));
+    }
+
+    /** The string constants of an argument, chosen in its method and by callers. */
+    private static Set<String> strings(Flow.Values v) {
+        final Set<String> result = new TreeSet<>();
+        v.local().forEach(c -> {
+            if (c instanceof String s) {
+                result.add(s);
+            }
+        });
+        v.fromCallers().forEach(h -> {
+            if (h.value() instanceof String s) {
+                result.add(s);
+            }
+        });
+        return result;
     }
 
     private List<CryptoEvent> variants(CryptoApiCall root, CryptoObjectGraph graph) {
@@ -389,7 +445,7 @@ public final class CryptoEventDetector {
             factory.apply(new ResolvedValue<>(c, at)).ifPresent(v -> {
                 final CryptoEvent d = CryptoEvent.of(spec, context, site.file());
                 d.addValue(index, v);
-                resolved.add(new Finding(at, cs, d, true));
+                resolved.add(new Finding(at, cs, d, true, hit.servedClass()));
             });
         }
     }

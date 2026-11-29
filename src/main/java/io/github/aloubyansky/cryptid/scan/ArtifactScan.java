@@ -1,8 +1,11 @@
 package io.github.aloubyansky.cryptid.scan;
 
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
+import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.detection.JcaUse;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The result of scanning one JAR: what scanning it amounted to, and the assets found in it. The
@@ -13,12 +16,29 @@ import java.util.List;
  * @param assets the assets found, linked to each other
  * @param unknownOriginReads the field reads on objects of unknown origin, which gave nothing; 0
  *     if not scanned in this run
+ * @param uses the JCA uses detected, which provider resolution resolves
+ * @param served occurrences reported only if a reached use resolves to the class given, a
+ *     provider's SPI class the JCA creates from a registration: location -> binary class name
  */
-public record ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, int unknownOriginReads) {
+public record ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, int unknownOriginReads, List<JcaUse> uses,
+        Map<CodeLocation, String> served) {
 
-    /** Copies the assets. */
+    /** Copies the assets, the uses and the served occurrences. */
     public ArtifactScan {
         assets = List.copyOf(assets);
+        uses = List.copyOf(uses);
+        served = Map.copyOf(served);
+    }
+
+    /**
+     * A scan without uses or occurrences to resolve.
+     *
+     * @param analysis what scanning the JAR amounted to
+     * @param assets the assets found
+     * @param unknownOriginReads the field reads on objects of unknown origin
+     */
+    public ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, int unknownOriginReads) {
+        this(analysis, assets, unknownOriginReads, List.of(), Map.of());
     }
 
     /**

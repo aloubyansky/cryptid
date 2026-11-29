@@ -16,14 +16,17 @@ import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
+import io.github.aloubyansky.cryptid.detection.JcaUse;
 import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
 import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
-import io.github.aloubyansky.cryptid.spec.RegistryNames;
+import io.github.aloubyansky.cryptid.scan.ProviderResolution;
 import io.github.aloubyansky.cryptid.scan.RegistryTables;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,7 +38,9 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -142,6 +147,8 @@ public final class AnalysisRun {
         }
 
         final List<ArtifactScan> scans;
+        // which occurrences of providers' classes reached uses resolve to, once the scans are in
+        Set<String> servedClasses = null;
         try (JarCache jarCache = new JarCache()) {
             // phase A: read all artifacts into the class table and the call graph, for matching
             // specs, resolving values passed in from callers and finding entry points; skipped when
@@ -159,7 +166,8 @@ public final class AnalysisRun {
             scans = parallel(artifacts, a -> {
                 final ArtifactScan reused = cached.get(a.coordinates());
                 if (reused != null) {
-                    return new ArtifactScan(reused.analysis().withOutcome(ArtifactAnalysis.Outcome.CACHED), reused.assets());
+                    return new ArtifactScan(reused.analysis().withOutcome(ArtifactAnalysis.Outcome.CACHED), reused.assets(), 0,
+                            reused.uses(), reused.served());
                 }
                 try {
                     final ArtifactScan scan = scanner.scan(a.jar(), a.coordinates(), types(a), jarCache, callers, null,
@@ -184,6 +192,7 @@ public final class AnalysisRun {
             }
             log.infof("Field reads on objects of unknown origin, which give nothing: %d in %d artifacts scanned in this run",
                     unknownOrigin, withUnknownOrigin);
+            servedClasses = resolveProviders(scans, jarsByPath, jarCache);
             if (callers != null) {
                 log.infof("Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
                                 + " in %d ms over all threads",
@@ -203,11 +212,66 @@ public final class AnalysisRun {
                 entryPoints.entryPoints().forEach(inventory::entryPoint);
             }
         }
+        final Set<String> served = servedClasses;
         for (ArtifactScan s : scans) {
             inventory.artifact(s.analysis());
-            inventory.addAssets(s.assets());
+            if (served == null || s.served().isEmpty()) {
+                inventory.addAssets(s.assets());
+            } else {
+                inventory.addAssets(s.assets(), l -> !s.served().containsKey(l) || served.contains(s.served().get(l)));
+            }
         }
         return inventory.build();
+    }
+
+    /**
+     * Provider resolution: the classes of analyzed providers that reached JCA uses resolve to,
+     * whose occurrences that only a JDK callback reads are reported, and no others.
+     *
+     * @return the classes, or {@code null} if reachability isn't known, and nothing is left out
+     */
+    private Set<String> resolveProviders(List<ArtifactScan> scans, Map<String, Path> jarsByPath, JarCache jarCache) {
+        final Set<String> asked = new TreeSet<>();
+        final List<JcaUse> uses = new ArrayList<>();
+        int conditional = 0;
+        for (ArtifactScan s : scans) {
+            asked.addAll(s.served().values());
+            uses.addAll(s.uses());
+            conditional += s.served().size();
+        }
+        if (asked.isEmpty() || reachability == null) {
+            return null;
+        }
+        final long t0 = System.currentTimeMillis();
+        final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, hierarchy, jarsByPath::get,
+                jarCache, jdkProviderNames());
+        int kept = 0;
+        for (ArtifactScan s : scans) {
+            kept += (int) s.served().values().stream().filter(r.served()::contains).count();
+        }
+        log.infof("Provider resolution: %d of %d JCA uses reached, %d of their %d names resolved to registrations of %s;"
+                        + " %d of %d occurrences in providers' classes kept, in %d ms",
+                r.reached(), r.uses(), r.resolved(), r.names(), r.providers(), kept, conditional, System.currentTimeMillis() - t0);
+        if (log.isDebugEnabled()) {
+            r.unresolved().forEach((type, names) -> log.debugf("Unresolved %s names: %s", type, names));
+        }
+        return r.served();
+    }
+
+    /** The names of the running JDK's providers, as its java.security lists them. */
+    private static Set<String> jdkProviderNames() {
+        final Set<String> names = new TreeSet<>();
+        final Path file = Path.of(System.getProperty("java.home"), "conf", "security", "java.security");
+        final Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(file)) {
+            p.load(in);
+        } catch (IOException e) {
+            return names;
+        }
+        for (int n = 1; p.getProperty("security.provider." + n) != null; n++) {
+            names.add(p.getProperty("security.provider." + n).trim().split("\\s+")[0]);
+        }
+        return names;
     }
 
     /**

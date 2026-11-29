@@ -1,10 +1,14 @@
 package io.github.aloubyansky.cryptid;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * The crypto assets found in a set of artifacts, which a CBOM is written from, with the entry
@@ -188,15 +192,34 @@ public final class CryptoInventory {
          * @return this builder
          */
         public Builder addAssets(List<CryptoAsset> assets) {
+            return addAssets(assets, l -> true);
+        }
+
+        /**
+         * Adds assets, keeping the occurrences a test accepts: an asset none of whose occurrences
+         * is kept isn't added, nor are dependencies on it.
+         *
+         * @param assets the assets, linked to each other
+         * @param keep whether to keep an occurrence, by its location
+         * @return this builder
+         */
+        public Builder addAssets(List<CryptoAsset> assets, Predicate<CodeLocation> keep) {
             check();
+            final List<CryptoAsset> kept = assets.stream()
+                    .filter(a -> a.occurrences().stream().anyMatch(o -> keep.test(o.location())))
+                    .toList();
+            final Set<CryptoAsset> keptSet = Collections.newSetFromMap(new IdentityHashMap<>());
+            keptSet.addAll(kept);
             final Map<CryptoAsset, CryptoAsset> mapped = new LinkedHashMap<>();
-            for (CryptoAsset a : assets) {
+            for (CryptoAsset a : kept) {
                 final CryptoAsset mine = map(a, mapped);
-                a.occurrences().forEach(mine::addOccurrence);
+                a.occurrences().stream().filter(o -> keep.test(o.location())).forEach(mine::addOccurrence);
             }
-            for (CryptoAsset a : assets) {
+            for (CryptoAsset a : kept) {
                 for (CryptoAsset d : a.dependsOn()) {
-                    map(a, mapped).addDependency(map(d, mapped));
+                    if (keptSet.contains(d)) {
+                        map(a, mapped).addDependency(map(d, mapped));
+                    }
                 }
             }
             return this;

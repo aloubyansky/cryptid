@@ -48,8 +48,9 @@ class KeycloakEndToEndIT {
         final Cli.Cbom cbom = Cli.Cbom.read(output);
         assertEquals("pkg:maven/org.keycloak/keycloak-quarkus-dist@26.8.2?type=zip",
                 cbom.bom().getMetadata().getComponent().getPurl());
-        // 650 since fields are read per object: xmlsec's registration rows no lookup chooses are gone
-        assertTrue(cbom.assets().size() >= 600, "crypto assets: " + cbom.assets().size());
+        // 650 since fields are read per object: xmlsec's registration rows no lookup chooses are gone;
+        // 525 since provider resolution: Bouncy Castle's SPI classes no reached use resolves to are too
+        assertTrue(cbom.assets().size() >= 500, "crypto assets: " + cbom.assets().size());
         assertTrue(cbom.occurrenceCount() >= 2400, "occurrences: " + cbom.occurrenceCount());
         assertTrue(cbom.assetsByComponent().size() >= 70, "components with assets: " + cbom.assetsByComponent().size());
 

@@ -74,8 +74,23 @@ public final class Callers {
      *
      * @param value the constant
      * @param site the call site passing it
+     * @param servedClass for a value of a callback only the JDK calls, e.g. a provider's {@code
+     *     engineGenerateKey}, on objects the JCA creates from registrations: the class the value is
+     *     chosen in, which a registration serving a reached use has to name for the value to be
+     *     reported (roadmap: provider resolution); {@code null} otherwise
      */
-    public record Hit(Object value, Site site) {}
+    public record Hit(Object value, Site site, String servedClass) {
+
+        /**
+         * A value resolved from a caller.
+         *
+         * @param value the constant
+         * @param site the call site passing it
+         */
+        public Hit(Object value, Site site) {
+            this(value, site, null);
+        }
+    }
 
     /**
      * A call into an analyzed class, with the analysis of the caller's artifact, for questions
@@ -127,7 +142,11 @@ public final class Callers {
         // registrations that serve them (roadmap: provider resolution)
         if (dispatchSources(hierarchy, method).stream().allMatch(src -> callsTo.apply(src).isEmpty())
                 && overridesJdk(hierarchy, method)) {
-            hits.addAll(params.resolve(stored.method(), 1L << stored.index()));
+            // each value chosen in the class whose registration would make the JCA create the object
+            for (Hit h : params.resolve(stored.method(), 1L << stored.index())) {
+                final String caller = h.site().callerMethod();
+                hits.add(new Hit(h.value(), h.site(), caller.substring(0, caller.indexOf('.')).replace('/', '.')));
+            }
             return;
         }
         for (String source : dispatchSources(hierarchy, method)) {

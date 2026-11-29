@@ -29,6 +29,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -280,6 +281,8 @@ public final class BytecodeScanner {
         };
         int findings = 0;
         // all methods at once, so that crypto objects are followed between them
+        final Map<CodeLocation, String> served = new HashMap<>();
+        final Set<CodeLocation> unconditional = new HashSet<>();
         for (Finding f : detector.detect(methods)) {
             final Map<String, CodeLocation> locations = new HashMap<>();
             final List<INode> nodes = modeler.process(f.event(), locations);
@@ -287,11 +290,21 @@ public final class BytecodeScanner {
             if (!nodes.isEmpty() && (!f.variant() || CryptoAssetModeler.fitsApi(f.event(), nodes))) {
                 output.add(nodes, locations, roles);
                 findings++;
+                // a value only the JDK's callback on a registered class reads: reported where a
+                // reached use resolves to that class
+                for (CodeLocation l : locations.values()) {
+                    if (f.servedClass() == null) {
+                        unconditional.add(l);
+                    } else {
+                        served.putIfAbsent(l, f.servedClass());
+                    }
+                }
             }
         }
+        served.keySet().removeAll(unconditional);
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
                 jarCache.classNames(jar).size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
-                candidates.unknownOriginReads());
+                candidates.unknownOriginReads(), detector.uses(), served);
     }
 
     /** Whether the call at a location is to a specified crypto API declared in the location's own artifact. */

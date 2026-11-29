@@ -10,13 +10,16 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.detection.JcaUse;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,14 +33,17 @@ import java.util.Set;
 final class InventoryJson {
 
     /** The format version; files of another version aren't read. */
-    static final int FORMAT = 3;
+    static final int FORMAT = 4;
 
     private static final ObjectMapper JSON = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
 
     /** The file's content. */
-    record Doc(int format, ArtifactAnalysis analysis, List<Asset> assets) {}
+    record Doc(int format, ArtifactAnalysis analysis, List<Asset> assets, List<JcaUse> uses, List<Served> served) {}
+
+    /** An occurrence reported only where a reached use resolves to a provider's class. */
+    record Served(CodeLocation location, String servedClass) {}
 
     /** An asset, with references by index. */
     record Asset(String name, Properties properties, List<Occurrence> occurrences, List<Integer> dependsOn) {}
@@ -77,7 +83,11 @@ final class InventoryJson {
         final Path dir = file.toAbsolutePath().getParent();
         Files.createDirectories(dir);
         final Path tmp = Files.createTempFile(dir, file.getFileName().toString(), ".tmp");
-        JSON.writeValue(tmp.toFile(), new Doc(FORMAT, scan.analysis(), assets));
+        final List<Served> served = scan.served().entrySet().stream()
+                .map(e -> new Served(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparing((Served x) -> x.location().toString()))
+                .toList();
+        JSON.writeValue(tmp.toFile(), new Doc(FORMAT, scan.analysis(), assets, scan.uses(), served));
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
@@ -107,7 +117,11 @@ final class InventoryJson {
                 builder.dependency(assets[i], assets[d]);
             }
         }
-        return new ArtifactScan(doc.analysis(), builder.build().assets());
+        final Map<CodeLocation, String> served = new HashMap<>();
+        if (doc.served() != null) {
+            doc.served().forEach(x -> served.put(x.location(), x.servedClass()));
+        }
+        return new ArtifactScan(doc.analysis(), builder.build().assets(), 0, doc.uses() == null ? List.of() : doc.uses(), served);
     }
 
     /** The asset at an index, created on first use, after the algorithms of its cipher suites. */
