@@ -49,7 +49,9 @@ cryptid.detection   CryptoEventDetector, CryptoEvent, CryptoObjectGraph, Finding
 cryptid.reach       EntryPointDetector: entry points and instantiated classes, from the declarations
 cryptid.spec        CryptoApiSpecs, CryptoApiMatcher: the specs and matching calls to them;
                     EntryPointSpecs: the entry-point and instantiation specs
-cryptid.bytecode    Analyzer, AVal, CallSite, JarCache: the analysis core; DemandCallIndex,
+cryptid.bytecode    Analyzer, AVal, CallSite, JarCache: the analysis core; Heap, ObjectCalls:
+                    objects, fields per object, maps by contract (map-contracts.yaml);
+                    Flow: the values of arguments detection asks for; DemandCallIndex,
                     Callers: values passed in from callers, interpreted on demand;
                     Hierarchy: the class table; Types: an artifact's view of it, and the JDK;
                     CallGraph, MethodFacts: the calls between all methods
@@ -121,11 +123,12 @@ Green: this project. Blue: sonar-cryptography modules (Apache-2.0). Beige: other
 
 - up to 16 possible constants (more become "any constant"), kept in sorted order so results don't depend on the JVM run;
 - a bitmask of the enclosing method's parameters the value may be passed through from;
-- the parameters of other methods it may be passed through from by way of a field (`StoredParam`: the storing method and the parameter index, at most 16), e.g. a constructor's parameter kept in a field, which detection resolves from that method's callers;
+- the parameters of other methods it may be passed through from by way of a field (`StoredParam`: the storing method, the parameter index, and the objects the field was read on, at most 16), e.g. a constructor's parameter kept in a field;
 - the call sites that may have created the object;
+- whether it is the enclosing method's receiver, `this`;
 - whether it takes two stack slots.
 
-Values merge at control-flow joins; static and instance fields reach a fixpoint per JAR, or per closure of methods within a JAR, with the same values. String constants fold through concatenation (`makeConcatWithConstants`), `toUpperCase`, `toLowerCase`, `trim`, `valueOf` and similar, and array element constants are tracked. A library's static constants resolve by field name. A method reference (`SHA256Digest::new`) is recorded as a call site of the referenced method with unknown receiver and arguments, so APIs that report by their type are detected; a lambda's body is a method of its own, with its own call sites.
+Values merge at control-flow joins; static and instance fields reach a fixpoint per JAR, or per closure of methods within a JAR, with the same values. A field's value is the union of what is stored into it, but a read on objects of known allocation sites keeps which objects it was read on (`Heap`, see [heap-abstraction.md](heap-abstraction.md)): its stored parameters are tagged with those objects, and resolve through the calls that created and set them up (`ObjectCalls`), located there, instead of through every caller of the storing method. Objects are followed through exact methods' returns, through getters on `this`, and through maps by contract (`map-contracts.yaml`), with keys passed as parameters resolved where they're passed. A read on objects only opaque calls return gives nothing, and is counted per run. Detection asks for argument values through `Flow`: the constants chosen in the method, and those passed in by callers, each with the call choosing it. String constants fold through concatenation (`makeConcatWithConstants`), `toUpperCase`, `toLowerCase`, `trim`, `valueOf` and similar, and array element constants are tracked. A library's static constants resolve by field name. A method reference (`SHA256Digest::new`) is recorded as a call site of the referenced method with unknown receiver and arguments, so APIs that report by their type are detected; a lambda's body is a method of its own, with its own call sites.
 
 ### Detection
 
@@ -170,7 +173,7 @@ The tool uses sonar-cryptography's knowledge, not its engine. These are the clas
 | `CryptoAssetModeler`, `AssetAssembler` | `IContextTranslation`, `INode`, `NodeOrigin`, `AbstractAssetCollection`, `DetectionLocation`, `Reorganizer`, `IReorganizerRule`, `Enricher` | the context translators (loaded reflectively: their signatures mention sonar-java types; class names are compile-time constants, which tree-shaking follows), node assembly, reorganizer and enricher |
 | `AssetCollector` | `CBOMOutputFile`, `INode` | each finding's nodes to CycloneDX, converted into the result model; the only class that sees sonar-cryptography's output |
 | `Loc`, and the marker `org.sonar.plugins.java.api.tree.Tree` | sonar-java's `Tree`, as an empty interface of our own | only for the tests that run sonar-cryptography's rules as a reference: two lambdas in the `JcaGCMParameterSpec` rules cast to `Tree` |
-| `Analyzer`, `AVal`, `CallSite`, `DemandCallIndex`, `Callers`, `JarCache`, `Types`, `CryptoApiMatcher`, `CryptoObjectGraph` | none | the analysis core and spec matching |
+| `Analyzer`, `AVal`, `Heap`, `ObjectCalls`, `Flow`, `CallSite`, `DemandCallIndex`, `Callers`, `JarCache`, `Types`, `CryptoApiMatcher`, `CryptoObjectGraph` | none | the analysis core and spec matching |
 
 In the tests only: the rule-based detection (`RuleDetector`, `RuleTable`, `SonarCryptographyRules`), `StoreAccess` in sonar-cryptography's `com.ibm.engine.detection` package, `ScanContext` (sonar-plugin-api's `InputFile`), and `RuleAssetModeler` (`ITranslator`), the reference the spec-based pipeline is compared with. sonar-analyzer-commons and sonar-plugin-api are test dependencies.
 

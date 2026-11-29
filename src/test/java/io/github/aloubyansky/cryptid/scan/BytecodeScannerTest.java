@@ -565,6 +565,51 @@ class BytecodeScannerTest {
         assertEquals(7, o.getLine());
     }
 
+    private static final String FIELD_CALLER = """
+            package org.acme.app;
+
+            import org.acme.wrap.Digests;
+
+            public class Configured {
+                static final class Conf {
+                    final String algorithm;
+
+                    Conf(String algorithm) {
+                        this.algorithm = algorithm;
+                    }
+                }
+
+                public void run() throws Exception {
+                    Conf digest = new Conf("SHA-384");
+                    Digests.hash(digest.algorithm, new byte[0]);
+                }
+
+                public String label() {
+                    Conf label = new Conf("SHA-1");
+                    return label.algorithm;
+                }
+            }
+            """;
+
+    /**
+     * A caller in another JAR passing a field of an object it created: the value is that
+     * object's, chosen at its constructor call in the caller's JAR, and not every value the field
+     * holds over the objects of its class ({@code "SHA-1"} is a label). The caller's analysis
+     * expands the field through the calls on its objects, since its object ids mean nothing in
+     * the JAR scanned.
+     */
+    @Test
+    void resolvesFieldsOfObjectsCallersInOtherJarsPass() throws Exception {
+        final Path wrapper = compile("wrapper", "org/acme/wrap/Digests.java", WRAPPER, null);
+        final Path app = compile("configured", "org/acme/app/Configured.java", FIELD_CALLER, wrapper);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            final ArtifactCoordinates wrap = coords("org.acme/wrap/1.0");
+            bom = bom(read(jars, Map.of(wrap, wrapper, coords("org.acme/app/1.0"), app)).scan(new BytecodeScanner(), wrapper, wrap, jars));
+        }
+        assertEquals(List.of("SHA-384 @ org.acme/app/1.0/org/acme/app/Configured.java:15"), names(bom));
+    }
+
     private static final String DEEP_WRAPPER = """
             package org.acme.deep;
 

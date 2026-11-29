@@ -104,7 +104,7 @@ public final class Callers {
      * @return the site, or {@code null} if no argument carries anything to resolve
      */
     static Site site(Analyzer.MethodResult m, CallSite cs, ArtifactCoordinates artifact, String prefix,
-            Flow.ObjectCalls objects) {
+            ObjectCalls objects) {
         final List<ClassDesc> types = MethodTypeDesc.ofDescriptor(cs.descriptor).parameterList();
         Arg[] args = null;
         for (int p = 0; p < cs.args.length && p < types.size(); p++) {

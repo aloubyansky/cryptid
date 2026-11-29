@@ -1,0 +1,412 @@
+package io.github.aloubyansky.cryptid.bytecode;
+
+import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
+import io.github.aloubyansky.cryptid.bytecode.AVal.PendingKey;
+import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
+
+/**
+ * The objects of one analysis, as {@link Analyzer} interprets its methods: where they're created,
+ * what exact methods return, and what maps hold under which keys, by contract. It answers what a
+ * field read on a receiver gives (see {@code docs/heap-abstraction.md}):
+ *
+ * <ul>
+ *   <li>on objects of known allocation sites, the field's stored parameters tagged with those
+ *       objects, which resolve through the calls that created and set them up;
+ *   <li>on {@code this}, tagged with the receiver, which a call to an exact method, e.g. a getter,
+ *       replaces with the call's receiver objects;
+ *   <li>on what a map lookup returns, the objects stored under its key; for a key that is a
+ *       method's parameters, a pending key, resolved where the method is called;
+ *   <li>on objects that only opaque calls return, nothing, counted as a read of unknown origin.
+ * </ul>
+ *
+ * <p>What it learns grows over the fixpoint's rounds, from nothing, as field values and returned
+ * constants do; {@link #takeChanged()} says whether a round added to it. Its ids, of sites and
+ * pending keys, are the analysis's own, and mean nothing in another.
+ */
+final class Heap {
+
+    /** A map lookup: the map, and the key, in the terms of the method making it. */
+    private record Lookup(String method, AVal map, AVal key) {}
+
+    /** A lookup whose key is a method's parameters, resolved where the method is called. */
+    private record Pending(int lookup, String method, long params) {}
+
+    private static final int FIRST_PENDING = -2;
+
+    /** method -> what it returns, for the exact methods */
+    private final Function<String, AVal> returns;
+    /** Ids of {@code new} sites. */
+    private final Set<Integer> allocations = new HashSet<>();
+    /** Ids of calls returning an object from a method that isn't analyzed exactly, e.g. {@code Map.get}. */
+    private final Set<Integer> opaqueResults = new HashSet<>();
+    /** Ids of calls returning an object from a method analyzed exactly -> that method. */
+    private final Map<Integer, String> exactResults = new HashMap<>();
+    /** Ids of calls to exact methods -> their arguments, as merged over the call's interpretations. */
+    private final Map<Integer, AVal[]> exactCallArgs = new HashMap<>();
+    /** Exact method -> the origins of the objects it may return, in its own and callees' terms. */
+    private final Map<String, Set<Integer>> returnedObjects = new HashMap<>();
+    /** Map object -> key -> what was stored under it. */
+    private final Map<Integer, Map<Object, AVal>> mapEntries = new HashMap<>();
+    /** Map object -> what was stored under keys that aren't known. */
+    private final Map<Integer, AVal> mapAnyKey = new HashMap<>();
+    /** Ids of calls to a map's get -> the lookup. */
+    private final Map<Integer, Lookup> lookups = new HashMap<>();
+    private final Map<Pending, Integer> pendingIds = new HashMap<>();
+    private final Map<Integer, Pending> pendings = new HashMap<>();
+    /** Field reads on objects of unknown origin in the current round, {@code method#index}. */
+    private final Set<String> unknownOriginReads = new HashSet<>();
+    private boolean changed;
+
+    /**
+     * Creates the heap of an analysis.
+     *
+     * @param returns what an exact method returns so far, or {@code null}
+     */
+    Heap(Function<String, AVal> returns) {
+        this.returns = returns;
+    }
+
+    /** Starts a round of the fixpoint: reads of unknown origin are counted anew. */
+    void startRound() {
+        unknownOriginReads.clear();
+    }
+
+    /**
+     * Whether anything was added since the last call.
+     *
+     * @return {@code true} if the round added an entry or a returned object
+     */
+    boolean takeChanged() {
+        final boolean c = changed;
+        changed = false;
+        return c;
+    }
+
+    /**
+     * The field reads on objects of unknown origin in the last round.
+     *
+     * @return {@code method#index} of each
+     */
+    Set<String> unknownOriginReads() {
+        return Collections.unmodifiableSet(unknownOriginReads);
+    }
+
+    /** Records a {@code new} site. */
+    void allocation(int site) {
+        allocations.add(site);
+    }
+
+    /**
+     * Records a call returning an object.
+     *
+     * @param id the call's site id
+     * @param callee the method called
+     * @param exact whether the call can only run that method
+     * @param args the call's arguments, as merged over its interpretations
+     */
+    void callResult(int id, String callee, boolean exact, AVal[] args) {
+        if (exact) {
+            exactResults.put(id, callee);
+            exactCallArgs.put(id, args);
+        } else {
+            opaqueResults.add(id);
+        }
+    }
+
+    /** Records a map lookup: a call to a map's get, by contract. */
+    void lookup(int id, String method, AVal map, AVal key) {
+        lookups.put(id, new Lookup(method, map, key));
+    }
+
+    /**
+     * Records a put into the maps a receiver may be: the value's objects under each constant of
+     * the key, or under any key if the key isn't known.
+     */
+    void put(AVal receiver, AVal key, AVal value) {
+        if (value.origins().isEmpty()) {
+            return;
+        }
+        final AVal stored = new AVal(Set.of(), false, 0, Set.of(), value.origins(), false);
+        for (int map : allocationsOf(receiver.origins())) {
+            if (key.consts().isEmpty() || key.anyConst()) {
+                changed |= merge(mapAnyKey, map, stored);
+            } else {
+                final Map<Object, AVal> entries = mapEntries.computeIfAbsent(map, k -> new HashMap<>());
+                for (Object k : key.consts()) {
+                    changed |= merge(entries, k, stored);
+                }
+            }
+        }
+    }
+
+    /** Records the objects an exact method returns. */
+    void returned(String method, AVal returned) {
+        if (!returned.origins().isEmpty()
+                && returnedObjects.computeIfAbsent(method, k -> new HashSet<>()).addAll(returned.origins())) {
+            changed = true;
+        }
+    }
+
+    /**
+     * The allocation sites origins may be, as far as followed.
+     *
+     * @param origins origin ids
+     * @return the allocation sites, ascending
+     */
+    List<Integer> allocationsOf(Set<Integer> origins) {
+        final Set<Integer> found = new HashSet<>();
+        for (int o : origins) {
+            objects(o, found, new HashSet<>(), null, v -> v);
+        }
+        final List<Integer> result = new ArrayList<>();
+        for (int o : found) {
+            if (o >= 0) {
+                result.add(o);
+            }
+        }
+        result.sort(null);
+        return result;
+    }
+
+    /**
+     * What a map holds under constant keys.
+     *
+     * @param map the map's allocation site
+     * @return key -> the objects stored under it
+     */
+    Map<Object, AVal> entries(int map) {
+        return mapEntries.getOrDefault(map, Map.of());
+    }
+
+    /**
+     * A field's value as read on a receiver.
+     *
+     * @param value the field's value over all objects
+     * @param receiver the receiver
+     * @param method the reading method
+     * @param at the read, {@code method#index}, for counting
+     * @return the value as read on those objects
+     */
+    AVal read(AVal value, AVal receiver, String method, String at) {
+        if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
+            return value;
+        }
+        if (receiver.origins().isEmpty()) {
+            return receiver.self() ? tag(value, List.of(AVal.RECEIVER)) : value;
+        }
+        if (receiver.self()) {
+            return value;
+        }
+        final Set<Integer> found = new HashSet<>();
+        for (int o : receiver.origins()) {
+            if (!objects(o, found, new HashSet<>(), method, v -> v)) {
+                return value;
+            }
+        }
+        if (found.isEmpty()) {
+            unknownOriginReads.add(at);
+            return AVal.UNKNOWN;
+        }
+        return tag(value, refs(found));
+    }
+
+    /**
+     * What an exact method returned, as seen by a call to it: parameters tagged with the callee's
+     * receiver are tagged with the call's receiver objects instead, and those tagged with lookups
+     * keyed by the callee's parameters with the objects stored under the call's arguments. Tags that
+     * resolve to nothing drop the parameter, counted as a read of unknown origin; a receiver whose
+     * objects aren't known leaves the parameter any object's.
+     */
+    AVal onCall(AVal returned, AVal receiver, AVal[] args, String callee, String method, String at) {
+        if (returned.stored().stream().noneMatch(p -> p.objects().stream().anyMatch(o -> resolvedAt(o, callee)))) {
+            return returned;
+        }
+        List<Ref> receiverObjects = null;
+        if (receiver.self() && receiver.origins().isEmpty() && receiver.params() == 0 && receiver.stored().isEmpty()) {
+            receiverObjects = List.of(AVal.RECEIVER);
+        } else if (!receiver.self() && !receiver.origins().isEmpty() && receiver.params() == 0
+                && receiver.stored().isEmpty()) {
+            final Set<Integer> found = new HashSet<>();
+            boolean known = true;
+            for (int o : receiver.origins()) {
+                known &= objects(o, found, new HashSet<>(), method, v -> v);
+            }
+            if (known) {
+                receiverObjects = refs(found);
+            }
+        }
+        final Set<AVal.StoredParam> stored = new HashSet<>();
+        for (AVal.StoredParam p : returned.stored()) {
+            final Set<Ref> objects = new HashSet<>();
+            boolean anyObject = false;
+            for (Ref o : p.objects()) {
+                if (o instanceof AVal.Receiver) {
+                    if (receiverObjects == null) {
+                        anyObject = true;
+                    } else {
+                        objects.addAll(receiverObjects);
+                    }
+                } else if (resolvedAt(o, callee)) {
+                    final Pending pending = pendings.get(((PendingKey) o).id());
+                    final Set<Integer> found = new HashSet<>();
+                    final AVal key = new AVal(Set.of(), false, pending.params(), Set.of(), Set.of(), false).inCaller(args);
+                    lookupObjects(pending.lookup(), key, found, new HashSet<>(), method);
+                    objects.addAll(refs(found));
+                } else {
+                    objects.add(o);
+                }
+            }
+            if (anyObject || p.objects().isEmpty()) {
+                stored.add(new AVal.StoredParam(p.method(), p.index()));
+            } else if (objects.isEmpty()) {
+                unknownOriginReads.add(at);
+            } else {
+                stored.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
+            }
+        }
+        return new AVal(returned.consts(), returned.anyConst(), returned.params(), AVal.union(Set.of(), stored),
+                returned.origins(), returned.wide(), returned.self());
+    }
+
+    /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
+    private boolean resolvedAt(Ref o, String callee) {
+        return o instanceof AVal.Receiver || (o instanceof PendingKey k && pendings.get(k.id()).method().equals(callee));
+    }
+
+    /**
+     * A stored parameter as stored into a field: read on the receiver, it's no longer the storing
+     * method's, so it's any object's.
+     */
+    static AVal.StoredParam detached(AVal.StoredParam p) {
+        return p.objects().contains(AVal.RECEIVER) ? new AVal.StoredParam(p.method(), p.index()) : p;
+    }
+
+    /**
+     * Collects the objects an origin may be: itself for a {@code new}; for a map lookup, the
+     * objects stored under its key; none for the result of another opaque call; for the result of
+     * an exact method, the objects that method returns, its lookups keyed by the call's arguments.
+     * A lookup keyed by a parameter of the method the objects are collected for adds a pending key.
+     *
+     * @param found allocation sites, and pending keys, from {@value #FIRST_PENDING} down
+     * @param in the method whose parameters values are in terms of, after {@code toIn}
+     * @param toIn turns a value of the method the origin is in into one of {@code in}
+     * @return {@code false} if the origin's objects aren't known, e.g. an exact method returning
+     *     what it was given
+     */
+    private boolean objects(int origin, Set<Integer> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn) {
+        if (!visited.add(origin)) {
+            return true;
+        }
+        if (allocations.contains(origin)) {
+            found.add(origin);
+            return true;
+        }
+        final Lookup lookup = lookups.get(origin);
+        if (lookup != null) {
+            lookupObjects(origin, toIn.apply(lookup.key()), found, visited, in);
+            return true;
+        }
+        if (opaqueResults.contains(origin)) {
+            return true;
+        }
+        final String callee = exactResults.get(origin);
+        if (callee == null) {
+            return false;
+        }
+        final AVal r = returns == null ? null : returns.apply(callee);
+        if (r != null && r.params() != 0) {
+            // returns what it's given: those objects aren't followed
+            return false;
+        }
+        final AVal[] args = exactCallArgs.get(origin);
+        final UnaryOperator<AVal> inCaller = args == null ? toIn : v -> toIn.apply(v.inCaller(args));
+        // none yet in this round: later rounds add them
+        for (int o : new ArrayList<>(returnedObjects.getOrDefault(callee, Set.of()))) {
+            if (!objects(o, found, visited, in, inCaller)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Collects the objects a lookup may return for a key: those stored under its constants, and
+     * under keys that aren't known; a pending key for its parameters; none for a key that isn't
+     * known, as for any object of unknown origin.
+     */
+    private void lookupObjects(int lookup, AVal key, Set<Integer> found, Set<Integer> visited, String in) {
+        final Lookup l = lookups.get(lookup);
+        if (key.params() != 0 && in != null) {
+            found.add(pendingIds.computeIfAbsent(new Pending(lookup, in, key.params()), k -> {
+                final int id = FIRST_PENDING - pendings.size();
+                pendings.put(id, k);
+                return id;
+            }));
+        }
+        if (key.consts().isEmpty() || key.anyConst()) {
+            return;
+        }
+        for (int map : allocationsOf(l.map().origins())) {
+            final List<AVal> values = new ArrayList<>();
+            for (Object k : key.consts()) {
+                final AVal v = entries(map).get(k);
+                if (v != null) {
+                    values.add(v);
+                }
+            }
+            final AVal any = mapAnyKey.get(map);
+            if (any != null) {
+                values.add(any);
+            }
+            for (AVal v : values) {
+                for (int o : v.origins()) {
+                    objects(o, found, visited, null, x -> x);
+                }
+            }
+        }
+    }
+
+    /** A field's value with its untagged stored parameters tagged with objects. */
+    private static AVal tag(AVal value, List<Ref> objects) {
+        final Set<AVal.StoredParam> tagged = new HashSet<>();
+        for (AVal.StoredParam p : value.stored()) {
+            tagged.add(p.objects().isEmpty() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
+        }
+        return new AVal(value.consts(), value.anyConst(), 0, AVal.union(Set.of(), tagged), value.origins(), false);
+    }
+
+    /** Allocation sites and pending keys as refs, ascending. */
+    private static List<Ref> refs(Set<Integer> ids) {
+        final List<Ref> result = new ArrayList<>();
+        for (int id : ids) {
+            result.add(id >= 0 ? new Alloc(id) : new PendingKey(id));
+        }
+        return sorted(result);
+    }
+
+    private static List<Ref> sorted(Collection<Ref> refs) {
+        final List<Ref> l = new ArrayList<>(refs);
+        l.sort(null);
+        return List.copyOf(l);
+    }
+
+    private static <K> boolean merge(Map<K, AVal> map, K key, AVal value) {
+        final AVal prev = map.get(key);
+        final AVal merged = prev == null ? value : prev.merge(value);
+        if (prev == null || merged != prev) {
+            map.put(key, merged);
+            return true;
+        }
+        return false;
+    }
+}

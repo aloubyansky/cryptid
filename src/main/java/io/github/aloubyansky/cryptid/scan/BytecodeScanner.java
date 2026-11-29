@@ -191,8 +191,9 @@ public final class BytecodeScanner {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, methods, methods,
-                analyzer.failedMethods, analyzer.unknownOriginReads().size());
+        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex,
+                new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), methods),
+                RegistryNames.NONE);
     }
 
     /**
@@ -209,8 +210,7 @@ public final class BytecodeScanner {
      */
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, List<Path> classpath, JarCache jarCache,
             CallResolver callIndex, CandidateMethods candidates) {
-        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, candidates.methods(),
-                candidates.closure(), candidates.failedMethods(), candidates.unknownOriginReads());
+        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, candidates, RegistryNames.NONE);
     }
 
     /**
@@ -246,8 +246,7 @@ public final class BytecodeScanner {
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
             CandidateMethods candidates, RegistryNames registries) {
         final CandidateMethods c = candidates != null ? candidates : prepare(jar, types, jarCache);
-        return detect(jar, artifact, types, jarCache, callIndex, c.methods(), c.closure(), c.failedMethods(),
-                c.unknownOriginReads(), registries);
+        return detect(jar, artifact, types, jarCache, callIndex, c, registries);
     }
 
     /**
@@ -260,17 +259,10 @@ public final class BytecodeScanner {
     }
 
     private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
-            CallResolver callIndex, List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> closure,
-            int failedMethods, int unknownOriginReads) {
-        return detect(jar, artifact, types, jarCache, callIndex, methods, closure, failedMethods, unknownOriginReads,
-                RegistryNames.NONE);
-    }
-
-    private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
-            CallResolver callIndex, List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> closure,
-            int failedMethods, int unknownOriginReads, RegistryNames registries) {
+            CallResolver callIndex, CandidateMethods candidates, RegistryNames registries) {
+        final List<Analyzer.MethodResult> methods = candidates.methods();
         final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
-                Flow.of(callIndex, closure, artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"), registries);
+                Flow.of(callIndex, candidates.closure(), artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"), registries);
         final CryptoAssetModeler modeler = modelers.get();
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
@@ -298,7 +290,8 @@ public final class BytecodeScanner {
             }
         }
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
-                jarCache.classNames(jar).size(), findings, failedMethods, null), inventory.build().assets(), unknownOriginReads);
+                jarCache.classNames(jar).size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
+                candidates.unknownOriginReads());
     }
 
     /** Whether the call at a location is to a specified crypto API declared in the location's own artifact. */

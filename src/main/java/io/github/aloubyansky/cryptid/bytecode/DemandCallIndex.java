@@ -143,9 +143,9 @@ public final class DemandCallIndex implements CallResolver {
             final Source src = artifacts.get(artifact);
             final Map<String, Analyzer.MethodResult> results = interpret(artifact, callers);
             // the calls on objects among what the artifact's analyzer interpreted, whose ids are its
-            final Flow.ObjectCalls objects;
+            final ObjectCalls objects;
             synchronized (results) {
-                objects = new Flow.ObjectCalls(List.copyOf(results.values()));
+                objects = new ObjectCalls(List.copyOf(results.values()));
             }
             for (String key : callers) {
                 final Analyzer.MethodResult m = results.get(key);

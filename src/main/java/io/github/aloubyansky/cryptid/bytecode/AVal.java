@@ -52,8 +52,76 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
         this(consts, anyConst, params, stored, origins, wide, false);
     }
 
+    /**
+     * What a stored parameter was read on, in {@link StoredParam#objects}: objects of one analysis,
+     * whose ids mean nothing in another. Ordered, and printed, by {@link #key()}, as the ints they
+     * replace were.
+     */
+    public sealed interface Ref extends Comparable<Ref> {
+
+        /**
+         * The ordering key: an allocation site's id, -1 for the receiver, -2 and less for pending keys.
+         *
+         * @return the key
+         */
+        int key();
+
+        @Override
+        default int compareTo(Ref o) {
+            return Integer.compare(key(), o.key());
+        }
+    }
+
+    /**
+     * The objects a {@code new} creates.
+     *
+     * @param site the id of the {@code new}
+     */
+    public record Alloc(int site) implements Ref {
+        @Override
+        public int key() {
+            return site;
+        }
+
+        @Override
+        public String toString() {
+            return String.valueOf(site);
+        }
+    }
+
+    /** The receiver of the method reading the field, which a call to the method replaces with its own. */
+    public record Receiver() implements Ref {
+        @Override
+        public int key() {
+            return -1;
+        }
+
+        @Override
+        public String toString() {
+            return "-1";
+        }
+    }
+
+    /**
+     * The objects a map lookup returns for a key that is a method's parameters, resolved where the
+     * method is called.
+     *
+     * @param id the pending key's id, -2 and less
+     */
+    public record PendingKey(int id) implements Ref {
+        @Override
+        public int key() {
+            return id;
+        }
+
+        @Override
+        public String toString() {
+            return String.valueOf(id);
+        }
+    }
+
     /** In {@link StoredParam#objects}: the receiver of the method reading the field. */
-    static final int RECEIVER = -1;
+    public static final Ref RECEIVER = new Receiver();
 
     /** The enclosing method's receiver, {@code this}. */
     static final AVal SELF = new AVal(Set.of(), false, 0, Set.of(), Set.of(), false, true);
@@ -63,11 +131,10 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
      *
      * @param method the storing method, as in {@link CallSite#method()}
      * @param index the parameter index, not the local variable slot
-     * @param objects the allocation sites of the objects whose field it was read from, ascending,
-     *     {@link #RECEIVER} for the receiver of the method reading it; empty if any object's: then
-     *     every caller of the storing method passes it
+     * @param objects the objects whose field it was read from, ascending; empty if any object's:
+     *     then every caller of the storing method passes it
      */
-    public record StoredParam(String method, int index, List<Integer> objects) {
+    public record StoredParam(String method, int index, List<Ref> objects) {
 
         /**
          * A parameter stored into a field of any object.
@@ -148,6 +215,23 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
      */
     static AVal param(int index, int size) {
         return new AVal(Set.of(), false, index < MAX_PARAMS ? 1L << index : 0, Set.of(), Set.of(), size == 2);
+    }
+
+    /**
+     * A callee's value in a caller's terms: the callee's parameters it may be replaced with the
+     * call's arguments, their constants, the caller's parameters and the fields they're stored from.
+     *
+     * @param args the call's arguments
+     * @return the value, without objects: a callee's objects aren't the caller's
+     */
+    AVal inCaller(AVal[] args) {
+        AVal result = new AVal(consts, anyConst, 0, stored, Set.of(), wide);
+        for (int p = 0; p < AVal.MAX_PARAMS && p < args.length; p++) {
+            if ((params & (1L << p)) != 0) {
+                result = result.merge(new AVal(args[p].consts, args[p].anyConst, args[p].params, args[p].stored, Set.of(), wide));
+            }
+        }
+        return result;
     }
 
     /**
