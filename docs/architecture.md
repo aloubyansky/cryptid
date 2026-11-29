@@ -42,19 +42,24 @@ cryptid.analysis    AnalysisRun: phases A and B over all artifacts, the merge, t
                     (CacheKey, InventoryJson), BuildInfo
 cryptid.cyclonedx   API too: CbomWriter, writing an inventory as a CycloneDX CBOM
 cryptid.scan        BytecodeScanner: phases A and B for one JAR; AssetCollector: sonar-cryptography's
-                    output to the result model; ArtifactScan, the result of one JAR
+                    output to the result model; ArtifactScan, the result of one JAR;
+                    RegistryTables: the specs' registries read from the analyzed JARs;
+                    ProviderResolution: reached JCA uses resolved to providers' classes
 cryptid.model       CryptoAssetModeler, AssetAssembler: event trees to asset trees
-cryptid.detection   CryptoEventDetector, CryptoEvent, CryptoObjectGraph, Finding, Loc,
+cryptid.detection   CryptoEventDetector, CryptoEvent, CryptoObjectGraph, Finding, Loc, JcaUse,
                     ValueFactories, CryptoContexts, KnownClasses
 cryptid.reach       EntryPointDetector: entry points and instantiated classes, from the declarations
 cryptid.spec        CryptoApiSpecs, CryptoApiMatcher: the specs and matching calls to them;
+                    RegistryNames: a registry's names as one JAR sees them;
                     EntryPointSpecs: the entry-point and instantiation specs
 cryptid.bytecode    Analyzer, AVal, CallSite, JarCache: the analysis core; Heap, ObjectCalls:
                     objects, fields per object, maps by contract (map-contracts.yaml);
                     Flow: the values of arguments detection asks for; DemandCallIndex,
                     Callers: values passed in from callers, interpreted on demand;
                     Hierarchy: the class table; Types: an artifact's view of it, and the JDK;
-                    CallGraph, MethodFacts: the calls between all methods
+                    CallGraph, MethodFacts: the calls between all methods;
+                    ProviderRegistrations, JdkProviders: providers' JCA registrations, read
+                    from the analyzed JARs and from a JDK's runtime image
 
 cli -> cryptid (API), cryptid.cyclonedx (API) -> analysis -> scan -> model -> detection -> spec -> bytecode
 cli -> cyclonedx
@@ -78,9 +83,10 @@ flowchart TB
     s6["6 Translate to crypto assets<br/><code>Translation</code>"]
     s7["7 Collect the artifact's inventory<br/><code>AssetCollector</code>"]
   end
-  s8["8 Merge, write the CBOM<br/><code>CryptoInventory</code>, <code>CbomAssembler</code>"]
+  s8["8 Resolve reached JCA uses to providers' classes<br/><code>ProviderResolution</code>, <code>ProviderRegistrations</code>"]
+  s9["9 Merge, write the CBOM<br/><code>CryptoInventory</code>, <code>CbomAssembler</code>"]
   cbom[/"cbom.json (CycloneDX 1.6)"/]
-  sbom --> s1 --> s2 --> s3 --> s4 --> s5 --> s6 --> s7 --> s8 --> cbom
+  sbom --> s1 --> s2 --> s3 --> s4 --> s5 --> s6 --> s7 --> s8 --> s9 --> cbom
 
   cdx[("cyclonedx-core-java<br/>packageurl-java")]
   mvn[("quarkus-maven-resolver")]
@@ -94,12 +100,12 @@ flowchart TB
   s5 -.-> rules
   s6 -.-> mapper
   s7 -.-> out
-  s8 -.-> cdx
+  s9 -.-> cdx
 
   classDef ours fill:#e3f0eb,stroke:#1f6f5c,color:#1d2421
   classDef ibm fill:#e7eaf7,stroke:#3b4fa0,color:#1d2421
   classDef lib fill:#f4ecd9,stroke:#8a6418,color:#1d2421
-  class s1,s2,s3,s4,s5,s6,s7,s8 ours
+  class s1,s2,s3,s4,s5,s6,s7,s8,s9 ours
   class rules,mapper,out ibm
   class cdx,mvn,cf lib
 ```
@@ -115,7 +121,8 @@ Green: this project. Blue: sonar-cryptography modules (Apache-2.0). Beige: other
 | 5. Detection | `CryptoEventDetector` matches the kept methods' calls against the crypto API specs (`CryptoApiMatcher`), builds each method's `CryptoObjectGraph`, and turns every call to a root API into a tree of `CryptoEvent`s (see below). | findings: location, call site, event tree |
 | 6. Translation | `AssetAssembler` walks each event tree (attach and merge rules in its javadoc); the context translator for its type (cipher, digest, key, signature, MAC, …) turns each value into `INode`s with the string mappers of `com.ibm:mapper`, e.g. `JcaCipherMapper` for `"AES/GCM/NoPadding"`. Then the 19 Java reorganizer rules merge and move nodes, and the 17 enrichers add OIDs, default key sizes and functions. This is the order of sonar-cryptography's `JavaTranslationProcess`. | `INode` trees |
 | 7. Artifact inventory | `CBOMOutputFile` turns each finding's nodes into CycloneDX components, and `AssetCollector` converts them into the result model: `CryptoAsset`s identified by name and properties (`CBOMOutputFile` merges by name alone, so each finding gets an output of its own), with each occurrence mapped back to its `CodeLocation` (artifact, source file, enclosing method, line, called method), which the modeler records for every detection location it creates. The conversion fails on a property the model doesn't carry. The JAR's `ArtifactScan` is written atomically to `<cache directory>/<key>/<g>/<a>/<v>[/<classifier>].json` (`InventoryJson`), which later analyses reuse unless `rescan` is set; the CLI's `--work-dir` is the cache directory. The key (`CacheKey`) is a digest of everything a per-artifact result depends on beyond its JAR: cryptid's version, build time and specs, the classpath scope, and the coordinates, path, size, modification time and dependencies of every artifact, since callers in other JARs pass values in and other JARs resolve supertypes. A run with any of them changed analyzes everything again, in a directory of its own; nothing is deleted. | per-artifact scans |
-| 8. Assembly | `AnalysisRun` merges the per-artifact scans in artifact order into one `CryptoInventory`, with an `ArtifactAnalysis` per artifact (analyzed, cached or failed): one asset per content, with all its occurrences and the union of its dependencies. `CbomAssembler` writes it with `CryptoAssetComponents`: bom-refs derived from content, the same in every run; occurrences with `location` and `line`, the enclosing method as `symbol` and the called method as `additionalContext`. Each asset is linked from the components sharing an artifact its occurrences are in, so a value resolved at a caller is linked to the caller's component: `dependsOn` where the occurrence is a use, `provides` where it is a provision (`AssetOccurrence.role()`: the occurrence's class implements a type of `crypto-implementation-specs.yaml`, a JCA SPI or a Bouncy Castle primitive or provider type, or the occurrence calls a specified crypto API of its own artifact). Adds library components, links and metadata, and writes the CBOM atomically. | the CBOM |
+| 8. Provider resolution | `AnalysisRun`, once every JAR is scanned: the JCA uses detection recorded (`JcaUse`: a `getInstance` call's service type, the names and providers it may be given) that are reached are looked up, as the JCA looks them up, in the registrations of the providers whose classes the scans ask about, read from their JARs (`ProviderRegistrations`). An occurrence that only a JDK callback on a registered class reads, e.g. a key generator's algorithm name read in `engineGenerateKey`, is kept if its class serves a reached use; without entry points, all are kept. See [provider-resolution.md](provider-resolution.md). | the classes serving reached uses |
+| 9. Assembly | `AnalysisRun` merges the per-artifact scans in artifact order into one `CryptoInventory`, with an `ArtifactAnalysis` per artifact (analyzed, cached or failed): one asset per content, with all its occurrences and the union of its dependencies. `CbomAssembler` writes it with `CryptoAssetComponents`: bom-refs derived from content, the same in every run; occurrences with `location` and `line`, the enclosing method as `symbol` and the called method as `additionalContext`. Each asset is linked from the components sharing an artifact its occurrences are in, so a value resolved at a caller is linked to the caller's component: `dependsOn` where the occurrence is a use, `provides` where it is a provision (`AssetOccurrence.role()`: the occurrence's class implements a type of `crypto-implementation-specs.yaml`, a JCA SPI or a Bouncy Castle primitive or provider type, or the occurrence calls a specified crypto API of its own artifact). Adds library components, links and metadata, and writes the CBOM atomically. | the CBOM |
 
 ### Bytecode interpretation
 
@@ -128,7 +135,9 @@ Green: this project. Blue: sonar-cryptography modules (Apache-2.0). Beige: other
 - whether it is the enclosing method's receiver, `this`;
 - whether it takes two stack slots.
 
-Values merge at control-flow joins; static and instance fields reach a fixpoint per JAR, or per closure of methods within a JAR, with the same values. A field's value is the union of what is stored into it, but a read on objects of known allocation sites keeps which objects it was read on (`Heap`, see [heap-abstraction.md](heap-abstraction.md)): its stored parameters are tagged with those objects, and resolve through the calls that created and set them up (`ObjectCalls`), located there, instead of through every caller of the storing method. Objects are followed through exact methods' returns, through getters on `this`, and through maps by contract (`map-contracts.yaml`), with keys passed as parameters resolved where they're passed. A read on objects only opaque calls return gives nothing, and is counted per run. Detection asks for argument values through `Flow`: the constants chosen in the method, and those passed in by callers, each with the call choosing it. String constants fold through concatenation (`makeConcatWithConstants`), `toUpperCase`, `toLowerCase`, `trim`, `valueOf` and similar, and array element constants are tracked. A library's static constants resolve by field name. A method reference (`SHA256Digest::new`) is recorded as a call site of the referenced method with unknown receiver and arguments, so APIs that report by their type are detected; a lambda's body is a method of its own, with its own call sites.
+Values merge at control-flow joins; static and instance fields reach a fixpoint per JAR, or per closure of methods within a JAR, with the same values. A field's value is the union of what is stored into it, but a read on objects of known allocation sites keeps which objects it was read on (`Heap`, see [heap-abstraction.md](heap-abstraction.md)): its stored parameters are tagged with those objects, and resolve through the calls that created and set them up (`ObjectCalls`), located there, instead of through every caller of the storing method. Objects are followed through exact methods' returns, through getters on `this`, and through maps by contract (`map-contracts.yaml`), with keys passed as parameters resolved where they're passed. A read on objects only opaque calls return gives nothing, and is counted per run. Detection asks for argument values through `Flow`: the constants chosen in the method, and those passed in by callers, each with the call choosing it. A field read on `this` at the API's call resolves through the objects the method's callers call it on, in any JAR, each caller's artifact answering with its own analysis (`CallResolver.resolveOnReceiver`); a method nothing analyzed calls gives nothing, except a callback only the JDK calls, which keeps every caller of the storing method and leaves the choice to provider resolution. Calls dispatch by the class a receiver's objects are, a factory's objects keep the call that returned them, one level, and a method returning its receiver, as a builder's setters do, makes its call's result the receiver's objects. A read on objects only opaque calls return gives nothing, and the run logs how many there were ("Field reads on objects of unknown origin").
+
+Two kinds of tables are read from the analyzed code, never run. A spec's registry (`registries` in `crypto-api-specs.yaml`) names a map a library fills, and the fields of the objects it stores: `RegistryTables` reads it from the copy of its class each scanned JAR sees, e.g. xmlsec's `JCEMapper` for the W3C XML Encryption URIs, and the detector translates names through it. A provider's JCA registrations (`ProviderRegistrations`) are its `Provider.put` and `new Provider.Service(...)` calls, evaluated through their methods' callers one at a time; `JdkProviders` reads a JDK's own from its runtime image, which classes are providers coming from the modules' descriptors and `java.base`'s subclasses of `Provider`. See [heap-abstraction.md](heap-abstraction.md) and [provider-resolution.md](provider-resolution.md). String constants fold through concatenation (`makeConcatWithConstants`), `toUpperCase`, `toLowerCase`, `trim`, `valueOf` and similar, and array element constants are tracked. A library's static constants resolve by field name. A method reference (`SHA256Digest::new`) is recorded as a call site of the referenced method with unknown receiver and arguments, so APIs that report by their type are detected; a lambda's body is a method of its own, with its own call sites.
 
 ### Detection
 
