@@ -725,7 +725,7 @@ class BytecodeScannerTest {
         assertEquals(direct, ref);
     }
 
-    private static List<String> names(Bom bom) {
+    static List<String> names(Bom bom) {
         final List<String> result = new ArrayList<>();
         for (Component c : bom.getComponents()) {
             for (Occurrence o : c.getEvidence().getOccurrences()) {
@@ -834,8 +834,12 @@ class BytecodeScannerTest {
         assertEquals(17, o.getLine());
     }
 
-    /** Compiles classes of {@code org.acme.hash} into a JAR. */
     private Path jar(String name, Map<String, String> sources) throws IOException {
+        return jar(tmp, name, sources);
+    }
+
+    /** Compiles classes of {@code org.acme.hash} into a JAR, in {@code tmp}. */
+    static Path jar(Path tmp, String name, Map<String, String> sources) throws IOException {
         final Path src = tmp.resolve(name + "-src/org/acme/hash");
         Files.createDirectories(src);
         final List<String> files = new ArrayList<>(List.of("-g", "-d", tmp.resolve(name + "-classes").toString()));
@@ -857,7 +861,7 @@ class BytecodeScannerTest {
     }
 
     /** Scans a JAR, resolving values passed in from its own callers. */
-    private static Bom scanWithCallers(Path jar) {
+    static Bom scanWithCallers(Path jar) {
         final BytecodeScanner scanner = new BytecodeScanner();
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates c = coords("org.acme/hash/1.0");

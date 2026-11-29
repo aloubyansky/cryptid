@@ -143,7 +143,7 @@ Options:
   2. Maps with constant keys (`put` and `get`), so that lookups with known keys are precise, and the `w3c-xml-encryption` table can be read from xmlsec instead of maintained.
 - **B, narrow.** Don't resolve values a constructor stores when the object passes through a collection. Removes the noise, adds no precision, keeps the hand table.
 
-To decide: for a field read on an object of unknown origin, report nothing (practical) or everything ever stored there (sound, as today).
+~~To decide: for a field read on an object of unknown origin, report nothing (practical) or everything ever stored there (sound, as today).~~ Decided 2026-11-29: nothing, counted per run; see [heap-abstraction.md](heap-abstraction.md).
 
 #### Direction: a heap abstraction, chosen after research (2026-11-29)
 
@@ -355,6 +355,6 @@ Collected from the design docs, so that none of them gets lost:
 - **The rule-based reference tests** after the sonar-cryptography step: keep them as test-only, or retire them with a frozen baseline.
 - **Name of the Quarkus extension**: `quarkus-cbom` or `quarkus-cryptid`.
 - **Shared data**: check how much of `mapper` the CycloneDX registry covers. This decides how far the alignment can go.
-- **The engine for the heap abstraction**: our own, unless the prototype of option A step 1 shows otherwise (2026-11-29). Still open: what a field read on an object of unknown origin reports. See *Direction: a heap abstraction* in step 3b.
+- ~~**The engine for the heap abstraction**, and what a field read on an object of unknown origin reports.~~ Decided 2026-11-29: our own engine; nothing, counted per run; budgets in steps. See *Plan for our own engine* in [heap-abstraction.md](heap-abstraction.md). See *Direction: a heap abstraction* in step 3b.
 - ~~**Which approaches to combine** for finding crypto assets.~~ Decided 2026-11-28: see *Decision: where specs end and discovery begins* in step 3b.
 - **Certificate-handling APIs** as PKIX evidence, without calling them certificates: set aside, and not ruled out.

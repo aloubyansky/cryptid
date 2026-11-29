@@ -87,3 +87,79 @@ Algorithms:
 To avoid, from the WALA run: interpreting the JDK's internals (`LambdaMetafactory`, `DirectMethodHandle`; the CHA failure came from there), whole-program work before the first question, and synthetic entry points that allocate declared types only.
 
 For the prototype of option A step 1: items 1, 2, 3 and 6. Then 5 and 8; 4, 7, 9 and 10 with their roadmap steps.
+
+## Plan for our own engine (2026-11-29)
+
+Where it starts:
+- **Objects have origins.** `Analyzer` gives every `new` and every non-void call result an origin, its site id (`AVal.origins`), and `CryptoObjectGraph` builds its abstract crypto objects on them.
+- **Fields ignore the object.** `Analyzer.fields` maps `owner.name` to one `AVal`, merging every store. A constructor's parameter kept in a field becomes an `AVal.StoredParam`, which detection resolves through every caller of the constructor (`resolveFromCallers`): the source of `JCEMapper`'s noise.
+- **No single boundary.** Detection reads `AVal` directly (`consts`, `params`, `stored`, `origins`), asks the `CallResolver` for callers and `CryptoObjectGraph` for objects.
+
+### The boundary
+
+One interface detection asks, in the engine's place:
+
+```java
+public interface Flow {
+    /** The constants argument index of a call may be, and where each is chosen. */
+    Answer<Choice> values(CallSite site, int index, Path path);
+
+    /** The abstract objects argument index (-1: the receiver) may be. */
+    Answer<ObjectId> objects(CallSite site, int index, Path path);
+}
+
+public record Choice(Object value, Site chosenAt) {}
+public record ObjectId(int site) {}
+public record Answer<T>(List<T> resolved, Gap gap) {
+    public enum Gap { NONE, UNKNOWN_ORIGIN, BUDGET, TOO_MANY }
+}
+```
+
+- `values` takes over `CryptoEventDetector.values` and `resolveFromCallers`: constants in the method, from callers and from fields, each with the site where it's chosen, as `Callers.Hit` has it.
+- `objects` takes over the `origins` that `CryptoObjectGraph.related` reads. `Path` stays the call string the graph uses.
+- `Gap` says why an answer is incomplete, which today looks the same as nothing to find.
+
+Decided 2026-11-29:
+- **An object of unknown origin gives nothing.** A field read on it adds no constants to the CBOM, and the reads are counted and logged per run, so that what is left out stays visible. It costs a library scanned alone the values its callers elsewhere would choose (the `Api` case below); within an SBOM, those callers resolve them. It follows the decision of 2026-11-28: a provision is reported where a reached use resolves to it.
+- **The field-based table is kept for the measurement only.** During the prototype, a sound mode reports the field-based union as today, and each Keycloak difference between the two is reviewed. Then the table and the mode are removed, leaving one way to compute fields; the count of unknown-origin reads stays.
+- **Budgets count steps, not time**: the call sites entered and the fields resolved for one question, with a fixed limit, so that results are the same on any machine and under any load (`ReproducibilityIT`). An exhausted budget gives `BUDGET`, treated as an unknown origin. The limit is set from Keycloak: measured with a very high one, then set well above the largest question, so that `BUDGET` marks an outlier, not routine work.
+
+### Places and objects in the engine
+
+```java
+sealed interface Place {
+    record StaticField(String field) implements Place {}
+    record InstanceField(int object, String field) implements Place {}
+    record ParamField(String method, int param, String field) implements Place {}
+    record Returned(String method) implements Place {}
+    // option A step 2: record MapEntry(int map, Object key) implements Place {}
+}
+```
+
+- A field access on a receiver with known origins uses `InstanceField(o, f)` for each; on a receiver that is a parameter, `ParamField(method, p, f)`, e.g. `this.jceName = jceName` in a constructor; on a receiver of unknown origin, the read gives `UNKNOWN_ORIGIN`.
+- **Field effects as summaries.** `Algorithm.<init>` stores its parameter 2 into `this.jceName`; at each `new Algorithm(...)` with origin `o`, `InstanceField(o, jceName)` takes that call's argument 2. Applied to the exact methods return values already flow through: constructors, static, private and final methods.
+- Fields hold `AVal`s, constants and origins together, with `MAX_CONSTS` as the bound.
+- **Merging policy, as data**: one object per type for throwables, `StringBuilder`, `StringBuffer` and boxes, and for a type with more than 25 sites in a JAR; per site otherwise.
+- The field-based table stays beside it for the measurement, then goes (see the decisions above).
+
+### Order
+
+1. On a branch: the boundary over today's engine, output identical per occurrence (`FixtureConformanceTest`, `PipelineEquivalenceTest`, `ReproducibilityIT`, Keycloak per occurrence).
+2. On the branch: places, summaries, the merging policy, `Gap` and step budgets, measured on Keycloak for time and heap against 13 s in 2 GB, each difference reviewed, `JCEMapper` (276 occurrences), `KeyUtils$KeyType` (72) and the 41 algorithms on one secret key by name, the default and sound modes compared; then the sound mode removed.
+3. Maps by contract (option A step 2), as spec data, and the `w3c-xml-encryption` table read from xmlsec.
+
+The branch is merged when step 2's measurement holds. The boundary's shape is part of what the prototype tests, so it doesn't go to `main` ahead of it.
+
+### The precision cases, pinned (`HeapPrecisionTest`)
+
+Each case pins today's result next to the precise one. It fails when the result changes, and says so when it became the precise one, so that the case is updated deliberately. Occurrences are located where a value is chosen, so the merging shows in the CBOM where a value never reaches a crypto API, as `JCEMapper`'s unused rows: an object whose value is a mere label, a factory's second object, a registry's other rows.
+
+| Case | Today | Precise | Made precise by |
+| --- | --- | --- | --- |
+| Two objects of one class, one used as a label | both values | the used one | step 2 |
+| A setter and a getter | nothing: a miss | the used one | step 2 |
+| One factory method's objects | both values | the used one | caller context, if Keycloak shows it matters |
+| A registry looked up with a constant key and with a document's | all rows | the constant key's row | maps by contract (step 3) |
+| A library's object with no caller in its JAR | the value | nothing from the library alone; a provision, reported where another JAR's caller resolves it | step 2 |
+
+The setter case is a miss today, not an over-approximation: the getter's value isn't resolved to the setter's callers.
