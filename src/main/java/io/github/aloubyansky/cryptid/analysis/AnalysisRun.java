@@ -22,6 +22,7 @@ import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
 import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
+import io.github.aloubyansky.cryptid.scan.ProviderInstall;
 import io.github.aloubyansky.cryptid.scan.ProviderResolution;
 import io.github.aloubyansky.cryptid.scan.RegistryTables;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
@@ -168,7 +169,7 @@ public final class AnalysisRun {
                 final ArtifactScan reused = cached.get(a.coordinates());
                 if (reused != null) {
                     return new ArtifactScan(reused.analysis().withOutcome(ArtifactAnalysis.Outcome.CACHED), reused.assets(), 0,
-                            reused.uses(), reused.served());
+                            reused.uses(), reused.served(), reused.installs());
                 }
                 try {
                     final ArtifactScan scan = scanner.scan(a.jar(), a.coordinates(), types(a), jarCache, callers, null,
@@ -234,10 +235,12 @@ public final class AnalysisRun {
     private Set<String> resolveProviders(List<ArtifactScan> scans, Map<String, Path> jarsByPath, JarCache jarCache) {
         final Set<String> asked = new TreeSet<>();
         final List<JcaUse> uses = new ArrayList<>();
+        final List<ProviderInstall> installs = new ArrayList<>();
         int conditional = 0;
         for (ArtifactScan s : scans) {
             asked.addAll(s.served().values());
             uses.addAll(s.uses());
+            installs.addAll(s.installs());
             conditional += s.served().size();
         }
         if (asked.isEmpty() || reachability == null) {
@@ -245,18 +248,30 @@ public final class AnalysisRun {
         }
         final long t0 = System.currentTimeMillis();
         // kept in the cache directory by JAR content: reading interprets the whole JAR
-        final Function<Path, ProviderRegistrations.Registrations> registrations = cacheDir == null
+        final RegistrationsCache cache = cacheDir == null ? null : new RegistrationsCache(cacheDir.resolve("registrations"), jarCache);
+        final Function<Path, ProviderRegistrations.Registrations> registrations = cache == null
                 ? jar -> ProviderRegistrations.read(jar, jarCache)
-                : new RegistrationsCache(cacheDir.resolve("registrations"), jarCache)::read;
+                : cache::read;
+        // the order providers serve in: the JDK's first, unless reached code inserts one, e.g. before them
+        final List<ProviderInstall> reached = installs.stream()
+                .filter(i -> reachability.apply(i.at()).reachability() == AssetOccurrence.Reachability.REACHED)
+                .toList();
+        final boolean inserts = reached.stream().anyMatch(ProviderInstall::inserts);
+        final List<ProviderRegistrations.Registrations> jdk = inserts ? null
+                : cache == null ? RegistrationsCache.jdkProviders() : cache.jdk();
         final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, hierarchy, jarsByPath::get,
-                registrations, jdkProviderNames());
+                registrations, jdkProviderNames(), jdk);
+        log.infof("Provider order: %s (%d of %d provider installs reached, %d inserting)",
+                inserts ? "not known, any provider registering a name may serve it" : "the JDK's providers first",
+                reached.size(), installs.size(), reached.stream().filter(ProviderInstall::inserts).count());
         int kept = 0;
         for (ArtifactScan s : scans) {
             kept += (int) s.served().values().stream().filter(r.served()::contains).count();
         }
-        log.infof("Provider resolution: %d of %d JCA uses reached, %d of their %d names resolved to registrations of %s;"
-                        + " %d of %d occurrences in providers' classes kept, in %d ms",
-                r.reached(), r.uses(), r.resolved(), r.names(), r.providers(), kept, conditional, System.currentTimeMillis() - t0);
+        log.infof("Provider resolution: %d of %d JCA uses reached, %d names served by the JDK's providers, %d of the other %d"
+                        + " resolved to registrations of %s; %d of %d occurrences in providers' classes kept, in %d ms",
+                r.reached(), r.uses(), r.servedByJdk(), r.resolved(), r.names(), r.providers(), kept, conditional,
+                System.currentTimeMillis() - t0);
         if (log.isDebugEnabled()) {
             r.unresolved().forEach((type, names) -> log.debugf("Unresolved %s names: %s", type, names));
         }

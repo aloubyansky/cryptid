@@ -45,3 +45,14 @@ Next: the order the reached code sets up, and with it the JDK's providers servin
 `analysis/RegistrationsCache` keeps a JAR's registrations in the work directory, under `registrations/`, keyed by the tool's build and a SHA-256 of the JAR's content, so that any analysis with the same JAR reuses them, whatever its SBOM. A damaged file is read from the JAR again and replaced. Without a work directory they're read each run.
 
 Keycloak 26.8.2: provider resolution takes 0.45 s instead of 6.3 s once bcprov's registrations are kept (689 KB), a fully cached run 13 s instead of 18; the CBOM is the same.
+
+## The order providers serve in (2026-11-29)
+
+The installs the reached code makes are read: a method calling `Security.addProvider` appends a provider, after the JDK's, and one calling `Security.insertProviderAt` inserts one, possibly before them, the JDK's contract (`scan/ProviderInstall`). They're found from the instructions, without interpreting anything, kept in the scans and the scan cache (format 5), and their reachability is their method's.
+- **No reached install inserts**: the JDK's providers serve first. A use without a provider argument whose name a JDK provider registers is the JDK's, and no analyzed provider's class serves it. The JDK's registrations are read with `JdkProviders` and kept in the work directory by the JDK's home and version (`RegistrationsCache.jdk`).
+- **A reached install inserts**: the order isn't known, since the position isn't read, and every analyzed provider registering a name may serve a use, as before.
+- A use with a `Provider` object, or a provider name that isn't the JDK's, isn't affected; a JDK provider's name rules the analyzed providers out.
+
+Keycloak 26.8.2: 5 of its 8 installs are reached, 2 inserting, those of its FIPS mode (`FIPS1402Provider`: BC-FIPS at 1, BCJSSE at 2), so the order isn't known and the CBOM is the same as before, without reading the JDK. `ProviderResolutionTest` covers an application appending only, where the JDK's `PBKDF2WithHmacSHA256` takes the name from Bouncy Castle's.
+
+Not yet: an insert's position, which would tell an insert after the JDK's providers from one before them; the JDK's aliases; `--jdk` and `--java-security`.

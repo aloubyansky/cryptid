@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,6 +82,49 @@ final class RegistrationsCache {
             log.debugf("Can't keep the registrations of %s in %s: %s", jar, file, e.getMessage());
         }
         return r;
+    }
+
+    /** The JDK's providers' registrations, as cached. */
+    record JdkDoc(int format, String home, String version, List<ProviderRegistrations.Registrations> providers) {}
+
+    /**
+     * The registrations of the running JDK's providers, in its {@code java.security} order, from
+     * the cache or read from its runtime image and kept there, by its home and version.
+     *
+     * @return the registrations of each of its providers that's the JDK's
+     */
+    List<ProviderRegistrations.Registrations> jdk() {
+        final String home = System.getProperty("java.home");
+        final String version = System.getProperty("java.version");
+        final Path file = dir.resolve("jdk-" + CacheKey.of(CacheKey.build(), List.of(home, version)) + ".json");
+        if (Files.isRegularFile(file)) {
+            try {
+                final JdkDoc doc = JSON.readValue(file.toFile(), JdkDoc.class);
+                if (doc.format() == FORMAT) {
+                    return doc.providers();
+                }
+            } catch (IOException e) {
+                log.debugf("Can't read %s, reading the JDK again: %s", file, e.getMessage());
+            }
+        }
+        final List<ProviderRegistrations.Registrations> providers = jdkProviders();
+        try {
+            Files.createDirectories(dir);
+            final Path tmp = Files.createTempFile(dir, file.getFileName().toString(), ".tmp");
+            JSON.writeValue(tmp.toFile(), new JdkDoc(FORMAT, home, version, providers));
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            log.debugf("Can't keep the JDK's registrations in %s: %s", file, e.getMessage());
+        }
+        return providers;
+    }
+
+    /** The registrations of the running JDK's own providers, read without a cache. */
+    static List<ProviderRegistrations.Registrations> jdkProviders() {
+        return JdkProviders.read(null, null).providers().stream()
+                .map(JdkProviders.Provider::registrations)
+                .filter(r -> r != null)
+                .toList();
     }
 
     /** A SHA-256 of a file's content, in hexadecimal. */

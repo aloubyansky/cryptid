@@ -43,9 +43,11 @@ public final class ProviderResolution {
      * @param resolved the names among them a registration was found for
      * @param unresolved the names no registration was found for, by service type
      * @param providers the provider artifacts read, with the services each registers
+     * @param jdkFirst whether the JDK's providers served first
+     * @param servedByJdk the names of reached uses the JDK's providers serve, then
      */
     public record Result(Set<String> served, int uses, int reached, int names, int resolved,
-            Map<String, Set<String>> unresolved, Map<String, Integer> providers) {}
+            Map<String, Set<String>> unresolved, Map<String, Integer> providers, boolean jdkFirst, int servedByJdk) {}
 
     private ProviderResolution() {}
 
@@ -60,11 +62,14 @@ public final class ProviderResolution {
      * @param registrations reads a JAR's registrations, e.g. from a cache
      * @param jdkProviderNames the names of the JDK's providers, which an explicit provider argument
      *     may give
+     * @param jdk the JDK's providers' registrations, in their order, if they serve first: where the
+     *     reached code appends providers only; {@code null} if the order isn't known, e.g. where it
+     *     inserts one
      * @return the classes serving reached uses
      */
     public static Result resolve(List<JcaUse> uses, Set<String> classes, Function<CodeLocation, AssetOccurrence.Reach> reach,
             Hierarchy hierarchy, Function<String, Path> jars, Function<Path, ProviderRegistrations.Registrations> registrations,
-            Set<String> jdkProviderNames) {
+            Set<String> jdkProviderNames, List<ProviderRegistrations.Registrations> jdk) {
         // the provider artifacts: those containing the classes asked about
         final Map<String, ProviderRegistrations.Registrations> tables = new LinkedHashMap<>();
         for (String c : new TreeSet<>(classes)) {
@@ -75,23 +80,30 @@ public final class ProviderResolution {
                 }
             }
         }
-        final Set<String> jdk = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        jdk.addAll(jdkProviderNames);
+        final Set<String> jdkNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        jdkNames.addAll(jdkProviderNames);
         final Set<String> served = new TreeSet<>();
         final Map<String, Set<String>> unresolved = new TreeMap<>();
         int reached = 0;
         int names = 0;
         int resolved = 0;
+        int servedByJdk = 0;
         for (JcaUse use : uses) {
             if (reach.apply(use.at()).reachability() != AssetOccurrence.Reachability.REACHED) {
                 continue;
             }
             reached++;
-            if (!use.providers().isEmpty() && !use.providers().contains("?") && jdk.containsAll(use.providers())) {
+            if (!use.providers().isEmpty() && !use.providers().contains("?") && jdkNames.containsAll(use.providers())) {
                 // only the JDK's providers may serve it
                 continue;
             }
             for (String name : use.names()) {
+                // without a provider argument, in an order the JDK's providers come first in: theirs
+                if (jdk != null && use.providers().isEmpty()
+                        && jdk.stream().anyMatch(r -> !lookup(r, use.type(), name).isEmpty())) {
+                    servedByJdk++;
+                    continue;
+                }
                 names++;
                 final List<String> found = new ArrayList<>();
                 for (ProviderRegistrations.Registrations r : tables.values()) {
@@ -107,7 +119,7 @@ public final class ProviderResolution {
         }
         final Map<String, Integer> providers = new LinkedHashMap<>();
         tables.forEach((a, r) -> providers.put(a, r.services().size()));
-        return new Result(served, uses.size(), reached, names, resolved, unresolved, providers);
+        return new Result(served, uses.size(), reached, names, resolved, unresolved, providers, jdk != null, servedByJdk);
     }
 
     /** The classes a provider registers for a name of a service type, as the JCA looks it up. */

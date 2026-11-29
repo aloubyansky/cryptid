@@ -12,6 +12,7 @@ import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
+import io.github.aloubyansky.cryptid.scan.ProviderInstall;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,14 +34,15 @@ import java.util.Set;
 final class InventoryJson {
 
     /** The format version; files of another version aren't read. */
-    static final int FORMAT = 4;
+    static final int FORMAT = 5;
 
     private static final ObjectMapper JSON = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
 
     /** The file's content. */
-    record Doc(int format, ArtifactAnalysis analysis, List<Asset> assets, List<JcaUse> uses, List<Served> served) {}
+    record Doc(int format, ArtifactAnalysis analysis, List<Asset> assets, List<JcaUse> uses, List<Served> served,
+            List<ProviderInstall> installs) {}
 
     /** An occurrence reported only where a reached use resolves to a provider's class. */
     record Served(CodeLocation location, String servedClass) {}
@@ -87,7 +89,7 @@ final class InventoryJson {
                 .map(e -> new Served(e.getKey(), e.getValue()))
                 .sorted(Comparator.comparing((Served x) -> x.location().toString()))
                 .toList();
-        JSON.writeValue(tmp.toFile(), new Doc(FORMAT, scan.analysis(), assets, scan.uses(), served));
+        JSON.writeValue(tmp.toFile(), new Doc(FORMAT, scan.analysis(), assets, scan.uses(), served, scan.installs()));
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
@@ -121,7 +123,8 @@ final class InventoryJson {
         if (doc.served() != null) {
             doc.served().forEach(x -> served.put(x.location(), x.servedClass()));
         }
-        return new ArtifactScan(doc.analysis(), builder.build().assets(), 0, doc.uses() == null ? List.of() : doc.uses(), served);
+        return new ArtifactScan(doc.analysis(), builder.build().assets(), 0, doc.uses() == null ? List.of() : doc.uses(), served,
+                doc.installs() == null ? List.of() : doc.installs());
     }
 
     /** The asset at an index, created on first use, after the algorithms of its cipher suites. */

@@ -33,6 +33,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 
 /**
@@ -98,9 +99,25 @@ public final class BytecodeScanner {
      * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
      * @param closure all methods interpreted with the candidates, e.g. the static initializer
      *     creating the objects whose fields they read: where values stored into fields are chosen
+     * @param installs the methods installing a security provider, {@code internal/Owner.name+descriptor}
+     *     -> whether one of their installs inserts, rather than appends
      */
     public record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
-            List<Analyzer.MethodResult> closure) {}
+            List<Analyzer.MethodResult> closure, Map<String, Boolean> installs) {
+
+        /**
+         * Candidates in a JAR installing no provider.
+         *
+         * @param methods the methods that may contain events
+         * @param failedMethods the methods that couldn't be interpreted
+         * @param unknownOriginReads the field reads on objects of unknown origin
+         * @param closure all methods interpreted with the candidates
+         */
+        public CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
+                List<Analyzer.MethodResult> closure) {
+            this(methods, failedMethods, unknownOriginReads, closure, Map.of());
+        }
+    }
 
     /**
      * Records a JAR's classes in the class table and, optionally, its methods' calls in the call
@@ -171,7 +188,16 @@ public final class BytecodeScanner {
         final List<Analyzer.MethodResult> methods = closure.stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
-        return new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), closure);
+        return new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), closure,
+                installs(analyzer));
+    }
+
+    /** The methods installing a security provider, from the instructions: whether each inserts. */
+    private static Map<String, Boolean> installs(Analyzer analyzer) {
+        final Map<String, Boolean> result = new TreeMap<>();
+        analyzer.methodsCalling(ProviderInstall::isAppend).forEach(m -> result.put(m, false));
+        analyzer.methodsCalling(ProviderInstall::isInsert).forEach(m -> result.put(m, true));
+        return result;
     }
 
     /**
@@ -193,7 +219,8 @@ public final class BytecodeScanner {
         analyzer.addJar(jar, jarCache);
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
         return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex,
-                new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), methods),
+                new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), methods,
+                        installs(analyzer)),
                 RegistryNames.NONE);
     }
 
@@ -302,9 +329,13 @@ public final class BytecodeScanner {
             }
         }
         served.keySet().removeAll(unconditional);
+        final List<ProviderInstall> installs = new ArrayList<>();
+        candidates.installs().forEach((m, inserts) -> installs.add(new ProviderInstall(inserts, new CodeLocation(artifact, "",
+                ProviderInstall.method(m), 0, ProviderInstall.method(ProviderInstall.SECURITY + "."
+                        + (inserts ? "insertProviderAt(Ljava/security/Provider;I)I" : "addProvider(Ljava/security/Provider;)I"))))));
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
                 jarCache.classNames(jar).size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
-                candidates.unknownOriginReads(), detector.uses(), served);
+                candidates.unknownOriginReads(), detector.uses(), served, installs);
     }
 
     /** Whether the call at a location is to a specified crypto API declared in the location's own artifact. */

@@ -19,15 +19,17 @@ import java.util.Map;
  * @param uses the JCA uses detected, which provider resolution resolves
  * @param served occurrences reported only if a reached use resolves to the class given, a
  *     provider's SPI class the JCA creates from a registration: location -> binary class name
+ * @param installs the methods installing a security provider
  */
 public record ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, int unknownOriginReads, List<JcaUse> uses,
-        Map<CodeLocation, String> served) {
+        Map<CodeLocation, String> served, List<ProviderInstall> installs) {
 
-    /** Copies the assets, the uses and the served occurrences. */
+    /** Copies the assets, the uses, the served occurrences and the installs. */
     public ArtifactScan {
         assets = List.copyOf(assets);
         uses = List.copyOf(uses);
         served = Map.copyOf(served);
+        installs = List.copyOf(installs);
     }
 
     /**
@@ -38,7 +40,7 @@ public record ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, 
      * @param unknownOriginReads the field reads on objects of unknown origin
      */
     public ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, int unknownOriginReads) {
-        this(analysis, assets, unknownOriginReads, List.of(), Map.of());
+        this(analysis, assets, unknownOriginReads, List.of(), Map.of(), List.of());
     }
 
     /**
