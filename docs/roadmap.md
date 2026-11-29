@@ -160,6 +160,8 @@ Lines that hold either way:
 
 ##### Research: our own engine or a framework
 
+Findings in [heap-abstraction.md](heap-abstraction.md).
+
 Candidates: our own, extending `Analyzer` and `CryptoObjectGraph` (a prototype of option A step 1 on a branch, as the baseline), and SootUp, WALA, OPAL, Tai-e and Doop.
 
 Measured for each:
