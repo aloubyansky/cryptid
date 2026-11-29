@@ -1,7 +1,11 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -44,13 +48,30 @@ public interface Flow {
     Values values(CallSite site, int index);
 
     /**
-     * The engine as it is: an argument's {@link AVal} in its method, and its parameters and
-     * stored parameters resolved through all callers of the method passing them.
+     * The engine as it is, without the analyzed methods: an argument's {@link AVal} in its method,
+     * and its parameters and stored parameters resolved through all callers of the method passing
+     * them.
      *
      * @param callers resolves values passed in from callers; {@code null} for within methods only
      * @return the flow
      */
     static Flow of(CallResolver callers) {
+        return of(callers, List.of(), null, "");
+    }
+
+    /**
+     * The engine over analyzed methods: as {@link #of(CallResolver)}, except that a parameter stored
+     * into a field of objects of known allocation sites resolves through the calls on those objects
+     * among the methods, e.g. the constructor call after their {@code new}, located there.
+     *
+     * @param callers resolves values passed in from callers; {@code null} for within methods only
+     * @param methods the analyzed methods, e.g. a JAR's candidates and their closure
+     * @param artifact the methods' artifact, or {@code null}
+     * @param prefix the artifact path followed by {@code /}, or empty
+     * @return the flow
+     */
+    static Flow of(CallResolver callers, List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String prefix) {
+        final ObjectCalls objects = new ObjectCalls(methods);
         return (site, index) -> {
             final AVal value = site.args()[index];
             final Gap gap = value.anyConst() ? Gap.TOO_MANY : Gap.NONE;
@@ -61,11 +82,83 @@ public interface Flow {
             if (value.params() != 0) {
                 hits.addAll(callers.resolve(site.method(), value.params()));
             }
-            // a field set from a parameter, e.g. a constructor's: from the storing method's callers
+            // a field set from a parameter, e.g. a constructor's: from the calls that set it
             for (AVal.StoredParam p : value.stored()) {
-                hits.addAll(callers.resolve(p.method(), 1L << p.index()));
+                objects.resolve(p, callers, artifact, prefix, new HashSet<>(), hits);
             }
             return new Values(value.consts(), hits, gap);
         };
+    }
+
+    /** The calls on each object among analyzed methods: its constructor call, and calls on it as receiver. */
+    final class ObjectCalls {
+
+        private record On(Analyzer.MethodResult method, CallSite call) {}
+
+        private final List<Analyzer.MethodResult> methods;
+        private Map<Integer, List<On>> byObject;
+
+        ObjectCalls(List<Analyzer.MethodResult> methods) {
+            this.methods = methods;
+        }
+
+        private List<On> on(int object) {
+            if (byObject == null) {
+                byObject = new HashMap<>();
+                for (Analyzer.MethodResult m : methods) {
+                    for (CallSite cs : m.calls()) {
+                        if (cs.name().equals("<init>")) {
+                            if (cs.created() >= 0) {
+                                byObject.computeIfAbsent(cs.created(), k -> new ArrayList<>()).add(new On(m, cs));
+                            }
+                        } else {
+                            for (int o : cs.receiver().origins()) {
+                                byObject.computeIfAbsent(o, k -> new ArrayList<>()).add(new On(m, cs));
+                            }
+                        }
+                    }
+                }
+            }
+            return byObject.getOrDefault(object, List.of());
+        }
+
+        /**
+         * Resolves a stored parameter: through the calls of its objects to the storing method, or,
+         * for any object or objects without such calls here, through all callers of that method.
+         */
+        void resolve(AVal.StoredParam p, CallResolver callers, ArtifactCoordinates artifact, String prefix,
+                Set<String> visited, List<Callers.Hit> hits) {
+            if (!visited.add(p.toString())) {
+                return;
+            }
+            boolean anyObject = p.objects().isEmpty();
+            for (int o : p.objects()) {
+                boolean found = false;
+                for (On on : on(o)) {
+                    final CallSite cs = on.call();
+                    if (!(cs.owner() + "." + cs.name() + cs.descriptor()).equals(p.method()) || p.index() >= cs.args().length) {
+                        continue;
+                    }
+                    found = true;
+                    final AVal arg = cs.args()[p.index()];
+                    final Callers.Site at = Callers.site(on.method(), cs, artifact, prefix);
+                    if (at != null) {
+                        for (Object c : arg.consts()) {
+                            hits.add(new Callers.Hit(c, at));
+                        }
+                    }
+                    if (arg.params() != 0) {
+                        hits.addAll(callers.resolve(cs.method(), arg.params()));
+                    }
+                    for (AVal.StoredParam sp : arg.stored()) {
+                        resolve(sp, callers, artifact, prefix, visited, hits);
+                    }
+                }
+                anyObject |= !found;
+            }
+            if (anyObject) {
+                hits.addAll(callers.resolve(p.method(), 1L << p.index()));
+            }
+        }
     }
 }

@@ -41,8 +41,21 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
      *
      * @param method the storing method, as in {@link CallSite#method()}
      * @param index the parameter index, not the local variable slot
+     * @param objects the allocation sites of the objects whose field it was read from, ascending;
+     *     empty if any object's: then every caller of the storing method passes it
      */
-    public record StoredParam(String method, int index) {}
+    public record StoredParam(String method, int index, List<Integer> objects) {
+
+        /**
+         * A parameter stored into a field of any object.
+         *
+         * @param method the storing method
+         * @param index the parameter index
+         */
+        public StoredParam(String method, int index) {
+            this(method, index, List.of());
+        }
+    }
 
     /** Constants beyond this count are not tracked. */
     static final int MAX_CONSTS = 16;

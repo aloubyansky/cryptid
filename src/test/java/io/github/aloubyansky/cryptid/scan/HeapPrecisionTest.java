@@ -60,13 +60,12 @@ class HeapPrecisionTest {
 
     /**
      * Two objects of one class: one's value is an algorithm, the other's a label never passed to a
-     * crypto API. Precise: only the first is reported. Option A step 1, fields per allocation site,
-     * makes it precise.
+     * crypto API. Precise: only the first is reported, since fields are read per allocation site.
      */
     @Test
     void fieldsOfTwoObjects() throws Exception {
         pin(scan("two-holders", Map.of("Holder", HOLDER, "TwoHolders", TWO_HOLDERS)),
-                List.of("SHA-1" + AT + "TwoHolders.java:12", "SHA-256" + AT + "TwoHolders.java:7"),
+                List.of("SHA-256" + AT + "TwoHolders.java:7"),
                 List.of("SHA-256" + AT + "TwoHolders.java:7"));
     }
 
@@ -196,13 +195,13 @@ class HeapPrecisionTest {
      * xmlsec's {@code JCEMapper}: objects registered in a map under constant keys, looked up with a
      * constant key ({@code known}) or a key from a document ({@code fromDocument}). Precise: the
      * registered row for the constant key, and nothing chosen for the document's. Needs maps by
-     * contract, option A step 2; with step 1 alone both lookups are of unknown origin.
+     * contract, option A step 2. Before fields per allocation site, every row was reported; with
+     * them alone, a lookup's result is of unknown origin, and neither lookup reports a row.
      */
     @Test
     void registryLookups() throws Exception {
         pin(scan("registry", Map.of("Algorithm", ALGORITHM, "Registry", REGISTRY)),
-                List.of("MD5" + AT + "Registry.java:13", "SHA-256" + AT + "Registry.java:11",
-                        "SHA-512" + AT + "Registry.java:12"),
+                List.of(),
                 List.of("SHA-256" + AT + "Registry.java:11"));
     }
 

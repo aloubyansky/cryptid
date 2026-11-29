@@ -93,8 +93,9 @@ public final class BytecodeScanner {
      * @param methods the methods that {@link CryptoEventDetector#mayDetect may contain events}, in
      *     analysis order
      * @param failedMethods the number of methods whose bytecode couldn't be interpreted
+     * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
      */
-    public record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods) {}
+    public record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads) {}
 
     /**
      * Records a JAR's classes in the class table and, optionally, its methods' calls in the call
@@ -164,7 +165,7 @@ public final class BytecodeScanner {
         final List<Analyzer.MethodResult> methods = analyzer.analyze(analyzer.closure(found)).stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
-        return new CandidateMethods(methods, analyzer.failedMethods);
+        return new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size());
     }
 
     /**
@@ -185,7 +186,8 @@ public final class BytecodeScanner {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, methods, analyzer.failedMethods);
+        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, methods, analyzer.failedMethods,
+                analyzer.unknownOriginReads().size());
     }
 
     /**
@@ -203,7 +205,7 @@ public final class BytecodeScanner {
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, List<Path> classpath, JarCache jarCache,
             CallResolver callIndex, CandidateMethods candidates) {
         return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, candidates.methods(),
-                candidates.failedMethods());
+                candidates.failedMethods(), candidates.unknownOriginReads());
     }
 
     /**
@@ -221,12 +223,13 @@ public final class BytecodeScanner {
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
             CandidateMethods candidates) {
         final CandidateMethods c = candidates != null ? candidates : prepare(jar, types, jarCache);
-        return detect(jar, artifact, types, jarCache, callIndex, c.methods(), c.failedMethods());
+        return detect(jar, artifact, types, jarCache, callIndex, c.methods(), c.failedMethods(), c.unknownOriginReads());
     }
 
     private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
-            CallResolver callIndex, List<Analyzer.MethodResult> methods, int failedMethods) {
-        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact, Flow.of(callIndex));
+            CallResolver callIndex, List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads) {
+        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
+                Flow.of(callIndex, methods, artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"));
         final CryptoAssetModeler modeler = modelers.get();
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
@@ -254,7 +257,7 @@ public final class BytecodeScanner {
             }
         }
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
-                jarCache.classNames(jar).size(), findings, failedMethods, null), inventory.build().assets());
+                jarCache.classNames(jar).size(), findings, failedMethods, null), inventory.build().assets(), unknownOriginReads);
     }
 
     /** Whether the call at a location is to a specified crypto API declared in the location's own artifact. */

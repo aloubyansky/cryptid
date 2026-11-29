@@ -11,11 +11,23 @@ import java.util.List;
  *
  * @param analysis what scanning the JAR amounted to
  * @param assets the assets found, linked to each other
+ * @param unknownOriginReads the field reads on objects of unknown origin, which gave nothing; 0
+ *     if not scanned in this run
  */
-public record ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets) {
+public record ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, int unknownOriginReads) {
 
     /** Copies the assets. */
     public ArtifactScan {
         assets = List.copyOf(assets);
+    }
+
+    /**
+     * A scan without a count of field reads, e.g. one reused from an earlier run.
+     *
+     * @param analysis what scanning the JAR amounted to
+     * @param assets the assets found
+     */
+    public ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets) {
+        this(analysis, assets, 0);
     }
 }

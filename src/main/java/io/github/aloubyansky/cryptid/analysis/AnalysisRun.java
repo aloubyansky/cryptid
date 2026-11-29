@@ -168,6 +168,14 @@ public final class AnalysisRun {
                     return new ArtifactScan(ArtifactAnalysis.failed(a.coordinates(), String.valueOf(e)), List.of());
                 }
             }, "Analyzed");
+            int unknownOrigin = 0;
+            int withUnknownOrigin = 0;
+            for (ArtifactScan s : scans) {
+                unknownOrigin += s.unknownOriginReads();
+                withUnknownOrigin += s.unknownOriginReads() > 0 ? 1 : 0;
+            }
+            log.infof("Field reads on objects of unknown origin, which give nothing: %d in %d artifacts scanned in this run",
+                    unknownOrigin, withUnknownOrigin);
             if (callers != null) {
                 log.infof("Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
                                 + " in %d ms over all threads",

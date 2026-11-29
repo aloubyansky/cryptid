@@ -50,6 +50,7 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
@@ -69,6 +70,14 @@ import java.util.stream.Stream;
  * <p>Field values are analyzed flow-insensitively: a field's value is the union of all values
  * stored into it anywhere, computed to a fixpoint over all classes. That resolves constants held
  * in fields, including assignment cycles between fields.
+ *
+ * <p>A field read on objects of known allocation sites keeps which objects it was read from: the
+ * parameters stored into the field are tagged with those sites ({@link AVal.StoredParam#objects}),
+ * so that they resolve through the calls that created and set up those objects, not through every
+ * caller of the storing method. A read on objects that only calls to opaque methods return, e.g. a
+ * {@code Map.get}, gives nothing, and is counted ({@link #unknownOriginReads}). Reads on other
+ * receivers, e.g. {@code this} or a parameter, get the field's value over all objects. The system
+ * property {@code cryptid.mergedFields} turns this off, for comparisons.
  *
  * <p>Constants a method returns reach its call sites the same way, in the same fixpoint, where the
  * call can only run that method: static, private and final methods, and methods of final classes.
@@ -95,6 +104,18 @@ public final class Analyzer {
 
     private final List<ClassModel> classes = new ArrayList<>();
     private final Map<String, AVal> fields = new HashMap<>();
+    /** Whether field reads ignore the receiver, as before fields per allocation site. */
+    private static final boolean MERGED_FIELDS = Boolean.getBoolean("cryptid.mergedFields");
+    /** Ids of {@code new} sites. */
+    private final Set<Integer> allocations = new HashSet<>();
+    /** Ids of calls returning an object from a method that isn't analyzed exactly, e.g. {@code Map.get}. */
+    private final Set<Integer> opaqueResults = new HashSet<>();
+    /** Ids of calls returning an object from a method analyzed exactly -> that method. */
+    private final Map<Integer, String> exactResults = new HashMap<>();
+    /** Exact method -> the origins of the objects it may return, in its own and callees' terms. */
+    private final Map<String, Set<Integer>> returnedObjects = new HashMap<>();
+    /** Field reads on objects of unknown origin, {@code method#index}. */
+    private final Set<String> unknownOriginReads = new HashSet<>();
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
     /** Methods a call runs exactly: static, private, final, or of a final class. */
@@ -427,6 +448,7 @@ public final class Analyzer {
         for (int round = 0; round < 10; round++) {
             rounds++;
             changed = false;
+            unknownOriginReads.clear();
             results = new ArrayList<>();
             for (ClassModel cm : classes) {
                 final String className = cm.thisClass().asInternalName();
@@ -615,7 +637,7 @@ public final class Analyzer {
                 } else if (el instanceof StackInstruction si) {
                     stack(s, si.opcode());
                 } else if (el instanceof FieldInstruction fi) {
-                    field(s, fi, method);
+                    field(s, fi, method, i);
                 } else if (el instanceof InvokeInstruction ii) {
                     invoke(s, ii, method, source, i, lines[i], calls, newSites);
                     final String name = className(previousInstruction(elements, i), ii);
@@ -628,6 +650,7 @@ public final class Analyzer {
                 } else if (el instanceof NewObjectInstruction n) {
                     final int id = siteId(method, i);
                     newSites.put(id, i);
+                    allocations.add(id);
                     s.push(AVal.origin(id));
                 } else if (el instanceof NewPrimitiveArrayInstruction n) {
                     s.pop();
@@ -776,7 +799,7 @@ public final class Analyzer {
         }
     }
 
-    private void field(State s, FieldInstruction fi, String method) {
+    private void field(State s, FieldInstruction fi, String method, int index) {
         final String key = fi.owner().asInternalName() + "." + fi.name().stringValue();
         final int size = TypeKind.from(fi.typeSymbol()).slotSize();
         switch (fi.opcode()) {
@@ -793,8 +816,8 @@ public final class Analyzer {
                 }
             }
             case GETFIELD -> {
-                s.pop();
-                s.push(fields.getOrDefault(key, AVal.UNKNOWN).withSize(size));
+                final AVal receiver = s.pop();
+                s.push(read(fields.getOrDefault(key, AVal.UNKNOWN), receiver, method + "#" + index).withSize(size));
             }
             case PUTSTATIC -> putField(key, s.pop(), method);
             default -> {
@@ -802,6 +825,81 @@ public final class Analyzer {
                 s.pop();
             }
         }
+    }
+
+    /**
+     * A field's value as read on a receiver: for objects of known allocation sites, with the stored
+     * parameters tagged with those sites; for objects only opaque calls return, nothing; otherwise
+     * the value over all objects.
+     */
+    private AVal read(AVal value, AVal receiver, String at) {
+        if (MERGED_FIELDS || receiver.params() != 0 || !receiver.stored().isEmpty() || receiver.origins().isEmpty()) {
+            return value;
+        }
+        final Set<Integer> found = new HashSet<>();
+        for (int o : receiver.origins()) {
+            if (!objects(o, found, new HashSet<>())) {
+                return value;
+            }
+        }
+        if (found.isEmpty()) {
+            unknownOriginReads.add(at);
+            return AVal.UNKNOWN;
+        }
+        final List<Integer> objects = new ArrayList<>(found);
+        objects.sort(null);
+        final Set<AVal.StoredParam> tagged = new HashSet<>();
+        for (AVal.StoredParam p : value.stored()) {
+            tagged.add(p.objects().isEmpty() ? new AVal.StoredParam(p.method(), p.index(), List.copyOf(objects)) : p);
+        }
+        return new AVal(value.consts(), value.anyConst(), 0, AVal.union(Set.of(), tagged), value.origins(), false);
+    }
+
+    /**
+     * Collects the allocation sites an origin may be: itself for a {@code new}; none for the
+     * result of an opaque call; for the result of an exact method, the objects that method
+     * returns, as far as they're followed.
+     *
+     * @return {@code false} if the origin's objects aren't known, e.g. an exact method returning
+     *     what it was given
+     */
+    private boolean objects(int origin, Set<Integer> found, Set<Integer> visited) {
+        if (!visited.add(origin)) {
+            return true;
+        }
+        if (allocations.contains(origin)) {
+            found.add(origin);
+            return true;
+        }
+        if (opaqueResults.contains(origin)) {
+            return true;
+        }
+        final String callee = exactResults.get(origin);
+        if (callee == null) {
+            return false;
+        }
+        final AVal r = returns.get(callee);
+        if (r != null && r.params() != 0) {
+            // returns what it's given: those objects aren't followed
+            return false;
+        }
+        // none yet in this round: later rounds add them, as for fields and returned constants
+        final Set<Integer> returned = returnedObjects.getOrDefault(callee, Set.of());
+        for (int o : new ArrayList<>(returned)) {
+            if (!objects(o, found, visited)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The field reads on objects of unknown origin, which give nothing: {@code method#index}.
+     *
+     * @return the reads, in no particular order
+     */
+    public Set<String> unknownOriginReads() {
+        return Collections.unmodifiableSet(unknownOriginReads);
     }
 
     /**
@@ -826,6 +924,12 @@ public final class Analyzer {
 
     /** Records what a method returns: its constants and parameters, not its own objects. */
     private void putReturn(String method, AVal returned) {
+        if (!returned.origins().isEmpty()) {
+            final Set<Integer> prev = returnedObjects.computeIfAbsent(method, k -> new HashSet<>());
+            if (prev.addAll(returned.origins())) {
+                changed = true;
+            }
+        }
         final AVal v = new AVal(returned.consts(), returned.anyConst(), returned.params(), returned.stored(), Set.of(), false);
         final AVal prev = returns.get(method);
         final AVal merged = prev == null ? v : prev.merge(v);
@@ -882,6 +986,12 @@ public final class Analyzer {
             }
         } else if (!t.returnType().descriptorString().equals("V")) {
             cs.created = id;
+            final String callee = ii.owner().asInternalName() + "." + name + ii.type().stringValue();
+            if (exactMethods.contains(callee)) {
+                exactResults.put(id, callee);
+            } else {
+                opaqueResults.add(id);
+            }
             result = stringResult(cs, receiver, args).merge(returnedBy(ii, args));
         }
         if (!t.returnType().descriptorString().equals("V")) {

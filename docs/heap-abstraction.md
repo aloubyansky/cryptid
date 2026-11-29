@@ -167,3 +167,30 @@ Each case pins today's result next to the precise one. It fails when the result 
 | A library's object with no caller in its JAR | the value | nothing from the library alone; a provision, reported where another JAR's caller resolves it | step 2 |
 
 The setter case is a miss today, not an over-approximation: the getter's value isn't resolved to the setter's callers.
+
+## Step 2a: fields per allocation site, measured (2026-11-29)
+
+What it does, on the `heap-abstraction` branch:
+- **`StoredParam` knows its objects.** A field read on a receiver whose objects are known gives the field's stored parameters tagged with those objects' allocation sites. `Flow` resolves a tagged parameter through the calls on those objects among the analyzed methods, e.g. the constructor call after their `new`, located there. Objects without such calls there fall back to every caller of the storing method, as before.
+- **Objects returned by exact methods are followed.** An exact method records the objects it returns, so a factory's result, or `getAlgorithm(uri)`'s, is the objects the method returns. Their set starts empty and grows over the fixpoint's rounds, as fields and returned constants do; a method returning one of its parameters keeps the field's value over all objects.
+- **Objects only opaque calls return give nothing.** A read on what a call to a method that isn't analyzed exactly returns, e.g. a `Map.get` or a cache lookup, adds nothing, and is counted. The run logs the total: "Field reads on objects of unknown origin, which give nothing".
+- **Unchanged for now:** reads on `this`, on parameters, on objects read from fields, and on unknown values get the field's value over all objects. `-Dcryptid.mergedFields=true` gives today's behaviour everywhere, for the comparison.
+
+Keycloak 26.8.2, against `main`, per occurrence:
+- **276 occurrences fewer, all at xmlsec's `JCEMapper.java`, and nothing else changed.** They are the 72 registration lines of `registerDefaultAlgorithms`, which every lookup through `translateURItoJCEID` resolved to. 45 assets had no other occurrence and leave the CBOM (725 to 680): 3DES, Camellia, SEED, RIPEMD160, WHIRLPOOL, RSA-PSS variants and the like, xmlsec's catalog. All 100 assets with an occurrence there were marked reached, through xmlsec's initialization. Keycloak doesn't choose these rows (see the roadmap's `JCEMapper` findings).
+- **37 reads of unknown origin in 4 artifacts**, in the methods the pipeline interprets: xmlsec's 5 `JCEMapper` lookups (only `translateURItoJCEID` fed findings), Netty's `CipherSuiteConverter.toOpenSsl` (a cache lookup of the same shape), 16 in Bouncy Castle's ML-DSA, Dilithium, NTRU and Hawk engines, 15 in mssql-jdbc. None but the `JCEMapper` reads fed findings.
+- **The sound mode is `main`'s CBOM**, per occurrence.
+- **Time and memory unchanged:** about 25.7 s and 2.4 GB resident, as `main`.
+- Unit tests pass; the fixture conformance is unchanged (239 of 284 matched, 12 unexpected).
+
+`HeapPrecisionTest` after 2a:
+
+| Case | Before | After 2a | Precise |
+| --- | --- | --- | --- |
+| Two objects of one class, one used as a label | both values | **the used one** | the used one |
+| A setter and a getter | nothing | nothing | the used one |
+| One factory method's objects | both values | both values | the used one |
+| A registry looked up with a constant key and with a document's | all rows | **nothing** | the constant key's row |
+| A library's object with no caller in its JAR | the value | the value | nothing from the library alone |
+
+Not changed by 2a: `KeyUtils$KeyType` (72 occurrences) and the 41 algorithms on one secret key are other patterns. Not built yet: budgets, since no new walk is unbounded (`Flow`'s resolution visits each stored parameter once); reads on `this` and on parameters resolved through the callers' objects, which the library case needs; maps by contract, which the registry's constant key needs.
