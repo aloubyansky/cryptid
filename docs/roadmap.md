@@ -166,6 +166,7 @@ Findings in [heap-abstraction.md](heap-abstraction.md).
 - SootUp, Tai-e, Doop and OPAL, 2026-11-29: not measured. They share what set WALA aside, a whole-program call graph and points-to before any question. The heap abstraction is built in our own engine; next is option A step 1 as a prototype.
 - Step 2a on the `heap-abstraction` branch, 2026-11-29: fields per allocation site and objects returned by exact methods. Keycloak: the 276 `JCEMapper` occurrences gone and nothing else changed; time and memory as before. See [heap-abstraction.md](heap-abstraction.md#step-2a-fields-per-allocation-site-measured-2026-11-29).
 - Step 2b, 2026-11-29: reads on the receiver, e.g. getters, and the creating calls found in the whole closure. Keycloak: xmlsec's `KeyType` enum, 72 occurrences, gone too; against `main`, 348 occurrences and 75 assets fewer, nothing else changed. See [heap-abstraction.md](heap-abstraction.md#step-2b-reads-on-the-receiver-measured-2026-11-29).
+- Step 3, 2026-11-29: maps by contract (`map-contracts.yaml`), keys resolved through exact calls, and tagged fields expanded at callers in other JARs. Keycloak's CBOM is step 2b's; the registry case is precise. See [heap-abstraction.md](heap-abstraction.md#step-3-maps-by-contract-measured-2026-11-29).
 
 Candidates: our own, extending `Analyzer` and `CryptoObjectGraph` (a prototype of option A step 1 on a branch, as the baseline), and SootUp, WALA, OPAL, Tai-e and Doop.
 

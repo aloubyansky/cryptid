@@ -4,6 +4,7 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -128,11 +129,33 @@ public interface Flow {
          */
         void resolve(AVal.StoredParam p, CallResolver callers, ArtifactCoordinates artifact, String prefix,
                 Set<String> visited, List<Callers.Hit> hits) {
+            final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
+            expand(p, artifact, prefix, visited, hits, rest);
+            for (AVal.StoredParam r : rest) {
+                hits.addAll(callers.resolve(r.method(), 1L << r.index()));
+            }
+        }
+
+        /**
+         * Expands a stored parameter through the calls of its objects to the storing method: the
+         * constants passed there, located at those calls, and, as untagged stored parameters, the
+         * parameters of the calling methods passed on, and the parameter itself for any object or
+         * objects without such calls here. A lookup keyed by a parameter, which no call resolved,
+         * adds nothing.
+         *
+         * @param hits the constants found
+         * @param rest the stored parameters left to resolve through all callers of their methods
+         */
+        void expand(AVal.StoredParam p, ArtifactCoordinates artifact, String prefix, Set<String> visited,
+                List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
             if (!visited.add(p.toString())) {
                 return;
             }
             boolean anyObject = p.objects().isEmpty();
             for (int o : p.objects()) {
+                if (o < AVal.RECEIVER) {
+                    continue;
+                }
                 boolean found = false;
                 for (On on : on(o)) {
                     final CallSite cs = on.call();
@@ -147,17 +170,19 @@ public interface Flow {
                             hits.add(new Callers.Hit(c, at));
                         }
                     }
-                    if (arg.params() != 0) {
-                        hits.addAll(callers.resolve(cs.method(), arg.params()));
+                    for (int k = 0; k < AVal.MAX_PARAMS; k++) {
+                        if ((arg.params() & (1L << k)) != 0) {
+                            rest.add(new AVal.StoredParam(cs.method(), k));
+                        }
                     }
                     for (AVal.StoredParam sp : arg.stored()) {
-                        resolve(sp, callers, artifact, prefix, visited, hits);
+                        expand(sp, artifact, prefix, visited, hits, rest);
                     }
                 }
                 anyObject |= !found;
             }
             if (anyObject) {
-                hits.addAll(callers.resolve(p.method(), 1L << p.index()));
+                rest.add(new AVal.StoredParam(p.method(), p.index()));
             }
         }
     }

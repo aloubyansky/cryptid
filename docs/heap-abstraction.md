@@ -208,3 +208,30 @@ Keycloak 26.8.2, against step 2a:
 - Unit tests pass; the fixture conformance is unchanged. `HeapPrecisionTest` gains the enum case: a getter on a constant gives the constant's own value, and on a lookup's result nothing.
 
 The 41 algorithms on one secret key were xmlsec's secret keys merged into one asset, which depended on every algorithm `JCEMapper` resolved. Assets merge by content over the SBOM, so it is the generic `secret-key`: on `main` it depends on 192 algorithms, after 2b on 176. The rest is the union over its 312 occurrences, the backlog's *dependencies per occurrence*, not merged fields.
+
+## Step 3: maps by contract, measured (2026-11-29)
+
+What it adds:
+- **Contracts as data**, `map-contracts.yaml`: `put`, `putIfAbsent`, `get` and `getOrDefault` of `Map` and the JDK's maps, with their key and value arguments.
+- **Entries.** A put into a map object stores the value's objects under each constant of the key, or under any key if the key isn't known. A get with constant keys returns the objects stored under them and under any key; with a key that isn't known, nothing, as for any object of unknown origin.
+- **Keys passed as parameters.** A lookup keyed by a parameter, as `getAlgorithm(uri)`'s, is resolved where its method is called with the caller's arguments, through exact methods, e.g. up to a caller of `translateURItoJCEID` passing a constant. Where no call resolves it, at the API's call, it gives nothing.
+- **The closure** takes the methods putting into maps held in fields the methods read, of a map type, e.g. `registerDefaultAlgorithms`. Taken for every field such methods read, the closure grew sevenfold (25,193 methods interpreted for questions about callers instead of 3,793, and 4 s more on Keycloak), so it's limited to fields declared of a map type.
+- **Tagged parameters across JARs.** A caller in another artifact, which `DemandCallIndex` interprets with that artifact's analyzer, may pass a field of objects of known sites, e.g. xmlsec's own subclasses passing `translateURItoJCEID(URI)`. `Callers.resolve` resolved such a parameter through every caller of the storing method, all of `JCEMapper`'s rows again (78 occurrences); dropping it instead lost 37 real findings (Keycloak's PBKDF2 hash provider factories, webauthn4j's `MessageDigestAlgorithm`, Bouncy Castle's MTC builders). The site is now built with the parameter expanded through the calls on its objects in the caller's artifact (`Flow.ObjectCalls.expand`, `Callers.Arg.chosen`), as `Flow` does in the scanned one.
+
+Keycloak 26.8.2:
+- **The CBOM is step 2b's, per occurrence**: maps add no finding and remove none. Keycloak doesn't look `JCEMapper` rows up with constant keys, as found on 2026-11-28; `HeapPrecisionTest`'s registry is now precise.
+- **81 reads of unknown origin in 6 artifacts.** Time and memory as before: about 25 s, 3,781 methods interpreted for questions about callers, 2.4 GB.
+- **The sound mode is `main`'s CBOM.** Unit tests pass, the fixture conformance is unchanged.
+
+`HeapPrecisionTest` now:
+
+| Case | `main` | Branch | Precise |
+| --- | --- | --- | --- |
+| Two objects of one class, one used as a label | both values | the used one | the used one |
+| A setter and a getter | nothing | nothing | the used one |
+| One factory method's objects | both values | both values | the used one |
+| A registry looked up with a constant key and with a document's | all rows | the constant key's row | the constant key's row |
+| A library's object with no caller in its JAR | the value | the value | nothing from the library alone |
+| An enum's getter on a constant and on a lookup's result | both constants | the constant's | the constant's |
+
+Left: the setter, whose getter isn't an exact method; factories, which need a caller's context; the library case, reads on `this` at the API's call resolved through the callers' objects; budgets; the `w3c-xml-encryption` table read from xmlsec's registrations; and the sound mode's removal once the differences are reviewed.

@@ -142,6 +142,11 @@ public final class DemandCallIndex implements CallResolver {
         byArtifact.forEach((artifact, callers) -> {
             final Source src = artifacts.get(artifact);
             final Map<String, Analyzer.MethodResult> results = interpret(artifact, callers);
+            // the calls on objects among what the artifact's analyzer interpreted, whose ids are its
+            final Flow.ObjectCalls objects;
+            synchronized (results) {
+                objects = new Flow.ObjectCalls(List.copyOf(results.values()));
+            }
             for (String key : callers) {
                 final Analyzer.MethodResult m = results.get(key);
                 if (m == null) {
@@ -153,7 +158,7 @@ public final class DemandCallIndex implements CallResolver {
                         continue;
                     }
                     final Callers.Site site = Callers.site(m, cs, src == null ? null : src.coordinates(),
-                            artifact.isEmpty() ? "" : artifact + "/");
+                            artifact.isEmpty() ? "" : artifact + "/", objects);
                     if (site != null) {
                         result.add(site);
                     }

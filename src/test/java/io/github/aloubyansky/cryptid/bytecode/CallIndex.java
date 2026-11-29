@@ -114,12 +114,14 @@ public final class CallIndex implements CallResolver {
     public void addCalls(List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix) {
         final String prefix = locationPrefix.isEmpty() ? "" : locationPrefix + "/";
         final Map<String, List<Site>> local = new HashMap<>();
+        // fields of objects expanded through the calls on them in the artifact, as DemandCallIndex does
+        final Flow.ObjectCalls objects = new Flow.ObjectCalls(methods);
         for (Analyzer.MethodResult m : methods) {
             for (CallSite cs : m.calls()) {
                 if (!analyzedClasses.contains(cs.owner)) {
                     continue;
                 }
-                final Site site = Callers.site(m, cs, artifact, prefix);
+                final Site site = Callers.site(m, cs, artifact, prefix, objects);
                 if (site != null) {
                     local.computeIfAbsent(cs.owner + "." + cs.name + cs.descriptor, k -> new ArrayList<>()).add(site);
                 }

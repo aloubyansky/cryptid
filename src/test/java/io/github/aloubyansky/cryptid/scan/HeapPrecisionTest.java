@@ -196,14 +196,15 @@ class HeapPrecisionTest {
     /**
      * xmlsec's {@code JCEMapper}: objects registered in a map under constant keys, looked up with a
      * constant key ({@code known}) or a key from a document ({@code fromDocument}). Precise: the
-     * registered row for the constant key, and nothing chosen for the document's. Needs maps by
-     * contract, option A step 2. Before fields per allocation site, every row was reported; with
-     * them alone, a lookup's result is of unknown origin, and neither lookup reports a row.
+     * registered row for the constant key, and nothing chosen for the document's. Before fields
+     * per allocation site, every row was reported; with them alone, a lookup's result was of
+     * unknown origin, and neither lookup reported a row. With maps by contract, the key passed to
+     * {@code translate} is the lookup's, resolved at the call.
      */
     @Test
     void registryLookups() throws Exception {
         pin(scan("registry", Map.of("Algorithm", ALGORITHM, "Registry", REGISTRY)),
-                List.of(),
+                List.of("SHA-256" + AT + "Registry.java:11"),
                 List.of("SHA-256" + AT + "Registry.java:11"));
     }
 

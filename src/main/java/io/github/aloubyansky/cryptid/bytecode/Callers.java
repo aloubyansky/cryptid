@@ -6,6 +6,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -35,8 +36,22 @@ public final class Callers {
      * @param consts the constants it may be
      * @param params the caller's parameters it may be passed through from
      * @param stored parameters of other methods it may be passed through from, by way of a field
+     * @param chosen constants of fields of objects of known sites, chosen at the calls on those
+     *     objects in the caller's artifact, each with that call
      */
-    public record Arg(Set<Object> consts, long params, Set<AVal.StoredParam> stored) {}
+    public record Arg(Set<Object> consts, long params, Set<AVal.StoredParam> stored, List<Hit> chosen) {
+
+        /**
+         * An argument without constants chosen elsewhere.
+         *
+         * @param consts the constants it may be
+         * @param params the caller's parameters it may be passed through from
+         * @param stored parameters of other methods it may be passed through from
+         */
+        public Arg(Set<Object> consts, long params, Set<AVal.StoredParam> stored) {
+            this(consts, params, stored, List.of());
+        }
+    }
 
     /**
      * A call into an analyzed class.
@@ -77,6 +92,19 @@ public final class Callers {
      * @return the site, or {@code null} if no argument carries anything to resolve
      */
     static Site site(Analyzer.MethodResult m, CallSite cs, ArtifactCoordinates artifact, String prefix) {
+        return site(m, cs, artifact, prefix, null);
+    }
+
+    /**
+     * The site of a call, with its fields of objects of known sites expanded through the calls on
+     * those objects among the caller's artifact's interpreted methods.
+     *
+     * @param objects the calls on objects in the caller's artifact, or {@code null} to leave fields
+     *     of objects to resolve through all callers of the storing methods
+     * @return the site, or {@code null} if no argument carries anything to resolve
+     */
+    static Site site(Analyzer.MethodResult m, CallSite cs, ArtifactCoordinates artifact, String prefix,
+            Flow.ObjectCalls objects) {
         final List<ClassDesc> types = MethodTypeDesc.ofDescriptor(cs.descriptor).parameterList();
         Arg[] args = null;
         for (int p = 0; p < cs.args.length && p < types.size(); p++) {
@@ -87,7 +115,17 @@ public final class Callers {
             if (args == null) {
                 args = new Arg[cs.args.length];
             }
-            args[p] = new Arg(a.consts(), a.params(), a.stored());
+            if (objects == null || a.stored().stream().allMatch(sp -> sp.objects().isEmpty())) {
+                args[p] = new Arg(a.consts(), a.params(), a.stored());
+                continue;
+            }
+            final List<Hit> chosen = new ArrayList<>();
+            final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
+            final Set<String> visited = new HashSet<>();
+            for (AVal.StoredParam sp : a.stored()) {
+                objects.expand(sp, artifact, prefix, visited, chosen, rest);
+            }
+            args[p] = new Arg(a.consts(), a.params(), AVal.ordered(rest), List.copyOf(chosen));
         }
         return args == null ? null
                 : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name, args);
@@ -166,6 +204,7 @@ public final class Callers {
                 for (Object c : a.consts()) {
                     hits.add(new Hit(c, site));
                 }
+                hits.addAll(a.chosen());
                 callerParams |= a.params();
                 // a field the caller passes on: from the callers of the method that stored it
                 for (AVal.StoredParam sp : a.stored()) {

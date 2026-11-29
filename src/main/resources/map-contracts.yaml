@@ -1,0 +1,43 @@
+# Contracts of the JDK's maps: a put stores a value under a key, and a get returns what was stored
+# under its key. Field reads on the objects a get returns resolve to the objects stored under that
+# key, so a registry of algorithm objects looked up with a constant key gives that key's row (see
+# docs/heap-abstraction.md). Contracts, not facts of the analyzed code: hand-maintained; keep sorted.
+specVersion: 1
+# the types whose methods these are, as called: an interface's or a class's
+owners:
+  - java.util.AbstractMap
+  - java.util.EnumMap
+  - java.util.HashMap
+  - java.util.Hashtable
+  - java.util.IdentityHashMap
+  - java.util.LinkedHashMap
+  - java.util.Map
+  - java.util.NavigableMap
+  - java.util.SortedMap
+  - java.util.TreeMap
+  - java.util.WeakHashMap
+  - java.util.concurrent.ConcurrentHashMap
+  - java.util.concurrent.ConcurrentMap
+  - java.util.concurrent.ConcurrentNavigableMap
+  - java.util.concurrent.ConcurrentSkipListMap
+methods:
+  # returns the value stored under the key argument
+  - name: get
+    descriptor: (Ljava/lang/Object;)Ljava/lang/Object;
+    kind: get
+    key: 0
+  - name: getOrDefault
+    descriptor: (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    kind: get
+    key: 0
+  # stores the value argument under the key argument
+  - name: put
+    descriptor: (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    kind: put
+    key: 0
+    value: 1
+  - name: putIfAbsent
+    descriptor: (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    kind: put
+    key: 0
+    value: 1
