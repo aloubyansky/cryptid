@@ -29,8 +29,8 @@ In the modules the distribution ships, in the order worth doing:
 
 | Miss | Occurrences | Cause | Fix |
 | --- | --- | --- | --- |
-| SHA-1 in `SHAPasswordEncoder` | 1 | The algorithm is built: `"SHA-" + this.strength`. | *Values derived from parameters* in the backlog. |
-| RSA-OAEP and RSA 1.5 in `SAMLEncryptionAlgorithms` | 2 | The enum passes the XMLCipher URIs as varargs, an array. | *Values derived from parameters* in the backlog. |
+| ~~SHA-1 in `SHAPasswordEncoder`~~ | 1 | Not a miss (checked 2026-11-29): Keycloak 26.8.2 never constructs `SHAPasswordEncoder`, so `"SHA-" + this.strength` has no strength to resolve. | None. |
+| ~~RSA-OAEP and RSA 1.5 in `SAMLEncryptionAlgorithms`~~ | 2 | Not a miss of a use (checked 2026-11-29): the URIs the enum passes as varargs never reach a crypto API. They go into SAML metadata (`SPMetadataDescriptor.buildKeyDescriptorType`) and map an incoming algorithm back to the enum (`SAMLDecryptionKeysLocator`); crypto-finder reports them as constants in the source. | None. |
 | RSA-OAEP with SHA-256 in `DefaultRsaKeyEncryption256JWEAlgorithmProvider` | 1 | The `Cipher` comes from the superclass through an overridden `initCipher`, with its name in a field. | Overriding dispatch in the object graph, and fields from constructor parameters. |
 | IVs of `AesCbcHmacShaEncryptionProvider` and `AesGcmEncryptionProvider` | 4 | The ciphers are found; the IV isn't modeled as its own asset. | Low priority. |
 

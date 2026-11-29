@@ -20,12 +20,16 @@ Each step is checked the usual way: `FixtureConformanceTest`, `PipelineEquivalen
 The order from here. The sections below keep their detail and history; this list says what comes first.
 
 1. **Merge the heap abstraction** (3b, `heap-abstraction` branch): fields per object, maps by contract, the `w3c-xml-encryption` table read from xmlsec, dispatch by allocated class, factories, reads on the receiver through the callers' objects. Against `main`: 348 occurrences and 75 assets of xmlsec's catalog fewer, nothing else; all of `HeapPrecisionTest` precise. Callbacks only the JDK calls keep the earlier answer until step 3.
-2. **Arrays and varargs, constant contents only.** Two of the backlog's Keycloak misses (`SAMLEncryptionAlgorithms`, `SHAPasswordEncoder`), and the main recall gap of reading Bouncy Castle's registrations: post-quantum registrations built from `String[][]` (3b, approach 2).
-3. **Provider resolution** (3b, approach 5):
-   1. registrations read in the pipeline, as a table per run and per copy of the provider class, cached by JAR content;
-   2. a provider order for `getInstance` without a provider argument (to decide);
+2. ~~**Arrays and varargs, constant contents only.**~~ Folded into step 3 (2026-11-29): the two Keycloak misses it was for aren't uses (`SAMLEncryptionAlgorithms`' URIs never reach a crypto API; `SHAPasswordEncoder` is never constructed), so what's left is registration reading's recall, measured there.
+3. **Provider resolution** (3b, approach 5), on the `provider-resolution` branch; findings in [provider-resolution.md](provider-resolution.md). 3.1 and 3.4 read registrations: Bouncy Castle's at the research recall, the JDK's at 100% of services (2026-11-29).
+   1. registrations read in the pipeline, as a table per run and per copy of the provider class, cached by JAR content; their recall measured against the providers' own tables, and array and collection contents added where that shows they pay;
+   2. a provider order for `getInstance` without a provider argument, decided 2026-11-29:
+      - an explicit provider argument, a name or a `Provider` object: that provider;
+      - otherwise the order of the selected JDK's `java.security`, with the properties of `--java-security <file>` overriding it as the JDK's `-Djava.security.properties=<file>` does (not the `==` form), then the installs the reached code makes: `Security.addProvider` appends, `insertProviderAt` with a constant position inserts. The first provider registering the name serves the use;
+      - where reached code sets up conflicting orders, e.g. Keycloak's default crypto appending Bouncy Castle and its FIPS mode inserting BC-FIPS first, both reached since configuration picks one, or a position isn't constant: every candidate that could serve the name;
+      - the JDK: the one cryptid runs on, or `--jdk <version or path>`: a version must be the running JDK's, a path an existing JDK home, read through its runtime image (`jrt:/` with `java.home`), never run; anything else is an error. The CBOM's metadata records which JDK's providers were used. A provider `java.security` lists that isn't the JDK's resolves to the analyzed artifact with its class, with a warning if none has it. A `java.security` edited at deployment is visible only through `--java-security`;
    3. a use linked to the SPI class serving it, its provisions resolved through that class's constructor, so that only the provisions reached uses resolve to are reported; the JDK-callback exception of step 1 goes;
-   4. the JDK's providers, read from `jrt:/`.
+   4. the JDK's providers, read from `jrt:/`: registrations through `Provider.Service` and `putService` as well as `put`. Done before 3.3, which needs them: the JDK's providers serve first for the names they share with Bouncy Castle when it's appended.
 4. **Values merged across branches** (backlog): control flow, then bounded path sensitivity. Wrong results in webauthn4j's PSS and DESede sizes, and the PSS aliases that keep `bc-signature-aliases` hand-maintained.
 5. **The CBOM's links:** services (3.4), dependencies per occurrence (backlog), then the encoding review (3.5).
 6. **Stability and caching:** order-independent attachment (1.3), F6 leftovers (1.4), the per-JAR cache by validation (2.4), the facts cache (3.6), and closures across JARs (2.5), to re-scope first: the heap abstraction's expansion at callers covers part of it.
@@ -339,7 +343,7 @@ Pull from this list between steps, or when a coverage comparison points at an it
 
 | Item | Why now | Source |
 | --- | --- | --- |
-| Values derived from parameters (concatenation recipes, arrays and varargs) | 3 Keycloak misses: `SHAPasswordEncoder`, and `SAMLEncryptionAlgorithms` ×2 | backlog, coverage gaps |
+| Values derived from parameters (concatenation recipes) | No Keycloak miss: the 3 listed were checked on 2026-11-29 and aren't uses (see [coverage gaps](coverage-gaps.md)). Arrays and collections moved into provider resolution, where registration reading needs them | backlog, coverage gaps |
 | Overriding dispatch in the object graph | 1 Keycloak miss: `DefaultRsaKeyEncryption256JWEAlgorithmProvider`. Reuses the `Hierarchy` from the call graph. For values, calls dispatch by the class a receiver's objects are since 2026-11-29 (heap abstraction, step 5); objects in `CryptoObjectGraph` don't yet | coverage gaps, *Object flow limits* |
 | ~~Fields merged over objects (field values per allocation site)~~ | Done on the `heap-abstraction` branch, 2026-11-29: see [heap-abstraction.md](heap-abstraction.md) | backlog |
 | Alternative calls merged, and values merged across branches | Wrong results (webauthn4j PSS, DESede sizes). Needs control flow, then bounded path sensitivity | backlog |

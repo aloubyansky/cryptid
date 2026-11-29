@@ -60,6 +60,10 @@ Two things were considered and set aside with it:
 - **Reporting the handling APIs** (`CertificateFactory`, `CertPathBuilder`, `CertPathValidator`, `CertStore`, `PKIXParameters`, `TrustAnchor`, `X509CertSelector`) as algorithm and protocol evidence of PKIX path validation, without calling them certificates. This would fit the existing model and claim nothing the data can't support, but it isn't what the gap was about.
 - **Reporting them as `assetType: certificate`**, the way crypto-finder does. This fills the gap in name only; all eight `certificateProperties` fields stay empty.
 
+## Revisited: trust stores as an input (2026-11-29)
+
+Provider resolution makes the JDK an explicit input (`--jdk`, see the roadmap, step 3), and with a JDK its trust store, `lib/security/cacerts`, becomes readable: every `certificateProperties` field could be filled. They would still be the JDK's public CA anchors, the same for every application on it, not the application's certificates, so the non-goal stands. When it's reconsidered, the way in is an opt-in option taking the path of a trust store, `--trust-store <path>`, for the JDK's `cacerts` or a deployment's own truststore alike, off by default; the anchors reported as certificates with their origin marked, so that the default CBOM keeps describing the application. Where it would pay is post-quantum readiness: the anchors' signature algorithms are what the TLS chains an application accepts are validated against.
+
 ## Reproducing
 
 ```shell

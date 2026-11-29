@@ -146,6 +146,15 @@ public final class Analyzer {
     }
 
     /**
+     * Reads one class file.
+     *
+     * @param bytes the class file's bytes; one that can't be parsed is skipped
+     */
+    public void addClassFile(byte[] bytes) {
+        addClass(bytes);
+    }
+
+    /**
      * Reads the base-version classes of a JAR.
      *
      * @param jar the JAR
