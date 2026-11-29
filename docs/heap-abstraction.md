@@ -24,3 +24,43 @@ What the table says before any prototype:
 Scale first, since it decides the most for the least work: each candidate builds a call graph and points-to over Keycloak 26.8.2's JARs, time-boxed, in a 2 GB heap, timed. A candidate that can't is set aside with the measurement. The ones left answer the boundary's questions on the precision cases (the roadmap's list), as fixtures and on xmlsec's `JCEMapper`. Our own engine is measured on the same fixtures, with a prototype of option A step 1 on a branch.
 
 Prototypes live outside the main build, so that no framework becomes a dependency before the choice.
+
+## WALA 1.9.0 (2026-11-29)
+
+Keycloak 26.8.2's 549 JARs from the SBOM, all in WALA's application loader, the running JDK 21 as primordial, and cryptid's 745 entry points as `DefaultEntrypoint`s, all resolved. No reflection, no exclusions, no tuning. Prototype in the scratchpad, not in the repository.
+
+| Stage | Time | Heap | Result |
+| --- | --- | --- | --- |
+| Class hierarchy | 9 s | 1.3 GB live | 111,638 classes (84,115 application), 973,446 methods |
+| CHA call graph | about 12 min | thrashes in 2 GB; in 10 GB fails | `CHACallGraph.init` throws on a JDK lambda (`LambdaMetafactory` synthetic) |
+| RTA call graph | 116 s | fits in 2 GB | 76,662 methods |
+| 0-CFA call graph | 222 s | fits in 2 GB | 62,918 methods |
+| 0-1-container CFA, constant-specific keys | not done in 15 min | 10 GB | partial |
+| Demand-driven refinement points-to, on the RTA call graph | 3 queries in 2 to 26 ms, the 4th not done in 8 min | near 10 GB | precise where answered |
+
+cryptid on the same input: 151,656 of 786,908 methods reached in about 1 s, the whole run 13 s in 2 GB.
+
+Findings:
+- **The base call graph alone costs 8 to 17 times cryptid's whole run.** Demand-driven points-to in WALA needs a call graph built first; it refines over one, it doesn't avoid one.
+- **Reached methods aren't comparable yet.** WALA reaches half of what cryptid does, because it knows nothing of what the runtime instantiates and calls: CDI beans, service providers, callbacks. `DefaultEntrypoint` allocates the declared parameter types only. Using WALA would mean feeding it cryptid's entry-point and instantiation model as synthetic entry points.
+- **Precision, where answers come, is what we want.** `RSAProvider.getSignature`'s `Signature.getInstance` gets 6 constants on demand. The partial whole-program run shows the opposite risk: 9,288 string constants at `HashUtils.hash`'s `MessageDigest.getInstance`: strings merged somewhere, likely through the JDK's collections or builders; not traced.
+- **A demand query has no useful bound.** One query took 26 ms, the next didn't end in 8 minutes; the refinement budget is per pass in nodes traversed, not in time, and an earlier run spent 28 minutes without answering one query in a nearly full 10 GB heap.
+- **Untuned.** Excluding JDK packages, budgets per query and models for `String` and collections would change the numbers. They are the same kind of work as building our own: models of contracts, and bounds.
+
+Verdict: set aside as the engine. It fails the scale criterion by an order of magnitude before any precision work, and its unit of work, a whole-program call graph, is the one the roadmap rules out. It may still serve as an oracle for precision on fixtures.
+
+## The other candidates, not measured (2026-11-29)
+
+What set WALA aside is the shape of its work, not WALA: a whole-program call graph and points-to computed first, questions answered after. The other candidates share it:
+- **SootUp** (Spark, Qilin), **Tai-e** and **Doop** compute whole-program call graphs and points-to.
+- **OPAL** interprets each method abstractly with value domains, which `Analyzer` already does; its call graph and points-to are a whole-program fixpoint as well.
+
+Each would also need what WALA needed from us: cryptid's model of what the runtime instantiates and calls, models of collections and strings, and bounds per question. That is most of the work of our own engine, with someone else's internals beneath it. Their scale on Keycloak isn't measured; the expectation from WALA's numbers is that none comes near 13 s, and measuring them would mostly confirm it.
+
+What would reopen the question: a framework answering questions on demand without a whole-program call graph first. None of the five does.
+
+## Conclusion so far
+
+- The heap abstraction is built in our own engine, `Analyzer` and `CryptoObjectGraph`, behind the boundary the roadmap describes.
+- The next measurement is our own: option A step 1, field values per allocation site, as a prototype on a branch, measured on Keycloak for time and heap, with the `JCEMapper` and secret-key differences reviewed one by one.
+- WALA stays available as an oracle for precision on small fixtures, where its demand-driven answers can check ours.

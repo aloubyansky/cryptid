@@ -162,6 +162,9 @@ Lines that hold either way:
 
 Findings in [heap-abstraction.md](heap-abstraction.md).
 
+- WALA, measured 2026-11-29: set aside as the engine. Its base call graph alone takes 116 to 222 s on Keycloak, and demand queries aren't bounded.
+- SootUp, Tai-e, Doop and OPAL, 2026-11-29: not measured. They share what set WALA aside, a whole-program call graph and points-to before any question. The heap abstraction is built in our own engine; next is option A step 1 as a prototype.
+
 Candidates: our own, extending `Analyzer` and `CryptoObjectGraph` (a prototype of option A step 1 on a branch, as the baseline), and SootUp, WALA, OPAL, Tai-e and Doop.
 
 Measured for each:
@@ -352,6 +355,6 @@ Collected from the design docs, so that none of them gets lost:
 - **The rule-based reference tests** after the sonar-cryptography step: keep them as test-only, or retire them with a frozen baseline.
 - **Name of the Quarkus extension**: `quarkus-cbom` or `quarkus-cryptid`.
 - **Shared data**: check how much of `mapper` the CycloneDX registry covers. This decides how far the alignment can go.
-- **The engine for the heap abstraction**: our own or a framework, and what a field read on an object of unknown origin reports. See *Direction: a heap abstraction* in step 3b.
+- **The engine for the heap abstraction**: our own, unless the prototype of option A step 1 shows otherwise (2026-11-29). Still open: what a field read on an object of unknown origin reports. See *Direction: a heap abstraction* in step 3b.
 - ~~**Which approaches to combine** for finding crypto assets.~~ Decided 2026-11-28: see *Decision: where specs end and discovery begins* in step 3b.
 - **Certificate-handling APIs** as PKIX evidence, without calling them certificates: set aside, and not ruled out.
