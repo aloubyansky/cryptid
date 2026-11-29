@@ -64,3 +64,26 @@ What would reopen the question: a framework answering questions on demand withou
 - The heap abstraction is built in our own engine, `Analyzer` and `CryptoObjectGraph`, behind the boundary the roadmap describes.
 - The next measurement is our own: option A step 1, field values per allocation site, as a prototype on a branch, measured on Keycloak for time and heap, with the `JCEMapper` and secret-key differences reviewed one by one.
 - WALA stays available as an oracle for precision on small fixtures, where its demand-driven answers can check ours.
+
+## What to borrow (2026-11-29)
+
+The frameworks agree on a data model and on algorithms that fit cryptid; what doesn't fit is when they do their work.
+
+Data model:
+1. **Two kinds of keys.** A *pointer key* is where a value lives: a local, a field of an abstract object, a static field, a return value, an array's contents. An *instance key* is the abstract object: an allocation site, with a context if any. A pointer key holds a set of instance keys (WALA, Spark, Tai-e). `AVal` mixes both today, and `Analyzer.fields` is keyed by `owner.name`, field-based in the frameworks' terms; option A step 1 is the move to field-sensitive keys, (object, field).
+2. **Constants as objects.** WALA's `CONSTANT_SPECIFIC` policy makes each string literal an abstract object (`ConstantKey`), so value flow and object flow are one analysis. `MAX_CONSTS` stays as the bound.
+3. **Merging policies by type.** WALA's `ZeroXInstanceKeys` merges the allocation sites of strings, throwables and primitive holders (builders, boxes), and of a type with more than 25 sites. Precision goes where it pays: per site for crypto objects, registry values and maps; merged for exceptions and builders. The 9,288 constants at `HashUtils` are the cost of neither policies nor contract models for builders and collections.
+4. **Facts per JAR, resolution across JARs** (Doop). Allocations, moves, loads, stores, calls and returns extracted from a JAR don't depend on the rest of the SBOM, so they can be kept per JAR: what step 2.4's per-JAR cache by validation needs. The separation is borrowed, not Datalog.
+
+Algorithms:
+5. **Differences propagated over a pointer flow graph** (Spark, Tai-e, WALA): only new elements of a set travel along an edge, instead of re-interpreting methods until fields settle, which takes up to 10 rounds on some JARs today.
+6. **Demand-driven queries walk backward and match field stores to loads, within a budget.** That is what `CryptoObjectGraph` does from the detections. WALA's unbounded queries are the failure to avoid; its result kinds (`SUCCESS`, `NO_MORE_REFINE`, `BUDGET_EXCEEDED`) are what to borrow. An exceeded budget, like an object of unknown origin, gives an explicit *unresolved* answer, and the report decides what it means.
+7. **Container sensitivity, by contract.** WALA's 0-1-container CFA gives collections their own context, which `JCEMapper`'s map needs. WALA gets it by interpreting `HashMap`; `put` and `get` modeled as contracts give it without that cost.
+8. **Dispatch on the receiver's allocation types, on the fly** (Spark, Tai-e). With origins for `new` sites, the backlog's *overriding dispatch in the object graph* follows, and so does `engineGetURI()` per `JCEMapper` subclass.
+9. **Context where a pre-analysis says it pays** (Zipper, in Doop and Tai-e): a cheap pass finds the factories, wrappers and containers where precision is lost, and only those get context. It makes *context only where measured* computable. After step 1.
+10. **Lazy properties with dependencies** (OPAL's FPCF): a property, such as a method's summary or a field's values, is computed when asked for and updated when what it depends on changes. A model for the per-method summaries in *Performance and operations*.
+11. **Type filtering** (Spark, WALA's `ThisFilteringHeapModel`): points-to sets pruned by declared types and casts.
+
+To avoid, from the WALA run: interpreting the JDK's internals (`LambdaMetafactory`, `DirectMethodHandle`; the CHA failure came from there), whole-program work before the first question, and synthetic entry points that allocate declared types only.
+
+For the prototype of option A step 1: items 1, 2, 3 and 6. Then 5 and 8; 4, 7, 9 and 10 with their roadmap steps.
