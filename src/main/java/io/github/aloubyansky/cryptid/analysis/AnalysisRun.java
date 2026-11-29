@@ -14,6 +14,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
@@ -243,8 +244,12 @@ public final class AnalysisRun {
             return null;
         }
         final long t0 = System.currentTimeMillis();
+        // kept in the cache directory by JAR content: reading interprets the whole JAR
+        final Function<Path, ProviderRegistrations.Registrations> registrations = cacheDir == null
+                ? jar -> ProviderRegistrations.read(jar, jarCache)
+                : new RegistrationsCache(cacheDir.resolve("registrations"), jarCache)::read;
         final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, hierarchy, jarsByPath::get,
-                jarCache, jdkProviderNames());
+                registrations, jdkProviderNames());
         int kept = 0;
         for (ArtifactScan s : scans) {
             kept += (int) s.served().values().stream().filter(r.served()::contains).count();

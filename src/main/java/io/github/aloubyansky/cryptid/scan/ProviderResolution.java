@@ -3,7 +3,6 @@ package io.github.aloubyansky.cryptid.scan;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
 import java.nio.file.Path;
@@ -58,20 +57,21 @@ public final class ProviderResolution {
      * @param reach a use's reachability, by its location
      * @param hierarchy the class table, for the artifacts containing those classes
      * @param jars an artifact's JAR, by artifact path
-     * @param jarCache the JAR cache
+     * @param registrations reads a JAR's registrations, e.g. from a cache
      * @param jdkProviderNames the names of the JDK's providers, which an explicit provider argument
      *     may give
      * @return the classes serving reached uses
      */
     public static Result resolve(List<JcaUse> uses, Set<String> classes, Function<CodeLocation, AssetOccurrence.Reach> reach,
-            Hierarchy hierarchy, Function<String, Path> jars, JarCache jarCache, Set<String> jdkProviderNames) {
+            Hierarchy hierarchy, Function<String, Path> jars, Function<Path, ProviderRegistrations.Registrations> registrations,
+            Set<String> jdkProviderNames) {
         // the provider artifacts: those containing the classes asked about
         final Map<String, ProviderRegistrations.Registrations> tables = new LinkedHashMap<>();
         for (String c : new TreeSet<>(classes)) {
             for (String artifact : hierarchy.artifacts(c.replace('.', '/'))) {
                 final Path jar = jars.apply(artifact);
                 if (jar != null && !tables.containsKey(artifact)) {
-                    tables.put(artifact, ProviderRegistrations.read(jar, jarCache));
+                    tables.put(artifact, registrations.apply(jar));
                 }
             }
         }

@@ -48,7 +48,19 @@ public final class ProviderRegistrations {
      * @param services service key, as read -> the class names registered for it
      */
     public record Registrations(int sinks, Set<String> keys, Set<String> partial, Map<String, Integer> partialAt,
-            Map<String, String> aliases, Map<String, Set<String>> services) {}
+            Map<String, String> aliases, Map<String, Set<String>> services) {
+
+        /** Sorted, unmodifiable copies: the same iteration order however they were made, e.g. read from a cache. */
+        public Registrations {
+            keys = Collections.unmodifiableSet(new TreeSet<>(keys));
+            partial = Collections.unmodifiableSet(new TreeSet<>(partial));
+            partialAt = Collections.unmodifiableMap(new TreeMap<>(partialAt));
+            aliases = Collections.unmodifiableMap(new TreeMap<>(aliases));
+            final Map<String, Set<String>> s = new TreeMap<>();
+            services.forEach((k, v) -> s.put(k, Collections.unmodifiableSet(new TreeSet<>(v))));
+            services = Collections.unmodifiableMap(s);
+        }
+    }
 
     private ProviderRegistrations() {}
 

@@ -39,3 +39,9 @@ Keycloak 26.8.2, against `main`:
 - Time: 31 to 33 s instead of 24 to 26: reading bcprov's registrations takes about 6 s. They depend on the JAR only, and are to be cached by its content.
 
 Next: the order the reached code sets up, and with it the JDK's providers serving first where Bouncy Castle is appended; the JDK's aliases; caching the registrations.
+
+## Registrations cached by JAR content (2026-11-29)
+
+`analysis/RegistrationsCache` keeps a JAR's registrations in the work directory, under `registrations/`, keyed by the tool's build and a SHA-256 of the JAR's content, so that any analysis with the same JAR reuses them, whatever its SBOM. A damaged file is read from the JAR again and replaced. Without a work directory they're read each run.
+
+Keycloak 26.8.2: provider resolution takes 0.45 s instead of 6.3 s once bcprov's registrations are kept (689 KB), a fully cached run 13 s instead of 18; the CBOM is the same.
