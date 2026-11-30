@@ -45,3 +45,6 @@ implementationTypes:
   - org.bouncycastle.crypto.modes.AEADCipher
   - org.bouncycastle.jcajce.provider.config.ConfigurableProvider
   - org.bouncycastle.jcajce.provider.util.AlgorithmProvider
+  # Spring Security's bcrypt, implemented in plain Java: its constructors chaining each other, and
+  # subclasses' super(), are the implementation; creating an encoder is the use
+  - org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder

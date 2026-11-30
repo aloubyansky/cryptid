@@ -2,7 +2,7 @@
 
 The single list of what's next, in order, written 2026-11-26. It draws on the [foundation review](foundation.md), the [design review](design-review.md), the [detection redesign](detection-redesign.md), the [reachability design](reachability-design.md), the [coverage gaps](coverage-gaps.md) and [certificates](certificates.md). Those stay as design records, with their reasoning and measurements. Status is kept here.
 
-Each step is checked the usual way: `FixtureConformanceTest`, `PipelineEquivalenceTest`, `ReproducibilityIT`, `SampleSbomIT`, `KeycloakEndToEndIT`, and a per-occurrence comparison of the Keycloak 26.8.2 CBOM, with each difference reviewed.
+Each step is checked the usual way: `FixtureConformanceTest`, `PipelineEquivalenceTest`, `ReproducibilityIT`, `SampleSbomIT`, `KeycloakEndToEndIT`, `JenkinsEndToEndIT`, and a per-occurrence comparison of the Keycloak 26.8.2 and Jenkins 2.580.3 CBOMs, with each difference reviewed. Jenkins is the second benchmark since 2026-11-30: its WAR's SBOM, generated from what ships with the dependency graph and bundled JARs nested, a different stack (Stapler, Spring Security, Apache MINA SSHD, its own secrets), and Bouncy Castle bundled and relocated in its CLI.
 
 ### Time budget (2026-11-30)
 
@@ -14,6 +14,8 @@ Each step also reports the time of the Keycloak 26.8.2 SBOM, `--threads` default
 | `45587bf` (2026-11-30) | 44–45 s | 33 s | 17.5 s | +6 s in detection from fields per object (6,724 caller methods interpreted instead of 3,800); +11.8 s reading 20 providers' registrations, whole JARs, on a first run |
 | performance step 1 (2026-11-30) | 35.6–35.8 s | 33–34 s | 17.7 s | registrations read from the methods registering, their callers and what their values depend on, not whole JARs or packages: 2.7 s instead of 11.8, the same registrations and CBOM |
 | performance step 2 (2026-11-30) | 31.3–31.6 s | 30–31 s | 14.8–16.1 s | one walk over each JAR's instructions finds the candidate methods and the provider installs, which took two more (9% of the run's samples); the same CBOM |
+
+Jenkins 2.580.3, with repo.jenkins-ci.org added to the resolver: a first run takes 16 s (2026-11-30, `db26cba`).
 
 Target of the performance step that follows: a first run back under 35 s, and detection's cost per question about callers understood. *Met on 2026-11-30.* A profile of what's left: parsing class files (`Analyzer.addClass`, 21% of samples; phase A parses every JAR for the call graph and phase B again for interpreting), interpreting (15%), the call graph's facts (7%); the questions about callers that fields per object ask (`DemandCallIndex.interpret`) are 5.5%, which is what detection still costs over `7b9dd75`. Parsing once for both phases belongs with step 6 (stability and caching).
 

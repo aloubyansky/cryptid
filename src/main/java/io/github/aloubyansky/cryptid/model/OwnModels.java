@@ -23,7 +23,7 @@ public final class OwnModels {
      * @return the names
      */
     public static Set<String> names() {
-        return Set.of(Argon2.NAME);
+        return Set.of(Argon2.NAME, BCrypt.NAME);
     }
 
     /**
@@ -34,7 +34,10 @@ public final class OwnModels {
      * @return the node, or empty for an unknown name
      */
     static Optional<INode> create(String name, DetectionLocation location) {
-        return Argon2.NAME.equals(name) ? Optional.of(new Argon2(location)) : Optional.empty();
+        if (Argon2.NAME.equals(name)) {
+            return Optional.of(new Argon2(location));
+        }
+        return BCrypt.NAME.equals(name) ? Optional.of(new BCrypt(location)) : Optional.empty();
     }
 
     /** Argon2, the password hashing function of RFC 9106. */
@@ -49,6 +52,22 @@ public final class OwnModels {
          * @param location where it is detected
          */
         Argon2(DetectionLocation location) {
+            super(NAME, PasswordBasedKeyDerivationFunction.class, location);
+        }
+    }
+
+    /** bcrypt, the Blowfish-based password hashing function of Provos and Mazières (USENIX 1999). */
+    static final class BCrypt extends Algorithm implements PasswordBasedKeyDerivationFunction {
+
+        /** The node's name, in the specs and in the CBOM. */
+        static final String NAME = "bcrypt";
+
+        /**
+         * Creates the node.
+         *
+         * @param location where it is detected
+         */
+        BCrypt(DetectionLocation location) {
             super(NAME, PasswordBasedKeyDerivationFunction.class, location);
         }
     }

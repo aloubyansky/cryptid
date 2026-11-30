@@ -35,6 +35,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
@@ -532,6 +533,69 @@ class BytecodeScannerTest {
                 .orElseThrow(() -> new AssertionError(bom.getComponents() == null ? "no components" : names(bom).toString()));
         assertEquals(Primitive.KDF, argon2.getCryptoProperties().getAlgorithmProperties().getPrimitive());
         assertEquals(10, argon2.getEvidence().getOccurrences().get(0).getLine());
+    }
+
+    /** Spring Security's bcrypt encoder, its constructors as they are. */
+    private static final String BCRYPT_ENCODER_STUB = """
+            package org.springframework.security.crypto.bcrypt;
+
+            public class BCryptPasswordEncoder {
+                public BCryptPasswordEncoder() {
+                }
+
+                public BCryptPasswordEncoder(int strength) {
+                }
+
+                public String encode(CharSequence rawPassword) {
+                    return rawPassword.toString();
+                }
+            }
+            """;
+
+    /** An encoder of bcrypt as Jenkins' {@code JBCryptEncoder} is, and one created with a strength. */
+    private static final String BCRYPT = """
+            package org.acme.users;
+
+            import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+
+            public class Passwords {
+                static final class Encoder extends BCryptPasswordEncoder {
+                    Encoder() {
+                        super();
+                    }
+                }
+
+                public String hash(String password) {
+                    return new Encoder().encode(password);
+                }
+
+                public String strong(String password) {
+                    return new BCryptPasswordEncoder(12).encode(password);
+                }
+            }
+            """;
+
+    /**
+     * bcrypt, as Spring Security implements it in plain Java, with no JCA or Bouncy Castle call: the
+     * encoder's construction is the use; a subclass's {@code super()} is part of the implementation,
+     * the encoder being one of the implementation types.
+     */
+    @Test
+    void detectsBCryptEncoders() throws Exception {
+        final Path stub = compile("spring", "org/springframework/security/crypto/bcrypt/BCryptPasswordEncoder.java",
+                BCRYPT_ENCODER_STUB, null);
+        final Path jar = compile("users", "org/acme/users/Passwords.java", BCRYPT, stub);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/users/1.0"), List.of(stub), jars, null));
+        }
+        final List<Component> bcrypt = (bom.getComponents() == null ? List.<Component>of() : bom.getComponents()).stream()
+                .filter(c -> c.getName().equals("bcrypt")).toList();
+        assertEquals(1, bcrypt.size(), names(bom).toString());
+        assertEquals(Primitive.KDF, bcrypt.get(0).getCryptoProperties().getAlgorithmProperties().getPrimitive());
+        // the subclass's super(), the subclass's construction, and the new with a strength
+        assertEquals(Set.of(8, 13, 17), bcrypt.get(0).getEvidence().getOccurrences().stream().map(o -> o.getLine())
+                .collect(Collectors.toSet()));
     }
 
     private static final String KEY_LENGTH = """

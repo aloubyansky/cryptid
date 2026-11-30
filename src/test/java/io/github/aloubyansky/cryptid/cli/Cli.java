@@ -37,12 +37,24 @@ final class Cli {
      * @return the command, to add expectations to
      */
     static CommandSpec cryptid(String... args) {
+        return cryptid(List.of(), args);
+    }
+
+    /**
+     * A {@code java <jvm args> -jar <runner jar> args...} command, as {@link #cryptid(String...)},
+     * e.g. with {@code -D} options for the resolver.
+     *
+     * @param jvmArgs the JVM's arguments
+     * @param args the CLI arguments
+     * @return the command, to add expectations to
+     */
+    static CommandSpec cryptid(List<String> jvmArgs, String... args) {
         final String jar = System.getProperty("cryptid.runner.jar");
         if (jar == null || !Files.isRegularFile(Path.of(jar))) {
             throw new IllegalStateException("cryptid.runner.jar doesn't point to the runner JAR: " + jar
                     + "; run the integration tests with mvn verify");
         }
-        return CliAssured.java().args("-jar", jar).args(args).stderrToStdout();
+        return CliAssured.java().args(jvmArgs).args("-jar", jar).args(args).stderrToStdout();
     }
 
     /** A CBOM written by the CLI, with its assets indexed. */

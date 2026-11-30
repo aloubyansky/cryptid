@@ -9069,6 +9069,20 @@ apis:
         value: QTESLASigner
     next:
       - "org.bouncycastle.crypto.MessageSigner#init(boolean, org.bouncycastle.crypto.CipherParameters)"
+  - api: org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder#<init>(...)
+    subtypes: true
+    library: Jca
+    context:
+      type: KeyContext
+      kind: NONE
+      properties:
+        kind: KDF
+    root: true
+    action:
+      factory: ValueActionFactory
+      config:
+        value: BCryptPasswordEncoder
+    model: bcrypt
 registries:
   w3c-xml-encryption:
     map: org.apache.xml.security.algorithms.JCEMapper.algorithmsMap
