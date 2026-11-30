@@ -25,14 +25,24 @@ public class ArtifactResolver {
      *
      * @param artifact the artifact to resolve
      * @return the path to the artifact file, or empty if it couldn't be resolved; the cause is
-     *     logged at debug level
+     *     logged as a warning, with its stack trace at debug level
      */
     public Optional<Path> resolve(Artifact artifact) {
         try {
             return Optional.of(resolver.resolve(artifact).getArtifact().getFile().toPath());
         } catch (BootstrapMavenException e) {
+            log.warnf("Can't resolve %s, it isn't analyzed: %s", artifact, rootCause(e));
             log.debugf(e, "Failed to resolve %s", artifact);
             return Optional.empty();
         }
+    }
+
+    /** The innermost cause's message, which says what Maven tried, e.g. the repositories. */
+    private static String rootCause(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null && t.getCause() != t) {
+            t = t.getCause();
+        }
+        return t.getMessage() == null ? t.toString() : t.getMessage();
     }
 }

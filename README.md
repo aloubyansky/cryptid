@@ -53,13 +53,21 @@ JARs are resolved from your local Maven repository and the repositories in `~/.m
 
 ```text
 INFO  Found 5 Maven components in sample-sbom.json
-INFO  Resolved 4 of 5 artifacts
+WARN  Can't resolve org.acme:missing:jar:1.0, it isn't analyzed: Could not find artifact org.acme:missing:jar:1.0 in central (https://repo.maven.apache.org/maven2)
+WARN  Resolved 4 of 5 artifacts; the others, named above, aren't analyzed
 INFO  Loaded 515 crypto API specs
 INFO  Indexed 20925 calls between 4352 classes in 3626 ms; 1153 methods may contain crypto events
 INFO  Call graph: 26034 methods, 49186 calls (24 through method handles), 8072 instantiations
 INFO  Analyzed 4 artifacts (4352 classes), 0 reused from the work directory, 0 failed
 INFO  2 of 4 analyzed components contain cryptographic assets
 INFO  Wrote CBOM to cbom.json: 1386 findings in 2 components, total time 4s
+```
+
+Artifacts published to other repositories, e.g. Jenkins' on repo.jenkins-ci.org, need the repository in `~/.m2/settings.xml` or given to the resolver as `quarkus.maven-resolver.repositories.<id>.url`, quoting an id with dots. Using the id the artifacts were cached from lets the local copies be used as they are:
+
+```shell
+java '-Dquarkus.maven-resolver.repositories."repo.jenkins-ci.org".url=https://repo.jenkins-ci.org/public/' \
+    -jar target/cryptid.jar jenkins.cdx.json -o cbom.json
 ```
 
 Analyzing large SBOMs needs a few GB of heap; Keycloak's completes in 2 GB, not in 1.5 GB.

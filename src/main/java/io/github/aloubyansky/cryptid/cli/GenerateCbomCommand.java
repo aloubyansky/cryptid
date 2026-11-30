@@ -162,7 +162,11 @@ public class GenerateCbomCommand implements Callable<Integer> {
                 members -> new ArtifactGroup(members, resolver.resolve(members.get(0).binaryArtifact()).orElse(null)),
                 "Resolved");
         final List<ArtifactGroup> resolved = groups.stream().filter(g -> g.jar() != null).toList();
-        log.infof("Resolved %d of %d artifacts", resolved.size(), groups.size());
+        if (resolved.size() < groups.size()) {
+            log.warnf("Resolved %d of %d artifacts; the others, named above, aren't analyzed", resolved.size(), groups.size());
+        } else {
+            log.infof("Resolved %d of %d artifacts", resolved.size(), groups.size());
+        }
 
         // 2. analyze them
         final Cryptid.Builder cryptid = Cryptid.builder();
