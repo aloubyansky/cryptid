@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -293,7 +294,7 @@ public final class AnalysisRun {
     }
 
     /** The running JDK's providers' registrations, from the cache directory if kept there. */
-    private List<ProviderRegistrations.Registrations> jdkRegistrations() {
+    private synchronized List<ProviderRegistrations.Registrations> jdkRegistrations() {
         if (jdkRegistrations == null) {
             jdkRegistrations = registrationsCache == null ? RegistrationsCache.jdkProviders() : registrationsCache.jdk();
         }
@@ -308,16 +309,19 @@ public final class AnalysisRun {
     private ServiceNames serviceNames(Map<String, Path> jarsByPath, Function<Path, ProviderRegistrations.Registrations> registrations)
             throws IOException {
         final long t0 = System.currentTimeMillis();
-        final List<ProviderRegistrations.Registrations> providers = new ArrayList<>(jdkRegistrations());
+        // the JDK's read while the artifacts' are
+        final CompletableFuture<List<ProviderRegistrations.Registrations>> jdk = CompletableFuture.supplyAsync(this::jdkRegistrations);
         final List<Path> jars = hierarchy.artifactsWithSubtypes("java/security/Provider").stream()
                 .map(jarsByPath::get).filter(j -> j != null).toList();
-        providers.addAll(parallel(jars, j -> {
+        final List<ProviderRegistrations.Registrations> artifacts = parallel(jars, j -> {
             final long t = System.currentTimeMillis();
             final ProviderRegistrations.Registrations r = registrations.apply(j);
             log.debugf("Registrations of %s: %d services, %d aliases, in %d ms", j.getFileName(), r.services().size(),
                     r.aliases().size(), System.currentTimeMillis() - t);
             return r;
-        }, "Read registrations of"));
+        }, "Read registrations of");
+        final List<ProviderRegistrations.Registrations> providers = new ArrayList<>(jdk.join());
+        providers.addAll(artifacts);
         log.infof("Names of JCA services: the JDK's providers' and those of %d artifacts with providers, read in %d ms",
                 jars.size(), System.currentTimeMillis() - t0);
         return new ServiceNames(providers);

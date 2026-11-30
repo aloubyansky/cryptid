@@ -429,6 +429,36 @@ public final class Analyzer {
     }
 
     /**
+     * Returns methods with the methods calling them, transitively, from the instructions alone. A
+     * call counts by the called method's name and descriptor, whatever class it names, as a
+     * virtual call may run an override, or an interface's implementation.
+     *
+     * @param methods methods, {@code owner.name+descriptor}
+     * @return the methods and their callers
+     */
+    public Set<String> withCallers(Collection<String> methods) {
+        // name+descriptor -> the methods calling it
+        final Map<String, List<String>> callers = new HashMap<>();
+        methodsCalled.forEach((caller, callees) -> {
+            for (String callee : callees) {
+                callers.computeIfAbsent(callee.substring(callee.lastIndexOf('.', callee.indexOf('(')) + 1), k -> new ArrayList<>())
+                        .add(caller);
+            }
+        });
+        final Set<String> result = new HashSet<>(methods);
+        final Deque<String> todo = new ArrayDeque<>(methods);
+        while (!todo.isEmpty()) {
+            final String m = todo.pop();
+            for (String caller : callers.getOrDefault(m.substring(m.lastIndexOf('.', m.indexOf('(')) + 1), List.of())) {
+                if (result.add(caller)) {
+                    todo.add(caller);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
      * Finds the methods with a call, or a method reference, that a test accepts, from the
      * instructions alone, without interpreting anything. The calls tested have unknown receivers
      * and arguments, so only what they call can be tested. A method found may still have no such

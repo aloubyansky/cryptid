@@ -4,6 +4,18 @@ The single list of what's next, in order, written 2026-11-26. It draws on the [f
 
 Each step is checked the usual way: `FixtureConformanceTest`, `PipelineEquivalenceTest`, `ReproducibilityIT`, `SampleSbomIT`, `KeycloakEndToEndIT`, and a per-occurrence comparison of the Keycloak 26.8.2 CBOM, with each difference reviewed.
 
+### Time budget (2026-11-30)
+
+Each step also reports the time of the Keycloak 26.8.2 SBOM, `--threads` default, on the same machine: a first run from an empty work directory, and a run with `--rescan` over a work directory whose providers' registrations are kept. A step that adds more than 10% to either says why in its commit and docs, and is agreed before it merges; a step that only adds time without changing the CBOM doesn't merge.
+
+| At | First run | Registrations kept | Detection | Note |
+| --- | ---: | ---: | ---: | --- |
+| `7b9dd75` (2026-11-29) | 25–27 s | – | 11.8 s | before fields per object and provider resolution |
+| `45587bf` (2026-11-30) | 44–45 s | 33 s | 17.5 s | +6 s in detection from fields per object (6,724 caller methods interpreted instead of 3,800); +11.8 s reading 20 providers' registrations, whole JARs, on a first run |
+| performance step 1 (2026-11-30) | 35.6–35.8 s | 33–34 s | 17.7 s | registrations read from the methods registering, their callers and what their values depend on, not whole JARs or packages: 2.7 s instead of 11.8, the same registrations and CBOM |
+
+Target of the performance step that follows: a first run back under 35 s, and detection's cost per question about callers understood.
+
 ## Done
 
 - **Design review**: reproducible results (F1), the metadata version (F2), analyzing once (F3), object flow across methods (F7). Of F6, `CryptoCallGraph` is removed and `com.ibm:rules` is gone.

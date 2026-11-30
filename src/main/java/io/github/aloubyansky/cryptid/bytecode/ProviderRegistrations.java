@@ -69,7 +69,8 @@ public final class ProviderRegistrations {
     private ProviderRegistrations() {}
 
     /**
-     * Reads the registrations of a JAR, interpreting all its methods.
+     * Reads the registrations of a JAR, interpreting the methods registering, their callers, and
+     * the methods their values depend on.
      *
      * @param jar the JAR
      * @param jarCache the JAR cache
@@ -78,8 +79,26 @@ public final class ProviderRegistrations {
     public static Registrations read(Path jar, JarCache jarCache) {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
+        return read(analyzer);
+    }
+
+    /**
+     * Reads the registrations of the classes added to an analyzer, interpreting only what
+     * registering needs: the methods registering, their callers, through which keys are evaluated,
+     * and the methods their values depend on, e.g. static initializers of OIDs. The same as
+     * interpreting all methods, in a fraction of the time: bcprov 1.86's in 1 s instead of 6.6.
+     *
+     * @param analyzer an analyzer with classes added, not interpreted yet
+     * @return the registrations
+     */
+    public static Registrations read(Analyzer analyzer) {
         analyzer.recordGuards();
-        return read(analyzer.analyze(), analyzer.classInfos());
+        final Program types = new Program(List.of(), analyzer.classInfos());
+        final Set<String> sinks = analyzer.methodsCalling(cs -> isPut(cs, types) || isService(cs));
+        if (sinks.isEmpty()) {
+            return read(List.of(), analyzer.classInfos());
+        }
+        return read(analyzer.analyze(analyzer.closure(analyzer.withCallers(sinks))), analyzer.classInfos());
     }
 
     /**
