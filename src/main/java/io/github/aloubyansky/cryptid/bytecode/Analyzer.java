@@ -113,6 +113,8 @@ public final class Analyzer {
     private final Map<String, List<String>> mapPutters = new HashMap<>();
     /** The calls whose order {@link CallSite#ordered} answers, or {@code null} for none. */
     private Predicate<CallSite> orderOf;
+    /** Whether the guards of calls are recorded, {@link CallSite#guards}. */
+    private boolean guards;
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
     private final Heap heap = new Heap(m -> this.returns.get(m));
@@ -158,6 +160,16 @@ public final class Analyzer {
      */
     public void recordOrderOf(Predicate<CallSite> calls) {
         this.orderOf = calls;
+    }
+
+    /**
+     * Has the guards of calls recorded: the {@code String.equals} tests each call is reached
+     * through with one result only ({@link CallSite#guards}), for reading registrations made in an
+     * {@code if} on a parameter. Off by default, since it walks the control flow of each method
+     * with such tests once per test.
+     */
+    public void recordGuards() {
+        this.guards = true;
     }
 
     /**
@@ -793,6 +805,9 @@ public final class Analyzer {
         if (orderOf != null) {
             followedBy(elements, labels, handlers, calls, orderOf);
         }
+        if (guards) {
+            guards(elements, labels, handlers, calls);
+        }
         return new Interpretation(new ArrayList<>(calls.values()), returned);
     }
 
@@ -883,6 +898,92 @@ public final class Analyzer {
         }
     }
 
+    /** Methods with more tests than this get no guards: generated dispatch, not registrations. */
+    private static final int MAX_TESTS = 64;
+
+    /**
+     * Records the guards of the method's calls: for each {@code if} on the result of {@code
+     * String.equals}, the calls no path reaches without one of its outcomes, i.e. those unreachable
+     * from the method's entry once that outcome's edge is cut.
+     */
+    private static void guards(List<CodeElement> elements, Map<Label, Integer> labels, List<int[]> handlers,
+            Map<Integer, CallSite> calls) {
+        // a test: an IFEQ or IFNE on what String.equals just returned
+        final List<int[]> tests = new ArrayList<>();
+        for (int i = 0; i < elements.size(); i++) {
+            if (elements.get(i) instanceof BranchInstruction bi && (bi.opcode() == Opcode.IFEQ || bi.opcode() == Opcode.IFNE)) {
+                final CallSite test = calls.get(previousInstructionIndex(elements, i));
+                if (test != null && test.owner.equals("java/lang/String") && test.name.equals("equals")
+                        && test.descriptor.equals("(Ljava/lang/Object;)Z")) {
+                    tests.add(new int[] {i, test.id});
+                }
+            }
+        }
+        if (tests.isEmpty() || tests.size() > MAX_TESTS) {
+            return;
+        }
+        final int n = elements.size();
+        final List<List<Integer>> successors = new ArrayList<>(n);
+        for (int e = 0; e < n; e++) {
+            successors.add(successors(e, elements, labels, handlers));
+        }
+        final Map<Integer, Map<Integer, Boolean>> result = new HashMap<>();
+        for (int[] t : tests) {
+            final int at = t[0];
+            final BranchInstruction bi = (BranchInstruction) elements.get(at);
+            final int target = labels.get(bi.target());
+            // IFEQ jumps when equals gave false, IFNE when it gave true
+            final int whenTrue = bi.opcode() == Opcode.IFNE ? target : at + 1;
+            final int whenFalse = bi.opcode() == Opcode.IFNE ? at + 1 : target;
+            if (whenTrue == whenFalse) {
+                continue;
+            }
+            for (boolean outcome : new boolean[] {true, false}) {
+                // cutting this outcome's edge: what's no longer reached needs this outcome
+                final BitSet reached = reach(successors, at, outcome ? whenTrue : whenFalse);
+                for (Map.Entry<Integer, CallSite> c : calls.entrySet()) {
+                    if (!reached.get(c.getKey())) {
+                        result.computeIfAbsent(c.getKey(), k -> new HashMap<>()).put(t[1], outcome);
+                    }
+                }
+            }
+        }
+        result.forEach((i, g) -> calls.get(i).guards = Map.copyOf(g));
+    }
+
+    /** The elements reached from the entry, without the edge {@code from -> to}. */
+    private static BitSet reach(List<List<Integer>> successors, int from, int to) {
+        final int n = successors.size();
+        final BitSet reached = new BitSet(n);
+        final Deque<Integer> work = new ArrayDeque<>();
+        reached.set(0);
+        work.add(0);
+        while (!work.isEmpty()) {
+            final int e = work.poll();
+            for (int s : successors.get(e)) {
+                if (s >= 0 && s < n && !(e == from && s == to) && !reached.get(s)) {
+                    reached.set(s);
+                    work.add(s);
+                }
+            }
+        }
+        return reached;
+    }
+
+    /** The index of the instruction before an element, skipping line numbers; -1 at a label or the start. */
+    private static int previousInstructionIndex(List<CodeElement> elements, int i) {
+        for (int j = i - 1; j >= 0; j--) {
+            final CodeElement el = elements.get(j);
+            if (el instanceof LabelTarget) {
+                return -1;
+            }
+            if (el instanceof Instruction) {
+                return j;
+            }
+        }
+        return -1;
+    }
+
     /** The elements control may pass to from an element. */
     private static List<Integer> successors(int i, List<CodeElement> elements, Map<Label, Integer> labels, List<int[]> handlers) {
         final List<Integer> result = new ArrayList<>();
@@ -924,16 +1025,8 @@ public final class Analyzer {
 
     /** The instruction before an element, skipping labels and line numbers; {@code null} if none. */
     private static CodeElement previousInstruction(List<CodeElement> elements, int i) {
-        for (int j = i - 1; j >= 0; j--) {
-            final CodeElement el = elements.get(j);
-            if (el instanceof LabelTarget) {
-                return null;
-            }
-            if (el instanceof Instruction) {
-                return el;
-            }
-        }
-        return null;
+        final int j = previousInstructionIndex(elements, i);
+        return j < 0 ? null : elements.get(j);
     }
 
     /**

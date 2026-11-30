@@ -139,6 +139,7 @@ public final class JdkProviders {
             final Path pkg = classFiles.get(internal).getParent();
             final Analyzer analyzer = new Analyzer();
             analyzer.addClasses(pkg);
+            analyzer.recordGuards();
             providers.add(new Provider(entry, internal.replace('/', '.'),
                     ProviderRegistrations.read(analyzer.analyze(), analyzer.classInfos())));
         }

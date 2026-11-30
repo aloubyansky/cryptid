@@ -102,6 +102,9 @@ class BcRegistrationsTest {
                     .append(" table entries name the same registered service on both sides.\n");
             details.append("\nAliases read: ").append(e.aliases.size()).append(", ambiguous: ")
                     .append(e.aliases.values().stream().filter(x -> x.contains("|")).count()).append("\n\n");
+            e.aliases.entrySet().stream().filter(x -> x.getValue().contains("|")).limit(40)
+                    .forEach(x -> details.append("- `").append(x.getKey()).append("` -> `").append(x.getValue()).append("`\n"));
+            details.append('\n');
             details.append("Missed by type: ").append(byType(missed)).append("\n\n");
             details.append("Extra by type: ").append(byType(extra)).append("\n\n");
             sample(details, "Missed", missed);
@@ -200,6 +203,7 @@ class BcRegistrationsTest {
         final Analyzer analyzer = new Analyzer();
         try (JarCache cache = new JarCache()) {
             analyzer.addJar(jar, cache);
+            analyzer.recordGuards();
             final List<Analyzer.MethodResult> results = analyzer.analyze();
             final ProviderRegistrations.Registrations r = ProviderRegistrations.read(results, analyzer.classInfos());
             final Extraction e = new Extraction();

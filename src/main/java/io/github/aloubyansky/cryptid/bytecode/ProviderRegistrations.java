@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,7 +27,10 @@ import java.util.stream.Collectors;
  * and through the callers of its method where the key comes from a parameter, one caller at a time,
  * so that parameters stay correlated: {@code addSignatureAlgorithm(provider, "SHA256", "RSA", ...)}
  * gives {@code SHA256WITHRSA}, not every digest crossed with every scheme. Chains of callers end
- * where they would repeat, not at a depth.
+ * where they would repeat, not at a depth. A {@code put} in an {@code if} on {@code String.equals},
+ * at its method or at a caller's call on the way, counts for the callers whose values pass the
+ * test: Bouncy Castle's {@code addPSSSignature} registers {@code SHA256WITHRSASSA-PSS} only for
+ * {@code mgf} {@code MGF1}, not for {@code SHAKE128}.
  *
  * <p>What it misses are registrations built from data, which the {@link Analyzer} doesn't track:
  * keys iterated from collections or arrays, e.g. Bouncy Castle's composite and MQOM registrations;
@@ -74,13 +78,15 @@ public final class ProviderRegistrations {
     public static Registrations read(Path jar, JarCache jarCache) {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
+        analyzer.recordGuards();
         return read(analyzer.analyze(), analyzer.classInfos());
     }
 
     /**
      * Reads the registrations of interpreted methods.
      *
-     * @param results the methods, e.g. all of a JAR's
+     * @param results the methods, e.g. all of a JAR's, interpreted with {@link Analyzer#recordGuards()}
+     *     for registrations made in an {@code if} on a parameter
      * @param classes the classes they're in, by internal name
      * @return the registrations
      */
@@ -148,6 +154,7 @@ public final class ProviderRegistrations {
 
         final List<CallSite> calls = new ArrayList<>();
         final Map<Integer, CallSite> creators = new HashMap<>();
+        final Map<Integer, CallSite> byId = new HashMap<>();
         /** name+descriptor -> call sites with them. */
         final Map<String, List<CallSite>> byCallee = new HashMap<>();
         final Map<String, ClassInfo> classes;
@@ -164,6 +171,7 @@ public final class ProviderRegistrations {
             for (Analyzer.MethodResult m : results) {
                 for (CallSite cs : m.calls()) {
                     calls.add(cs);
+                    byId.put(cs.id, cs);
                     if (cs.created() >= 0) {
                         creators.put(cs.created(), cs);
                     }
@@ -235,6 +243,9 @@ public final class ProviderRegistrations {
                         ? concat(concat(eval(sink.args()[1], top, 0), Set.of(".")), eval(sink.args()[2], top, 0))
                         : eval(sink.args()[0], top, 0);
                 final Set<String> values = eval(sink.args()[service ? 3 : 1], top, 0);
+                if (excluded(sink, top, method)) {
+                    return;
+                }
                 for (String k : keys) {
                     out.accept(k, method);
                     if (!k.startsWith("Alg.Alias.") && !k.contains(UNKNOWN) && !k.contains(" ")) {
@@ -246,8 +257,9 @@ public final class ProviderRegistrations {
                     }
                     if (k.startsWith("Alg.Alias.") && !k.contains(UNKNOWN) && values.size() == 1
                             && !values.iterator().next().contains(UNKNOWN)) {
-                        aliases.merge(k.toUpperCase(Locale.ROOT), values.iterator().next(),
-                                (a, b) -> a.equals(b) ? a : a + "|" + b);
+                        // targets differing in case only are one name, as the JCA looks names up
+                    aliases.merge(k.toUpperCase(Locale.ROOT), values.iterator().next(),
+                                (a, b) -> Arrays.stream(a.split("\\|")).anyMatch(b::equalsIgnoreCase) ? a : a + "|" + b);
                     }
                 }
             } catch (NeedsCaller nc) {
@@ -269,6 +281,41 @@ public final class ProviderRegistrations {
                     evalSink(sink, longer, out);
                 }
             }
+        }
+
+        /**
+         * Whether the context fails a guard on the way to the sink: a {@code String.equals} test
+         * the sink, or a caller's call at its level, needs one result of, whose sides are one
+         * known string each, giving the other result. A test needing a caller not bound yet binds
+         * callers, unless there are none, when it's unknown and doesn't exclude.
+         */
+        private boolean excluded(CallSite sink, Context ctx, String method) {
+            for (int level = 0; level <= ctx.callers().size(); level++) {
+                final CallSite at = level == 0 ? sink : ctx.callers().get(level - 1);
+                for (Map.Entry<Integer, Boolean> g : at.guards().entrySet()) {
+                    final CallSite test = byId.get(g.getKey());
+                    if (test == null || test.args().length != 1) {
+                        continue;
+                    }
+                    final Set<String> left;
+                    final Set<String> right;
+                    try {
+                        left = eval(test.receiver(), ctx, level);
+                        right = eval(test.args()[0], ctx, level);
+                    } catch (NeedsCaller nc) {
+                        if (nc.context == ctx && !callers(method).isEmpty()) {
+                            throw nc;
+                        }
+                        continue;
+                    }
+                    if (left.size() == 1 && right.size() == 1 && !left.iterator().next().contains(UNKNOWN)
+                            && !right.iterator().next().contains(UNKNOWN)
+                            && left.iterator().next().equals(right.iterator().next()) != g.getValue()) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         /**

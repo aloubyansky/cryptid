@@ -1,8 +1,8 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import java.util.Set;
-
 import java.util.Arrays;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * A method or constructor invocation found in the bytecode, with the abstract values of its
@@ -33,6 +33,8 @@ public final class CallSite {
     int created = -1;
     /** Ids of the calls with the same signature in the same method that may run after this one. */
     Set<Integer> followedBy = Set.of();
+    /** Ids of the {@code String.equals} tests this call is reached through with one result only -> that result. */
+    Map<Integer, Boolean> guards = Map.of();
 
     /**
      * Creates a call site with unknown receiver and arguments, which the interpreter then merges
@@ -153,7 +155,7 @@ public final class CallSite {
         return args;
     }
 
-        /**
+    /**
      * Whether this call may run after another one in the same method, on some path: false for
      * calls on exclusive branches, e.g. in the branches of an {@code if} chain, which are
      * alternatives; true for calls in sequence, or in a loop.
@@ -165,7 +167,19 @@ public final class CallSite {
         return followedBy.contains(other.id) || other.followedBy.contains(id);
     }
 
-/**
+    /**
+     * The tests this call is reached through with one result only, as Bouncy Castle's {@code
+     * addPSSSignature} registers some aliases in an {@code if (mgf.equals("MGF1"))}: the ids of the
+     * {@code String.equals} calls whose result decides it, each with the result every path to this
+     * call needs. Recorded only when asked for ({@link Analyzer#recordGuards()}).
+     *
+     * @return test call id -> the result needed; empty if none or not recorded
+     */
+    public Map<Integer, Boolean> guards() {
+        return guards;
+    }
+
+    /**
      * The object the call creates: the one its {@code new} allocated for a constructor, the
      * returned one, identified by the call's {@link #id()}, for a method returning an object.
      *
