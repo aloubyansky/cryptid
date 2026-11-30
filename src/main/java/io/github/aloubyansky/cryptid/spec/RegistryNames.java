@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.spec;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -19,4 +20,16 @@ public interface RegistryNames {
      * @return its key -> translated name entries; empty if no analyzed artifact has the registry
      */
     Map<String, String> table(String table);
+
+    /**
+     * The other names of a JCA service registered under a name, by the providers of the analyzed
+     * artifacts and the JDK, see {@link CryptoApiSpecs.Factory#registered()}.
+     *
+     * @param type the service type, e.g. {@code Signature}
+     * @param name a name a provider registers, as a service or an alias
+     * @return the service's own name, then its aliases; empty if no provider registers the name
+     */
+    default List<String> registered(String type, String name) {
+        return List.of();
+    }
 }

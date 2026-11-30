@@ -239,10 +239,16 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      *     the names the translators read, e.g. Bouncy Castle's {@code SHA256WITHRSAENCRYPTION} for
      *     {@code SHA256withRSA}; looked up ignoring case, with keys in upper case, and constants not
      *     in the table are kept as they are
+     * @param registered for a value, the JCA service type, e.g. {@code Signature}, whose names the
+     *     providers of the analyzed artifacts and the JDK register: a name the translators don't
+     *     read is replaced by another name of its service they do, e.g. Bouncy Castle's {@code
+     *     SHA256withRSAandMGF1} by {@code SHA256WITHRSASSA-PSS}, an alias it registers for the same
+     *     service
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonPropertyOrder({"factory", "config", "result", "names", "aliases"})
-    public record Factory(String factory, Map<String, String> config, String result, String names, String aliases) {
+    @JsonPropertyOrder({"factory", "config", "result", "names", "aliases", "registered"})
+    public record Factory(String factory, Map<String, String> config, String result, String names, String aliases,
+            String registered) {
 
         /** Normalizes missing configuration to an empty map; keeps keys sorted. */
         public Factory {
@@ -257,7 +263,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          * @param result for a rule-specific function, what it produces
          */
         public Factory(String factory, Map<String, String> config, String result) {
-            this(factory, config, result, null, null);
+            this(factory, config, result, null, null, null);
         }
     }
 

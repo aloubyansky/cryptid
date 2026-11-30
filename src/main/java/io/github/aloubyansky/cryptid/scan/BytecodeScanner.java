@@ -292,9 +292,10 @@ public final class BytecodeScanner {
     private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
             CallResolver callIndex, CandidateMethods candidates, RegistryNames registries) {
         final List<Analyzer.MethodResult> methods = candidates.methods();
-        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
-                Flow.of(callIndex, candidates.closure(), artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"), registries);
         final CryptoAssetModeler modeler = modelers.get();
+        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
+                Flow.of(callIndex, candidates.closure(), artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"), registries,
+                modeler::understood);
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
         // a provision where the occurrence's class implements crypto, as the JAR sees the classes,

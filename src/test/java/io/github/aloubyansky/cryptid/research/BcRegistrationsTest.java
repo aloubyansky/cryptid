@@ -7,9 +7,6 @@ import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -47,7 +44,7 @@ import org.junit.jupiter.api.Test;
 @Tag("research")
 class BcRegistrationsTest {
 
-    private static final Map<String, String> SIGNATURE_ALIASES = specAliases();
+    private static final Map<String, String> SIGNATURE_ALIASES = new TreeMap<>(specAliases());
     private static final List<String> PROVIDERS = List.of("org.bouncycastle.jce.provider.BouncyCastleProvider",
             "org.bouncycastle.pqc.jcajce.provider.BouncyCastlePQCProvider");
 
@@ -88,7 +85,7 @@ class BcRegistrationsTest {
                     millis / 1000.0));
 
             details.append("\n## ").append(r.version()).append("\n\n");
-            details.append("cryptid's `bc-signature-aliases` against the aliases read:\n\n");
+            details.append("The former `bc-signature-aliases` table against the aliases read:\n\n");
             int agree = 0;
             for (Map.Entry<String, String> a : SIGNATURE_ALIASES.entrySet()) {
                 final String from = resolve(e.aliases, "SIGNATURE", a.getKey());
@@ -136,12 +133,27 @@ class BcRegistrationsTest {
         return n;
     }
 
+    /**
+     * The table cryptid's specs kept by hand until 2026-11-30, {@code bc-signature-aliases}: the
+     * names the mappers don't read, to names of the same services they do. Since then such names
+     * are read from the providers' registrations ({@code ServiceNames}); kept here as the record of
+     * what the reading has to give.
+     */
     private static Map<String, String> specAliases() {
-        try {
-            return CryptoApiSpecs.load().names().get("bc-signature-aliases");
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
+        return Map.ofEntries(
+                Map.entry("MD2WITHRSAENCRYPTION", "MD2withRSA"),
+                Map.entry("MD5WITHRSAENCRYPTION", "MD5withRSA"),
+                Map.entry("RIPEMD160WITHRSAENCRYPTION", "RIPEMD160withRSA"),
+                Map.entry("SHA1WITHRSAANDMGF1", "SHA1WITHRSASSA-PSS"),
+                Map.entry("SHA1WITHRSAENCRYPTION", "SHA1withRSA"),
+                Map.entry("SHA224WITHRSAANDMGF1", "SHA224WITHRSASSA-PSS"),
+                Map.entry("SHA224WITHRSAENCRYPTION", "SHA224withRSA"),
+                Map.entry("SHA256WITHRSAANDMGF1", "SHA256WITHRSASSA-PSS"),
+                Map.entry("SHA256WITHRSAENCRYPTION", "SHA256withRSA"),
+                Map.entry("SHA384WITHRSAANDMGF1", "SHA384WITHRSASSA-PSS"),
+                Map.entry("SHA384WITHRSAENCRYPTION", "SHA384withRSA"),
+                Map.entry("SHA512WITHRSAANDMGF1", "SHA512WITHRSASSA-PSS"),
+                Map.entry("SHA512WITHRSAENCRYPTION", "SHA512withRSA"));
     }
 
     private static void sample(StringBuilder b, String title, Set<String> keys) {

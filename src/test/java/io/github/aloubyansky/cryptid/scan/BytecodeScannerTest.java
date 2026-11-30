@@ -319,14 +319,69 @@ class BytecodeScannerTest {
             }
             """;
 
-    /** Bouncy Castle's names for signature algorithms are translated to the JCA names the translators read. */
+    /**
+     * A provider registering signature names as Bouncy Castle's {@code RSA} does in {@code
+     * addDigestSignature} and {@code addPSSSignature}: {@code SHA256WITHRSASSA-PSS} an alias of
+     * {@code SHA256WITHRSAANDMGF1} for MGF1 only. Concatenated with {@code String.concat}, which the
+     * reading folds, as Bouncy Castle's {@code +} compiled for Java 8.
+     */
+    private static final String BC_LIKE_PROVIDER = """
+            package org.acme.provider;
+
+            import java.security.Provider;
+
+            public final class AcmeProvider extends Provider {
+                public AcmeProvider() {
+                    super("ACME", "1.0", "test");
+                    digest("SHA256");
+                    digest("SHA384");
+                    digest("SHA512");
+                    pss("SHA256", "MGF1");
+                    pss("SHA384", "MGF1");
+                    pss("SHA512", "MGF1");
+                    pss("SHA256", "SHAKE128");
+                    put("Signature.SHA256WITHECDSA", "org.acme.provider.Ecdsa");
+                }
+
+                private void digest(String digest) {
+                    put("Signature.".concat(digest).concat("WITHRSA"), "org.acme.provider.Rsa");
+                    put("Alg.Alias.Signature.".concat(digest).concat("withRSA"), digest.concat("WITHRSA"));
+                    put("Alg.Alias.Signature.".concat(digest).concat("WithRSAEncryption"), digest.concat("WITHRSA"));
+                }
+
+                private void pss(String digest, String mgf) {
+                    String stem = "WITHRSAAND".concat(mgf);
+                    if (mgf.equals("MGF1")) {
+                        put("Alg.Alias.Signature.".concat(digest).concat("WITHRSASSA-PSS"), digest.concat(stem));
+                    }
+                    put("Alg.Alias.Signature.".concat(digest).concat("withRSAand").concat(mgf), digest.concat(stem));
+                    put("Signature.".concat(digest).concat(stem), "org.acme.provider.Pss");
+                }
+            }
+            """;
+
+    /**
+     * Analyzes a JAR with a provider registering names as Bouncy Castle's does, the JAR depending
+     * on it, as a run with Bouncy Castle in the SBOM.
+     */
+    private Bom analyzeWithProvider(String name, Path jar) throws IOException {
+        final Path provider = compile("provider", "org/acme/provider/AcmeProvider.java", BC_LIKE_PROVIDER, null);
+        final ArtifactCoordinates p = coords("org.acme/provider/1.0");
+        final CryptoInventory inventory = Cryptid.builder().build().analyze(AnalysisInput.builder()
+                .artifacts(List.of(InputArtifact.builder(p, provider).dependencies(List.of()).build(),
+                        InputArtifact.builder(coords("org.acme/" + name + "/1.0"), jar).dependencies(List.of(p)).build()))
+                .build(), AnalysisOptions.defaults());
+        return CbomWriter.toBom(inventory, c -> List.of(), null);
+    }
+
+    /**
+     * Bouncy Castle's names for signature algorithms are replaced by other names of their services
+     * the translators read, as the providers in the analyzed artifacts register them.
+     */
     @Test
     void detectsBouncyCastleContentSigners() throws Exception {
         final Path jar = compile("cert", "org/acme/cert/Certs.java", CONTENT_SIGNER, Path.of(System.getProperty("java.class.path")));
-        final Bom bom;
-        try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/cert/1.0"), List.of(), jars, null));
-        }
+        final Bom bom = analyzeWithProvider("cert", jar);
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
         assertTrue(byName.keySet().containsAll(Set.of("RSA-PKCS1-1.5-SHA-256", "ECDSA-SHA-256", "RSA-PSS", "SHA-384")), byName.keySet().toString());
@@ -363,15 +418,19 @@ class BytecodeScannerTest {
 
     /**
      * The JCA names Bouncy Castle's provider registers for RSA-PSS ({@code SHA256withRSAandMGF1}, as
-     * Keycloak's PS256) and PKCS#1 are translated to names the translators read.
+     * Keycloak's PS256) and PKCS#1 are replaced by other names of their services the translators
+     * read. Without a provider registering them, they stay names.
      */
     @Test
     void detectsJcaProviderSignatureNames() throws Exception {
         final Path jar = compile("org/acme/jose/Pss.java", JCA_PSS);
-        final Bom bom;
+        final Bom without;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
+            without = bom(new BytecodeScanner().scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
         }
+        assertTrue(without.getComponents().stream().anyMatch(c -> c.getName().equals("SHA256withRSAandMGF1")),
+                without.getComponents().stream().map(Component::getName).toList().toString());
+        final Bom bom = analyzeWithProvider("jose", jar);
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
         assertTrue(byName.keySet().containsAll(Set.of("RSA-PSS", "SHA-256", "SHA-512", "RSA-PKCS1-1.5-SHA-256")), byName.keySet().toString());

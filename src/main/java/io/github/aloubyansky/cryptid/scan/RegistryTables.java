@@ -29,6 +29,7 @@ public final class RegistryTables {
     private final Hierarchy hierarchy;
     private final Function<String, Path> jars;
     private final JarCache jarCache;
+    private final ServiceNames services;
     /** artifact path and table -> names */
     private final Map<String, Map<String, String>> read = new ConcurrentHashMap<>();
 
@@ -39,8 +40,11 @@ public final class RegistryTables {
      * @param hierarchy the class table
      * @param jars the JAR of an artifact, by artifact path; {@code null} if not analyzed
      * @param jarCache the JAR cache
+     * @param services the names of JCA services the providers register, the same for every artifact
      */
-    public RegistryTables(Map<String, Registry> registries, Hierarchy hierarchy, Function<String, Path> jars, JarCache jarCache) {
+    public RegistryTables(Map<String, Registry> registries, Hierarchy hierarchy, Function<String, Path> jars, JarCache jarCache,
+            ServiceNames services) {
+        this.services = services;
         this.registries = registries;
         this.hierarchy = hierarchy;
         this.jars = jars;
@@ -54,21 +58,29 @@ public final class RegistryTables {
      * @return the names
      */
     public RegistryNames of(Hierarchy.View view) {
-        return table -> {
-            final Registry r = registries.get(table);
-            if (r == null) {
-                return Map.of();
+        return new RegistryNames() {
+            @Override
+            public Map<String, String> table(String table) {
+                final Registry r = registries.get(table);
+                if (r == null) {
+                    return Map.of();
+                }
+                final String artifact = view.artifactOf(owner(r.map()));
+                final Path jar = artifact == null ? null : jars.apply(artifact);
+                if (jar == null) {
+                    return Map.of();
+                }
+                return read.computeIfAbsent(artifact + "#" + table, k -> {
+                    final Map<String, String> names = read(jar, r);
+                    log.infof("Read %d names of %s from %s", names.size(), table, artifact);
+                    return names;
+                });
             }
-            final String artifact = view.artifactOf(owner(r.map()));
-            final Path jar = artifact == null ? null : jars.apply(artifact);
-            if (jar == null) {
-                return Map.of();
+
+            @Override
+            public List<String> registered(String type, String name) {
+                return services.of(type, name);
             }
-            return read.computeIfAbsent(artifact + "#" + table, k -> {
-                final Map<String, String> names = read(jar, r);
-                log.infof("Read %d names of %s from %s", names.size(), table, artifact);
-                return names;
-            });
         };
     }
 

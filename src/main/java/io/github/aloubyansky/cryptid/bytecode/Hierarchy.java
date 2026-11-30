@@ -153,6 +153,23 @@ public final class Hierarchy {
     }
 
     /**
+     * Returns the artifacts containing a subtype of a type, e.g. of {@code java.security.Provider},
+     * in this hierarchy's order. Call it only once all classes are recorded.
+     *
+     * @param type the type's internal name
+     * @return artifact paths
+     */
+    public List<String> artifactsWithSubtypes(String type) {
+        final Set<String> result = new HashSet<>();
+        for (String c : classes.keySet()) {
+            if (supertypes(c).contains(type)) {
+                result.addAll(artifacts(c));
+            }
+        }
+        return result.stream().sorted(this::compare).toList();
+    }
+
+    /**
      * The classes from one artifact's point of view: of a class in several artifacts with
      * different infos, the copy of the first artifact listed that has one, else the hierarchy's.
      *

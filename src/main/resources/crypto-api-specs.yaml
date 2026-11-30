@@ -348,12 +348,12 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
     next:
       - java.security.Signature#sign(...)
       - java.security.Signature#verify(...)
       - java.security.Signature#setParameter(java.security.spec.AlgorithmParameterSpec)
-    correction: "Bouncy Castle's provider registers its own signature names (SHA256withRSAandMGF1, SHA256WithRSAEncryption); the mappers don't read them"
+    correction: "Bouncy Castle's provider registers its own signature names (SHA256withRSAandMGF1, SHA256WithRSAEncryption), which the mappers don't read: another name the providers register for the same service is taken"
   - api: "java.security.Signature#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
@@ -366,14 +366,14 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
       - index: 1
         type: java.lang.String
     next:
       - java.security.Signature#sign(...)
       - java.security.Signature#verify(...)
       - java.security.Signature#setParameter(java.security.spec.AlgorithmParameterSpec)
-    correction: "Bouncy Castle's provider registers its own signature names (SHA256withRSAandMGF1, SHA256WithRSAEncryption); the mappers don't read them"
+    correction: "Bouncy Castle's provider registers its own signature names (SHA256withRSAandMGF1, SHA256WithRSAEncryption), which the mappers don't read: another name the providers register for the same service is taken"
   - api: "java.security.Signature#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
@@ -386,14 +386,14 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
       - index: 1
         type: java.security.Provider
     next:
       - java.security.Signature#sign(...)
       - java.security.Signature#verify(...)
       - java.security.Signature#setParameter(java.security.spec.AlgorithmParameterSpec)
-    correction: "Bouncy Castle's provider registers its own signature names (SHA256withRSAandMGF1, SHA256WithRSAEncryption); the mappers don't read them"
+    correction: "Bouncy Castle's provider registers its own signature names (SHA256withRSAandMGF1, SHA256WithRSAEncryption), which the mappers don't read: another name the providers register for the same service is taken"
   - api: java.security.Signature#setParameter(java.security.spec.AlgorithmParameterSpec)
     subtypes: true
     library: Jca
@@ -7510,7 +7510,7 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
     next:
       - org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#build(java.security.PrivateKey)
   - api: "org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(java.lang.String, java.security.PublicKey)"
@@ -7525,7 +7525,7 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
       - index: 1
         type: java.security.PublicKey
     next:
@@ -7542,7 +7542,7 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
       - index: 1
         type: java.security.spec.AlgorithmParameterSpec
     next:
@@ -7559,7 +7559,7 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
       - index: 1
         type: java.security.spec.AlgorithmParameterSpec
       - index: 2
@@ -7578,7 +7578,7 @@ apis:
         type: java.lang.String
         value:
           factory: AlgorithmFactory
-          aliases: bc-signature-aliases
+          registered: Signature
       - index: 1
         type: org.bouncycastle.asn1.x509.AlgorithmIdentifier
     next:
@@ -9069,21 +9069,6 @@ apis:
         value: QTESLASigner
     next:
       - "org.bouncycastle.crypto.MessageSigner#init(boolean, org.bouncycastle.crypto.CipherParameters)"
-names:
-  bc-signature-aliases:
-    MD2WITHRSAENCRYPTION: MD2withRSA
-    MD5WITHRSAENCRYPTION: MD5withRSA
-    RIPEMD160WITHRSAENCRYPTION: RIPEMD160withRSA
-    SHA1WITHRSAANDMGF1: SHA1WITHRSASSA-PSS
-    SHA1WITHRSAENCRYPTION: SHA1withRSA
-    SHA224WITHRSAANDMGF1: SHA224WITHRSASSA-PSS
-    SHA224WITHRSAENCRYPTION: SHA224withRSA
-    SHA256WITHRSAANDMGF1: SHA256WITHRSASSA-PSS
-    SHA256WITHRSAENCRYPTION: SHA256withRSA
-    SHA384WITHRSAANDMGF1: SHA384WITHRSASSA-PSS
-    SHA384WITHRSAENCRYPTION: SHA384withRSA
-    SHA512WITHRSAANDMGF1: SHA512WITHRSASSA-PSS
-    SHA512WITHRSAENCRYPTION: SHA512withRSA
 registries:
   w3c-xml-encryption:
     map: org.apache.xml.security.algorithms.JCEMapper.algorithmsMap

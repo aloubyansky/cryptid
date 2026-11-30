@@ -25,6 +25,7 @@ import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
 import io.github.aloubyansky.cryptid.scan.ProviderInstall;
 import io.github.aloubyansky.cryptid.scan.ProviderResolution;
 import io.github.aloubyansky.cryptid.scan.RegistryTables;
+import io.github.aloubyansky.cryptid.scan.ServiceNames;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import java.io.IOException;
@@ -79,6 +80,10 @@ public final class AnalysisRun {
     private final Map<ArtifactCoordinates, InputArtifact> byCoordinates = new HashMap<>();
     private final List<Path> allJars;
     private final Hierarchy hierarchy;
+    /** The cache of providers' registrations, or {@code null} without a cache directory. */
+    private RegistrationsCache registrationsCache;
+    /** The running JDK's providers' registrations, once read. */
+    private List<ProviderRegistrations.Registrations> jdkRegistrations;
 
     /**
      * Prepares an analysis.
@@ -162,8 +167,11 @@ public final class AnalysisRun {
             // with names of registries read from the copy of their class each artifact sees
             final Map<String, Path> jarsByPath = new HashMap<>();
             artifacts.forEach(a -> jarsByPath.put(ArtifactPaths.of(a.coordinates()), a.jar()));
+            // providers' registrations, read once: for the names of JCA services in detection, and provider resolution
+            final Function<Path, ProviderRegistrations.Registrations> registrations = registrations(jarCache);
             final RegistryTables registries = callers == null ? null
-                    : new RegistryTables(scanner.registries(), hierarchy, jarsByPath::get, jarCache);
+                    : new RegistryTables(scanner.registries(), hierarchy, jarsByPath::get, jarCache,
+                            serviceNames(jarsByPath, registrations));
             final long t1 = System.currentTimeMillis();
             scans = parallel(artifacts, a -> {
                 final ArtifactScan reused = cached.get(a.coordinates());
@@ -194,7 +202,7 @@ public final class AnalysisRun {
             }
             log.infof("Field reads on objects of unknown origin, which give nothing: %d in %d artifacts scanned in this run",
                     unknownOrigin, withUnknownOrigin);
-            servedClasses = resolveProviders(scans, jarsByPath, jarCache);
+            servedClasses = resolveProviders(scans, jarsByPath, registrations);
             if (callers != null) {
                 log.infof("Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
                                 + " in %d ms over all threads",
@@ -232,7 +240,8 @@ public final class AnalysisRun {
      *
      * @return the classes, or {@code null} if reachability isn't known, and nothing is left out
      */
-    private Set<String> resolveProviders(List<ArtifactScan> scans, Map<String, Path> jarsByPath, JarCache jarCache) {
+    private Set<String> resolveProviders(List<ArtifactScan> scans, Map<String, Path> jarsByPath,
+            Function<Path, ProviderRegistrations.Registrations> registrations) {
         final Set<String> asked = new TreeSet<>();
         final List<JcaUse> uses = new ArrayList<>();
         final List<ProviderInstall> installs = new ArrayList<>();
@@ -247,18 +256,12 @@ public final class AnalysisRun {
             return null;
         }
         final long t0 = System.currentTimeMillis();
-        // kept in the cache directory by JAR content: reading interprets the whole JAR
-        final RegistrationsCache cache = cacheDir == null ? null : new RegistrationsCache(cacheDir.resolve("registrations"), jarCache);
-        final Function<Path, ProviderRegistrations.Registrations> registrations = cache == null
-                ? jar -> ProviderRegistrations.read(jar, jarCache)
-                : cache::read;
         // the order providers serve in: the JDK's first, unless reached code inserts one, e.g. before them
         final List<ProviderInstall> reached = installs.stream()
                 .filter(i -> reachability.apply(i.at()).reachability() == AssetOccurrence.Reachability.REACHED)
                 .toList();
         final boolean inserts = reached.stream().anyMatch(ProviderInstall::inserts);
-        final List<ProviderRegistrations.Registrations> jdk = inserts ? null
-                : cache == null ? RegistrationsCache.jdkProviders() : cache.jdk();
+        final List<ProviderRegistrations.Registrations> jdk = inserts ? null : jdkRegistrations();
         final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, hierarchy, jarsByPath::get,
                 registrations, jdkProviderNames(), jdk);
         log.infof("Provider order: %s (%d of %d provider installs reached, %d inserting)",
@@ -276,6 +279,48 @@ public final class AnalysisRun {
             r.unresolved().forEach((type, names) -> log.debugf("Unresolved %s names: %s", type, names));
         }
         return r.served();
+    }
+
+    /**
+     * Providers' registrations by JAR, each read once in the run, and kept in the cache directory
+     * by JAR content: reading interprets the whole JAR.
+     */
+    private Function<Path, ProviderRegistrations.Registrations> registrations(JarCache jarCache) {
+        registrationsCache = cacheDir == null ? null : new RegistrationsCache(cacheDir.resolve("registrations"), jarCache);
+        final Map<Path, ProviderRegistrations.Registrations> read = new ConcurrentHashMap<>();
+        final RegistrationsCache cache = registrationsCache;
+        return jar -> read.computeIfAbsent(jar, j -> cache == null ? ProviderRegistrations.read(j, jarCache) : cache.read(j));
+    }
+
+    /** The running JDK's providers' registrations, from the cache directory if kept there. */
+    private List<ProviderRegistrations.Registrations> jdkRegistrations() {
+        if (jdkRegistrations == null) {
+            jdkRegistrations = registrationsCache == null ? RegistrationsCache.jdkProviders() : registrationsCache.jdk();
+        }
+        return jdkRegistrations;
+    }
+
+    /**
+     * The names of JCA services, as the JDK's providers and those in the analyzed artifacts, any
+     * {@code java.security.Provider} subclass's, register them: for a name the translators don't
+     * read, another name of its service they do.
+     */
+    private ServiceNames serviceNames(Map<String, Path> jarsByPath, Function<Path, ProviderRegistrations.Registrations> registrations)
+            throws IOException {
+        final long t0 = System.currentTimeMillis();
+        final List<ProviderRegistrations.Registrations> providers = new ArrayList<>(jdkRegistrations());
+        final List<Path> jars = hierarchy.artifactsWithSubtypes("java/security/Provider").stream()
+                .map(jarsByPath::get).filter(j -> j != null).toList();
+        providers.addAll(parallel(jars, j -> {
+            final long t = System.currentTimeMillis();
+            final ProviderRegistrations.Registrations r = registrations.apply(j);
+            log.debugf("Registrations of %s: %d services, %d aliases, in %d ms", j.getFileName(), r.services().size(),
+                    r.aliases().size(), System.currentTimeMillis() - t);
+            return r;
+        }, "Read registrations of"));
+        log.infof("Names of JCA services: the JDK's providers' and those of %d artifacts with providers, read in %d ms",
+                jars.size(), System.currentTimeMillis() - t0);
+        return new ServiceNames(providers);
     }
 
     /** The names of the running JDK's providers, as its java.security lists them. */

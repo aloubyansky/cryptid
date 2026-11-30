@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.detection;
 
 import com.ibm.engine.detection.ResolvedValue;
 import com.ibm.engine.model.IAction;
+import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.factory.IActionFactory;
 import com.ibm.engine.model.factory.IValueFactory;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
@@ -30,8 +31,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 
 /**
  * Detects crypto events from the crypto API specs: each call to an API that reports on its own is
@@ -60,6 +63,8 @@ public final class CryptoEventDetector {
     private final String locationPrefix;
     private final Flow flow;
     private final RegistryNames registries;
+    /** Whether the model reads a value added to an event, for choosing among the registered names of a service. */
+    private final BiPredicate<CryptoEvent, IValue<Loc>> understood;
 
     /**
      * A choice in a finding: the constant of a detectable argument, or the object of a linking
@@ -82,7 +87,7 @@ public final class CryptoEventDetector {
      * @param flow the values of arguments, e.g. {@code Flow.of(null)} for within methods only
      */
     public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow) {
-        this(matcher, types, artifact, flow, RegistryNames.NONE);
+        this(matcher, types, artifact, flow, RegistryNames.NONE, (e, v) -> true);
     }
 
     /**
@@ -92,11 +97,15 @@ public final class CryptoEventDetector {
      * @param types the class hierarchy
      * @param artifact the JAR's artifact, or {@code null}
      * @param flow the values of arguments
-     * @param registries the names of the specs' registries, as the JAR sees the analyzed classes
+     * @param registries the names of the specs' registries, as the JAR sees the analyzed classes,
+     *     and the names providers register for JCA services
+     * @param understood whether the model reads a value added to an event: of the registered names
+     *     of a service, the first it reads is taken
      */
     public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow,
-            RegistryNames registries) {
+            RegistryNames registries, BiPredicate<CryptoEvent, IValue<Loc>> understood) {
         this.registries = registries;
+        this.understood = understood;
         this.matcher = matcher;
         this.types = types;
         this.artifact = artifact;
@@ -317,7 +326,7 @@ public final class CryptoEventDetector {
                     final Flow.Values values = flow.values(cs, k);
                     final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
                     for (Object constant : values(cs, k, values.local())) {
-                        final Object c = matcher.name(arg.value(), constant, registries);
+                        final Object c = registered(spec, context, arg, factory, matcher.name(arg.value(), constant, registries), loc);
                         if (c == null) {
                             continue;
                         }
@@ -480,6 +489,33 @@ public final class CryptoEventDetector {
         return matcher.match(call, types).stream().anyMatch(ApiSpec::root);
     }
 
+    /**
+     * For a value whose spec reads names of a JCA service ({@code registered}), the first of the
+     * name and the other names its service is registered under that the model reads, e.g. {@code
+     * SHA256WITHRSASSA-PSS} for Bouncy Castle's {@code SHA256withRSAandMGF1}; the name itself if
+     * the model reads none, or no provider registers it.
+     */
+    private Object registered(ApiSpec spec, Context context, Arg arg, IValueFactory<Loc> factory, Object name, Loc loc) {
+        final String type = arg.value() == null ? null : arg.value().registered();
+        if (type == null || !(name instanceof String s)) {
+            return name;
+        }
+        final List<String> others = registries.registered(type, s);
+        if (others.isEmpty()) {
+            return name;
+        }
+        final CryptoEvent probe = CryptoEvent.of(spec, context, loc.file());
+        final List<String> candidates = new ArrayList<>(List.of(s));
+        candidates.addAll(others);
+        for (String candidate : candidates) {
+            final Optional<IValue<Loc>> v = factory.apply(new ResolvedValue<>(candidate, loc));
+            if (v.isPresent() && understood.test(probe, v.get())) {
+                return candidate;
+            }
+        }
+        return name;
+    }
+
     @SuppressWarnings("unchecked")
     private void fromCallers(ApiSpec spec, Context context, Arg arg, IValueFactory<Loc> factory, CallSite cs,
             List<Callers.Hit> hits) {
@@ -490,7 +526,7 @@ public final class CryptoEventDetector {
                 continue;
             }
             final Loc at = new Loc(site.file(), site.line(), site.signature(), site.name(), CodeLocations.of(site));
-            final Object c = matcher.name(arg.value(), hit.value(), registries);
+            final Object c = registered(spec, context, arg, factory, matcher.name(arg.value(), hit.value(), registries), at);
             if (c == null) {
                 continue;
             }

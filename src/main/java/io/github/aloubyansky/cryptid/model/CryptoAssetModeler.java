@@ -9,6 +9,7 @@ import com.ibm.engine.model.context.SignatureContext;
 import com.ibm.engine.rule.IBundle;
 import com.ibm.enricher.Enricher;
 import com.ibm.mapper.IContextTranslation;
+import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.IPrimitive;
 import com.ibm.mapper.model.KeyAgreement;
@@ -212,6 +213,27 @@ public final class CryptoAssetModeler {
             return Optional.empty();
         }
         return t.translate(library, value, context, locate(library, value.getLocation(), file));
+    }
+
+    /**
+     * Whether the translators read a value in an event's context and library: it translates to a
+     * node of its own kind, not the generic {@code Algorithm} or {@code Unknown} the translators
+     * fall back to for a name they don't know, e.g. {@code SHA256WITHRSASSA-PSS} is RSA-PSS with
+     * SHA-256, and {@code SHA256withRSAandMGF1} is only a name.
+     *
+     * @param event the event the value would be added to
+     * @param value the value
+     * @return whether it translates to a specific node
+     */
+    public boolean understood(CryptoEvent event, IValue<Loc> value) {
+        final IContextTranslation<Loc> t = translators.get(event.detectionContext().type().getSimpleName());
+        if (t == null) {
+            return false;
+        }
+        return t.translate(event.library(), value, event.detectionContext(),
+                        location(event.library(), value.getLocation(), event.file()))
+                .filter(n -> n.getClass() != Algorithm.class && !(n instanceof Unknown))
+                .isPresent();
     }
 
     /** A detection location, recording its code location. */
