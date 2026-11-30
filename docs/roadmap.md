@@ -34,6 +34,7 @@ The order from here. The sections below keep their detail and history; this list
 5. **The CBOM's links:** services (3.4), dependencies per occurrence (backlog), then the encoding review (3.5).
 6. **Stability and caching:** order-independent attachment (1.3), F6 leftovers (1.4), the per-JAR cache by validation (2.4), the facts cache (3.6), and closures across JARs (2.5), to re-scope first: the heap abstraction's expansion at callers covers part of it.
 7. **Library and CLI split** (4), **independence from sonar-cryptography** (5), **Quarkus extension** (6).
+8. **Distributions and container images** (7), after provider resolution's `--jdk` and `--java-security`, which it builds on.
 
 ### 1. Housekeeping before more measurements
 
@@ -336,6 +337,18 @@ Measure: the fixture baseline and the Keycloak CBOM are unchanged, and the build
 ### 6. Quarkus extension
 
 This needs a separate design once steps 2 to 5 hold up. It supplies `InputArtifact`s from the application model, and entry points with full HTTP paths from the build.
+
+### 7. Distributions and container images
+
+Proposed 2026-11-30, not started. Analyze the files a distribution or a container image actually holds, verified against the SBOM, instead of resolving each component's JAR from Maven repositories; in an image, also use its JDK, its `java.security` and, opt-in, its trust stores. Each step needs its API reviewed first.
+
+1. **`--distribution <zip|dir>`.** The SBOM locates the files: in Keycloak 26.8.2's, 534 libraries record their path in the distribution (`evidence.occurrences[].location`, e.g. `lib/lib/main/com.apicatalog.titanium-json-ld-1.3.3.jar`) and 557 components a SHA-256. A component whose file is missing or whose hash differs fails the run. JARs the SBOM doesn't list are analyzed and reported as the distribution's own, not dropped: `providers/` (a deployer's extensions) and `lib/quarkus/` (the bytecode `kc.sh build` generates and transforms in an optimized image). An SBOM without locations falls back to an index of the distribution's JARs by SHA-256; nested JARs (Spring Boot's `BOOT-INF/lib`) need more.
+2. **A local image:** `--image-archive <tar>` (`podman save`, OCI layout) or an extracted root filesystem. Layers applied in order, whiteouts honoured, only the paths needed extracted. The distribution's root is located through the SBOM (`/opt/keycloak` for Keycloak), or given with `--distribution-root`; the SBOM's metadata component not found there fails the run.
+3. **The image's JDK:** `JAVA_HOME` from the image config, else `java` on its `PATH`, symlinks (`/etc/alternatives`) resolved inside the image, then read as `--jdk <path>` is. The effective `java.security` includes the system crypto policy on UBI (`/etc/crypto-policies/back-ends/java.config`), and the image config's `ENV` may carry `-Djava.security.properties=` (`JAVA_OPTS`, `JAVA_OPTS_APPEND`). FIPS mode is decided by the host's kernel at runtime, not by the image: the CBOM records what was assumed, or it's an option. To check: loading the image JDK's `jrt-fs.jar` when cryptid runs on an older JDK.
+4. **Trust stores**, opt-in, as [certificates.md](certificates.md) sketches: `--trust-store <path>`, resolved inside the image (the JDK's `cacerts`, `/etc/pki/java/cacerts`) or on the host for a deployment's mounted truststore, each certificate's origin marked. Keycloak's image holds UBI9's 146 CA anchors and none of its own; certificates mounted or generated at deployment stay out of reach, and the CBOM says so.
+5. **`--image <ref>`:** pulled from a registry without a daemon, through jib-core's registry client (Apache-2.0; `~/.docker/config.json` and credential helpers) or `skopeo`; `--platform` for multi-architecture images.
+
+Measure: Keycloak's CBOM from `--distribution` with its ZIP equals today's from the SBOM alone, plus the JARs the SBOM doesn't list; from the image, the differences are the image's JDK and what `kc.sh build` generated, each reviewed.
 
 ## Detection backlog
 
