@@ -1,5 +1,7 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.util.Set;
+
 import java.util.Arrays;
 
 /**
@@ -29,6 +31,8 @@ public final class CallSite {
     AVal[] args;
     /** Id of the object this call creates: the {@code new} for constructors, the call itself for methods returning objects; -1 otherwise. */
     int created = -1;
+    /** Ids of the calls with the same signature in the same method that may run after this one. */
+    Set<Integer> followedBy = Set.of();
 
     /**
      * Creates a call site with unknown receiver and arguments, which the interpreter then merges
@@ -149,7 +153,19 @@ public final class CallSite {
         return args;
     }
 
-    /**
+        /**
+     * Whether this call may run after another one in the same method, on some path: false for
+     * calls on exclusive branches, e.g. in the branches of an {@code if} chain, which are
+     * alternatives; true for calls in sequence, or in a loop.
+     *
+     * @param other a call with the same signature in the same method
+     * @return whether a path leads from one to the other, either way
+     */
+    public boolean ordered(CallSite other) {
+        return followedBy.contains(other.id) || other.followedBy.contains(id);
+    }
+
+/**
      * The object the call creates: the one its {@code new} allocated for a constructor, the
      * returned one, identified by the call's {@link #id()}, for a method returning an object.
      *

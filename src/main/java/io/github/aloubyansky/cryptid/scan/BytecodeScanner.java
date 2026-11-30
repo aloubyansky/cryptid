@@ -183,6 +183,7 @@ public final class BytecodeScanner {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
         final CryptoEventDetector screen = new CryptoEventDetector(matcher, types, null, Flow.of(null));
+        analyzer.recordOrderOf(screen::mayDetect);
         final Set<String> found = analyzer.methodsCalling(screen::mayDetect);
         final List<Analyzer.MethodResult> closure = analyzer.analyze(analyzer.closure(found));
         final List<Analyzer.MethodResult> methods = closure.stream()
@@ -217,8 +218,10 @@ public final class BytecodeScanner {
             CallResolver callIndex) {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
+        final Types types = types(jar, classpath, jarCache);
+        analyzer.recordOrderOf(cs -> !matcher.match(cs, types).isEmpty());
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex,
+        return detect(jar, artifact, types, jarCache, callIndex,
                 new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), methods,
                         installs(analyzer)),
                 RegistryNames.NONE);

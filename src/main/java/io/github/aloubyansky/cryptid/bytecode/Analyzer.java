@@ -50,6 +50,7 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
@@ -110,6 +111,9 @@ public final class Analyzer {
     private static final MapContracts MAPS = MapContracts.load();
     /** field of a map type -> the methods reading it that store into maps: where its map gets its entries. */
     private final Map<String, List<String>> mapPutters = new HashMap<>();
+    /** The calls whose order {@link CallSite#ordered} answers, or {@code null} for none. */
+    private Predicate<CallSite> orderOf;
+
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
     private final Heap heap = new Heap(m -> this.returns.get(m));
     /** method -> the constants it may return, and the parameters it may return unchanged */
@@ -143,6 +147,17 @@ public final class Analyzer {
                 addClass(Files.readAllBytes(p));
             }
         }
+    }
+
+    /**
+     * Has the order of calls recorded, for calls a test accepts and called more than once in a
+     * method: which may run after which ({@link CallSite#ordered}), for telling alternatives on
+     * exclusive branches apart. Off by default, since it walks each such method's control flow.
+     *
+     * @param calls the calls of interest, e.g. those of specified APIs
+     */
+    public void recordOrderOf(Predicate<CallSite> calls) {
+        this.orderOf = calls;
     }
 
     /**
@@ -775,7 +790,124 @@ public final class Analyzer {
                 }
             }
         }
+        if (orderOf != null) {
+            followedBy(elements, labels, handlers, calls, orderOf);
+        }
         return new Interpretation(new ArrayList<>(calls.values()), returned);
+    }
+
+    /**
+     * Records which calls with the same signature may run after each other, over the method's
+     * control flow: branches, switches, fall-through and exception handlers; returns and throws end
+     * a path. Only for methods calling one signature more than once, where detection asks.
+     */
+    private static void followedBy(List<CodeElement> elements, Map<Label, Integer> labels, List<int[]> handlers,
+            Map<Integer, CallSite> calls, Predicate<CallSite> orderOf) {
+        final Map<String, List<Integer>> bySignature = new HashMap<>();
+        calls.forEach((i, cs) -> {
+            if (orderOf.test(cs)) {
+                bySignature.computeIfAbsent(cs.signature(), k -> new ArrayList<>()).add(i);
+            }
+        });
+        if (bySignature.values().stream().allMatch(l -> l.size() < 2)) {
+            return;
+        }
+        // the calls of interest, numbered: those whose signature is called more than once
+        final List<Integer> interesting = new ArrayList<>();
+        bySignature.values().stream().filter(l -> l.size() > 1).forEach(interesting::addAll);
+        final Map<Integer, Integer> bit = new HashMap<>();
+        interesting.forEach(i -> bit.put(i, bit.size()));
+        // reach[e]: the interesting calls that may run after element e, to a fixpoint, backwards
+        final int n = elements.size();
+        final List<List<Integer>> successors = new ArrayList<>(n);
+        final List<List<Integer>> predecessors = new ArrayList<>(n);
+        for (int e = 0; e < n; e++) {
+            predecessors.add(new ArrayList<>());
+        }
+        for (int e = 0; e < n; e++) {
+            final List<Integer> succ = successors(e, elements, labels, handlers);
+            successors.add(succ);
+            for (int t : succ) {
+                if (t >= 0 && t < n) {
+                    predecessors.get(t).add(e);
+                }
+            }
+        }
+        final BitSet[] reach = new BitSet[n];
+        for (int e = 0; e < n; e++) {
+            reach[e] = new BitSet(bit.size());
+        }
+        final Deque<Integer> work = new ArrayDeque<>();
+        for (int e = n - 1; e >= 0; e--) {
+            work.add(e);
+        }
+        final BitSet queued = new BitSet(n);
+        queued.set(0, n);
+        while (!work.isEmpty()) {
+            final int e = work.poll();
+            queued.clear(e);
+            final BitSet r = new BitSet(bit.size());
+            for (int t : successors.get(e)) {
+                if (t < 0 || t >= n) {
+                    continue;
+                }
+                r.or(reach[t]);
+                final Integer b = bit.get(t);
+                if (b != null) {
+                    r.set(b);
+                }
+            }
+            if (!r.equals(reach[e])) {
+                reach[e] = r;
+                for (int p : predecessors.get(e)) {
+                    if (!queued.get(p)) {
+                        queued.set(p);
+                        work.add(p);
+                    }
+                }
+            }
+        }
+        for (List<Integer> same : bySignature.values()) {
+            if (same.size() < 2) {
+                continue;
+            }
+            for (int from : same) {
+                final Set<Integer> after = new HashSet<>();
+                for (int to : same) {
+                    if (reach[from].get(bit.get(to))) {
+                        after.add(calls.get(to).id);
+                    }
+                }
+                calls.get(from).followedBy = Set.copyOf(after);
+            }
+        }
+    }
+
+    /** The elements control may pass to from an element. */
+    private static List<Integer> successors(int i, List<CodeElement> elements, Map<Label, Integer> labels, List<int[]> handlers) {
+        final List<Integer> result = new ArrayList<>();
+        final CodeElement el = elements.get(i);
+        for (int[] h : handlers) {
+            if (i >= h[0] && i < h[1]) {
+                result.add(h[2]);
+            }
+        }
+        if (el instanceof BranchInstruction bi) {
+            result.add(labels.get(bi.target()));
+            if (bi.opcode() != Opcode.GOTO && bi.opcode() != Opcode.GOTO_W) {
+                result.add(i + 1);
+            }
+        } else if (el instanceof LookupSwitchInstruction ls) {
+            result.add(labels.get(ls.defaultTarget()));
+            ls.cases().forEach(c -> result.add(labels.get(c.target())));
+        } else if (el instanceof TableSwitchInstruction ts) {
+            result.add(labels.get(ts.defaultTarget()));
+            ts.cases().forEach(c -> result.add(labels.get(c.target())));
+        } else if (!(el instanceof ReturnInstruction) && !(el instanceof ThrowInstruction)) {
+            result.add(i + 1);
+        }
+        result.removeIf(x -> x == null);
+        return result;
     }
 
     private static void flow(State[] states, Deque<Integer> work, Integer target, State s) {

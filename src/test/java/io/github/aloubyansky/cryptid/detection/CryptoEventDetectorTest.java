@@ -77,6 +77,64 @@ class CryptoEventDetectorTest {
         assertEquals(Set.of("SHA-256", "SHA-384", "SHA-512"), digests);
     }
 
+    private static final String ALTERNATIVES = """
+            package org.acme;
+
+            import java.security.Signature;
+            import java.security.spec.MGF1ParameterSpec;
+            import java.security.spec.PSSParameterSpec;
+
+            public class Alternatives {
+                public static Signature create(int bits) throws Exception {
+                    Signature signature = Signature.getInstance("RSASSA-PSS");
+                    if (bits == 256) {
+                        signature.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
+                    } else if (bits == 384) {
+                        signature.setParameter(new PSSParameterSpec("SHA-384", "MGF1", MGF1ParameterSpec.SHA384, 48, 1));
+                    } else {
+                        signature.setParameter(new PSSParameterSpec("SHA-512", "MGF1", MGF1ParameterSpec.SHA512, 64, 1));
+                    }
+                    return signature;
+                }
+
+                public static Signature twice() throws Exception {
+                    Signature signature = Signature.getInstance("RSASSA-PSS");
+                    signature.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
+                    signature.setParameter(new PSSParameterSpec("SHA-384", "MGF1", MGF1ParameterSpec.SHA384, 48, 1));
+                    return signature;
+                }
+            }
+            """;
+
+    /**
+     * Calls of one API on an object in exclusive branches are alternatives, as webauthn4j's
+     * {@code SignatureUtil} sets a different PSS spec in each branch of an {@code if} chain: one
+     * finding each. Calls in sequence stay one event.
+     */
+    @Test
+    void oneFindingPerAlternativeCall() throws Exception {
+        final List<Analyzer.MethodResult> methods = analyze("org/acme/Alternatives.java", ALTERNATIVES);
+        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()),
+                new Types(getClass().getClassLoader()), null, Flow.of(null));
+        final List<Finding> findings = detector.detect(methods).stream()
+                .filter(f -> f.call().owner().equals("java/security/Signature")).toList();
+        final List<Finding> create = findings.stream().filter(f -> f.call().method().contains(".create(")).toList();
+        assertEquals(3, create.size(), create.toString());
+        final CryptoAssetModeler modeler = new CryptoAssetModeler();
+        final Set<String> digests = new TreeSet<>();
+        for (Finding f : create) {
+            final List<String> names = new ArrayList<>();
+            for (INode n : modeler.process(f.event())) {
+                collect(n, names);
+            }
+            final List<String> sha = names.stream().filter(x -> x.startsWith("SHA")).distinct().toList();
+            assertEquals(1, sha.size(), "one digest per finding: " + names);
+            digests.addAll(sha);
+        }
+        assertEquals(Set.of("SHA-256", "SHA-384", "SHA-512"), digests);
+        assertEquals(1, findings.stream().filter(f -> f.call().method().contains(".twice(")).count());
+    }
+
     private static void collect(INode node, List<String> names) {
         names.add(node.asString());
         node.getChildren().values().forEach(c -> collect(c, names));
@@ -91,6 +149,10 @@ class CryptoEventDetectorTest {
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
+        // as the scanner has it: the order of calls of specified APIs, for alternatives
+        final CryptoApiMatcher matcher = new CryptoApiMatcher(CryptoApiSpecs.load());
+        final Types types = new Types(getClass().getClassLoader());
+        analyzer.recordOrderOf(cs -> !matcher.match(cs, types).isEmpty());
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
         assertTrue(!methods.isEmpty());
         return methods;

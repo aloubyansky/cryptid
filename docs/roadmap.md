@@ -31,6 +31,9 @@ The order from here. The sections below keep their detail and history; this list
    3. a use linked to the SPI class serving it, its provisions resolved through that class's constructor, so that only the provisions reached uses resolve to are reported; the JDK-callback exception of step 1 goes;
    4. the JDK's providers, read from `jrt:/`: registrations through `Provider.Service` and `putService` as well as `put`. Done before 3.3, which needs them: the JDK's providers serve first for the names they share with Bouncy Castle when it's appended.
 4. **Values merged across branches** (backlog): control flow, then bounded path sensitivity. Wrong results in webauthn4j's PSS and DESede sizes, and the PSS aliases that keep `bc-signature-aliases` hand-maintained.
+   1. ~~Alternative calls on exclusive branches~~ (2026-11-29): one finding each; webauthn4j's PSS fixed, NTLM's RC4 encrypt and decrypt apart. See the design review's backlog.
+   2. Values set together in each branch, kept correlated (Bouncy Castle's `OpenSSHPrivateKeyUtil`: DESede reported with AES's sizes): path sensitivity, bounded.
+   3. Conditions on parameters in registration reading (`addPSSSignature`'s `if (mgf.equals("MGF1"))`), for the PSS aliases.
 5. **The CBOM's links:** services (3.4), dependencies per occurrence (backlog), then the encoding review (3.5).
 6. **Stability and caching:** order-independent attachment (1.3), F6 leftovers (1.4), the per-JAR cache by validation (2.4), the facts cache (3.6), and closures across JARs (2.5), to re-scope first: the heap abstraction's expansion at callers covers part of it.
 7. **Library and CLI split** (4), **independence from sonar-cryptography** (5), **Quarkus extension** (6).

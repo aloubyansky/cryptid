@@ -221,11 +221,14 @@ public final class CryptoEventDetector {
         multiValued = new LinkedHashMap<>();
         final CryptoEvent merged = CryptoEvent.of(root.spec(), root.spec().context(), file);
         process(merged, start, graph, Set.of());
-        final Map<Point, List<Object>> points = multiValued;
+        Map<Point, List<Object>> points = multiValued;
         multiValued = null;
-        long count = 1;
-        for (List<Object> values : points.values()) {
-            count *= values.size();
+        long count = variants(points);
+        if (count > MAX_VARIANTS && points.keySet().stream().anyMatch(p -> p.index() == ALTERNATIVES)) {
+            // values first: alternative calls split a finding only where there's room
+            points = new LinkedHashMap<>(points);
+            points.keySet().removeIf(p -> p.index() == ALTERNATIVES);
+            count = variants(points);
         }
         if (points.isEmpty() || count > MAX_VARIANTS) {
             return List.of(merged);
@@ -254,6 +257,15 @@ public final class CryptoEventDetector {
         chosen = Map.of();
         resolved = fromCallers;
         return events;
+    }
+
+    /** The number of findings choices give, one per combination. */
+    private static long variants(Map<Point, List<Object>> points) {
+        long count = 1;
+        for (List<Object> values : points.values()) {
+            count *= values.size();
+        }
+        return count;
     }
 
     private Collection<Object> values(CallSite cs, int index, Set<Object> local) {
@@ -386,9 +398,49 @@ public final class CryptoEventDetector {
         byApi.forEach((spec, byFile) -> byFile.forEach((file, calls) -> {
             final CryptoEvent child = CryptoEvent.of(spec, role(roles, parentContext, spec), file);
             parent.attach(index, child);
-            process(child, calls, graph, ancestors);
+            process(child, alternative(calls), graph, ancestors);
         }));
     }
+
+    /**
+     * The calls of one API on an object that run, or one of them where they're alternatives: calls
+     * in one method none of which may run after another, e.g. {@code setParameter} with a
+     * different spec in each branch of an {@code if} chain. Each alternative is a choice, as a
+     * value of a multi-valued argument is: one finding per alternative, instead of one finding
+     * holding them all, where translation would keep one.
+     */
+    private List<Reached> alternative(List<Reached> calls) {
+        // calls on one object, in one method: the calls creating several objects are a choice of objects already
+        if (calls.size() < 2 || calls.stream().map(r -> r.call().site().method()).distinct().count() > 1
+                || calls.stream().anyMatch(r -> r.call().site().name().equals("<init>"))
+                || calls.stream().map(r -> r.call().site().receiver().origins()).distinct().count() > 1
+                || calls.stream().map(r -> r.call().site().receiver().params()).distinct().count() > 1) {
+            return calls;
+        }
+        for (int i = 0; i < calls.size(); i++) {
+            for (int j = i + 1; j < calls.size(); j++) {
+                if (calls.get(i).call().site().ordered(calls.get(j).call().site())) {
+                    return calls;
+                }
+            }
+        }
+        final Point point = new Point(calls.get(0).call().site(), ALTERNATIVES, true);
+        final Object chosenCall = chosen.get(point);
+        if (chosenCall != null) {
+            return List.of(calls.get((Integer) chosenCall));
+        }
+        if (multiValued != null) {
+            final List<Object> options = new ArrayList<>();
+            for (int i = 0; i < calls.size(); i++) {
+                options.add(i);
+            }
+            multiValued.putIfAbsent(point, options);
+        }
+        return calls;
+    }
+
+    /** The {@link Point} index of a choice among alternative calls. */
+    private static final int ALTERNATIVES = -2;
 
     /** The source file of a call, prefixed with the artifact path. */
     private String file(CallSite cs) {
