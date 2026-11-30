@@ -56,6 +56,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -468,7 +469,22 @@ public final class Analyzer {
      * @return the methods, {@code owner.name+descriptor}
      */
     public Set<String> methodsCalling(Predicate<CallSite> test) {
-        final Set<String> result = new HashSet<>();
+        return methodsCalling(Map.of(Boolean.TRUE, test)).getOrDefault(Boolean.TRUE, Set.of());
+    }
+
+    /**
+     * Finds the methods with a call, or a method reference, that each of several tests accepts, in
+     * one walk over the instructions, as {@link #methodsCalling(Predicate)} does for one.
+     *
+     * @param <K> the tests' keys
+     * @param tests tests of a call, by key
+     * @return the methods each test accepts a call of, {@code owner.name+descriptor}, by the
+     *     test's key; a test accepting none has no entry
+     */
+    public <K> Map<K, Set<String>> methodsCalling(Map<K, Predicate<CallSite>> tests) {
+        final Map<K, Set<String>> result = new HashMap<>();
+        final List<Map.Entry<K, Predicate<CallSite>>> all = List.copyOf(tests.entrySet());
+        final List<Map.Entry<K, Predicate<CallSite>>> left = new ArrayList<>(all.size());
         for (ClassModel cm : classes) {
             final String className = cm.thisClass().asInternalName();
             for (MethodModel mm : cm.methods()) {
@@ -476,6 +492,9 @@ public final class Analyzer {
                     continue;
                 }
                 final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
+                // the tests not yet accepting a call of this method
+                left.clear();
+                left.addAll(all);
                 for (CodeElement el : mm.code().get()) {
                     CallSite cs = null;
                     if (el instanceof InvokeInstruction ii) {
@@ -484,8 +503,17 @@ public final class Analyzer {
                     } else if (el instanceof InvokeDynamicInstruction id) {
                         cs = methodReference(id, method, "", -1, 0);
                     }
-                    if (cs != null && test.test(cs)) {
-                        result.add(method);
+                    if (cs == null) {
+                        continue;
+                    }
+                    for (Iterator<Map.Entry<K, Predicate<CallSite>>> it = left.iterator(); it.hasNext();) {
+                        final Map.Entry<K, Predicate<CallSite>> t = it.next();
+                        if (t.getValue().test(cs)) {
+                            result.computeIfAbsent(t.getKey(), k -> new HashSet<>()).add(method);
+                            it.remove();
+                        }
+                    }
+                    if (left.isEmpty()) {
                         break;
                     }
                 }

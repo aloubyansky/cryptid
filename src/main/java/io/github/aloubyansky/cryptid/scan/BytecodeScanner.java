@@ -184,20 +184,38 @@ public final class BytecodeScanner {
         analyzer.addJar(jar, jarCache);
         final CryptoEventDetector screen = new CryptoEventDetector(matcher, types, null, Flow.of(null));
         analyzer.recordOrderOf(screen::mayDetect);
-        final Set<String> found = analyzer.methodsCalling(screen::mayDetect);
+        // one walk over the instructions for the candidates and the provider installs
+        final Map<Calls, Set<String>> calling = analyzer.methodsCalling(Map.of(Calls.SPECIFIED, screen::mayDetect,
+                Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT, ProviderInstall::isInsert));
+        final Set<String> found = calling.getOrDefault(Calls.SPECIFIED, Set.of());
         final List<Analyzer.MethodResult> closure = analyzer.analyze(analyzer.closure(found));
         final List<Analyzer.MethodResult> methods = closure.stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
         return new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), closure,
-                installs(analyzer));
+                installs(calling));
+    }
+
+    /** What {@link #prepare} looks for in the instructions. */
+    private enum Calls {
+        /** A call of a specified API. */
+        SPECIFIED,
+        /** {@code Security.addProvider}. */
+        APPEND,
+        /** {@code Security.insertProviderAt}. */
+        INSERT
     }
 
     /** The methods installing a security provider, from the instructions: whether each inserts. */
     private static Map<String, Boolean> installs(Analyzer analyzer) {
+        return installs(analyzer.methodsCalling(Map.of(Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT,
+                ProviderInstall::isInsert)));
+    }
+
+    private static Map<String, Boolean> installs(Map<Calls, Set<String>> calling) {
         final Map<String, Boolean> result = new TreeMap<>();
-        analyzer.methodsCalling(ProviderInstall::isAppend).forEach(m -> result.put(m, false));
-        analyzer.methodsCalling(ProviderInstall::isInsert).forEach(m -> result.put(m, true));
+        calling.getOrDefault(Calls.APPEND, Set.of()).forEach(m -> result.put(m, false));
+        calling.getOrDefault(Calls.INSERT, Set.of()).forEach(m -> result.put(m, true));
         return result;
     }
 

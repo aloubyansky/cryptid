@@ -13,8 +13,9 @@ Each step also reports the time of the Keycloak 26.8.2 SBOM, `--threads` default
 | `7b9dd75` (2026-11-29) | 25–27 s | – | 11.8 s | before fields per object and provider resolution |
 | `45587bf` (2026-11-30) | 44–45 s | 33 s | 17.5 s | +6 s in detection from fields per object (6,724 caller methods interpreted instead of 3,800); +11.8 s reading 20 providers' registrations, whole JARs, on a first run |
 | performance step 1 (2026-11-30) | 35.6–35.8 s | 33–34 s | 17.7 s | registrations read from the methods registering, their callers and what their values depend on, not whole JARs or packages: 2.7 s instead of 11.8, the same registrations and CBOM |
+| performance step 2 (2026-11-30) | 31.3–31.6 s | 30–31 s | 14.8–16.1 s | one walk over each JAR's instructions finds the candidate methods and the provider installs, which took two more (9% of the run's samples); the same CBOM |
 
-Target of the performance step that follows: a first run back under 35 s, and detection's cost per question about callers understood.
+Target of the performance step that follows: a first run back under 35 s, and detection's cost per question about callers understood. *Met on 2026-11-30.* A profile of what's left: parsing class files (`Analyzer.addClass`, 21% of samples; phase A parses every JAR for the call graph and phase B again for interpreting), interpreting (15%), the call graph's facts (7%); the questions about callers that fields per object ask (`DemandCallIndex.interpret`) are 5.5%, which is what detection still costs over `7b9dd75`. Parsing once for both phases belongs with step 6 (stability and caching).
 
 ## Done
 
