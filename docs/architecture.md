@@ -12,7 +12,7 @@ No SonarSource analyzer under the Sonar Source-Available License (SSALv1) is on 
 - The `dependencies` graph says which artifacts' copies of a class an artifact prefers, for the few classes that are in several JARs with different contents.
 - `metadata.component` becomes the CBOM's root.
 
-**Output**: a CycloneDX 1.6 CBOM.
+**Output**: a CycloneDX 1.7 CBOM.
 
 - `metadata.component` is a shallow copy of the SBOM root; `metadata.tools` names cryptid and sonar-cryptography.
 - `components` holds a `library` copy of every SBOM component with crypto assets, and the `cryptographic-asset` components.
@@ -85,7 +85,7 @@ flowchart TB
   end
   s8["8 Resolve reached JCA uses to providers' classes<br/><code>ProviderResolution</code>, <code>ProviderRegistrations</code>"]
   s9["9 Merge, write the CBOM<br/><code>CryptoInventory</code>, <code>CbomAssembler</code>"]
-  cbom[/"cbom.json (CycloneDX 1.6)"/]
+  cbom[/"cbom.json (CycloneDX 1.7)"/]
   sbom --> s1 --> s2 --> s3 --> s4 --> s5 --> s6 --> s7 --> s8 --> s9 --> cbom
 
   cdx[("cyclonedx-core-java<br/>packageurl-java")]

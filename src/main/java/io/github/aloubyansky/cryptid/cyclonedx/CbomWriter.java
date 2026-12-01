@@ -43,8 +43,11 @@ import org.cyclonedx.model.metadata.ToolInformation;
  */
 public final class CbomWriter {
 
-    /** The CycloneDX version written; cryptographic assets need 1.6. */
-    public static final Version CYCLONEDX_VERSION = Version.VERSION_16;
+    /**
+     * The CycloneDX version written: 1.7, whose model of cryptographic assets links key material,
+     * protocols and certificates to the assets they're for ({@code relatedCryptographicAssets}).
+     */
+    public static final Version CYCLONEDX_VERSION = Version.VERSION_17;
 
     private CbomWriter() {}
 

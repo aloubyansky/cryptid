@@ -16,7 +16,7 @@ cryptid doesn't report certificates, and `certificate` is one of the four asset 
 
 Every field describes one concrete certificate. [CycloneDX's own example](https://cyclonedx.org/use-cases/cryptographic-certificate/) is a `google.com` certificate: `CN = www.google.com`, issuer `C = US, O = Google Trust Services LLC, CN = GTS CA 1C3`, a validity window of two dates, a `bom-ref` derived from the certificate's SHA-256 digest, `signatureAlgorithmRef` to a SHA512withRSA component and `subjectPublicKeyRef` to an RSA-2048 public key, which in turn has an `algorithmRef` to RSA. One certificate is four linked components. The motivation it cites — NIST SP 1800-38B for a post-quantum readiness inventory, SP 800-57 for renewal — needs expiry dates and signature algorithms, which exist only once a certificate has been parsed.
 
-CycloneDX 1.7 (October 2025, the basis of ECMA-424 2nd edition) adds certificate lifecycle state to this. cryptid writes 1.6.
+CycloneDX 1.7 (October 2025, the basis of ECMA-424 2nd edition) adds certificate lifecycle state to this. cryptid writes 1.7 since 2026-12-01.
 
 ## What other tools do
 

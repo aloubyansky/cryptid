@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.cli;
 
+import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -62,7 +63,7 @@ final class Cli {
             Map<String, Set<String>> provides) {
 
         /**
-         * Parses a CBOM.
+         * Parses a CBOM, after checking it against the schema of the CycloneDX version written.
          *
          * @param file the CBOM file
          * @return the parsed CBOM
@@ -70,6 +71,11 @@ final class Cli {
          * @throws ParseException if it isn't valid CycloneDX
          */
         static Cbom read(Path file) throws IOException, ParseException {
+            final List<ParseException> errors = new JsonParser().validate(file.toFile(), CbomWriter.CYCLONEDX_VERSION);
+            if (!errors.isEmpty()) {
+                throw new AssertionError(file + " isn't valid CycloneDX " + CbomWriter.CYCLONEDX_VERSION.getVersionString() + ": "
+                        + errors.subList(0, Math.min(10, errors.size())));
+            }
             final Bom bom = new JsonParser().parse(Files.readAllBytes(file));
             final List<Component> assets = bom.getComponents().stream()
                     .filter(c -> c.getType() == Component.Type.CRYPTOGRAPHIC_ASSET)
