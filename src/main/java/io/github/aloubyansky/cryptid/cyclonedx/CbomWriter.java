@@ -66,6 +66,7 @@ public final class CbomWriter {
         final Bom bom = new Bom();
         bom.setMetadata(metadata());
         reachabilityMetadata(inventory, bom.getMetadata());
+        providerMetadata(inventory, bom.getMetadata());
         final String rootRef = metadataComponent == null ? null : metadataComponent.getBomRef();
         if (metadataComponent != null) {
             bom.getMetadata().setComponent(metadataComponent);
@@ -94,6 +95,11 @@ public final class CbomWriter {
     }
 
     /** What the reachability search was: whether it ran, and the entry points it started from, by kind and exposure. */
+    /** The JDK whose providers served the uses naming none, when provider resolution consulted them. */
+    private static void providerMetadata(CryptoInventory inventory, Metadata metadata) {
+        inventory.providerJdk().ifPresent(jdk -> metadata.addProperty(new Property("cryptid:providers:jdk", jdk)));
+    }
+
     private static void reachabilityMetadata(CryptoInventory inventory, Metadata metadata) {
         final boolean computed = inventory.assets().stream()
                 .flatMap(a -> a.occurrences().stream())

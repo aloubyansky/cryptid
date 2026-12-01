@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/aloubyansky/cryptid/actions/workflows/ci.yml/badge.svg)](https://github.com/aloubyansky/cryptid/actions/workflows/ci.yml)
 
-cryptid generates a CBOM (Cryptography Bill of Materials) from an SBOM. Give it a CycloneDX SBOM of a Java application, and it resolves the JAR of every Maven component, analyzes their bytecode for uses of cryptographic APIs, and writes a CycloneDX 1.6 CBOM listing the algorithms, keys and protocols the application uses, where it uses them, and which component each belongs to.
+cryptid generates a CBOM (Cryptography Bill of Materials) from an SBOM. Give it a CycloneDX SBOM of a Java application, and it resolves the JAR of every Maven component, analyzes their bytecode for uses of cryptographic APIs, and writes a CycloneDX 1.7 CBOM listing the algorithms, keys and protocols the application uses, where it uses them, and which component each belongs to.
 
 - Works on binary JARs, so no sources are needed.
 - Knows the JCA/JCE and JSSE APIs and Bouncy Castle's lightweight API: 515 API methods, described as data in [`crypto-api-specs.yaml`](src/main/resources/crypto-api-specs.yaml).
@@ -74,7 +74,7 @@ Analyzing large SBOMs needs a few GB of heap; Keycloak's completes in 2 GB, not 
 
 ### The CBOM
 
-The CBOM's `metadata.component` is the SBOM's root component. `components` lists every SBOM component with crypto assets, and the assets themselves. `dependencies` links each component to its assets, and assets to the assets they use, such as an algorithm to its key. A component `dependsOn` the assets its code uses, through an API, and `provides` those it implements, such as Bouncy Castle's engines and JCA provider classes. An asset looks like this:
+The CBOM's `metadata.component` is the SBOM's root component. `components` lists every SBOM component with crypto assets, and the assets themselves. `dependencies` links each component to its assets: a component `dependsOn` the assets its code uses, through an API, and `provides` those it implements, such as Bouncy Castle's engines and JCA provider classes. An algorithm `dependsOn` the algorithms it uses, such as HMAC-SHA-256 SHA-256. Key material lists the algorithms it's for in `relatedCryptographicAssets`, as CycloneDX 1.7 models it, not in `dependencies`. An asset looks like this:
 
 ```json
 {
@@ -98,6 +98,14 @@ The CBOM's `metadata.component` is the SBOM's root component. `components` lists
 ```
 
 An occurrence's `location` is the artifact path (`groupId/artifactId/version`) followed by the source file, as recorded in the class file. `line` is missing when the class has no line numbers. `additionalContext` is the method called there: the crypto API, or, where the value comes from a caller, the method the caller passes it to (here, `Sha2Crypt.java` line 114 calls `sha2Crypt` with `"SHA-256"`).
+
+Names and identifiers come from CycloneDX's registry of cryptography definitions where it has them: `algorithmFamily` is the family of the algorithm's name, or the one whose variants' naming patterns match it (`AES` for `AES-128-CBC-PKCS5`), and a curve is written as `ellipticCurve` with the registry's identifier (`secg/secp256r1`). A name or curve the registry hasn't, e.g. Bouncy Castle's Kalyna, has no family, and the curve stays in `curve`, which 1.7 deprecates. When provider resolution consulted the JDK's providers, `metadata` names that JDK in `cryptid:providers:jdk`.
+
+#### Links per occurrence
+
+CycloneDX links components, not occurrences: an occurrence has a location and a `bom-ref`, but neither `dependencies` nor `relatedCryptographicAssets` can point from or to it. So an asset's links are the union over its occurrences. A generic asset such as `secret-key` occurs in many places, each for its own algorithm, and its links say it may be for any of them. On Keycloak, `secret-key` has 142 occurrences and links 53 algorithms, while 124 of its occurrences are for exactly one.
+
+The approach planned for this ([roadmap](docs/roadmap.md), step 5.3) splits assets by what they're linked to: an asset is identified by its name, its properties and its links, so a secret key for AES and one for HMAC-SHA-256 are two components, each with its own occurrences and links. It's plain CycloneDX, readable by any tool. On Keycloak it makes 656 components of 523, `secret-key` 39 of them. [cyclonedx-occurrence-links.md](docs/cyclonedx-occurrence-links.md) describes the limitation and the options, for a discussion with the CycloneDX CBOM community.
 
 #### Reachability
 

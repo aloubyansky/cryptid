@@ -63,6 +63,17 @@ class CryptoAssetComponentsTest {
     }
 
     @Test
+    void theJdkWhoseProvidersServedInTheMetadata() {
+        final Bom with = CbomWriter.toBom(CryptoInventory.builder().providerJdk("Eclipse Adoptium 21.0.5+11-LTS").build(),
+                c -> List.of(), null);
+        assertEquals(List.of("Eclipse Adoptium 21.0.5+11-LTS"), with.getMetadata().getProperties().stream()
+                .filter(p -> p.getName().equals("cryptid:providers:jdk")).map(p -> p.getValue()).toList());
+        final Bom without = CbomWriter.toBom(CryptoInventory.builder().build(), c -> List.of(), null);
+        assertTrue(without.getMetadata().getProperties() == null
+                || without.getMetadata().getProperties().stream().noneMatch(p -> p.getName().equals("cryptid:providers:jdk")));
+    }
+
+    @Test
     void algorithmsKeepTheirDependencies() {
         final CryptoInventory.Builder b = CryptoInventory.builder();
         final CryptoAsset hmac = b.asset("HMAC-SHA-256", algorithm(Primitive.MAC, null));

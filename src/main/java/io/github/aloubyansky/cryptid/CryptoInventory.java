@@ -6,6 +6,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -19,11 +20,14 @@ public final class CryptoInventory {
     private final List<ArtifactAnalysis> artifacts;
     private final List<CryptoAsset> assets;
     private final List<EntryPoint> entryPoints;
+    private final String providerJdk;
 
-    private CryptoInventory(List<ArtifactAnalysis> artifacts, List<CryptoAsset> assets, List<EntryPoint> entryPoints) {
+    private CryptoInventory(List<ArtifactAnalysis> artifacts, List<CryptoAsset> assets, List<EntryPoint> entryPoints,
+            String providerJdk) {
         this.artifacts = List.copyOf(artifacts);
         this.assets = List.copyOf(assets);
         this.entryPoints = List.copyOf(entryPoints);
+        this.providerJdk = providerJdk;
     }
 
     /**
@@ -54,6 +58,16 @@ public final class CryptoInventory {
     }
 
     /**
+     * The JDK whose providers provider resolution consulted for the uses that name no provider.
+     *
+     * @return its vendor and version, e.g. {@code Oracle Corporation 21.0.2+13-58}; empty if the
+     *     JDK's providers weren't consulted, e.g. when the reached code inserts a provider first
+     */
+    public Optional<String> providerJdk() {
+        return Optional.ofNullable(providerJdk);
+    }
+
+    /**
      * Starts an inventory.
      *
      * @return an empty builder
@@ -73,6 +87,7 @@ public final class CryptoInventory {
         private final List<ArtifactAnalysis> artifacts = new ArrayList<>();
         private final List<EntryPoint> entryPoints = new ArrayList<>();
         private Function<CodeLocation, AssetOccurrence.Reach> reachability;
+        private String providerJdk;
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
 
@@ -180,6 +195,7 @@ public final class CryptoInventory {
             check();
             artifacts.addAll(other.artifacts());
             entryPoints.addAll(other.entryPoints());
+            other.providerJdk().ifPresent(j -> providerJdk = j);
             return addAssets(other.assets());
         }
 
@@ -246,6 +262,18 @@ public final class CryptoInventory {
         }
 
         /**
+         * Records the JDK whose providers provider resolution consulted.
+         *
+         * @param jdk its vendor and version
+         * @return this builder
+         */
+        public Builder providerJdk(String jdk) {
+            check();
+            this.providerJdk = jdk;
+            return this;
+        }
+
+        /**
          * Builds the inventory. The builder can't be used afterwards.
          *
          * @return the inventory, with the assets in the order they were first created
@@ -256,7 +284,7 @@ public final class CryptoInventory {
             if (reachability != null) {
                 assets.values().forEach(a -> a.replaceOccurrences(o -> o.withReach(reachability.apply(o.location()))));
             }
-            return new CryptoInventory(artifacts, new ArrayList<>(assets.values()), entryPoints);
+            return new CryptoInventory(artifacts, new ArrayList<>(assets.values()), entryPoints, providerJdk);
         }
 
         private CryptoAsset own(CryptoAsset asset) {

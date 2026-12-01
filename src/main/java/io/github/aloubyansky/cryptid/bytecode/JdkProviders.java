@@ -189,6 +189,28 @@ public final class JdkProviders {
         return null;
     }
 
+    /**
+     * A JDK's vendor and version, from its {@code release} file, e.g. {@code Oracle Corporation
+     * 21.0.2+13-58}: its {@code IMPLEMENTOR} and {@code JAVA_RUNTIME_VERSION}, else {@code
+     * JAVA_VERSION}.
+     *
+     * @param home the JDK's home, or {@code null} for the one running
+     * @return the description; the version alone if the file names no vendor
+     * @throws UncheckedIOException if the file can't be read
+     */
+    public static String describe(Path home) {
+        final Path h = home == null ? Path.of(System.getProperty("java.home")) : home;
+        try {
+            final Properties release = load(h.resolve("release"));
+            final String vendor = release.getProperty("IMPLEMENTOR", "").replace("\"", "");
+            final String version = release.getProperty("JAVA_RUNTIME_VERSION", release.getProperty("JAVA_VERSION", ""))
+                    .replace("\"", "");
+            return vendor.isEmpty() ? version : vendor + " " + version;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static Properties load(Path file) throws IOException {
         final Properties p = new Properties();
         try (InputStream in = Files.newInputStream(file)) {

@@ -14,6 +14,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
@@ -85,6 +86,8 @@ public final class AnalysisRun {
     private RegistrationsCache registrationsCache;
     /** The running JDK's providers' registrations, once read. */
     private List<ProviderRegistrations.Registrations> jdkRegistrations;
+    /** The JDK whose providers resolution consulted, set when it did. */
+    private String providerJdk;
 
     /**
      * Prepares an analysis.
@@ -223,6 +226,9 @@ public final class AnalysisRun {
                 entryPoints.entryPoints().forEach(inventory::entryPoint);
             }
         }
+        if (providerJdk != null) {
+            inventory.providerJdk(providerJdk);
+        }
         final Set<String> served = servedClasses;
         for (ArtifactScan s : scans) {
             inventory.artifact(s.analysis());
@@ -263,6 +269,9 @@ public final class AnalysisRun {
                 .toList();
         final boolean inserts = reached.stream().anyMatch(ProviderInstall::inserts);
         final List<ProviderRegistrations.Registrations> jdk = inserts ? null : jdkRegistrations();
+        if (jdk != null) {
+            providerJdk = JdkProviders.describe(null);
+        }
         final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, hierarchy, jarsByPath::get,
                 registrations, jdkProviderNames(), jdk);
         log.infof("Provider order: %s (%d of %d provider installs reached, %d inserting)",
