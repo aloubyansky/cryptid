@@ -156,7 +156,7 @@ final class CryptoAssetComponents {
             c.addProperty(new Property(REACHABILITY, !anyKnown ? "unknown" : reached.isEmpty() ? "not-reached" : "reached"));
             reached.forEach(c::addProperty);
         }
-        c.setCryptoProperties(properties(a.properties(), refs));
+        c.setCryptoProperties(properties(a.name(), a.properties(), refs));
         return c;
     }
 
@@ -222,13 +222,16 @@ final class CryptoAssetComponents {
         return callstack;
     }
 
-    private static CryptoProperties properties(CryptoAssetProperties properties, Map<CryptoAsset, String> refs) {
+    private static CryptoProperties properties(String name, CryptoAssetProperties properties, Map<CryptoAsset, String> refs) {
         final CryptoProperties p = new CryptoProperties();
         p.setOid(properties.oid());
         if (properties instanceof CryptoAssetProperties.Algorithm a) {
             p.setAssetType(AssetType.ALGORITHM);
             final AlgorithmProperties ap = new AlgorithmProperties();
-            ap.setPrimitive(a.primitive() == null ? null : Primitive.valueOf(a.primitive().name()));
+            final Primitive primitive = a.primitive() == null ? null : Primitive.valueOf(a.primitive().name());
+            ap.setPrimitive(primitive);
+            CryptographyDefs.get().algorithmFamily(name, primitive == null ? null : primitive.getName())
+                    .ifPresent(ap::setAlgorithmFamily);
             ap.setParameterSetIdentifier(a.parameterSet());
             // the registry's identifier where it has the curve; else the name, in the field 1.7 deprecates
             final Optional<String> curve = CryptographyDefs.get().ellipticCurve(a.curve());
