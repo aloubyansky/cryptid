@@ -630,6 +630,39 @@ class BytecodeScannerTest {
         assertTrue(names.stream().noneMatch(n -> n.startsWith("AES-32")), names.toString());
     }
 
+    private static final String KEY_WRAP = """
+            package org.acme.wrap;
+
+            import org.bouncycastle.crypto.Wrapper;
+            import org.bouncycastle.crypto.engines.AESWrapEngine;
+            import org.bouncycastle.crypto.params.KeyParameter;
+
+            public class KeyWrapping {
+                public byte[] wrap(byte[] kek, byte[] key) {
+                    Wrapper wrapper = new AESWrapEngine();
+                    wrapper.init(true, new KeyParameter(kek));
+                    return wrapper.wrap(key, 0, key.length);
+                }
+            }
+            """;
+
+    /**
+     * A key wrap is 1.7's {@code key-wrap}, which sonar-cryptography's output, written before 1.7,
+     * makes {@code other}.
+     */
+    @Test
+    void keyWrapsAreKeyWraps() throws Exception {
+        final Path jar = compile("keywrap", "org/acme/wrap/KeyWrapping.java", KEY_WRAP, Path.of(System.getProperty("java.class.path")));
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/keywrap/1.0"), List.of(), jars, null));
+        }
+        final List<Component> aes = bom.getComponents().stream()
+                .filter(c -> c.getName().startsWith("AES") && c.getCryptoProperties().getAlgorithmProperties() != null).toList();
+        assertEquals(List.of(Primitive.KEY_WRAP), aes.stream().map(c -> c.getCryptoProperties().getAlgorithmProperties().getPrimitive())
+                .distinct().toList(), names(bom).toString());
+    }
+
     private static final String WRAPPER = """
             package org.acme.wrap;
 

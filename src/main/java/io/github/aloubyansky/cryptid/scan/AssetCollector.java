@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.scan;
 
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.KeyWrap;
 import com.ibm.output.cyclondx.CBOMOutputFile;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CipherSuite;
@@ -10,8 +11,10 @@ import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +52,12 @@ public final class AssetCollector {
             Pattern.compile("@[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
     private final CryptoInventory.Builder inventory;
+    /**
+     * The names of the key wraps among the nodes of the finding being added, {@code null} if none:
+     * sonar-cryptography's output, written before CycloneDX 1.7, gives them the primitive {@code
+     * other}, which they get {@code key-wrap} for instead.
+     */
+    private Set<String> keyWraps;
 
     /**
      * Creates a collector adding to an inventory.
@@ -85,6 +94,7 @@ public final class AssetCollector {
     public void add(List<INode> nodes, Map<String, CodeLocation> locations, Function<CodeLocation, AssetOccurrence.Role> roles) {
         final CBOMOutputFile output = new CBOMOutputFile();
         output.add(nodes);
+        keyWraps = keyWraps(nodes, null);
         final Bom part = output.getBom();
         final Map<String, Component> byRef = new HashMap<>();
         // sonar-cryptography's output orders components by a hash of their random bom-refs: order
@@ -127,6 +137,33 @@ public final class AssetCollector {
             targets.sort(byName);
             targets.forEach(target -> inventory.dependency(from, target));
         });
+        keyWraps = null;
+    }
+
+    /** Adds the names of the key wraps among nodes and their children to a set, made on the first one. */
+    private static Set<String> keyWraps(Collection<INode> nodes, Set<String> found) {
+        for (INode n : nodes) {
+            if (n.getKind() == KeyWrap.class) {
+                if (found == null) {
+                    found = new HashSet<>();
+                }
+                found.add(n.asString());
+            }
+            if (n.hasChildren()) {
+                found = keyWraps(n.getChildren().values(), found);
+            }
+        }
+        return found;
+    }
+
+    /** A component's primitive: sonar-cryptography's, with {@code other} made {@code key-wrap} for a key wrap. */
+    private CryptoAssetProperties.Primitive primitive(Component c, AlgorithmProperties a) {
+        if (a.getPrimitive() == null) {
+            return null;
+        }
+        final CryptoAssetProperties.Primitive p = CryptoAssetProperties.Primitive.valueOf(a.getPrimitive().name());
+        return p == CryptoAssetProperties.Primitive.OTHER && keyWraps != null && keyWraps.contains(c.getName())
+                ? CryptoAssetProperties.Primitive.KEY_WRAP : p;
     }
 
     /** The asset of a component, converting it on first use. */
@@ -165,7 +202,7 @@ public final class AssetCollector {
                     }
                 }
                 return new CryptoAssetProperties.Algorithm(
-                        a.getPrimitive() == null ? null : CryptoAssetProperties.Primitive.valueOf(a.getPrimitive().name()),
+                        primitive(c, a),
                         a.getParameterSetIdentifier(),
                         a.getCurve(),
                         a.getMode() == null ? null : CryptoAssetProperties.Mode.valueOf(a.getMode().name()),
