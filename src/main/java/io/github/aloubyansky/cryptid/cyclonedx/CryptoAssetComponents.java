@@ -24,6 +24,7 @@ import org.cyclonedx.model.Property;
 import org.cyclonedx.model.component.crypto.AlgorithmProperties;
 import org.cyclonedx.model.component.crypto.CryptoProperties;
 import org.cyclonedx.model.component.crypto.ProtocolProperties;
+import org.cyclonedx.model.component.crypto.RelatedCryptographicAsset;
 import org.cyclonedx.model.component.crypto.RelatedCryptoMaterialProperties;
 import org.cyclonedx.model.component.crypto.enums.AssetType;
 import org.cyclonedx.model.component.crypto.enums.CryptoFunction;
@@ -76,7 +77,9 @@ final class CryptoAssetComponents {
         final List<Dependency> dependencies = new ArrayList<>();
         for (CryptoAsset a : assets) {
             components.add(component(a, refs));
-            if (!a.dependsOn().isEmpty()) {
+            // key material links what it's for in relatedCryptographicAssets, as CycloneDX's CBOM guide
+            // models it, not as dependencies; algorithms using others have no such field
+            if (!a.dependsOn().isEmpty() && !(a.properties() instanceof CryptoAssetProperties.RelatedMaterial)) {
                 final Dependency d = new Dependency(refs.get(a));
                 for (CryptoAsset target : a.dependsOn()) {
                     d.addDependency(new Dependency(ref(target, refs)));
@@ -110,6 +113,52 @@ final class CryptoAssetComponents {
             throw new IllegalArgumentException("Not among the assets written: " + asset);
         }
         return ref;
+    }
+
+    /**
+     * 1.7's links from key material to the assets it's for, typed as CycloneDX's examples are:
+     * {@code algorithm}, or the material's type, e.g. {@code publicKey}. Key material has no
+     * {@code dependsOn}: these are its links.
+     */
+    private static List<RelatedCryptographicAsset> related(List<CryptoAsset> targets, Map<CryptoAsset, String> refs) {
+        final List<RelatedCryptographicAsset> result = new ArrayList<>(targets.size());
+        for (CryptoAsset target : targets) {
+            final RelatedCryptographicAsset r = new RelatedCryptographicAsset();
+            r.setType(relatedType(target.properties()));
+            r.setRef(ref(target, refs));
+            result.add(r);
+        }
+        return result;
+    }
+
+    /** The type of a related asset: {@code algorithm}, {@code protocol}, or the material's, in camel case. */
+    private static String relatedType(CryptoAssetProperties properties) {
+        if (properties instanceof CryptoAssetProperties.RelatedMaterial m && m.type() != null) {
+            return MATERIAL_TYPES[m.type().ordinal()];
+        }
+        return properties instanceof CryptoAssetProperties.Protocol ? "protocol"
+                : properties instanceof CryptoAssetProperties.RelatedMaterial ? "relatedCryptoMaterial" : "algorithm";
+    }
+
+    /** Each material type in camel case, e.g. {@code privateKey}, by ordinal. */
+    private static final String[] MATERIAL_TYPES = camelCase(CryptoAssetProperties.MaterialType.values());
+
+    private static String[] camelCase(CryptoAssetProperties.MaterialType[] types) {
+        final String[] result = new String[types.length];
+        for (CryptoAssetProperties.MaterialType t : types) {
+            final StringBuilder sb = new StringBuilder();
+            boolean upper = false;
+            for (char c : t.name().toCharArray()) {
+                if (c == '_') {
+                    upper = true;
+                } else {
+                    sb.append(upper ? c : Character.toLowerCase(c));
+                    upper = false;
+                }
+            }
+            result[t.ordinal()] = sb.toString();
+        }
+        return result;
     }
 
     private static Component component(CryptoAsset a, Map<CryptoAsset, String> refs) {
@@ -156,7 +205,7 @@ final class CryptoAssetComponents {
             c.addProperty(new Property(REACHABILITY, !anyKnown ? "unknown" : reached.isEmpty() ? "not-reached" : "reached"));
             reached.forEach(c::addProperty);
         }
-        c.setCryptoProperties(properties(a.name(), a.properties(), refs));
+        c.setCryptoProperties(properties(a, refs));
         return c;
     }
 
@@ -222,7 +271,8 @@ final class CryptoAssetComponents {
         return callstack;
     }
 
-    private static CryptoProperties properties(String name, CryptoAssetProperties properties, Map<CryptoAsset, String> refs) {
+    private static CryptoProperties properties(CryptoAsset asset, Map<CryptoAsset, String> refs) {
+        final CryptoAssetProperties properties = asset.properties();
         final CryptoProperties p = new CryptoProperties();
         p.setOid(properties.oid());
         if (properties instanceof CryptoAssetProperties.Algorithm a) {
@@ -230,7 +280,7 @@ final class CryptoAssetComponents {
             final AlgorithmProperties ap = new AlgorithmProperties();
             final Primitive primitive = a.primitive() == null ? null : Primitive.valueOf(a.primitive().name());
             ap.setPrimitive(primitive);
-            CryptographyDefs.get().algorithmFamily(name, primitive == null ? null : primitive.getName())
+            CryptographyDefs.get().algorithmFamily(asset.name(), primitive == null ? null : primitive.getName())
                     .ifPresent(ap::setAlgorithmFamily);
             ap.setParameterSetIdentifier(a.parameterSet());
             // the registry's identifier where it has the curve; else the name, in the field 1.7 deprecates
@@ -251,6 +301,9 @@ final class CryptoAssetComponents {
             final RelatedCryptoMaterialProperties mp = new RelatedCryptoMaterialProperties();
             mp.setType(m.type() == null ? null : RelatedCryptoMaterialType.valueOf(m.type().name()));
             mp.setSize(m.size());
+            if (!asset.dependsOn().isEmpty()) {
+                mp.setRelatedCryptographicAssets(related(asset.dependsOn(), refs));
+            }
             p.setRelatedCryptoMaterialProperties(mp);
         } else if (properties instanceof CryptoAssetProperties.Protocol pr) {
             p.setAssetType(AssetType.PROTOCOL);
