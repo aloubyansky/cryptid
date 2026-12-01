@@ -13,6 +13,11 @@ import io.smallrye.classfile.Label;
 import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.Opcode;
 import io.smallrye.classfile.TypeKind;
+import io.smallrye.classfile.attribute.RuntimeInvisibleAnnotationsAttribute;
+import io.smallrye.classfile.attribute.RuntimeInvisibleParameterAnnotationsAttribute;
+import io.smallrye.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import io.smallrye.classfile.attribute.RuntimeVisibleParameterAnnotationsAttribute;
+import io.smallrye.classfile.constantpool.ClassEntry;
 import io.smallrye.classfile.extras.reflect.AccessFlag;
 import io.smallrye.classfile.instruction.ArrayLoadInstruction;
 import io.smallrye.classfile.instruction.ArrayStoreInstruction;
@@ -62,6 +67,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -118,6 +124,7 @@ public final class Analyzer {
     private boolean guards;
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
+    // a lambda, not this.returns::get: a method reference would read the field now, before it's assigned below
     private final Heap heap = new Heap(m -> this.returns.get(m));
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
@@ -208,8 +215,8 @@ public final class Analyzer {
                 methods.add(mm.methodName().stringValue() + mm.methodType().stringValue());
             }
             result.put(cm.thisClass().asInternalName(), new ClassInfo(
-                    cm.superclass().map(c -> c.asInternalName()).orElse(null),
-                    cm.interfaces().stream().map(c -> c.asInternalName()).toList(),
+                    cm.superclass().map(ClassEntry::asInternalName).orElse(null),
+                    cm.interfaces().stream().map(ClassEntry::asInternalName).toList(),
                     Set.copyOf(methods)));
         }
         return result;
@@ -227,19 +234,19 @@ public final class Analyzer {
         final List<ClassDeclaration> result = new ArrayList<>();
         for (ClassModel cm : classes) {
             final List<AnnotationInstance> classAnnotations = annotations(
-                    cm.findAttribute(Attributes.runtimeVisibleAnnotations()).map(a -> a.annotations()).orElse(List.of()),
-                    cm.findAttribute(Attributes.runtimeInvisibleAnnotations()).map(a -> a.annotations()).orElse(List.of()),
+                    cm.findAttribute(Attributes.runtimeVisibleAnnotations()).map(RuntimeVisibleAnnotationsAttribute::annotations).orElse(List.of()),
+                    cm.findAttribute(Attributes.runtimeInvisibleAnnotations()).map(RuntimeInvisibleAnnotationsAttribute::annotations).orElse(List.of()),
                     ofInterest);
             final List<MethodDeclaration> methods = new ArrayList<>();
             for (MethodModel mm : cm.methods()) {
                 final List<AnnotationInstance> annotations = annotations(
-                        mm.findAttribute(Attributes.runtimeVisibleAnnotations()).map(a -> a.annotations()).orElse(List.of()),
-                        mm.findAttribute(Attributes.runtimeInvisibleAnnotations()).map(a -> a.annotations()).orElse(List.of()),
+                        mm.findAttribute(Attributes.runtimeVisibleAnnotations()).map(RuntimeVisibleAnnotationsAttribute::annotations).orElse(List.of()),
+                        mm.findAttribute(Attributes.runtimeInvisibleAnnotations()).map(RuntimeInvisibleAnnotationsAttribute::annotations).orElse(List.of()),
                         ofInterest);
                 final List<List<Annotation>> visible = mm.findAttribute(Attributes.runtimeVisibleParameterAnnotations())
-                        .map(a -> a.parameterAnnotations()).orElse(List.of());
+                        .map(RuntimeVisibleParameterAnnotationsAttribute::parameterAnnotations).orElse(List.of());
                 final List<List<Annotation>> invisible = mm.findAttribute(Attributes.runtimeInvisibleParameterAnnotations())
-                        .map(a -> a.parameterAnnotations()).orElse(List.of());
+                        .map(RuntimeInvisibleParameterAnnotationsAttribute::parameterAnnotations).orElse(List.of());
                 final List<List<AnnotationInstance>> parameters = new ArrayList<>();
                 boolean anyParameter = false;
                 for (int p = 0; p < Math.max(visible.size(), invisible.size()); p++) {
@@ -1065,7 +1072,7 @@ public final class Analyzer {
         } else if (!(el instanceof ReturnInstruction) && !(el instanceof ThrowInstruction)) {
             result.add(i + 1);
         }
-        result.removeIf(x -> x == null);
+        result.removeIf(Objects::isNull);
         return result;
     }
 
@@ -1331,7 +1338,7 @@ public final class Analyzer {
                     return mm.flags().has(AccessFlag.ABSTRACT) ? null : t + "." + member;
                 }
             }
-            t = cm.superclass().map(c -> c.asInternalName()).orElse(null);
+            t = cm.superclass().map(ClassEntry::asInternalName).orElse(null);
         }
         return null;
     }
