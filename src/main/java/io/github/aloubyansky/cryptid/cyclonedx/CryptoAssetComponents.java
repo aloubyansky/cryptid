@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Dependency;
@@ -229,7 +230,13 @@ final class CryptoAssetComponents {
             final AlgorithmProperties ap = new AlgorithmProperties();
             ap.setPrimitive(a.primitive() == null ? null : Primitive.valueOf(a.primitive().name()));
             ap.setParameterSetIdentifier(a.parameterSet());
-            ap.setCurve(a.curve());
+            // the registry's identifier where it has the curve; else the name, in the field 1.7 deprecates
+            final Optional<String> curve = CryptographyDefs.get().ellipticCurve(a.curve());
+            if (curve.isPresent()) {
+                ap.setEllipticCurve(curve.get());
+            } else {
+                ap.setCurve(a.curve());
+            }
             ap.setMode(a.mode() == null ? null : Mode.valueOf(a.mode().name()));
             ap.setPadding(a.padding() == null ? null : Padding.valueOf(a.padding().name()));
             if (!a.functions().isEmpty()) {
