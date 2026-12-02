@@ -23,7 +23,7 @@ import org.cyclonedx.Version;
  * The registry is CycloneDX's vocabulary, not a table of ours; only what the schema validates
  * against is written.
  */
-final class CryptographyDefs {
+public final class CryptographyDefs {
 
     /** The schema in the CycloneDX library: the valid identifiers. */
     static final String SCHEMA = "/cryptography-defs.schema.json";
@@ -60,7 +60,7 @@ final class CryptographyDefs {
      *
      * @return the registry
      */
-    static CryptographyDefs get() {
+    public static CryptographyDefs get() {
         return INSTANCE;
     }
 
@@ -135,6 +135,49 @@ final class CryptographyDefs {
             }
         }
         return end < 0 ? variant : variant.substring(0, end);
+    }
+
+    /**
+     * The primitive of an algorithm by its name, as the registry's variants have it: the one all
+     * the variants whose patterns match the name agree on, or, for a name that is only a family's,
+     * e.g. {@code ARIA} without a key size, all that family's variants.
+     *
+     * @param name the algorithm's name
+     * @return the primitive as CycloneDX writes it, e.g. {@code kdf}; empty if no variant matches,
+     *     or they don't agree, or none has a primitive
+     */
+    public Optional<String> primitive(String name) {
+        if (name == null) {
+            return Optional.empty();
+        }
+        String agreed = null;
+        boolean matched = false;
+        for (Variant v : variants) {
+            if (name.startsWith(v.prefix()) && v.pattern().matcher(name).matches()) {
+                matched = true;
+                agreed = mergePrimitive(agreed, v.primitive());
+            }
+        }
+        final String family = matched ? null : families.get(name);
+        if (family != null) {
+            for (Variant v : variants) {
+                if (v.family().equals(family)) {
+                    agreed = mergePrimitive(agreed, v.primitive());
+                }
+            }
+        }
+        return agreed == null || agreed == AMBIGUOUS ? Optional.empty() : Optional.of(agreed);
+    }
+
+    /**
+     * One primitive so far and another variant's: the primitive if they agree, else {@link
+     * #AMBIGUOUS}; a variant without a primitive says nothing.
+     */
+    private static String mergePrimitive(String sofar, String primitive) {
+        if (primitive == null || sofar == AMBIGUOUS) {
+            return sofar;
+        }
+        return sofar == null || sofar.equals(primitive) ? primitive : AMBIGUOUS;
     }
 
     /**

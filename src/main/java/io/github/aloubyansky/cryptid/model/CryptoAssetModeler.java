@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.model;
 import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.DigestContext;
 import com.ibm.engine.model.context.IDetectionContext;
+import com.ibm.engine.model.context.KeyAgreementContext;
 import com.ibm.engine.model.context.MacContext;
 import com.ibm.engine.model.context.SecretKeyContext;
 import com.ibm.engine.model.context.SignatureContext;
@@ -25,6 +26,7 @@ import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.Loc;
+import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -212,7 +214,46 @@ public final class CryptoAssetModeler {
         if (t == null) {
             return Optional.empty();
         }
-        return t.translate(library, value, context, locate(library, value.getLocation(), file));
+        return t.translate(library, value, context, locate(library, value.getLocation(), file)).map(n -> ofApi(n, context));
+    }
+
+    /** The kind an API's context gives what it creates: a key agreement's, a signature's, a MAC's. */
+    private static final Map<Class<?>, Class<? extends IPrimitive>> API_KINDS = Map.of(
+            KeyAgreementContext.class, KeyAgreement.class,
+            SignatureContext.class, Signature.class,
+            MacContext.class, Mac.class);
+
+    /** {@code Algorithm.kind}, set on a node whose kind the API decides. */
+    private static final Field KIND;
+
+    static {
+        try {
+            KIND = Algorithm.class.getDeclaredField("kind");
+            KIND.setAccessible(true);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * A node as the API creating it makes it: of the kind the API's context gives, where the
+     * node's class has that kind among others but the translators chose another, e.g. DH, which
+     * is a key agreement, a signature and public-key encryption, and defaults to the last, from
+     * {@code KeyAgreement.getInstance("DH")}. Only the kind changes: the node is the translators'
+     * own, made for this value.
+     */
+    static INode ofApi(INode node, IDetectionContext context) {
+        final Class<? extends IPrimitive> kind = API_KINDS.get(context.type());
+        // a kind of the API's already, e.g. a probabilistic signature scheme for a signature, stays
+        if (kind == null || !(node instanceof Algorithm a) || kind.isAssignableFrom(a.getKind()) || !kind.isInstance(node)) {
+            return node;
+        }
+        try {
+            KIND.set(a, kind);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        return node;
     }
 
     /**

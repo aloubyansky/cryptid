@@ -9,6 +9,7 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.cyclonedx.CryptographyDefs;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -17,7 +18,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -156,14 +159,25 @@ public final class AssetCollector {
         return found;
     }
 
-    /** A component's primitive: sonar-cryptography's, with {@code other} made {@code key-wrap} for a key wrap. */
+    /**
+     * A component's primitive: sonar-cryptography's, with {@code other} made {@code key-wrap} for a
+     * key wrap, and {@code other} or {@code unknown} the one CycloneDX's registry gives the name, if
+     * its variants agree on one, e.g. {@code kdf} for {@code PBKDF2}. A specific primitive stays:
+     * the registry's patterns are narrower than the uses, e.g. CAST5 in GCM is {@code ae}.
+     */
     private CryptoAssetProperties.Primitive primitive(Component c, AlgorithmProperties a) {
-        if (a.getPrimitive() == null) {
-            return null;
+        final CryptoAssetProperties.Primitive p = a.getPrimitive() == null ? null
+                : CryptoAssetProperties.Primitive.valueOf(a.getPrimitive().name());
+        if (p == CryptoAssetProperties.Primitive.OTHER && keyWraps != null && keyWraps.contains(c.getName())) {
+            return CryptoAssetProperties.Primitive.KEY_WRAP;
         }
-        final CryptoAssetProperties.Primitive p = CryptoAssetProperties.Primitive.valueOf(a.getPrimitive().name());
-        return p == CryptoAssetProperties.Primitive.OTHER && keyWraps != null && keyWraps.contains(c.getName())
-                ? CryptoAssetProperties.Primitive.KEY_WRAP : p;
+        if (p == CryptoAssetProperties.Primitive.OTHER || p == CryptoAssetProperties.Primitive.UNKNOWN) {
+            final Optional<String> registered = CryptographyDefs.get().primitive(c.getName());
+            if (registered.isPresent()) {
+                return CryptoAssetProperties.Primitive.valueOf(registered.get().toUpperCase(Locale.ROOT).replace('-', '_'));
+            }
+        }
+        return p;
     }
 
     /** The asset of a component, converting it on first use. */

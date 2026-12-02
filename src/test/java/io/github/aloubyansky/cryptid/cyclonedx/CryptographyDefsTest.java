@@ -58,6 +58,19 @@ class CryptographyDefsTest {
     }
 
     @Test
+    void primitivesTheMatchingVariantsAgreeOn() {
+        assertEquals(Optional.of("kdf"), defs.primitive("PBKDF2"));
+        assertEquals(Optional.of("signature"), defs.primitive("ECDSA-P256-SHA256"));
+        assertEquals(Optional.of("key-agree"), defs.primitive("FFDH-3072"));
+        // a family's name only: all its variants, here all block ciphers
+        assertEquals(Optional.of("block-cipher"), defs.primitive("Serpent"));
+        // ARIA's variants are block ciphers and authenticated encryption
+        assertEquals(Optional.empty(), defs.primitive("ARIA"));
+        assertEquals(Optional.empty(), defs.primitive("Kalyna-128"));
+        assertEquals(Optional.empty(), defs.primitive(null));
+    }
+
+    @Test
     void namesNoPatternMatchHaveNone() {
         assertEquals(Optional.empty(), defs.algorithmFamily("DESede-CBC", "block-cipher"));
         assertEquals(Optional.empty(), defs.algorithmFamily("Kalyna-128", "block-cipher"));

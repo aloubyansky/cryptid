@@ -96,10 +96,10 @@ jca/cipher/JcaCipherSecretKeySpecTestFile.java	OK	2	2	0
 jca/digest/JcaMessageDigestGetInstance2TestFile.java	NOT_COMPILED	0	2	0
 jca/digest/JcaMessageDigestGetInstanceMd5TestFile.java	OK	1	1	0
 jca/digest/JcaMessageDigestGetInstanceTestFile.java	OK	1	1	0
-jca/keyagreement/JcaKeyAgreementGenerateSecretAlgorithmTestFile.java	OK	1	1	0
+jca/keyagreement/JcaKeyAgreementGenerateSecretAlgorithmTestFile.java	DIFF	0	1	1
 jca/keyagreement/JcaKeyAgreementGenerateSecretKeySizeTestFile.java	DIFF	0	1	1
 jca/keyagreement/JcaKeyAgreementGenerateSecretTestFile.java	NOT_COMPILED	0	1	0
-jca/keyagreement/JcaKeyAgreementGetInstanceTestFile.java	OK	1	1	0
+jca/keyagreement/JcaKeyAgreementGetInstanceTestFile.java	DIFF	0	1	1
 jca/keyagreement/JcaKeyAgreementInitTestFile.java	DIFF	0	1	1
 jca/keyfactory/JcaKeyFactoryGenerateTestFile.java	OK	1	1	0
 jca/keyfactory/JcaKeyFactoryGetInstanceTestFile.java	OK	1	1	0
