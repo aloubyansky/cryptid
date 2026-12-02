@@ -150,12 +150,15 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * @param model the name of a model node of cryptid's own the call's action is, instead of
      *     the node sonar-cryptography's translators would make of it, for algorithms they don't
      *     model, e.g. {@code Argon2}
+     * @param keys the keys the object the call creates gives, as CycloneDX's material types, for
+     *     an object whose context doesn't say, e.g. {@code [public-key, private-key]} for a key
+     *     pair generator, whose {@code KeyContext} makes one untyped key; empty if the context says
      * @param correction for an entry exported from sonar-cryptography's rules and changed since,
      *     why it differs from what the rules say, e.g. a length in bytes the rule reads as bits
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     @JsonPropertyOrder({"api", "subtypes", "library", "context", "root", "action", "args", "next", "nextRoles", "returnsReceiver",
-            "model", "correction"})
+            "model", "keys", "correction"})
     public record ApiSpec(
             String api,
             boolean subtypes,
@@ -168,6 +171,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
             List<Role> nextRoles,
             @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean returnsReceiver,
             String model,
+            List<String> keys,
             String correction) {
 
         /** Normalizes missing lists, which the YAML leaves out when empty, to empty lists. */
@@ -175,7 +179,16 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
             args = args == null ? List.of() : List.copyOf(args);
             next = next == null ? List.of() : List.copyOf(next);
             nextRoles = nextRoles == null ? List.of() : List.copyOf(nextRoles);
+            keys = keys == null ? List.of() : List.copyOf(keys);
+            for (String key : keys) {
+                if (!KEY_TYPES.contains(key)) {
+                    throw new IllegalArgumentException(api + ": keys can be " + KEY_TYPES + ", not " + key);
+                }
+            }
         }
+
+        /** The key types {@link #keys()} can name. */
+        public static final List<String> KEY_TYPES = List.of("public-key", "private-key", "secret-key");
 
         /**
          * A spec of a method that doesn't return its receiver, modeled by sonar-cryptography's
@@ -190,11 +203,11 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          * @param args what the arguments contribute
          * @param next API methods called on the created object that contribute to it
          * @param nextRoles roles of those calls that differ from their own context
-         * @see #ApiSpec(String, boolean, String, Context, boolean, Factory, List, List, List, boolean, String, String)
+         * @see #ApiSpec(String, boolean, String, Context, boolean, Factory, List, List, List, boolean, String, List, String)
          */
         public ApiSpec(String api, boolean subtypes, String library, Context context, boolean root, Factory action,
                 List<Arg> args, List<String> next, List<Role> nextRoles) {
-            this(api, subtypes, library, context, root, action, args, next, nextRoles, false, null, null);
+            this(api, subtypes, library, context, root, action, args, next, nextRoles, false, null, List.of(), null);
         }
 
         /**
@@ -204,7 +217,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          */
         public ApiSpec withoutCorrection() {
             return correction == null ? this
-                    : new ApiSpec(api, subtypes, library, context, root, action, args, next, nextRoles, returnsReceiver, model, null);
+                    : new ApiSpec(api, subtypes, library, context, root, action, args, next, nextRoles, returnsReceiver, model, keys, null);
         }
     }
 

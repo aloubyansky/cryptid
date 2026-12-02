@@ -13,7 +13,7 @@ bc/asymmetricblockcipher/BcBufferedAsymmetricBlockCipherTestFile.java	OK	4	4	0
 bc/asymmetricblockcipher/BcISO9796d1EncodingTestFile.java	OK	2	2	0
 bc/asymmetricblockcipher/BcOAEPEncodingTestFile.java	OK	8	8	0
 bc/asymmetricblockcipher/BcPKCS1EncodingTestFile.java	OK	2	2	0
-bc/basicagreement/BcECDHBasicAgreementTestFile.java	OK	2	2	0
+bc/basicagreement/BcECDHBasicAgreementTestFile.java	DIFF	1	2	2
 bc/blockcipher/BcCBCBlockCipherTestFile.java	NOT_COMPILED	0	4	0
 bc/blockcipher/BcG3413CFBBlockCipherTestFile.java	DIFF	0	2	2
 bc/bufferedblockcipher/BcCTSBlockCipherTestFile.java	OK	2	2	0
@@ -61,7 +61,7 @@ bc/mac/BcSkeinMacTestFile.java	OK	1	1	0
 bc/mac/BcVMPCMacTestFile.java	OK	1	1	0
 bc/mac/BcZuc256MacTestFile.java	OK	1	1	0
 bc/other/BcIESEngineTestFile.java	OK	6	6	0
-bc/other/BcSM2EngineTestFile.java	OK	3	3	0
+bc/other/BcSM2EngineTestFile.java	DIFF	2	3	2
 bc/pbe/BcOpenSSLPBEParametersGeneratorTestFile.java	OK	3	3	0
 bc/pbe/BcPKCS5S1ParametersGeneratorTestFile.java	OK	2	2	0
 bc/signer/BcDSADigestSignerTestFile.java	OK	3	3	0
@@ -109,12 +109,12 @@ jca/keyfactory/JcaSecretKeyFactoryTranslateKeyTestFile.java	OK	2	2	0
 jca/keygenerator/JcaKeyGeneratorGetInstanceTestFile.java	OK	1	1	0
 jca/keygenerator/JcaKeyGeneratorInitParameterSpecTestFile.java	OK	1	1	0
 jca/keygenerator/JcaKeyGeneratorInitTestFile.java	OK	1	1	0
-jca/keygenerator/JcaKeyPairGeneratorGetInstanceTestFile.java	OK	1	1	0
-jca/keygenerator/JcaKeyPairGeneratorInitializeTestFile.java	OK	1	1	0
+jca/keygenerator/JcaKeyPairGeneratorGetInstanceTestFile.java	DIFF	0	1	2
+jca/keygenerator/JcaKeyPairGeneratorInitializeTestFile.java	DIFF	0	1	2
 jca/keyspec/JcaDESKeySpecTestFile.java	OK	1	1	0
 jca/keyspec/JcaDESedeKeySpecTestFile.java	OK	1	1	0
 jca/keyspec/JcaDSAPrivateKeySpecTestFile.java	OK	1	1	0
-jca/keyspec/JcaECPrivateKeySpecTestFile.java	OK	2	2	0
+jca/keyspec/JcaECPrivateKeySpecTestFile.java	DIFF	1	2	2
 jca/keyspec/JcaPBEKeySpecTestFile.java	OK	1	1	0
 jca/mac/JcaMacGetInstanceTestFile.java	OK	1	1	0
 jca/signature/JcaSignatureActionSignTestFile.java	OK	1	1	0

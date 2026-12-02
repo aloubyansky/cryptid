@@ -106,7 +106,9 @@ public final class CryptoAssetModeler {
     public List<INode> process(CryptoEvent root, Map<String, CodeLocation> locations) {
         this.locations = locations;
         try {
-            return finish(new AssetAssembler(this::translate, this::locate).build(root));
+            // keys are typed last, from the finished key: the reorganizer's and enricher's rules are
+            // written for the untyped key the translators make
+            return AssetAssembler.withKeys(finish(new AssetAssembler(this::translate, this::locate).build(root)), root.keys());
         } finally {
             this.locations = null;
         }

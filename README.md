@@ -9,7 +9,7 @@ cryptid generates a CBOM (Cryptography Bill of Materials) from an SBOM. Give it 
 - Follows values through a method (constants, fields, string concatenation) and from callers to the crypto call, across JARs and through interfaces, and reports a value where it's chosen.
 - Links each asset to the SBOM component it's found in.
 
-A Keycloak distribution's SBOM (548 JARs, 88,000 classes) takes about 12 seconds on 16 cores and gives 596 crypto assets with 3,694 occurrences in 77 components (measured 2026-12-02; occurrences of key material are counted per key, see [Names of key material](#names-of-key-material)).
+A Keycloak distribution's SBOM (548 JARs, 88,000 classes) takes about 12 seconds on 16 cores and gives 608 crypto assets with 3,727 occurrences in 77 components (measured 2026-12-02; occurrences of key material are counted per key, see [Names of key material](#names-of-key-material)).
 
 ## Building
 
@@ -114,7 +114,7 @@ CycloneDX's key example (`CBOM/Key` in CycloneDX's bom-examples) names the key `
 
 The spec doesn't ask for the example's name: `name` is free text and the `bom-ref` identifies a component. `<type>@<algorithm>` keeps the `what@which` form the other material has. Two keys of one type for one algorithm with different sizes share a name; their bom-refs differ, and algorithm names mostly carry the size.
 
-Occurrences of key material are counted per key, not per call. When sonar-cryptography reports one call as giving keys for several algorithms, none of which is the most specific, each of those keys has the call as an occurrence: the call's uncertainty moves from the links of one key to the number of keys. So key material's occurrences grew when keys were split by algorithm (2026-12-01): Keycloak's from 337 to 419 and Jenkins' from 96 to 159, for the same calls. Numbers of occurrences measured before then aren't comparable for key material; algorithms' are unchanged.
+Occurrences of key material are counted per key, not per call. When sonar-cryptography reports one call as giving keys for several algorithms, none of which is the most specific, each of those keys has the call as an occurrence: the call's uncertainty moves from the links of one key to the number of keys. So key material's occurrences grew when keys were split by algorithm (2026-12-01): Keycloak's from 337 to 419 and Jenkins' from 96 to 159, for the same calls. A key pair is two keys, a `public-key` and a `private-key`, each with the key pair generator's call as an occurrence (since 2026-12-02: Keycloak's key material from 419 occurrences to 452, Jenkins' from 159 to 171). Numbers of occurrences measured before then aren't comparable for key material; algorithms' are unchanged.
 
 #### Links per occurrence
 

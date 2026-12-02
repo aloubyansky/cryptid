@@ -4,7 +4,11 @@ import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.IDetectionContext;
 import com.ibm.engine.rule.IBundle;
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.NodeOrigin;
+import com.ibm.mapper.model.PrivateKey;
+import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.collections.AbstractAssetCollection;
 import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
@@ -102,6 +106,55 @@ final class AssetAssembler {
         nodes.values().forEach(result::addAll);
         result.addAll(alternatives);
         return result;
+    }
+
+    /**
+     * Nodes with each untyped key made the keys an API gives, e.g. a key pair generator's key a
+     * public and a private key: sonar-cryptography's translators make one untyped {@link Key} of a
+     * {@code KeyContext}, which its output writes as a secret key. Applied to finished nodes, as
+     * reorganizing and enriching are written for the untyped key.
+     *
+     * <p>The typed keys share the finished key's map of children itself, as {@code PublicKey(Key)}
+     * and its siblings take the key's map, not a copy: a put or a removal on one key changes the
+     * others. Copying instead would rebuild some algorithm nodes and lose what enriching named them,
+     * e.g. {@code DSA-2048} as {@code DSA}. So nothing of cryptid's after this may change a key's
+     * children. sonar-cryptography's output does, pushing a key's functionalities and length down to
+     * its algorithm, which is safe as the push is idempotent: the second key finds them pushed and
+     * comes out the same ({@code ApiKeysTest} checks it through the output).
+     *
+     * @param nodes the nodes
+     * @param keys the keys the API gives, CycloneDX material types; empty to keep the nodes
+     * @return the nodes themselves if there are no keys or no untyped key; else an unmodifiable copy
+     *     with each untyped key replaced by one node per key, sharing the key's map of children
+     */
+    static List<INode> withKeys(List<INode> nodes, List<String> keys) {
+        if (keys.isEmpty()) {
+            return nodes;
+        }
+        boolean untyped = false;
+        for (INode n : nodes) {
+            untyped |= n.getClass() == Key.class;
+        }
+        if (!untyped) {
+            return nodes;
+        }
+        final List<INode> result = new ArrayList<>(nodes.size() + keys.size());
+        for (INode n : nodes) {
+            if (n.getClass() != Key.class) {
+                result.add(n);
+                continue;
+            }
+            final Key key = (Key) n;
+            for (int i = 0; i < keys.size(); i++) {
+                result.add(switch (keys.get(i)) {
+                    case "public-key" -> new PublicKey(key);
+                    case "private-key" -> new PrivateKey(key);
+                    case "secret-key" -> new SecretKey(key);
+                    default -> throw new IllegalArgumentException("Not a key type: " + keys.get(i));
+                });
+            }
+        }
+        return List.copyOf(result);
     }
 
     /** An event's own nodes by argument index, {@code -1} for its action. */

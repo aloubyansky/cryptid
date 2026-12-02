@@ -121,6 +121,15 @@ public final class CryptoEvent {
     }
 
     /**
+     * The keys the object the event creates gives, from {@link ApiSpec#keys()}.
+     *
+     * @return CycloneDX material types, e.g. {@code public-key}; empty if the context says
+     */
+    public List<String> keys() {
+        return spec.keys();
+    }
+
+    /**
      * Sets the action; a later call's action replaces an earlier one's.
      *
      * @param a the action

@@ -1226,7 +1226,9 @@ class BytecodeScannerTest {
                 keyFor.put(c.getName(), algorithms.get(m.getRelatedCryptographicAssets().get(0).getRef()));
             }
         }
-        assertEquals(Map.of("secret-key@EC-secp256r1", "EC-secp256r1", "secret-key@Ed25519", "Ed25519"), keyFor);
+        // a key pair generator gives a public and a private key
+        assertEquals(Map.of("public-key@EC-secp256r1", "EC-secp256r1", "private-key@EC-secp256r1", "EC-secp256r1",
+                "public-key@Ed25519", "Ed25519", "private-key@Ed25519", "Ed25519"), keyFor);
     }
 
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */

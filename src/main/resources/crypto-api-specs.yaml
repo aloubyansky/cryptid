@@ -207,6 +207,10 @@ apis:
       - "java.security.KeyPairGenerator#initialize(int, java.security.SecureRandom)"
       - java.security.KeyPairGenerator#initialize(java.security.spec.AlgorithmParameterSpec)
       - "java.security.KeyPairGenerator#initialize(java.security.spec.AlgorithmParameterSpec, java.security.SecureRandom)"
+    keys:
+      - public-key
+      - private-key
+    correction: "a key pair generator gives a public and a private key; the rule's KeyContext makes one untyped key, which the output writes as a secret key"
   - api: "java.security.KeyPairGenerator#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
@@ -226,6 +230,10 @@ apis:
       - "java.security.KeyPairGenerator#initialize(int, java.security.SecureRandom)"
       - java.security.KeyPairGenerator#initialize(java.security.spec.AlgorithmParameterSpec)
       - "java.security.KeyPairGenerator#initialize(java.security.spec.AlgorithmParameterSpec, java.security.SecureRandom)"
+    keys:
+      - public-key
+      - private-key
+    correction: "a key pair generator gives a public and a private key; the rule's KeyContext makes one untyped key, which the output writes as a secret key"
   - api: "java.security.KeyPairGenerator#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
@@ -245,6 +253,10 @@ apis:
       - "java.security.KeyPairGenerator#initialize(int, java.security.SecureRandom)"
       - java.security.KeyPairGenerator#initialize(java.security.spec.AlgorithmParameterSpec)
       - "java.security.KeyPairGenerator#initialize(java.security.spec.AlgorithmParameterSpec, java.security.SecureRandom)"
+    keys:
+      - public-key
+      - private-key
+    correction: "a key pair generator gives a public and a private key; the rule's KeyContext makes one untyped key, which the output writes as a secret key"
   - api: java.security.KeyPairGenerator#initialize(int)
     subtypes: true
     library: Jca
@@ -4544,6 +4556,10 @@ apis:
         value: RSAKeyPairGenerator
     next:
       - org.bouncycastle.crypto.generators.RSAKeyPairGenerator#init(org.bouncycastle.crypto.KeyGenerationParameters)
+    keys:
+      - public-key
+      - private-key
+    correction: "a key pair generator gives a public and a private key; the rule's KeyContext makes one untyped key, which the output writes as a secret key"
   - api: org.bouncycastle.crypto.generators.RSAKeyPairGenerator#init(org.bouncycastle.crypto.KeyGenerationParameters)
     subtypes: true
     library: Bc
