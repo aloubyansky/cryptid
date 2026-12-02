@@ -103,7 +103,7 @@ Names and identifiers come from CycloneDX's registry of cryptography definitions
 
 #### Names of key material
 
-Key material for an algorithm is that algorithm's: the algorithm is part of what the material is, so an RSA key and an EC key of equal type and size are two components, each with one `relatedCryptographicAssets` link to its algorithm. It's named by its material type and the algorithm, e.g. `secret-key@AES-256`, `public-key@RSA-2048`, `initialization-vector@AES-128-CBC`; material sonar-cryptography gives no type is named by its own name instead, e.g. `key@RSA-2048`. Material for no known algorithm, e.g. a salt, keeps sonar-cryptography's name with the bom-ref appended, e.g. `salt@<bom-ref>`.
+Key material for an algorithm is that algorithm's: the algorithm is part of what the material is, so an RSA key and an EC key of equal type and size are two components, each with one `relatedCryptographicAssets` link to its algorithm. It's named by its material type and the algorithm, e.g. `secret-key@AES-256`, `public-key@RSA-2048`, `initialization-vector@AES-128-CBC`; material sonar-cryptography gives no type is named by its own name instead, e.g. `key@RSA-2048`. Material for no known algorithm, e.g. a salt, keeps sonar-cryptography's name with the bom-ref appended, e.g. `salt@<bom-ref>`. So what follows the `@` is the algorithm's name when the material is for a known algorithm, which is then its first `relatedCryptographicAssets` link, and the component's own bom-ref otherwise; a reader should take the algorithm from the link, not parse it out of the name.
 
 CycloneDX's key example (`CBOM/Key` in CycloneDX's bom-examples) names the key `RSA-2048`, exactly like its algorithm. We don't follow it there, decided 2026-12-02:
 
