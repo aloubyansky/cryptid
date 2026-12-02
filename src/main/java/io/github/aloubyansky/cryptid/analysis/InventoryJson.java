@@ -28,13 +28,13 @@ import java.util.Set;
 
 /**
  * Reads and writes an artifact's scan as JSON, the format of the results kept in the cache
- * directory. Assets refer to the assets they depend on, and cipher suites to their algorithms, by
- * their index in the file.
+ * directory. Assets refer to the assets they depend on, cipher suites to their algorithms, and
+ * material to its algorithm, by their index in the file.
  */
 final class InventoryJson {
 
     /** The format version; files of another version aren't read. */
-    static final int FORMAT = 5;
+    static final int FORMAT = 6;
 
     private static final ObjectMapper JSON = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
@@ -55,7 +55,7 @@ final class InventoryJson {
 
     /** An asset's properties, of one of the three asset types. */
     record Properties(String assetType, String primitive, String parameterSet, String curve, String mode, String padding,
-            List<String> functions, String materialType, Integer size, String protocolType, String version,
+            List<String> functions, String materialType, Integer size, Integer algorithm, String protocolType, String version,
             List<Suite> cipherSuites, String oid) {}
 
     /** A cipher suite, with its algorithms by index. */
@@ -127,7 +127,7 @@ final class InventoryJson {
                 doc.installs() == null ? List.of() : doc.installs());
     }
 
-    /** The asset at an index, created on first use, after the algorithms of its cipher suites. */
+    /** The asset at an index, created on first use, after the algorithms its cipher suites name, or the one material is for. */
     private static CryptoAsset asset(int i, List<Asset> docs, CryptoAsset[] assets, CryptoInventory.Builder builder) {
         if (assets[i] == null) {
             final Asset a = docs.get(i);
@@ -140,14 +140,14 @@ final class InventoryJson {
         if (p instanceof CryptoAssetProperties.Algorithm a) {
             return new Properties("algorithm", name(a.primitive()), a.parameterSet(), a.curve(), name(a.mode()),
                     name(a.padding()), a.functions().isEmpty() ? null : a.functions().stream().map(Enum::name).toList(),
-                    null, null, null, null, null, a.oid());
+                    null, null, null, null, null, null, a.oid());
         }
         if (p instanceof CryptoAssetProperties.RelatedMaterial m) {
-            return new Properties("related-material", null, null, null, null, null, null, name(m.type()), m.size(), null,
-                    null, null, m.oid());
+            return new Properties("related-material", null, null, null, null, null, null, name(m.type()), m.size(),
+                    m.algorithm() == null ? null : index.get(m.algorithm()), null, null, null, m.oid());
         }
         final CryptoAssetProperties.Protocol pr = (CryptoAssetProperties.Protocol) p;
-        return new Properties("protocol", null, null, null, null, null, null, null, null, name(pr.type()), pr.version(),
+        return new Properties("protocol", null, null, null, null, null, null, null, null, null, name(pr.type()), pr.version(),
                 pr.cipherSuites().isEmpty() ? null : pr.cipherSuites().stream()
                         .map(s -> new Suite(s.name(), s.algorithms().stream().map(index::get).toList(), s.identifiers()))
                         .toList(),
@@ -171,7 +171,7 @@ final class InventoryJson {
             }
             case "related-material" -> new CryptoAssetProperties.RelatedMaterial(
                     p.materialType() == null ? null : CryptoAssetProperties.MaterialType.valueOf(p.materialType()),
-                    p.size(), p.oid());
+                    p.size(), p.algorithm() == null ? null : asset(p.algorithm(), docs, assets, builder), p.oid());
             case "protocol" -> {
                 final List<CipherSuite> suites = new ArrayList<>();
                 if (p.cipherSuites() != null) {

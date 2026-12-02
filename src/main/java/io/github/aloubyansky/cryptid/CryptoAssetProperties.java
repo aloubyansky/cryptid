@@ -40,13 +40,28 @@ public sealed interface CryptoAssetProperties {
     }
 
     /**
-     * Related crypto material, e.g. a key or an initialization vector.
+     * Related crypto material, e.g. a key or an initialization vector. Material for an algorithm is
+     * that algorithm's, as CycloneDX's key example models it: the algorithm is part of what the
+     * material is, so an RSA key and an EC key are two assets even with equal type and size.
      *
      * @param type the kind of material
      * @param size its size in bits, {@code null} if unknown
+     * @param algorithm the algorithm it's for, an asset of the same inventory; {@code null} if none is known
      * @param oid the object identifier, {@code null} if unknown
      */
-    record RelatedMaterial(MaterialType type, Integer size, String oid) implements CryptoAssetProperties {}
+    record RelatedMaterial(MaterialType type, Integer size, CryptoAsset algorithm, String oid) implements CryptoAssetProperties {
+
+        /**
+         * Material for no particular algorithm.
+         *
+         * @param type the kind of material
+         * @param size its size in bits, {@code null} if unknown
+         * @param oid the object identifier, {@code null} if unknown
+         */
+        public RelatedMaterial(MaterialType type, Integer size, String oid) {
+            this(type, size, null, oid);
+        }
+    }
 
     /**
      * A protocol, e.g. TLS 1.3.

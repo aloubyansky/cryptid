@@ -45,8 +45,13 @@ import org.cyclonedx.model.component.evidence.Occurrence;
  * method, both as {@code class#name(descriptor)}.
  *
  * <p>A component's bom-ref is derived from its asset's content, so it is the same in every run
- * and unique among assets of distinct content. Related material is named with the bom-ref
- * appended, e.g. {@code key@<bom-ref>}, as sonar-cryptography's output names it.
+ * and unique among assets of distinct content. Related material for an algorithm is named by its
+ * type and the algorithm, e.g. {@code secret-key@AES-256}, {@code public-key@RSA-2048}; without a
+ * type, by sonar-cryptography's name and the algorithm, e.g. {@code key@RSA-2048}. Other material
+ * is named with the bom-ref appended, e.g. {@code salt@<bom-ref>}, as sonar-cryptography's output
+ * names it. CycloneDX's key example names a key exactly like its algorithm; we don't, so that a
+ * key and its algorithm, or a public and a private key, aren't one name: see the README's "Names
+ * of key material".
  */
 final class CryptoAssetComponents {
 
@@ -117,18 +122,27 @@ final class CryptoAssetComponents {
 
     /**
      * 1.7's links from key material to the assets it's for, typed as CycloneDX's examples are:
-     * {@code algorithm}, or the material's type, e.g. {@code publicKey}. Key material has no
-     * {@code dependsOn}: these are its links.
+     * {@code algorithm}, or the material's type, e.g. {@code publicKey}. The algorithm it's for
+     * comes first, then the assets it depends on. Key material has no {@code dependsOn}: these are
+     * its links.
      */
-    private static List<RelatedCryptographicAsset> related(List<CryptoAsset> targets, Map<CryptoAsset, String> refs) {
-        final List<RelatedCryptographicAsset> result = new ArrayList<>(targets.size());
-        for (CryptoAsset target : targets) {
-            final RelatedCryptographicAsset r = new RelatedCryptographicAsset();
-            r.setType(relatedType(target.properties()));
-            r.setRef(ref(target, refs));
-            result.add(r);
+    private static List<RelatedCryptographicAsset> related(CryptoAsset algorithm, List<CryptoAsset> dependsOn,
+            Map<CryptoAsset, String> refs) {
+        final List<RelatedCryptographicAsset> result = new ArrayList<>(dependsOn.size() + 1);
+        if (algorithm != null) {
+            result.add(related(algorithm, refs));
+        }
+        for (CryptoAsset target : dependsOn) {
+            result.add(related(target, refs));
         }
         return result;
+    }
+
+    private static RelatedCryptographicAsset related(CryptoAsset target, Map<CryptoAsset, String> refs) {
+        final RelatedCryptographicAsset r = new RelatedCryptographicAsset();
+        r.setType(relatedType(target.properties()));
+        r.setRef(ref(target, refs));
+        return r;
     }
 
     /** The type of a related asset: {@code algorithm}, {@code protocol}, or the material's, in camel case. */
@@ -166,7 +180,7 @@ final class CryptoAssetComponents {
         c.setType(Component.Type.CRYPTOGRAPHIC_ASSET);
         final String ref = refs.get(a);
         c.setBomRef(ref);
-        c.setName(a.properties() instanceof CryptoAssetProperties.RelatedMaterial ? a.name() + "@" + ref : a.name());
+        c.setName(name(a, ref));
         if (!a.occurrences().isEmpty()) {
             final List<Occurrence> occurrences = new ArrayList<>(a.occurrences().size());
             final List<Property> reached = new ArrayList<>();
@@ -207,6 +221,21 @@ final class CryptoAssetComponents {
         }
         c.setCryptoProperties(properties(a, refs));
         return c;
+    }
+
+    /**
+     * A component's name: material's type, else its own name, with its algorithm's name, or its own
+     * name with the bom-ref if it's for no known algorithm; an algorithm's or protocol's own.
+     */
+    private static String name(CryptoAsset a, String ref) {
+        if (a.properties() instanceof CryptoAssetProperties.RelatedMaterial m) {
+            if (m.algorithm() == null) {
+                return a.name() + "@" + ref;
+            }
+            return (m.type() == null ? a.name() : RelatedCryptoMaterialType.valueOf(m.type().name()).getName())
+                    + "@" + m.algorithm().name();
+        }
+        return a.name();
     }
 
     /** The asset property saying whether any of its occurrences is reached: reached, not-reached or unknown. */
@@ -301,8 +330,8 @@ final class CryptoAssetComponents {
             final RelatedCryptoMaterialProperties mp = new RelatedCryptoMaterialProperties();
             mp.setType(m.type() == null ? null : RelatedCryptoMaterialType.valueOf(m.type().name()));
             mp.setSize(m.size());
-            if (!asset.dependsOn().isEmpty()) {
-                mp.setRelatedCryptographicAssets(related(asset.dependsOn(), refs));
+            if (m.algorithm() != null || !asset.dependsOn().isEmpty()) {
+                mp.setRelatedCryptographicAssets(related(m.algorithm(), asset.dependsOn(), refs));
             }
             p.setRelatedCryptoMaterialProperties(mp);
         } else if (properties instanceof CryptoAssetProperties.Protocol pr) {

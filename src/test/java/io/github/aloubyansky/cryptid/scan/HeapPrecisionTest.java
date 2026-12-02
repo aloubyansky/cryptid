@@ -24,8 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
 class HeapPrecisionTest {
 
     private static final String AT = " @ org.acme/hash/1.0/org/acme/hash/";
-    /** The generic key asset a key pair generator also reports. */
-    private static final String KEY = "key@c15b22f0-7559-3353-839f-695af68cd583";
+    /** The key a key pair generator also reports, named by its type and algorithm. */
+    private static final String RSA_KEY = "secret-key@RSA-2048";
 
     @TempDir
     Path tmp;
@@ -293,11 +293,11 @@ class HeapPrecisionTest {
      * name, and nothing chosen for the lookup. The getter's read is on its receiver, which the
      * call replaces with the call's: an enum constant is the object its {@code <clinit>} allocates.
      * Before reads on the receiver, both calls reported both constants. A key pair generator's
-     * asset is the key's, e.g. {@code RSA-2048}, and a generic key.
+     * asset is the algorithm, e.g. {@code RSA-2048}, and its key, {@code secret-key@RSA-2048}.
      */
     @Test
     void getterOfEnumConstants() throws Exception {
-        final List<String> rsa = List.of("RSA-2048" + AT + "Kind.java:6", KEY + AT + "Kind.java:6");
+        final List<String> rsa = List.of("RSA-2048" + AT + "Kind.java:6", RSA_KEY + AT + "Kind.java:6");
         pin(scan("kind", Map.of("Kind", KIND, "Keys", KEYS)), rsa, rsa);
     }
 

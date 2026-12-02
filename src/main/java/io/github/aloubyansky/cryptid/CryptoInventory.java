@@ -97,8 +97,8 @@ public final class CryptoInventory {
          * Returns the asset of a content, creating it on first use.
          *
          * @param name the asset's name
-         * @param properties its properties; a protocol's cipher suites must hold assets of this
-         *     builder
+         * @param properties its properties; a protocol's cipher suites, and material's algorithm,
+         *     must be assets of this builder
          * @return the asset of this builder with that content
          */
         public CryptoAsset asset(String name, CryptoAssetProperties properties) {
@@ -213,7 +213,11 @@ public final class CryptoInventory {
 
         /**
          * Adds assets, keeping the occurrences a test accepts: an asset none of whose occurrences
-         * is kept isn't added, nor are dependencies on it.
+         * is kept isn't added, nor are dependencies on it. Except an asset a kept one's properties
+         * name, the algorithm of material or of a protocol's cipher suite: it's added, as the
+         * properties need it, without the occurrences the test drops, so possibly with none. A view
+         * of what's kept, e.g. what's reached, may hold such an asset, there only as the target of
+         * a link.
          *
          * @param assets the assets, linked to each other
          * @param keep whether to keep an occurrence, by its location
@@ -255,6 +259,8 @@ public final class CryptoInventory {
                             s.algorithms().stream().map(x -> map(x, mapped)).toList(), s.identifiers()));
                 }
                 properties = new CryptoAssetProperties.Protocol(p.type(), p.version(), suites, p.oid());
+            } else if (properties instanceof CryptoAssetProperties.RelatedMaterial m && m.algorithm() != null) {
+                properties = new CryptoAssetProperties.RelatedMaterial(m.type(), m.size(), map(m.algorithm(), mapped), m.oid());
             }
             final CryptoAsset mine = asset(a.name(), properties);
             mapped.put(a, mine);

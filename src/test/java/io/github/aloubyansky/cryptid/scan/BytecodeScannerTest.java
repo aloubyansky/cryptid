@@ -41,6 +41,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
+import org.cyclonedx.model.component.crypto.RelatedCryptoMaterialProperties;
 import org.cyclonedx.model.component.crypto.enums.CryptoFunction;
 import org.cyclonedx.model.component.crypto.enums.Primitive;
 import org.cyclonedx.model.component.evidence.Occurrence;
@@ -1184,6 +1185,48 @@ class BytecodeScannerTest {
     static ArtifactCoordinates coords(String path) {
         final String[] p = path.split("/");
         return ArtifactCoordinates.jar(p[0], p[1], p[2]);
+    }
+
+    /**
+     * Keys are their algorithm's: a key pair generator for EC initialized with a curve gives one
+     * key, for the curve's algorithm, and an Ed25519 key with equal type and size is another.
+     */
+    @Test
+    void keysAreTheirAlgorithms() throws Exception {
+        final String source = """
+                package org.acme.hash;
+
+                import java.security.KeyPairGenerator;
+                import java.security.spec.ECGenParameterSpec;
+
+                public class Keys {
+                    static void ec() throws Exception {
+                        KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
+                        g.initialize(new ECGenParameterSpec("secp256r1"));
+                        g.generateKeyPair();
+                    }
+
+                    static void ed() throws Exception {
+                        KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+                    }
+                }
+                """;
+        final Bom bom = scanWithCallers(jar("keys", Map.of("Keys", source)));
+        final Map<String, String> algorithms = new HashMap<>();
+        for (Component c : bom.getComponents()) {
+            if (c.getCryptoProperties().getAlgorithmProperties() != null) {
+                algorithms.put(c.getBomRef(), c.getName());
+            }
+        }
+        final Map<String, String> keyFor = new TreeMap<>();
+        for (Component c : bom.getComponents()) {
+            final RelatedCryptoMaterialProperties m = c.getCryptoProperties().getRelatedCryptoMaterialProperties();
+            if (m != null) {
+                assertEquals(1, m.getRelatedCryptographicAssets().size(), c.getName());
+                keyFor.put(c.getName(), algorithms.get(m.getRelatedCryptographicAssets().get(0).getRef()));
+            }
+        }
+        assertEquals(Map.of("secret-key@EC-secp256r1", "EC-secp256r1", "secret-key@Ed25519", "Ed25519"), keyFor);
     }
 
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */

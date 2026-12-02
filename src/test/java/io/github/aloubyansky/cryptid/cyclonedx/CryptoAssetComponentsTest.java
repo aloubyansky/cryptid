@@ -28,27 +28,48 @@ class CryptoAssetComponentsTest {
         return bom.getComponents().stream().filter(c -> c.getName().startsWith(name)).findFirst().orElseThrow();
     }
 
+    private static Component material(Bom bom, String name) {
+        return bom.getComponents().stream()
+                .filter(c -> c.getName().startsWith(name) && c.getCryptoProperties().getRelatedCryptoMaterialProperties() != null)
+                .findFirst().orElseThrow();
+    }
+
+    private static Component algorithmComponent(Bom bom, String name) {
+        return bom.getComponents().stream()
+                .filter(c -> c.getName().equals(name) && c.getCryptoProperties().getAlgorithmProperties() != null)
+                .findFirst().orElseThrow();
+    }
+
     @Test
-    void keyMaterialLinksTheAlgorithmsItsFor() {
+    void keyMaterialIsItsAlgorithms() {
         final CryptoInventory.Builder b = CryptoInventory.builder();
-        final CryptoAsset aes = b.asset("AES-128-GCM", algorithm(Primitive.AE, null));
-        final CryptoAsset hmac = b.asset("HMAC-SHA-256", algorithm(Primitive.MAC, null));
-        final CryptoAsset key = b.asset("secret-key", new RelatedMaterial(MaterialType.SECRET_KEY, 128, null));
+        final CryptoAsset ec = b.asset("EC-secp256r1", algorithm(Primitive.PKE, "secp256r1"));
+        final CryptoAsset ed = b.asset("Ed25519", algorithm(Primitive.SIGNATURE, "Edwards25519"));
+        // equal type and size, for two algorithms: two keys, as CycloneDX's key example has a key per algorithm
+        final CryptoAsset ecKey = b.asset("key", new RelatedMaterial(MaterialType.SECRET_KEY, null, ec, null));
+        final CryptoAsset edKey = b.asset("key", new RelatedMaterial(MaterialType.SECRET_KEY, null, ed, null));
         final CryptoAsset salt = b.asset("salt", new RelatedMaterial(MaterialType.SALT, null, null));
-        b.dependency(key, aes).dependency(key, hmac);
+        assertTrue(ecKey != edKey);
         final Bom bom = CbomWriter.toBom(b.build(), c -> List.of(), null);
 
-        final List<RelatedCryptographicAsset> related = component(bom, "secret-key").getCryptoProperties()
+        // named by type and algorithm, apart from the algorithm's component, linked to it in 1.7's field
+        final Component ecKeyComponent = material(bom, "secret-key@EC-secp256r1");
+        assertEquals("secret-key@EC-secp256r1", ecKeyComponent.getName());
+        final List<RelatedCryptographicAsset> related = ecKeyComponent.getCryptoProperties()
                 .getRelatedCryptoMaterialProperties().getRelatedCryptographicAssets();
-        assertEquals(List.of("algorithm", "algorithm"), related.stream().map(RelatedCryptographicAsset::getType).toList());
-        assertEquals(List.of(component(bom, "AES-128-GCM").getBomRef(), component(bom, "HMAC-SHA-256").getBomRef()),
+        assertEquals(List.of("algorithm"), related.stream().map(RelatedCryptographicAsset::getType).toList());
+        assertEquals(List.of(algorithmComponent(bom, "EC-secp256r1").getBomRef()),
                 related.stream().map(RelatedCryptographicAsset::getRef).toList());
+        assertEquals(algorithmComponent(bom, "Ed25519").getBomRef(), material(bom, "secret-key@Ed25519").getCryptoProperties()
+                .getRelatedCryptoMaterialProperties().getRelatedCryptographicAssets().get(0).getRef());
         // nor as dependencies, as CycloneDX's CBOM guide models keys
-        final String keyRef = component(bom, "secret-key").getBomRef();
+        final String keyRef = ecKeyComponent.getBomRef();
         assertTrue(bom.getDependencies() == null || bom.getDependencies().stream().noneMatch(d -> d.getRef().equals(keyRef)));
-        // the deprecated single link isn't written, and material without links has none
-        assertNull(component(bom, "secret-key").getCryptoProperties().getRelatedCryptoMaterialProperties().getAlgorithmRef());
-        assertNull(component(bom, "salt").getCryptoProperties().getRelatedCryptoMaterialProperties().getRelatedCryptographicAssets());
+        // the deprecated single link isn't written; material for no algorithm keeps its name and has no links
+        assertNull(ecKeyComponent.getCryptoProperties().getRelatedCryptoMaterialProperties().getAlgorithmRef());
+        final Component saltComponent = material(bom, "salt@");
+        assertEquals("salt@" + saltComponent.getBomRef(), saltComponent.getName());
+        assertNull(saltComponent.getCryptoProperties().getRelatedCryptoMaterialProperties().getRelatedCryptographicAssets());
     }
 
     @Test

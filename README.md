@@ -9,7 +9,7 @@ cryptid generates a CBOM (Cryptography Bill of Materials) from an SBOM. Give it 
 - Follows values through a method (constants, fields, string concatenation) and from callers to the crypto call, across JARs and through interfaces, and reports a value where it's chosen.
 - Links each asset to the SBOM component it's found in.
 
-A Keycloak distribution's SBOM (548 JARs, 88,000 classes) takes about 12 seconds on 16 cores and gives 725 crypto assets with 4,320 occurrences in 77 components.
+A Keycloak distribution's SBOM (548 JARs, 88,000 classes) takes about 12 seconds on 16 cores and gives 596 crypto assets with 3,694 occurrences in 77 components (measured 2026-12-02; occurrences of key material are counted per key, see [Names of key material](#names-of-key-material)).
 
 ## Building
 
@@ -101,9 +101,24 @@ An occurrence's `location` is the artifact path (`groupId/artifactId/version`) f
 
 Names and identifiers come from CycloneDX's registry of cryptography definitions where it has them: `algorithmFamily` is the family of the algorithm's name, or the one whose variants' naming patterns match it (`AES` for `AES-128-CBC-PKCS5`), and a curve is written as `ellipticCurve` with the registry's identifier (`secg/secp256r1`). A name or curve the registry hasn't, e.g. Bouncy Castle's Kalyna, has no family, and the curve stays in `curve`, which 1.7 deprecates. When provider resolution consulted the JDK's providers, `metadata` names that JDK in `cryptid:providers:jdk`.
 
+#### Names of key material
+
+Key material for an algorithm is that algorithm's: the algorithm is part of what the material is, so an RSA key and an EC key of equal type and size are two components, each with one `relatedCryptographicAssets` link to its algorithm. It's named by its material type and the algorithm, e.g. `secret-key@AES-256`, `public-key@RSA-2048`, `initialization-vector@AES-128-CBC`; material sonar-cryptography gives no type is named by its own name instead, e.g. `key@RSA-2048`. Material for no known algorithm, e.g. a salt, keeps sonar-cryptography's name with the bom-ref appended, e.g. `salt@<bom-ref>`.
+
+CycloneDX's key example (`CBOM/Key` in CycloneDX's bom-examples) names the key `RSA-2048`, exactly like its algorithm. We don't follow it there, decided 2026-12-02:
+
+- a key and its algorithm would be one name, and the same line would report `RSA-2048` twice, once as the algorithm and once as the key;
+- a public and a private key for one algorithm would be one name, and so would a key and an IV for one AES-CBC;
+- the material type would leave the name, and a `secret-key` and an `initialization-vector` would differ only in their properties;
+- a tool grouping components by name would merge keys into their algorithms.
+
+The spec doesn't ask for the example's name: `name` is free text and the `bom-ref` identifies a component. `<type>@<algorithm>` keeps the `what@which` form the other material has. Two keys of one type for one algorithm with different sizes share a name; their bom-refs differ, and algorithm names mostly carry the size.
+
+Occurrences of key material are counted per key, not per call. When sonar-cryptography reports one call as giving keys for several algorithms, none of which is the most specific, each of those keys has the call as an occurrence: the call's uncertainty moves from the links of one key to the number of keys. So key material's occurrences grew when keys were split by algorithm (2026-12-01): Keycloak's from 337 to 419 and Jenkins' from 96 to 159, for the same calls. Numbers of occurrences measured before then aren't comparable for key material; algorithms' are unchanged.
+
 #### Links per occurrence
 
-CycloneDX links components, not occurrences: an occurrence has a location and a `bom-ref`, but neither `dependencies` nor `relatedCryptographicAssets` can point from or to it. So an asset's links are the union over its occurrences. A generic asset such as `secret-key` occurs in many places, each for its own algorithm, and its links say it may be for any of them. On Keycloak, `secret-key` has 142 occurrences and links 53 algorithms, while 124 of its occurrences are for exactly one.
+CycloneDX links components, not occurrences: an occurrence has a location and a `bom-ref`, but neither `dependencies` nor `relatedCryptographicAssets` can point from or to it. So an asset's links are the union over its occurrences. A generic asset occurring in many places, each with its own links, says it may have any of them. Key material no longer does: a key is its algorithm's (see above). On Keycloak, before that, one `secret-key` had 142 occurrences and linked 53 algorithms, while 124 of its occurrences were for exactly one.
 
 The approach planned for this ([roadmap](docs/roadmap.md), step 5.3) splits assets by what they're linked to: an asset is identified by its name, its properties and its links, so a secret key for AES and one for HMAC-SHA-256 are two components, each with its own occurrences and links. It's plain CycloneDX, readable by any tool. On Keycloak it makes 656 components of 523, `secret-key` 39 of them. [cyclonedx-occurrence-links.md](docs/cyclonedx-occurrence-links.md) describes the limitation and the options, for a discussion with the CycloneDX CBOM community.
 
