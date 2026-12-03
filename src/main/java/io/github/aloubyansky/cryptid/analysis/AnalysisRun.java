@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.analysis;
 
 import io.github.aloubyansky.cryptid.AnalysisInput;
 import io.github.aloubyansky.cryptid.AnalysisOptions;
+import io.github.aloubyansky.cryptid.NoEntryPointsException;
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
@@ -74,6 +75,8 @@ public final class AnalysisRun {
     private final EntryPointSpecs entryPointSpecs;
     /** The entry points and instantiated classes found, once phase A has run. */
     private EntryPointDetector.Result entryPoints;
+    /** The number of application artifacts searched for entry points. */
+    private int applicationArtifacts;
     /** The entry points of the walk, roots and callbacks, once it has run. */
     private List<EntryPoint> reachableEntryPoints;
     /** How each location is reached, once the walk has run. */
@@ -401,15 +404,17 @@ public final class AnalysisRun {
 
     /**
      * Walks the call graph from the entry points: the roots detected and supplied, and the
-     * callbacks of the classes that become instantiated. Without entry points, reachability stays
-     * unknown.
+     * callbacks of the classes that become instantiated. With reachability turned off, it stays
+     * unknown; turned on, finding no entry point fails the analysis.
      */
     private void walk(CallGraph callGraph) {
+        if (!options.reachability()) {
+            return;
+        }
         final List<EntryPoint> roots = new ArrayList<>(input.entryPoints());
         roots.addAll(entryPoints.entryPoints());
         if (roots.isEmpty()) {
-            log.infof("No entry points: reachability is unknown");
-            return;
+            throw new NoEntryPointsException(applicationArtifacts);
         }
         final long t0 = System.currentTimeMillis();
         final Set<String> runtimeInstantiated = new HashSet<>(entryPoints.instantiated());
@@ -435,6 +440,11 @@ public final class AnalysisRun {
 
     /** Finds the entry points in the application's artifacts, and the classes instantiated without a visible {@code new}. */
     private void detectEntryPoints(List<ArtifactDeclarations> declared) {
+        if (!options.reachability()) {
+            log.infof("Reachability turned off: entry points aren't searched for, and every finding is reported as unknown");
+            entryPoints = new EntryPointDetector.Result(List.of(), Map.of(), Set.of());
+            return;
+        }
         final List<EntryPointDetector.Artifact> inputs = new ArrayList<>(artifacts.size());
         int application = 0;
         for (int i = 0; i < artifacts.size(); i++) {
@@ -444,6 +454,7 @@ public final class AnalysisRun {
                 application++;
             }
         }
+        applicationArtifacts = application;
         if (application == 0) {
             log.infof("No application artifacts: entry points aren't searched for");
             entryPoints = new EntryPointDetector.Result(List.of(), Map.of(), Set.of());

@@ -290,7 +290,7 @@ class BytecodeScannerTest {
         final CryptoInventory inventory = Cryptid.builder().build().analyze(AnalysisInput.builder()
                 .artifacts(List.of(InputArtifact.builder(xmlsec, stub).dependencies(List.of()).build(),
                         InputArtifact.builder(saml, jar).dependencies(List.of(xmlsec)).build()))
-                .build(), AnalysisOptions.defaults());
+                .build(), AnalysisOptions.builder().reachability(false).build());
         final Bom bom = CbomWriter.toBom(inventory, c -> List.of(), null);
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
@@ -374,7 +374,7 @@ class BytecodeScannerTest {
         final CryptoInventory inventory = Cryptid.builder().build().analyze(AnalysisInput.builder()
                 .artifacts(List.of(InputArtifact.builder(p, provider).dependencies(List.of()).build(),
                         InputArtifact.builder(coords("org.acme/" + name + "/1.0"), jar).dependencies(List.of(p)).build()))
-                .build(), AnalysisOptions.defaults());
+                .build(), AnalysisOptions.builder().reachability(false).build());
         return CbomWriter.toBom(inventory, c -> List.of(), null);
     }
 

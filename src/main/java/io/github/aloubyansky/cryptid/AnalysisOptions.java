@@ -1,21 +1,22 @@
 package io.github.aloubyansky.cryptid;
 
-
 /** How to analyze: options that may differ from one analysis to the next. */
 public final class AnalysisOptions {
 
     private final int threads;
     private final boolean rescan;
+    private final boolean reachability;
 
     private AnalysisOptions(Builder b) {
         this.threads = b.threads;
         this.rescan = b.rescan;
+        this.reachability = b.reachability;
     }
 
     /**
      * The default options.
      *
-     * @return one thread per available processor, results reused
+     * @return one thread per available processor, results reused, reachability computed
      */
     public static AnalysisOptions defaults() {
         return builder().build();
@@ -48,11 +49,24 @@ public final class AnalysisOptions {
         return rescan;
     }
 
+    /**
+     * Whether reachability is computed: entry points searched for in the application's artifacts,
+     * added to those supplied, and the call graph walked from them. Without it, every finding is
+     * reported with unknown reachability, including a provider's that only a JDK callback reads.
+     *
+     * @return {@code true} by default; then an analysis finding no entry point fails with {@link
+     *     NoEntryPointsException}, rather than report reachability it couldn't compute
+     */
+    public boolean reachability() {
+        return reachability;
+    }
+
     /** Builds options. */
     public static final class Builder {
 
         private int threads = Runtime.getRuntime().availableProcessors();
         private boolean rescan;
+        private boolean reachability = true;
 
         private Builder() {}
 
@@ -75,6 +89,18 @@ public final class AnalysisOptions {
          */
         public Builder rescan(boolean rescan) {
             this.rescan = rescan;
+            return this;
+        }
+
+        /**
+         * Sets whether reachability is computed.
+         *
+         * @param reachability {@code false} to report every finding with unknown reachability,
+         *     without searching for entry points
+         * @return this builder
+         */
+        public Builder reachability(boolean reachability) {
+            this.reachability = reachability;
             return this;
         }
 

@@ -41,7 +41,7 @@ class ReproducibilityIT {
         for (int i = 0; i < RUNS; i++) {
             final Path output = tmp.resolve("cbom-" + i + ".json");
             // a fresh work directory each time, so every run analyzes
-            cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work-" + i).toString())
+            cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work-" + i).toString(), "--no-reachability")
                     .then().stdout().hasLinesContaining(", 0 failed").exitCodeIs(0)
                     .execute(Duration.ofMinutes(5)).assertSuccess();
             final List<String> content = canonical(output);

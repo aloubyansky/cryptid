@@ -47,6 +47,7 @@ java -jar target/cryptid.jar app.cdx.json -o cbom.json
 | `--threads` | threads resolving and analyzing artifacts (default: the number of CPUs) |
 | `--application` | the application's own artifacts, searched for entry points, as `groupId:artifactId` with `*`, e.g. `'org.keycloak:*'`; repeatable (default: those with the SBOM metadata component's `groupId`, none if it has none) |
 | `--entry-points` | a YAML file of entry points to add to those detected, each with `method` (`class#name(descriptor)`), `kind`, and optionally `exposure`, `address`, `authenticated` and `artifact` |
+| `--no-reachability` | don't compute reachability: every finding is reported, of unknown reachability, without searching for entry points, e.g. for a set of libraries with no application; can't be combined with `--application` or `--entry-points` |
 | `-h`, `--help` | show the options |
 | `-Dquarkus.maven-resolver.repositories.<id>.url=<url>` | a Maven repository to resolve JARs from besides those in `~/.m2/settings.xml`, given to the JVM before `-jar`; repeatable with different ids, quoting an id with dots (see below) |
 
@@ -137,13 +138,13 @@ The approach planned for this ([roadmap](docs/roadmap.md), step 5.3) splits asse
 
 #### Reachability
 
-With entry points, detected in the application's artifacts (`--application`) or supplied (`--entry-points`), the call graph is walked from them, and every occurrence is reached or not. CycloneDX has no field for this, so it's written as properties:
+Reachability is computed unless `--no-reachability` is given: entry points are detected in the application's artifacts (`--application`) and added to those supplied (`--entry-points`), the call graph is walked from them, and every occurrence is reached or not. A run that finds no entry point fails, naming the three options, rather than report reachability it couldn't compute (since 2026-12-03; before, it reported every finding as unknown). CycloneDX has no field for this, so it's written as properties:
 
 - each occurrence has a `bom-ref`, `<asset bom-ref>/occurrence/<n>`;
-- an asset has `cryptid:reachability`: `reached` if any occurrence is, `not-reached`, or `unknown` when there were no entry points;
+- an asset has `cryptid:reachability`: `reached` if any occurrence is, `not-reached`, or `unknown` with `--no-reachability`;
 - for each reached occurrence, a `cryptid:reached` property: its `bom-ref`, the number of entry points reaching it, and the first one, as `kind address` (`http GET /realms/{realm}/...`), or `runtime` when only the runtime reaches it, e.g. in a bean's constructor;
 - `evidence.callstack` of a reached asset is a shortest path from an entry point to it, innermost frame first;
-- `metadata` has `cryptid:reachability` (`computed` or `unknown`) and `cryptid:reachability:entry-points`, a count per kind, exposure and source.
+- `metadata` has `cryptid:reachability` (`computed`, or `unknown` with `--no-reachability`) and `cryptid:reachability:entry-points`, a count per kind, exposure and source.
 
 A virtual call reaches the implementations of the classes instantiated in reached code, or by the runtime: beans, service providers, the classes declaring entry points. Reflection, other than service loading, isn't followed.
 

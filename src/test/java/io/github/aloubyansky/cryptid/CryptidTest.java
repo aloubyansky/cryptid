@@ -20,6 +20,8 @@ class CryptidTest {
 
     private static final ArtifactCoordinates LIB = ArtifactCoordinates.jar("org.acme", "lib", "1.0");
     private static final ArtifactCoordinates APP = ArtifactCoordinates.jar("org.acme", "app", "1.0");
+    /** Options reporting every finding, without reachability: these inputs have no entry points. */
+    private static final AnalysisOptions PRESENCE = AnalysisOptions.builder().reachability(false).build();
 
     @TempDir
     static Path jars;
@@ -61,7 +63,7 @@ class CryptidTest {
 
     @Test
     void locatesAValuePassedInAtItsCaller() {
-        final CryptoInventory inventory = cryptid.analyze(inputs(), AnalysisOptions.defaults());
+        final CryptoInventory inventory = cryptid.analyze(inputs(), PRESENCE);
         assertEquals(List.of(LIB, APP), inventory.artifacts().stream().map(ArtifactAnalysis::artifact).toList());
         assertTrue(inventory.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), inventory.artifacts().toString());
         final CryptoAsset sha = inventory.assets().stream().filter(a -> a.name().equals("SHA256") || a.name().equals("SHA-256"))
@@ -75,19 +77,19 @@ class CryptidTest {
     @Test
     void reusesCachedResultsUnlessRescan(@TempDir Path cache) {
         final Cryptid cached = Cryptid.builder().cacheDirectory(cache).build();
-        final CryptoInventory first = cached.analyze(inputs(), AnalysisOptions.defaults());
-        final CryptoInventory second = cached.analyze(inputs(), AnalysisOptions.defaults());
+        final CryptoInventory first = cached.analyze(inputs(), PRESENCE);
+        final CryptoInventory second = cached.analyze(inputs(), PRESENCE);
         assertTrue(second.artifacts().stream().allMatch(a -> a.outcome() == Outcome.CACHED), second.artifacts().toString());
         assertEquals(first.assets(), second.assets());
         for (int i = 0; i < first.assets().size(); i++) {
             assertEquals(first.assets().get(i).occurrences(), second.assets().get(i).occurrences());
         }
-        final CryptoInventory third = cached.analyze(inputs(), AnalysisOptions.builder().rescan(true).build());
+        final CryptoInventory third = cached.analyze(inputs(), AnalysisOptions.builder().rescan(true).reachability(false).build());
         assertTrue(third.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), third.artifacts().toString());
         // other dependencies don't reuse them
         final CryptoInventory fourth = cached.analyze(
                 input(InputArtifact.builder(LIB, lib).dependencies(List.of()).build(), InputArtifact.builder(APP, app).build()),
-                AnalysisOptions.defaults());
+                PRESENCE);
         assertTrue(fourth.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), fourth.artifacts().toString());
     }
 
@@ -97,7 +99,7 @@ class CryptidTest {
         final ArtifactCoordinates coords = ArtifactCoordinates.jar("org.acme", "broken", "1.0");
         final CryptoInventory inventory = cryptid.analyze(
                 input(InputArtifact.builder(coords, broken).build(), InputArtifact.builder(LIB, lib).build()),
-                AnalysisOptions.defaults());
+                PRESENCE);
         final ArtifactAnalysis failed = inventory.artifacts().get(0);
         assertEquals(Outcome.FAILED, failed.outcome());
         assertNotNull(failed.failure());
@@ -137,14 +139,22 @@ class CryptidTest {
     }
 
     @Test
-    void withoutEntryPointsReachabilityIsUnknown() {
-        for (CryptoAsset a : cryptid.analyze(inputs(), AnalysisOptions.defaults()).assets()) {
+    void withoutReachabilityItIsUnknown() {
+        for (CryptoAsset a : cryptid.analyze(inputs(), PRESENCE).assets()) {
             for (AssetOccurrence o : a.occurrences()) {
                 assertEquals(AssetOccurrence.Reachability.UNKNOWN, o.reachability());
                 assertEquals(List.of(), o.reachedBy());
                 assertEquals(List.of(), o.path());
             }
         }
+    }
+
+    /** Reachability asked for, by default, and no entry point found: the analysis fails, rather than report it unknown. */
+    @Test
+    void reachabilityWithoutEntryPointsFails() {
+        final NoEntryPointsException e = assertThrows(NoEntryPointsException.class,
+                () -> cryptid.analyze(inputs(), AnalysisOptions.defaults()));
+        assertEquals(0, e.applicationArtifacts(), e.getMessage());
     }
 
     @Test
@@ -179,7 +189,7 @@ class CryptidTest {
         final ArtifactCoordinates bcCoords = ArtifactCoordinates.jar("org.bouncycastle", "bc", "1");
         final ArtifactCoordinates userCoords = ArtifactCoordinates.jar("org.acme", "user", "1");
         final CryptoInventory inventory = cryptid.analyze(input(InputArtifact.builder(bcCoords, bc).dependencies(List.of()).build(),
-                InputArtifact.builder(userCoords, user).dependencies(List.of(bcCoords)).build()), AnalysisOptions.defaults());
+                InputArtifact.builder(userCoords, user).dependencies(List.of(bcCoords)).build()), PRESENCE);
         final Map<String, AssetOccurrence.Role> roles = new TreeMap<>();
         inventory.assets().forEach(a -> a.occurrences().forEach(o -> roles.put(o.location().method().className(), o.role())));
         // a library composing its own primitive, and a JCA SPI implementation, provide

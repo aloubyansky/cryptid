@@ -16,7 +16,7 @@ public final class AssetOccurrence {
         REACHED,
         /** No path from the entry points searched for was found. */
         NOT_REACHED,
-        /** Reachability wasn't computed, e.g. no entry points were found or searched for. */
+        /** Reachability wasn't computed: the analysis was asked not to, {@link AnalysisOptions#reachability()}. */
         UNKNOWN
     }
 

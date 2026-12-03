@@ -81,7 +81,7 @@ A complete CBOM merges cryptid's output with a deployment scan and runtime evide
 ## Anti-goals
 
 - Dropping findings. Unreached findings stay, marked.
-- Marking everything "not reached" when no entry point was found. That is "unknown", and must be reported as such.
+- Marking everything "not reached" when no entry point was found. Since 2026-12-03 that fails the run, which names the ways on: `--application`, `--entry-points`, or `--no-reachability` for every finding as "unknown".
 - Reporting reachability without saying which entry-point kinds were searched for.
 
 ## Deliverables
@@ -207,7 +207,7 @@ A finding is reached when the method containing its occurrence is. Where a value
 CycloneDX has no place for reachability on an occurrence: an occurrence has a location, a line and `additionalContext`, and a component has one `callstack` for all its occurrences. So *(my call)*:
 
 - Every occurrence gets a `bom-ref`.
-- Every crypto asset gets a property `cryptid:reachability`: `reached` if any of its occurrences is, `not-reached` if none, `unknown` if reachability wasn't computed (no entry points found, or the analysis was disabled).
+- Every crypto asset gets a property `cryptid:reachability`: `reached` if any of its occurrences is, `not-reached` if none, `unknown` if reachability wasn't computed, which since 2026-12-03 means it was turned off (`--no-reachability`): a run that finds no entry point fails instead.
 - For every reached occurrence, the asset gets a property `cryptid:reached` whose value is the occurrence's `bom-ref`, the entry point's kind and its label or method.
 - The CBOM's metadata records the top-level artifacts, the entry-point kinds searched for and the number found of each, as properties.
 - The full path from entry point to occurrence goes to a separate file on request (`--paths`), not into the CBOM: at thousands of occurrences it would dominate it.

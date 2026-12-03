@@ -9,6 +9,7 @@ import io.github.aloubyansky.cryptid.Cryptid;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.NoEntryPointsException;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 import io.quarkus.picocli.runtime.annotations.TopCommand;
 import jakarta.inject.Inject;
@@ -109,6 +110,13 @@ public class GenerateCbomCommand implements Callable<Integer> {
             description = "A YAML file of entry points to add to those detected")
     Path entryPointsFile;
 
+    /** Whether reachability isn't computed. */
+    @Option(
+            names = "--no-reachability",
+            description = "Don't compute reachability: report every finding as of unknown reachability, without searching"
+                    + " for entry points. Without it, a run that finds no entry point fails")
+    boolean noReachability;
+
     /** Reads the input SBOM. */
     @Inject SbomReader sbomReader;
     /** Resolves the components' JARs. */
@@ -138,12 +146,18 @@ public class GenerateCbomCommand implements Callable<Integer> {
      * analyzes them with {@link Cryptid} and writes the CBOM. Results kept in the work directory
      * by an earlier run are reused, unless {@code --rescan} is given.
      *
-     * @return {@code 0}; artifacts that can't be resolved or analyzed are logged and skipped
+     * @return {@code 0}; artifacts that can't be resolved or analyzed are logged and skipped. {@code
+     *     2} if {@code --no-reachability} is given with {@code --application} or {@code
+     *     --entry-points}, {@code 1} if reachability is computed and no entry point is found
      * @throws Exception if the SBOM can't be read, or the work directory or CBOM can't be written
      */
     @Override
     public Integer call() throws Exception {
         final long start = System.currentTimeMillis();
+        if (noReachability && (entryPointsFile != null || applicationPatterns != null && !applicationPatterns.isEmpty())) {
+            log.error("--no-reachability contradicts --application and --entry-points, which are for reachability");
+            return 2;
+        }
         final Bom sbom = sbomReader.read(sbomFile);
         final List<MavenComponent> mavenComponents = sbomReader.mavenComponents(sbom);
         log.infof("Found %d Maven components in %s", mavenComponents.size(), sbomFile);
@@ -182,14 +196,23 @@ public class GenerateCbomCommand implements Callable<Integer> {
             log.infof("Work directory: %s", workDir);
             cryptid.cacheDirectory(workDir);
         }
-        final AnalysisInput.Builder input = AnalysisInput.builder().artifacts(inputs(sbom, resolved, application(sbom)));
+        final AnalysisInput.Builder input = AnalysisInput.builder()
+                .artifacts(inputs(sbom, resolved, noReachability ? c -> false : application(sbom)));
         if (entryPointsFile != null) {
             EntryPointsFile.read(entryPointsFile).forEach(input::entryPoint);
         }
-        final CryptoInventory inventory = cryptid.build().analyze(input.build(), AnalysisOptions.builder()
-                .threads(threadCount)
-                .rescan(rescan)
-                .build());
+        final CryptoInventory inventory;
+        try {
+            inventory = cryptid.build().analyze(input.build(), AnalysisOptions.builder()
+                    .threads(threadCount)
+                    .rescan(rescan)
+                    .reachability(!noReachability)
+                    .build());
+        } catch (NoEntryPointsException e) {
+            log.errorf("%s. Name the application's artifacts with --application, supply entry points with --entry-points,"
+                    + " or report every finding without reachability with --no-reachability", e.getMessage());
+            return 1;
+        }
         int analyzed = 0;
         int cached = 0;
         int failed = 0;

@@ -32,7 +32,8 @@ class SampleSbomIT {
     @Test
     void generatesCbom(@TempDir Path tmp) throws Exception {
         final Path output = tmp.resolve("cbom.json");
-        cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
+        // sample-app, the application, isn't published: no entry points to search
+        cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString(), "--no-reachability")
                 .then()
                     .stdout()
                         .hasLinesContaining(
@@ -79,20 +80,45 @@ class SampleSbomIT {
     @Test
     void reusesWorkDirectoryUnlessRescan(@TempDir Path tmp) throws Exception {
         final String work = tmp.resolve("work").toString();
-        cryptid(SBOM, "-o", tmp.resolve("first.json").toString(), "--work-dir", work)
+        cryptid(SBOM, "-o", tmp.resolve("first.json").toString(), "--work-dir", work, "--no-reachability")
                 .then().stdout().hasLinesContaining("0 reused from the work directory").exitCodeIs(0)
                 .execute(TIMEOUT).assertSuccess();
-        cryptid(SBOM, "-o", tmp.resolve("second.json").toString(), "--work-dir", work)
+        cryptid(SBOM, "-o", tmp.resolve("second.json").toString(), "--work-dir", work, "--no-reachability")
                 .then().stdout().hasLinesContaining("Analyzed 0 artifacts (0 classes), 4 reused from the work directory")
                     .exitCodeIs(0)
                 .execute(TIMEOUT).assertSuccess();
-        cryptid(SBOM, "-o", tmp.resolve("third.json").toString(), "--work-dir", work, "--rescan")
+        cryptid(SBOM, "-o", tmp.resolve("third.json").toString(), "--work-dir", work, "--rescan", "--no-reachability")
                 .then().stdout().hasLinesContaining("Analyzed 4 artifacts", "0 reused from the work directory")
                     .exitCodeIs(0)
                 .execute(TIMEOUT).assertSuccess();
         // the reused per-artifact results assemble into the same CBOM
         assertEquals(Cli.Cbom.read(tmp.resolve("first.json")).occurrenceCount(),
                 Cli.Cbom.read(tmp.resolve("second.json")).occurrenceCount());
+    }
+
+    /** Reachability is computed unless turned off: finding no entry point fails the run, saying what to do. */
+    @Test
+    void failsWithoutEntryPoints(@TempDir Path tmp) {
+        final Path output = tmp.resolve("cbom.json");
+        cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
+                .then()
+                    .stdout().hasLinesContaining("No entry points: no application artifacts to search, and none supplied",
+                            "--application", "--entry-points", "--no-reachability")
+                    .exitCodeIs(1)
+                .execute(TIMEOUT)
+                .assertSuccess();
+        assertTrue(Files.notExists(output), "no CBOM is written");
+    }
+
+    /** --no-reachability with options that are for reachability is a contradiction, not a choice between them. */
+    @Test
+    void noReachabilityContradictsTheApplication(@TempDir Path tmp) {
+        cryptid(SBOM, "-o", tmp.resolve("cbom.json").toString(), "--no-reachability", "--application", "org.acme:*")
+                .then()
+                    .stdout().hasLinesContaining("--no-reachability contradicts --application and --entry-points")
+                    .exitCodeIs(2)
+                .execute(TIMEOUT)
+                .assertSuccess();
     }
 
     @Test
