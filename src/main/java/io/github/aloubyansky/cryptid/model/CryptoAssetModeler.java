@@ -11,12 +11,15 @@ import com.ibm.engine.rule.IBundle;
 import com.ibm.enricher.Enricher;
 import com.ibm.mapper.IContextTranslation;
 import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.BlockSize;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.IPrimitive;
 import com.ibm.mapper.model.KeyAgreement;
 import com.ibm.mapper.model.KeyEncapsulationMechanism;
+import com.ibm.mapper.model.KeyLength;
 import com.ibm.mapper.model.Mac;
 import com.ibm.mapper.model.MessageDigest;
+import com.ibm.mapper.model.NodeOrigin;
 import com.ibm.mapper.model.PublicKeyEncryption;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.model.Unknown;
@@ -36,7 +39,8 @@ import java.util.Optional;
  * Models a finding's {@link CryptoEvent} tree as crypto assets, with sonar-cryptography's Java
  * knowledge: the context translators turn actions and values into model nodes, {@link
  * AssetAssembler} assembles them into asset trees, the Java reorganizer rules normalize them, and
- * the enricher adds what follows from them (OIDs, default sizes, functions). The result is a
+ * the enricher adds what follows from them (OIDs, functions, and default sizes, which are taken
+ * out again: see {@link #withoutAssumedSizes}). The result is a
  * forest of asset trees, which {@code CBOMOutputFile} writes as CycloneDX components and the links
  * between them.
  *
@@ -199,7 +203,40 @@ public final class CryptoAssetModeler {
      */
     List<INode> finish(List<INode> nodes) {
         final List<INode> reorganized = new Reorganizer(reorganizerRules).reorganize(nodes);
-        return List.copyOf(Enricher.enrich(reorganized));
+        final List<INode> enriched = List.copyOf(Enricher.enrich(reorganized));
+        for (INode n : enriched) {
+            withoutAssumedSizes(n);
+        }
+        return enriched;
+    }
+
+    /**
+     * Removes the sizes of a node and its descendants that no code gave, so that the CBOM states
+     * only sizes found: a key length the enricher adds where none was found, e.g. 128 for any JCA
+     * AES, 2048 for RSA, whatever the API, though a cipher's size is its key's and a generator's
+     * default its provider's; and a block size the model class fixes, e.g. AES's 128 or DESede's 64,
+     * which the output would otherwise write as the {@code parameterSetIdentifier} of an algorithm
+     * without a key length. A block size the code gives, e.g. Threefish-512's, stays. Run after
+     * enriching, which reads neither: the OIDs it adds don't depend on them.
+     *
+     * @param node the node, changed in place
+     */
+    static void withoutAssumedSizes(INode node) {
+        final Map<Class<? extends INode>, INode> children = node.getChildren();
+        if (children.isEmpty()) {
+            return;
+        }
+        final INode length = children.get(KeyLength.class);
+        if (length != null && length.getOrigin() == NodeOrigin.ENRICHED) {
+            node.removeChildOfType(KeyLength.class);
+        }
+        final INode block = children.get(BlockSize.class);
+        if (block != null && block.getOrigin() == NodeOrigin.DEFAULT) {
+            node.removeChildOfType(BlockSize.class);
+        }
+        for (INode child : children.values()) {
+            withoutAssumedSizes(child);
+        }
     }
 
     /**

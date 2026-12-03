@@ -71,8 +71,8 @@ class KeycloakEndToEndIT {
         assertTrue(cbom.linked(SERVICES, sha1), "SHA-1 at DPoPUtil isn't linked to keycloak-services");
 
         // a value passed through an interface: KeyUtils calls the CryptoProvider SPI, whose
-        // implementations create the key pair generator
-        assertTrue(cbom.find("RSA-2048", "org.keycloak/keycloak-common/26.8.2/org/keycloak/common/util/KeyUtils.java").isPresent(),
-                "RSA-2048 at KeyUtils not found");
+        // implementations create the key pair generator; its size is KeyUtils' parameter, so none
+        assertTrue(cbom.find("RSA", "org.keycloak/keycloak-common/26.8.2/org/keycloak/common/util/KeyUtils.java").isPresent(),
+                "RSA at KeyUtils not found");
     }
 }

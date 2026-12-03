@@ -87,8 +87,10 @@ class BytecodeScannerTest {
                 byName.put(c.getName().replaceAll("@[0-9a-f-]{36}", ""), o);
             }
         }
-        // the field value resolves through the constructor's assignment
-        assertTrue(byName.containsKey("AES128-GCM") || byName.containsKey("AES-128-GCM"), byName.keySet().toString());
+        // the field value resolves through the constructor's assignment; the cipher's size is its
+        // key's, which isn't followed to it, so it's stated by none, not as the enricher's default
+        assertTrue(byName.containsKey("AES-GCM"), byName.keySet().toString());
+        assertTrue(byName.containsKey("AES-256"), byName.keySet().toString());
         assertTrue(byName.containsKey("SHA256") || byName.containsKey("SHA-256"), byName.keySet().toString());
         final Occurrence digest = byName.getOrDefault("SHA256", byName.get("SHA-256"));
         assertEquals("org.acme/sample/1.0/org/acme/sample/Sample.java", digest.getLocation());

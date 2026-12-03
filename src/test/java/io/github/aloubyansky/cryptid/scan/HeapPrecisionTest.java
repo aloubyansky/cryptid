@@ -25,8 +25,8 @@ class HeapPrecisionTest {
 
     private static final String AT = " @ org.acme/hash/1.0/org/acme/hash/";
     /** The keys a key pair generator also reports, named by their type and algorithm. */
-    private static final String RSA_PUBLIC_KEY = "public-key@RSA-2048";
-    private static final String RSA_PRIVATE_KEY = "private-key@RSA-2048";
+    private static final String RSA_PUBLIC_KEY = "public-key@RSA";
+    private static final String RSA_PRIVATE_KEY = "private-key@RSA";
 
     @TempDir
     Path tmp;
@@ -294,11 +294,12 @@ class HeapPrecisionTest {
      * name, and nothing chosen for the lookup. The getter's read is on its receiver, which the
      * call replaces with the call's: an enum constant is the object its {@code <clinit>} allocates.
      * Before reads on the receiver, both calls reported both constants. A key pair generator's
-     * asset is the algorithm, e.g. {@code RSA-2048}, and its keys, {@code public-key@RSA-2048} and {@code private-key@RSA-2048}.
+     * asset is the algorithm, e.g. {@code RSA}, and its keys, {@code public-key@RSA} and {@code private-key@RSA}: no size,
+     * as none is given.
      */
     @Test
     void getterOfEnumConstants() throws Exception {
-        final List<String> rsa = List.of("RSA-2048" + AT + "Kind.java:6", RSA_PRIVATE_KEY + AT + "Kind.java:6",
+        final List<String> rsa = List.of("RSA" + AT + "Kind.java:6", RSA_PRIVATE_KEY + AT + "Kind.java:6",
                 RSA_PUBLIC_KEY + AT + "Kind.java:6");
         pin(scan("kind", Map.of("Kind", KIND, "Keys", KEYS)), rsa, rsa);
     }

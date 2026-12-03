@@ -61,9 +61,10 @@ class JenkinsEndToEndIT {
             }
         }
 
-        // Jenkins' secrets: AES-128 in CBC mode for the confidential keys, HMAC-SHA-256 for its MACs
-        assertTrue(cbom.find("AES-128-CBC-PKCS5", CORE + "jenkins/security/CryptoConfidentialKey.java").isPresent(),
-                "AES-128-CBC-PKCS5 at CryptoConfidentialKey not found");
+        // Jenkins' secrets: AES in CBC mode for the confidential keys, HMAC-SHA-256 for its MACs; the
+        // cipher's size is its key's, 128 bits, which the CBOM doesn't follow to it
+        assertTrue(cbom.find("AES-CBC-PKCS5", CORE + "jenkins/security/CryptoConfidentialKey.java").isPresent(),
+                "AES-CBC-PKCS5 at CryptoConfidentialKey not found");
         assertTrue(cbom.find("HMAC-SHA-256", CORE + "jenkins/security/HMACConfidentialKey.java").isPresent(),
                 "HMAC-SHA-256 at HMACConfidentialKey not found");
         // passwords: bcrypt by default, through Spring Security's encoder, which Jenkins' JBCryptEncoder extends
