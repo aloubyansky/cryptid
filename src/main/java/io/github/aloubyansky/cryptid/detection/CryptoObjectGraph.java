@@ -42,10 +42,10 @@ import java.util.TreeMap;
  *       create()};
  *   <li><b>into the method a call's result comes from</b>: the result of a call to one of the
  *       methods, matching no spec, is the object the method returns, where it returns one, e.g.
- *       the key in {@code init(mode, key())}; not where it returns one of several, which would
- *       hold them all as one, also where a field it returns may hold a parameter another method
- *       stored, e.g. a setter's, and not back into the method an object was returned from, whose
- *       other objects are other objects.
+ *       the key in {@code init(mode, key())}; where it returns one of several, including a
+ *       parameter another method stored into a field it returns, e.g. a setter's, they're its
+ *       {@link #alternatives}, followed one at a time as chosen, not all as one; not back into the
+ *       method an object was returned from, whose other objects are other objects.
  * </ul>
  *
  * <p>Calls reached in another method carry the {@link Path} of call sites followed into callees,
@@ -337,6 +337,136 @@ public final class CryptoObjectGraph {
     }
 
     /**
+     * One of several objects a call's result may be, inside the method of the graph returning it:
+     * followed only when chosen, as one finding per object, instead of all as one.
+     */
+    public sealed interface Alternative {
+
+        /**
+         * The call whose result it is.
+         *
+         * @return the call into the method returning the object
+         */
+        CallSite call();
+    }
+
+    /**
+     * An object the method creates.
+     *
+     * @param call the call whose result it is
+     * @param origin the id of the site creating it, within the method
+     */
+    public record Created(CallSite call, int origin) implements Alternative {}
+
+    /**
+     * A parameter the method returns unchanged: the call's argument.
+     *
+     * @param call the call whose result it is
+     * @param param the parameter index
+     */
+    public record Passed(CallSite call, int param) implements Alternative {}
+
+    /**
+     * A parameter another method stored into the field the method returns, e.g. a setter's: what a
+     * call to the storing method passes.
+     *
+     * @param call the call whose result it is
+     * @param storing a call to the storing method
+     * @param param the stored parameter's index
+     */
+    public record Stored(CallSite call, CallSite storing, int param) implements Alternative {}
+
+    /**
+     * Returns the objects a value may be inside the method it's the result of, where it's a
+     * call's result whose method returns one of several: a getter's own key or a setter's, a key
+     * chosen in a {@code switch}.
+     *
+     * @param at the call whose value it is
+     * @param value the value
+     * @return the alternatives; empty if the value isn't one call's result, the method returns one
+     *     object, which is followed without a choice, or a stored parameter has no call storing it
+     *     in the graph, where the object may be one the graph doesn't see
+     */
+    public List<Alternative> alternatives(CallSite at, AVal value) {
+        if (value.origins().size() != 1 || value.params() != 0) {
+            return List.of();
+        }
+        final CallSite call = returning.getOrDefault(at.method(), Map.of()).get(value.origins().iterator().next());
+        if (call == null) {
+            return List.of();
+        }
+        final AVal returned = methods.get(signature(call)).returned();
+        if (single(returned)) {
+            return List.of();
+        }
+        final List<Alternative> result = new ArrayList<>();
+        for (int o : returned.origins()) {
+            result.add(new Created(call, o));
+        }
+        for (int p : bits(returned.params())) {
+            result.add(new Passed(call, p));
+        }
+        for (AVal.StoredParam sp : returned.stored()) {
+            boolean stored = false;
+            for (CallSite x : callsTo(sp.method())) {
+                if (sp.index() < x.args().length) {
+                    result.add(new Stored(call, x, sp.index()));
+                    stored = true;
+                }
+            }
+            if (!stored) {
+                return List.of();
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Returns the calls of the objects a value may be, as {@link #related(CallSite, AVal, Path)}
+     * does, with its call's result the alternative chosen.
+     *
+     * @param at the call whose value it is
+     * @param value the value
+     * @param path the path {@code at} was reached by
+     * @param chosen one of the value's {@link #alternatives}
+     * @return the calls, as for {@link #related(CallSite, AVal, Path)}
+     */
+    public List<Reached> related(CallSite at, AVal value, Path path, Alternative chosen) {
+        return related(at, value.origins(), value.params(), path, chosen);
+    }
+
+    /** method -> the calls to it in the graph's methods, also where it isn't one of them, e.g. a setter */
+    private final Map<String, List<CallSite>> callsTo = new HashMap<>();
+
+    /** The calls to a method in the graph's methods, found when first asked: few methods store parameters. */
+    private List<CallSite> callsTo(String method) {
+        return callsTo.computeIfAbsent(method, k -> {
+            final List<CallSite> result = new ArrayList<>();
+            for (Analyzer.MethodResult m : methods.values()) {
+                for (CallSite cs : m.calls()) {
+                    if (is(cs, k)) {
+                        result.add(cs);
+                    }
+                }
+            }
+            return result;
+        });
+    }
+
+    /** Whether a call invokes a method, {@code owner.name+descriptor}, without building the call's signature. */
+    private static boolean is(CallSite cs, String method) {
+        final int dot = cs.owner().length();
+        return method.length() == dot + 1 + cs.name().length() + cs.descriptor().length() && method.startsWith(cs.owner())
+                && method.charAt(dot) == '.' && method.startsWith(cs.name(), dot + 1) && method.endsWith(cs.descriptor());
+    }
+
+    /** Whether a method's returned value is one object, followed without a choice. */
+    private static boolean single(AVal returned) {
+        // not also a parameter another method stored into a field, e.g. a setter's
+        return Long.bitCount(returned.params()) + returned.origins().size() == 1 && returned.stored().isEmpty();
+    }
+
+    /**
      * Returns the calls of the object a call creates: the call itself and its events, in its
      * method and in other methods.
      *
@@ -359,10 +489,15 @@ public final class CryptoObjectGraph {
      * @return the calls, as for {@link #related(CallSite, AVal, Path)}
      */
     public List<Reached> related(CallSite at, Set<Integer> origins, long params, Path path) {
+        return related(at, origins, params, path, null);
+    }
+
+    private List<Reached> related(CallSite at, Set<Integer> origins, long params, Path path, Alternative chosen) {
         if (origins.isEmpty() && params == 0) {
             return List.of();
         }
         final Visit v = new Visit();
+        v.chosen = chosen;
         v.object(at.method(), origins, params, path, 0);
         final List<CryptoApiCall> local = new ArrayList<>(v.local);
         local.sort((a, b) -> Integer.compare(positions.get(a), positions.get(b)));
@@ -390,6 +525,8 @@ public final class CryptoObjectGraph {
          * again from it, as the other objects it returns are other objects, e.g. one per branch.
          */
         final Set<CallSite> returnedThrough = Collections.newSetFromMap(new IdentityHashMap<>());
+        /** The object chosen among those a call's result may be, or {@code null}. */
+        Alternative chosen;
 
         /** The objects of a method, given by origins and parameters, as seen on a path. */
         void object(String method, Set<Integer> origins, long params, Path path, int hops) {
@@ -432,8 +569,9 @@ public final class CryptoObjectGraph {
                 final CallSite call = returning.getOrDefault(method, Map.of()).get(o);
                 if (call != null && !path.frames().contains(call) && !returnedThrough.contains(call)) {
                     final AVal returned = methods.get(signature(call)).returned();
-                    // one object: not also a parameter another method stored into a field, e.g. a setter's
-                    if (Long.bitCount(returned.params()) + returned.origins().size() == 1 && returned.stored().isEmpty()) {
+                    if (chosen != null && chosen.call() == call) {
+                        enter(chosen, path, hops + 1);
+                    } else if (single(returned)) {
                         object(signature(call), returned.origins(), returned.params(), path.enter(call), hops + 1);
                     }
                 }
@@ -442,6 +580,19 @@ public final class CryptoObjectGraph {
                 for (int p : bits(params)) {
                     argumentOf(method, p, path, hops + 1);
                 }
+            }
+        }
+
+        /** The object chosen among those a call's result may be. */
+        void enter(Alternative a, Path path, int hops) {
+            if (a instanceof Created c) {
+                object(signature(c.call()), Set.of(c.origin()), 0, path.enter(c.call()), hops);
+            } else if (a instanceof Passed p) {
+                object(signature(p.call()), Set.of(), 1L << p.param(), path.enter(p.call()), hops);
+            } else if (a instanceof Stored st) {
+                // what the storing call passes, as seen in its method: no path leads there
+                final AVal arg = st.storing().args()[st.param()];
+                object(st.storing().method(), arg.origins(), arg.params(), Path.ROOT, hops);
             }
         }
 

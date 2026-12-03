@@ -14,6 +14,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
+import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Alternative;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Path;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Reached;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
@@ -371,6 +372,10 @@ public final class CryptoEventDetector {
      * one finding holding them all, where translation would keep one of them.
      */
     private List<Reached> linked(CallSite cs, int index, AVal value, Path path, CryptoObjectGraph graph) {
+        final List<Alternative> alternatives = graph.alternatives(cs, value);
+        if (!alternatives.isEmpty()) {
+            return chosen(cs, index, value, path, graph, alternatives);
+        }
         if (value.origins().size() < 2) {
             return graph.related(cs, value, path);
         }
@@ -389,6 +394,37 @@ public final class CryptoEventDetector {
             if (objects.size() > 1) {
                 multiValued.putIfAbsent(point, objects);
             }
+        }
+        return graph.related(cs, value, path);
+    }
+
+    /**
+     * The calls of the object a linking argument is, where it's a call's result that may be one of
+     * several objects inside the method returning it, e.g. a getter's own key or a setter's: one
+     * finding per object with calls to specified APIs, as for an argument that may be several
+     * objects; the one, where only one has; none, where no choice is made.
+     */
+    private List<Reached> chosen(CallSite cs, int index, AVal value, Path path, CryptoObjectGraph graph,
+            List<Alternative> alternatives) {
+        final Point point = new Point(cs, index, true);
+        final Object chosenAlternative = chosen.get(point);
+        if (chosenAlternative != null) {
+            return graph.related(cs, value, path, alternatives.get((Integer) chosenAlternative));
+        }
+        final List<Object> options = new ArrayList<>();
+        List<Reached> only = List.of();
+        for (int i = 0; i < alternatives.size(); i++) {
+            final List<Reached> calls = graph.related(cs, value, path, alternatives.get(i));
+            if (!calls.isEmpty()) {
+                options.add(i);
+                only = calls;
+            }
+        }
+        if (options.size() == 1) {
+            return only;
+        }
+        if (multiValued != null && options.size() > 1) {
+            multiValued.putIfAbsent(point, options);
         }
         return graph.related(cs, value, path);
     }

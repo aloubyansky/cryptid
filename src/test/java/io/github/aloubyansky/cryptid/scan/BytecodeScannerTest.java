@@ -1326,8 +1326,8 @@ class BytecodeScannerTest {
 
     /**
      * Sizes a key may not have aren't stated: a generator initialized again between its keys gives
-     * each key the size it had then, and a getter whose field a setter may replace gives no size,
-     * or the sizes it may have, not the one it creates.
+     * their ciphers no size, as links ignore call order; a key that's one of several, a getter's
+     * own or a setter's, or one a helper chooses, gives one finding per key, each with its size.
      */
     @Test
     void aCipherHasNoSizeItsKeyMayNotHave() throws Exception {
@@ -1371,6 +1371,14 @@ class BytecodeScannerTest {
                     static void configure(Unsure u, byte[] bytes) {
                         u.setKey(new SecretKeySpec(bytes, 0, 32, "AES"));
                     }
+
+                    static SecretKey either(byte[] bytes, boolean big) {
+                        return big ? new SecretKeySpec(bytes, 0, 24, "AES") : new SecretKeySpec(bytes, 0, 16, "AES");
+                    }
+
+                    static void chosen(byte[] bytes, boolean big) throws Exception {
+                        Cipher.getInstance("AES/OFB/NoPadding").init(Cipher.ENCRYPT_MODE, either(bytes, big));
+                    }
                 }
                 """;
         final Bom bom = scanWithCallers(jar("unsure", Map.of("Unsure", source)));
@@ -1378,7 +1386,10 @@ class BytecodeScannerTest {
         // the CBC cipher's key is the first, 128 bits, the CTR cipher's the second, 256 bits
         assertTrue(names.stream().noneMatch(n -> n.startsWith("AES-256-CBC") || n.startsWith("AES-128-CTR")), names.toString());
         // the GCM cipher's key is the getter's own, 128 bits, or the setter's, 256 bits
-        assertTrue(!names.contains("AES-128-GCM") || names.contains("AES-256-GCM"), names.toString());
+        assertTrue(names.containsAll(List.of("AES-128-GCM", "AES-256-GCM")), names.toString());
+        // the OFB cipher's key is the helper's 192 or 128 bits
+        assertTrue(names.containsAll(List.of("AES-192-OFB", "AES-128-OFB")), names.toString());
+        assertTrue(!names.contains("AES-GCM") && !names.contains("AES-OFB"), names.toString());
     }
 
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */

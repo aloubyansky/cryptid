@@ -220,8 +220,18 @@ class CryptoObjectGraphTest {
         assertEquals(1, passed.size(), passed.toString());
         assertTrue(passed.get(0).call().site().method().contains(".passedThrough("), passed.toString());
 
-        // one of two keys: neither, rather than both as one
+        // one of two keys: neither, rather than both as one, unless one is chosen
         assertEquals(List.of(), keyOf(graph, ".choice("));
+        final CallSite choiceInit = graph.calls().stream()
+                .filter(c -> c.site().method().contains(".choice(") && c.spec().api().startsWith("javax.crypto.Cipher#init("))
+                .findFirst().orElseThrow().site();
+        final List<CryptoObjectGraph.Alternative> alternatives = graph.alternatives(choiceInit, choiceInit.args()[1]);
+        assertEquals(2, alternatives.size(), alternatives.toString());
+        for (CryptoObjectGraph.Alternative a : alternatives) {
+            final List<CryptoObjectGraph.Reached> one = graph.related(choiceInit, choiceInit.args()[1], CryptoObjectGraph.Path.ROOT, a);
+            assertEquals(1, one.size(), one.toString());
+            assertTrue(one.get(0).call().site().method().contains(".either("), one.toString());
+        }
 
         // the AES cipher the factory returns isn't initialized with the caller's DES key: the
         // caller's result is the DES cipher too, which isn't the AES cipher's
