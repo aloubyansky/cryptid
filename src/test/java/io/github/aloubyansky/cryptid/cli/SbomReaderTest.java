@@ -53,6 +53,24 @@ class SbomReaderTest {
         assertEquals(mcs.get(1).artifactKey(), mcs.get(2).artifactKey());
     }
 
+    @Test
+    void nestedComponentsAreLeftToTheirParent() {
+        final Bom bom = new Bom();
+        // a Maven JAR bundling a library listed nowhere else and one also listed at the top level
+        final Component cli = component("pkg:maven/org.acme/cli@1.0", "pkg:maven/org.acme/cli@1.0");
+        cli.addComponent(component("pkg:maven/org.apache.sshd/sshd-core@2.19.0", "pkg:maven/org.apache.sshd/sshd-core@2.19.0"));
+        cli.addComponent(component("pkg:maven/commons-io/commons-io@2.22.0#2", "pkg:maven/commons-io/commons-io@2.22.0"));
+        bom.addComponent(cli);
+        // a JAR that isn't a Maven component, bundling Maven components
+        final Component client = component("pkg:generic/client@1.0", "pkg:generic/client@1.0");
+        client.addComponent(component("pkg:maven/org.acme/client-only@1.0", "pkg:maven/org.acme/client-only@1.0"));
+        bom.addComponent(client);
+        bom.addComponent(component("pkg:maven/commons-io/commons-io@2.22.0", "pkg:maven/commons-io/commons-io@2.22.0"));
+        assertEquals(
+                List.of("pkg:maven/org.acme/cli@1.0", "pkg:maven/commons-io/commons-io@2.22.0"),
+                reader.mavenComponents(bom).stream().map(MavenComponent::bomRef).toList());
+    }
+
     private static Component component(String bomRef, String purl) {
         final Component c = new Component();
         c.setBomRef(bomRef);

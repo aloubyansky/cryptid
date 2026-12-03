@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
  * Runs the packaged uber-jar on the Keycloak 26.8.2 SBOM, as a user would, and checks the CBOM it
  * writes.
  *
- * <p>Tagged {@code e2e} and excluded from the default build: it resolves 548 JARs from the
+ * <p>Tagged {@code e2e} and excluded from the default build: it resolves 534 JARs from the
  * configured Maven repositories (Maven Central on first use), takes about half a minute and needs
  * several GB of heap (the JVM default, a quarter of the RAM, is enough on a 32 GB machine). Run it
  * with {@code mvn verify -Pe2e}.
@@ -39,7 +39,7 @@ class KeycloakEndToEndIT {
         cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
                 .then()
                     .stdout()
-                        .hasLinesContaining("Resolved 548 of 548 artifacts", "Analyzed 548 artifacts", ", 0 failed", "call graph: ")
+                        .hasLinesContaining("Resolved 534 of 534 artifacts", "Analyzed 534 artifacts", ", 0 failed", "call graph: ")
                         .doesNotHaveLinesContaining("Exception", "ERROR")
                     .exitCodeIs(0)
                 .execute(Duration.ofMinutes(20))

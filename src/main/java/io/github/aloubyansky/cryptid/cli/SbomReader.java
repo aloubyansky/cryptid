@@ -43,15 +43,21 @@ public class SbomReader {
     }
 
     /**
-     * Collects the Maven components of an SBOM: the metadata component, the top-level components
-     * and their nested components. Components without a {@code pkg:maven} purl, and {@code pom}
-     * type components, are ignored.
+     * Collects the Maven components of an SBOM: the metadata component and the top-level
+     * components. Components without a {@code pkg:maven} purl, and {@code pom} type components, are
+     * ignored.
+     *
+     * <p>Nested components are left out: a nested component is bundled in its parent, so its
+     * classes are analyzed as part of the parent's JAR, and what they contain is the parent's. Its
+     * own artifact isn't resolved, as it may not be what ships, e.g. shaded or partial, and would be
+     * analyzed a second time. A nested component also listed at the top level is resolved through
+     * its top-level entry. The content of a parent that isn't a Maven component isn't analyzed.
      *
      * <p>Components are de-duplicated by {@link MavenComponent#bomRef()}, not by coordinates: an
      * SBOM may list the same coordinates several times under different bom-refs, e.g. for copies
      * of an artifact at different locations of a distribution, and each of them must be linked to
-     * its crypto assets. Components with equal coordinates share their sources JAR, so they are
-     * still scanned only once.
+     * its crypto assets. Components with equal coordinates share their JAR, so they are still
+     * scanned only once.
      *
      * @param bom the SBOM
      * @return Maven components in encounter order, one per bom-ref
@@ -59,11 +65,11 @@ public class SbomReader {
     public List<MavenComponent> mavenComponents(Bom bom) {
         final Map<String, MavenComponent> result = new LinkedHashMap<>();
         if (bom.getMetadata() != null && bom.getMetadata().getComponent() != null) {
-            collect(bom.getMetadata().getComponent(), result);
+            add(bom.getMetadata().getComponent(), result);
         }
         if (bom.getComponents() != null) {
             for (Component c : bom.getComponents()) {
-                collect(c, result);
+                add(c, result);
             }
         }
         return new ArrayList<>(result.values());
@@ -129,21 +135,16 @@ public class SbomReader {
     }
 
     /**
-     * Adds a component, if it's a Maven component, and its nested components to the result,
-     * keeping the first occurrence of each bom-ref.
+     * Adds a component, if it's a Maven component, to the result, keeping the first occurrence of
+     * each bom-ref.
      *
-     * @param c the component to visit
+     * @param c the component
      * @param result Maven components collected so far, by bom-ref
      */
-    private static void collect(Component c, Map<String, MavenComponent> result) {
+    private static void add(Component c, Map<String, MavenComponent> result) {
         final MavenComponent mc = toMavenComponent(c);
         if (mc != null) {
             result.putIfAbsent(mc.bomRef(), mc);
-        }
-        if (c.getComponents() != null) {
-            for (Component child : c.getComponents()) {
-                collect(child, result);
-            }
         }
     }
 

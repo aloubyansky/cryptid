@@ -35,19 +35,19 @@ java '-Dquarkus.maven-resolver.repositories.jboss-public-repository-group.url=ht
 - **Application**: the root has no group, so without `--application` no artifact is the application's and reachability isn't computed.
 - **Entry points**: cryptid detects one, jboss-modules' `Main`, from its manifest. jboss-modules loads the server's module and calls its main class by reflection, and the call graph doesn't follow that. `wildfly-entry-points.yaml` supplies what the module `org.jboss.as.standalone` names, `org.jboss.as.server.Main#main`.
 
-692 of 702 artifacts resolve. The 10 that don't are nested Narayana components (XTS and JTS modules). They aren't published on their own, and their classes are analyzed inside `jbossxts` and `narayana-jts-idlj`, which bundle them. A first run takes 16–20 s on 16 cores: 118,682 classes, a call graph of 973,000 methods.
+All 662 artifacts resolve: the top-level Maven components, less the product's version file, a `txt`. Nested components aren't resolved; their classes are analyzed in the JARs bundling them. A first run takes 14–17 s on 16 cores: 116,727 classes, a call graph of 954,000 methods.
 
 ## What cryptid reports
 
 | Entry points | Assets | Algorithms | Material | Protocols | Occurrences | bcprov's | Reached |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| none (no `--application`) | 875 | 619 | 253 | 3 | 4,453 | 2,417 | unknown |
-| detected: jboss-modules' `Main` | 629 | 496 | 130 | 3 | 4,051 | 2,017 | 54,039 methods; 71 occurrences, 26 assets |
-| supplied: the server's `main` | 635 | 499 | 133 | 3 | 4,081 | 2,045 | 205,904 methods; 271 occurrences, 94 assets |
+| none (no `--application`) | 875 | 619 | 253 | 3 | 4,442 | 2,417 | unknown |
+| detected: jboss-modules' `Main` | 629 | 496 | 130 | 3 | 4,040 | 2,017 | 53,933 methods; 71 occurrences, 26 assets |
+| supplied: the server's `main` | 635 | 499 | 133 | 3 | 4,070 | 2,045 | 205,544 methods; 271 occurrences, 94 assets |
 
 The entry points change the content, not only the reached flags. With entry points, an occurrence in a provider's class is kept only if it serves a reached use, so Bouncy Castle's provider drops about 370 occurrences and their key material (see [provider resolution](provider-resolution.md)).
 
-141 to 142 components have assets. Most occurrences are Bouncy Castle's (`bcprov`, `bcpkix`, `bcpg`), followed by cryptacular, nimbus-jose-jwt, commons-codec, jgit, jasypt, xmlsec, Netty, JGroups and Apache MINA SSHD. The protocols are TLS, TLSv1.2 and TLSv1.3.
+101 to 102 components have assets. Most occurrences are Bouncy Castle's (`bcprov`, `bcpkix`, `bcpg`), followed by cryptacular, nimbus-jose-jwt, commons-codec, jgit, jasypt, xmlsec, Netty, JGroups and Apache MINA SSHD. The protocols are TLS, TLSv1.2 and TLSv1.3.
 
 Elytron 2.9.4.Final and the subsystem (WildFly Core 34.0.1.Final), with the server's `main` as entry point:
 
@@ -130,20 +130,15 @@ WildFly picks most of its cryptography in `standalone.xml`. The provisioned serv
 
 The bytecode has the code of every option, and cryptid reports what it finds there. Which options the configuration selects isn't in the bytecode, and the CBOM doesn't say. WildFly OpenSSL's TLS is native code, which bytecode analysis doesn't see at all.
 
-### 6. Nested components resolved on their own
+### 6. Parents cryptid can't analyze
 
-A nested component is bundled in the component it's nested in, so it's analyzed as part of that JAR. It needn't be resolved, and it needn't be in the dependency graph. cryptid does both:
-
-- `SbomReader` collects nested Maven components as artifacts to resolve. Of the 37 nested in Maven JARs, 36 appear nowhere else (the other is `antlr4-runtime`). 26 of them resolve and are analyzed a second time, as standalone JARs, besides inside the JARs bundling them (`angus-core`, `gson`, `jctools-core`, Narayana's `arjuna`, `jta` and `jts`, …). The 10 that don't resolve are only logged.
-- An artifact whose components aren't all in the graph has unknown dependencies (`GenerateCbomCommand.inputs`). 165 of 703 Maven coordinates have unknown dependencies, 116 of them only because a nested copy, in the client JARs, has no entry while the top-level one has. That costs little today: the graph only chooses which copy of a class an artifact sees where copies differ (54 classes here).
-
-The three client JARs are `pkg:generic` and aren't resolved. Their nested components are the only way their content is analyzed today. 118 of their 122 are also top-level; the other 4 are `netty-transport-native-unix-common`, `jcl-over-slf4j`, `wildfly-elytron-tool-wrapper` and `wildfly-client-properties`.
+Since 2026-12-03 a nested component isn't resolved: it's bundled in its parent, and its classes are analyzed in the parent's JAR (see the [coverage gaps](coverage-gaps.md#fixed), "Nested components"). The content of a parent that cryptid doesn't analyze isn't analyzed at all. Here, that's the three client JARs, `pkg:generic` and not Maven artifacts. 118 of the 122 components they bundle are also top-level. The other 4, `netty-transport-native-unix-common`, `jcl-over-slf4j`, `wildfly-elytron-tool-wrapper` and `wildfly-client-properties`, had no findings when they were resolved on their own. Analyzing such parents from the server's files is [roadmap](roadmap.md) step 7.
 
 ## What `WildFlyEndToEndIT` checks
 
-- 692 of 702 artifacts resolved and analyzed.
+- 662 of 662 artifacts resolved and analyzed.
 - The root's purl.
-- Lower bounds: 450 assets, 3,300 occurrences, 120 components.
+- Lower bounds: 450 assets, 3,300 occurrences, 90 components.
 - Reached from the server's `main`:
   - SASL DIGEST-MD5's MD5 at `AbstractDigestMechanism`;
   - HTTP DIGEST's MD5 at `DigestAuthenticationMechanism`;

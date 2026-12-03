@@ -25,15 +25,14 @@ import org.junit.jupiter.api.io.TempDir;
  * server ships, all releases, with each module's artifacts depending on those of the modules it
  * depends on, and JARs bundled in others nested. The OpenSAML and Shibboleth artifacts are on
  * Shibboleth's repository, and a JBoss build of JSTL on JBoss' public one, which the run adds to
- * the resolver. Ten nested Narayana components (XTS and JTS modules bundled in {@code jbossxts} and
- * {@code narayana-jts-idlj}) aren't published on their own and don't resolve; their classes are
- * analyzed in the JARs bundling them.
+ * the resolver. Nested components are analyzed in the JARs bundling them, not resolved; the three
+ * generic client JARs bundling some aren't Maven artifacts, and aren't analyzed.
  *
  * <p>The application is WildFly's own artifacts and jboss-modules; the server's {@code main} is
  * supplied as an entry point ({@code src/test/resources/wildfly-entry-points.yaml}), as
  * jboss-modules loads it by reflection.
  *
- * <p>Tagged {@code e2e}: it resolves 692 JARs, from Maven Central, JBoss' and Shibboleth's
+ * <p>Tagged {@code e2e}: it resolves 662 JARs, from Maven Central, JBoss' and Shibboleth's
  * repositories on first use. Run it with {@code mvn verify -Pe2e}. As for Keycloak, the assertions
  * check facts that should stay stable as the engine improves, and totals as lower bounds only.
  */
@@ -57,7 +56,7 @@ class WildFlyEndToEndIT {
                 "--application", "org.wildfly*:*", "--application", "org.jboss.modules:*", "--entry-points", ENTRY_POINTS)
                 .then()
                     .stdout()
-                        .hasLinesContaining("Resolved 692 of 702 artifacts", "Analyzed 692 artifacts", ", 0 failed",
+                        .hasLinesContaining("Resolved 662 of 662 artifacts", "Analyzed 662 artifacts", ", 0 failed",
                                 "Application artifacts: [org.wildfly*:*, org.jboss.modules:*]", "Reachability: ")
                         .doesNotHaveLinesContaining("Exception", "ERROR")
                     .exitCodeIs(0)
@@ -68,7 +67,9 @@ class WildFlyEndToEndIT {
         assertEquals("pkg:generic/wildfly-ee@42.0.1.final", cbom.bom().getMetadata().getComponent().getPurl());
         assertTrue(cbom.assets().size() >= 450, "crypto assets: " + cbom.assets().size());
         assertTrue(cbom.occurrenceCount() >= 3300, "occurrences: " + cbom.occurrenceCount());
-        assertTrue(cbom.assetsByComponent().size() >= 120, "components with assets: " + cbom.assetsByComponent().size());
+        // 101 since nested components are left to their parents: 141 before, 37 of them copies
+        // nested in the client JARs and 3 angus components whose findings are angus-mail's
+        assertTrue(cbom.assetsByComponent().size() >= 90, "components with assets: " + cbom.assetsByComponent().size());
 
         for (Component asset : cbom.assets()) {
             for (Occurrence o : Cli.Cbom.occurrences(asset)) {
