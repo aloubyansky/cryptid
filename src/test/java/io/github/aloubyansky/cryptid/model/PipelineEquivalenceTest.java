@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ibm.engine.rule.IDetectionRule;
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.Oid;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
@@ -87,6 +89,7 @@ class PipelineEquivalenceTest {
         int corrections = 0;
         int nodes = 0;
         int refined = 0;
+        int sized = 0;
         int gained = 0;
         final Set<String> keys = new TreeSet<>(before.keySet());
         keys.addAll(after.keySet());
@@ -109,6 +112,14 @@ class PipelineEquivalenceTest {
                         System.out.println("  refined " + key + ": " + render(node) + "\n      -> " + render(match));
                     }
                 }
+                // or the same node with the size of a key linked to it, which the rule trees don't link
+                for (int i = 0; match == null && i < remaining.size(); i++) {
+                    if (sized(remaining.get(i), node)) {
+                        match = remaining.get(i);
+                        sized++;
+                        System.out.println("  sized " + key + ": " + render(node) + "\n      -> " + render(match));
+                    }
+                }
                 if (match == null && SpecCorrections.reflects(node, corrected)) {
                     // translated from a value of a corrected API: meant to differ from the rules'
                     corrections++;
@@ -124,8 +135,8 @@ class PipelineEquivalenceTest {
                 System.out.println("  gained " + key + ": " + render(node));
             }
         }
-        System.out.printf("call sites: %d, translated nodes: %d, lost: %d, refined: %d, gained: %d, corrected: %d%n",
-                keys.size(), nodes, lost.size(), refined, gained, corrections);
+        System.out.printf("call sites: %d, translated nodes: %d, lost: %d, refined: %d, sized: %d, gained: %d, corrected: %d%n",
+                keys.size(), nodes, lost.size(), refined, sized, gained, corrections);
         assertTrue(lost.isEmpty(), lost.size() + " nodes lost, e.g.:\n  " + String.join("\n  ", lost.subList(0, Math.min(10, lost.size()))));
     }
 
@@ -154,6 +165,26 @@ class PipelineEquivalenceTest {
         for (INode child : smaller.getChildren().values()) {
             final INode other = bigger.getChildren().get(child.getKind());
             if (other == null || !subsumes(other, child)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether a node is another with a key length the other hasn't, as a cipher gets its key's:
+     * its name has the length, e.g. {@code AES-256-CBC-PKCS5} for {@code AES-CBC-PKCS5}, its OID
+     * may be the sized algorithm's, and it has the other's children otherwise.
+     */
+    static boolean sized(INode bigger, INode smaller) {
+        final INode length = bigger.getChildren().get(KeyLength.class);
+        if (bigger.getKind() != smaller.getKind() || length == null || smaller.getChildren().containsKey(KeyLength.class)
+                || !bigger.asString().replace("-" + length.asString(), "").equals(smaller.asString())) {
+            return false;
+        }
+        for (INode child : smaller.getChildren().values()) {
+            final INode other = bigger.getChildren().get(child.getKind());
+            if (other == null || child.getKind() != Oid.class && !subsumes(other, child)) {
                 return false;
             }
         }

@@ -1233,6 +1233,51 @@ class BytecodeScannerTest {
                 "public-key@Ed25519", "Ed25519", "private-key@Ed25519", "Ed25519"), keyFor);
     }
 
+    /**
+     * A cipher's size is its key's: the key a generator initialized with a size generates, a key
+     * spec's length, and a key a helper returns, are followed to the {@code Cipher.init} they're
+     * passed to (BF-CBOM's micro project: AES-256-GCM and AES-256-CBC).
+     */
+    @Test
+    void aCiphersSizeIsItsKeys() throws Exception {
+        final String source = """
+                package org.acme.hash;
+
+                import javax.crypto.Cipher;
+                import javax.crypto.KeyGenerator;
+                import javax.crypto.SecretKey;
+                import javax.crypto.spec.SecretKeySpec;
+
+                public class Sizes {
+                    private byte[] payload;
+
+                    static void generated() throws Exception {
+                        KeyGenerator kg = KeyGenerator.getInstance("AES");
+                        kg.init(256);
+                        SecretKey key = kg.generateKey();
+                        Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.ENCRYPT_MODE, key);
+                    }
+
+                    void length() throws Exception {
+                        SecretKeySpec key = new SecretKeySpec(payload, 0, 128 / 8, "AES");
+                        Cipher.getInstance("AES/CTR/NoPadding").init(Cipher.ENCRYPT_MODE, key);
+                    }
+
+                    private SecretKey key() {
+                        return new SecretKeySpec(payload, 0, 192 / 8, "AES");
+                    }
+
+                    void helper() throws Exception {
+                        Cipher.getInstance("AES/CFB/NoPadding").init(Cipher.ENCRYPT_MODE, key());
+                    }
+                }
+                """;
+        final Bom bom = scanWithCallers(jar("sizes", Map.of("Sizes", source)));
+        final Set<String> names = bom.getComponents().stream().map(Component::getName).collect(Collectors.toCollection(TreeSet::new));
+        assertTrue(names.containsAll(List.of("AES-256-GCM", "AES-128-CTR", "AES-192-CFB")), names.toString());
+        assertTrue(names.containsAll(List.of("secret-key@AES-256", "secret-key@AES-128", "secret-key@AES-192")), names.toString());
+    }
+
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */
     static Bom bom(ArtifactScan scan) {
         return CbomWriter.toBom(CryptoInventory.builder().addAssets(scan.assets()).build(), c -> List.of(), null);

@@ -153,6 +153,94 @@ class CryptoObjectGraphTest {
                 .noneMatch(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")));
     }
 
+    private static final String RESULTS = """
+            package org.acme;
+
+            import java.security.Key;
+            import javax.crypto.Cipher;
+            import javax.crypto.spec.SecretKeySpec;
+
+            public class Results {
+                // a helper creating one key
+                static Key key(byte[] secret) {
+                    return new SecretKeySpec(secret, "AES");
+                }
+
+                // a helper returning what it's given
+                static Key same(Key k) {
+                    return k;
+                }
+
+                // a helper returning one of two keys
+                static Key either(byte[] secret, boolean des) {
+                    return des ? new SecretKeySpec(secret, "DES") : new SecretKeySpec(secret, "Blowfish");
+                }
+
+                // a factory returning one of two ciphers
+                static Cipher cipher(boolean des) throws Exception {
+                    return des ? Cipher.getInstance("DES") : Cipher.getInstance("AES");
+                }
+
+                public void helper(byte[] secret) throws Exception {
+                    Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.ENCRYPT_MODE, key(secret));
+                }
+
+                public void passedThrough(byte[] secret) throws Exception {
+                    Cipher.getInstance("AES/CBC/NoPadding").init(Cipher.ENCRYPT_MODE, same(new SecretKeySpec(secret, "AES")));
+                }
+
+                public void choice(byte[] secret) throws Exception {
+                    Cipher.getInstance("AES/CTR/NoPadding").init(Cipher.ENCRYPT_MODE, either(secret, true));
+                }
+
+                public void factory(byte[] secret) throws Exception {
+                    cipher(true).init(Cipher.ENCRYPT_MODE, new SecretKeySpec(secret, "DES"));
+                }
+            }
+            """;
+
+    /**
+     * A call's result is the object the callee returns, followed into the callee when it returns
+     * one object, e.g. a key a helper creates; not when it returns one of several, and not back
+     * into the callee an object was returned from, whose other objects are other objects.
+     */
+    @Test
+    void aCallsResultIsTheObjectTheCalleeReturns() throws Exception {
+        final CryptoObjectGraph graph = CryptoObjectGraph.of(analyze("org/acme/Results.java", RESULTS),
+                new CryptoApiMatcher(CryptoApiSpecs.load()), new Types(getClass().getClassLoader()));
+
+        // the helper's key, reached into the helper
+        final List<CryptoObjectGraph.Reached> helper = keyOf(graph, ".helper(");
+        assertEquals(1, helper.size(), helper.toString());
+        assertTrue(helper.get(0).call().site().method().contains(".key("), helper.toString());
+        assertEquals(1, helper.get(0).path().frames().size());
+
+        // a parameter returned is the caller's argument, through the path
+        final List<CryptoObjectGraph.Reached> passed = keyOf(graph, ".passedThrough(");
+        assertEquals(1, passed.size(), passed.toString());
+        assertTrue(passed.get(0).call().site().method().contains(".passedThrough("), passed.toString());
+
+        // one of two keys: neither, rather than both as one
+        assertEquals(List.of(), keyOf(graph, ".choice("));
+
+        // the AES cipher the factory returns isn't initialized with the caller's DES key: the
+        // caller's result is the DES cipher too, which isn't the AES cipher's
+        final List<CryptoApiCall> ciphers = graph.roots().stream().filter(c -> c.site().method().contains(".cipher(")).toList();
+        assertEquals(2, ciphers.size(), ciphers.toString());
+        // in bytecode order: DES, then AES
+        final CryptoApiCall aes = ciphers.get(1);
+        assertTrue(graph.createdBy(aes.site(), CryptoObjectGraph.Path.ROOT).stream()
+                .noneMatch(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#getInstance") && r.call() != aes));
+    }
+
+    /** The calls of the key passed to the {@code Cipher.init} of a method. */
+    private static List<CryptoObjectGraph.Reached> keyOf(CryptoObjectGraph graph, String method) {
+        final CallSite init = graph.calls().stream()
+                .filter(c -> c.site().method().contains(method) && c.spec().api().startsWith("javax.crypto.Cipher#init("))
+                .findFirst().orElseThrow().site();
+        return graph.related(init, init.args()[1], CryptoObjectGraph.Path.ROOT);
+    }
+
     private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {
         final Path src = tmp.resolve("src-" + path.hashCode()).resolve(path);
         Files.createDirectories(src.getParent());

@@ -144,9 +144,14 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * @param next API methods called on the object this call creates that contribute to it, in
      *     the order sonar-cryptography's rules list them, which its translation depends on
      * @param nextRoles roles of those calls that differ from their own context
-     * @param returnsReceiver whether the method returns the object it is called on, as fluent
-     *     setters do, e.g. a builder's {@code setProvider}: calls on the result are calls on that
-     *     object
+     * @param returnsReceiver whether the method's result stands for the object it is called on:
+     *     calls on the result, and links to it, are that object's. A fluent setter returns the
+     *     object itself, e.g. a builder's {@code setProvider}; a generator returns its product,
+     *     which carries what the generator was given, e.g. {@code KeyGenerator#generateKey()}'s key,
+     *     whose size is the generator's {@code init}. Calls on such a product are the generator's
+     *     too, which holds while no spec is on the product's own methods; products carrying an
+     *     argument's values or one of several keys, e.g. {@code SecretKeyFactory#generateSecret}
+     *     and {@code KeyPair#getPublic()}, will need a field of their own
      * @param model the name of a model node of cryptid's own the call's action is, instead of
      *     the node sonar-cryptography's translators would make of it, for algorithms they don't
      *     model, e.g. {@code Argon2}

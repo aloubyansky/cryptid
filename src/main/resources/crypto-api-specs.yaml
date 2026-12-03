@@ -1017,6 +1017,14 @@ apis:
         link: true
       - index: 2
         type: java.security.SecureRandom
+  - api: javax.crypto.KeyGenerator#generateKey()
+    subtypes: true
+    library: Jca
+    context:
+      type: KeyContext
+      kind: NONE
+    root: false
+    returnsReceiver: true
   - api: javax.crypto.KeyGenerator#getInstance(java.lang.String)
     subtypes: true
     library: Jca
@@ -1515,6 +1523,25 @@ apis:
           factory: KeySizeFactory
           config:
             interpretAsUnitType: BIT
+  - api: "javax.crypto.spec.SecretKeySpec#<init>(byte[], int, int, java.lang.String)"
+    subtypes: true
+    library: Jca
+    context:
+      type: SecretKeyContext
+      kind: NONE
+    root: true
+    args:
+      - index: 2
+        type: int
+        value:
+          factory: KeySizeFactory
+          config:
+            interpretAsUnitType: BYTE
+        movedUnder: -1
+      - index: 3
+        type: java.lang.String
+        value:
+          factory: AlgorithmFactory
   - api: "javax.crypto.spec.SecretKeySpec#<init>(byte[], java.lang.String)"
     subtypes: true
     library: Jca

@@ -39,7 +39,12 @@ import java.util.TreeMap;
  *       e.g. {@code init} in a {@code configure(Cipher c)} helper;
  *   <li><b>out to callers</b>: an object a method returns is the object its callers receive, so
  *       their calls on it are events of the object, e.g. {@code init} after {@code Cipher c =
- *       create()}.
+ *       create()};
+ *   <li><b>into the method a call's result comes from</b>: the result of a call to one of the
+ *       methods, matching no spec, is the object the method returns, where it returns one, e.g.
+ *       the key in {@code init(mode, key())}; not where it returns one of several, which would
+ *       hold them all as one, and not back into the method an object was returned from, whose
+ *       other objects are other objects.
  * </ul>
  *
  * <p>Calls reached in another method carry the {@link Path} of call sites followed into callees,
@@ -140,6 +145,8 @@ public final class CryptoObjectGraph {
     private final Map<String, Map<Integer, List<CryptoApiCall>>> parameterEvents = new LinkedHashMap<>();
     /** method -> the call sites in the graph calling it */
     private final Map<String, List<CallSite>> callers = new LinkedHashMap<>();
+    /** method -> the ids of the results of its calls to methods of the graph -> those calls */
+    private final Map<String, Map<Integer, CallSite>> returning = new HashMap<>();
     /** The objects a value refers to: origins in its method, and the method's parameters. */
     private record Refs(Set<Integer> origins, long params) {}
 
@@ -163,6 +170,10 @@ public final class CryptoObjectGraph {
                     callers.computeIfAbsent(callee.method(), k -> new ArrayList<>()).add(cs);
                 }
                 final List<ApiSpec> specs = matcher.match(cs, types);
+                // a specified API's result is what its spec says, not what its implementation builds
+                if (callee != null && cs.created() >= 0 && specs.isEmpty()) {
+                    returning.computeIfAbsent(m.method(), k -> new HashMap<>()).put(cs.created(), cs);
+                }
                 // calls run in bytecode order, so the receiver's own receivers are known
                 final Refs receiver = expand(returned, cs.receiver().origins(), cs.receiver().params());
                 if (cs.created() >= 0 && specs.stream().anyMatch(ApiSpec::returnsReceiver)) {
@@ -352,6 +363,11 @@ public final class CryptoObjectGraph {
         /** Calls found in other methods, or on other paths, in the order found. */
         final Map<CryptoApiCall, Reached> remote = new LinkedHashMap<>();
         final Set<String> visited = new HashSet<>();
+        /**
+         * Calls whose result was reached coming out of the callee: their callee isn't entered
+         * again from it, as the other objects it returns are other objects, e.g. one per branch.
+         */
+        final Set<CallSite> returnedThrough = Collections.newSetFromMap(new IdentityHashMap<>());
 
         /** The objects of a method, given by origins and parameters, as seen on a path. */
         void object(String method, Set<Integer> origins, long params, Path path, int hops) {
@@ -389,6 +405,14 @@ public final class CryptoObjectGraph {
                 // returned to callers
                 if (m.returned().origins().contains(o)) {
                     returnedBy(method, path, hops + 1);
+                }
+                // the result of a callee: the object it returns, e.g. a key a helper creates
+                final CallSite call = returning.getOrDefault(method, Map.of()).get(o);
+                if (call != null && !path.frames().contains(call) && !returnedThrough.contains(call)) {
+                    final AVal returned = methods.get(signature(call)).returned();
+                    if (Long.bitCount(returned.params()) + returned.origins().size() == 1) {
+                        object(signature(call), returned.origins(), returned.params(), path.enter(call), hops + 1);
+                    }
                 }
             }
             if (m != null) {
@@ -431,12 +455,14 @@ public final class CryptoObjectGraph {
             if (!path.isRoot()) {
                 final CallSite x = path.top();
                 if (x.created() >= 0) {
+                    returnedThrough.add(x);
                     object(x.method(), Set.of(x.created()), 0, path.leave(), hops);
                 }
                 return;
             }
             for (CallSite x : callers.getOrDefault(method, List.of())) {
                 if (x.created() >= 0) {
+                    returnedThrough.add(x);
                     object(x.method(), Set.of(x.created()), 0, Path.ROOT, hops);
                 }
             }
