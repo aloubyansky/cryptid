@@ -1392,6 +1392,34 @@ class BytecodeScannerTest {
         assertTrue(!names.contains("AES-GCM") && !names.contains("AES-OFB"), names.toString());
     }
 
+    /**
+     * A secret key factory's key carries its key spec's length to the cipher it's passed to:
+     * {@code generateSecret}, which has a spec, creates the key and links the spec, so no
+     * {@code returnsReceiver} is needed, unlike {@code KeyGenerator#generateKey()}.
+     */
+    @Test
+    void aFactorysSecretHasItsSpecsSize() throws Exception {
+        final String source = """
+                package org.acme.hash;
+
+                import javax.crypto.Cipher;
+                import javax.crypto.SecretKey;
+                import javax.crypto.SecretKeyFactory;
+                import javax.crypto.spec.PBEKeySpec;
+
+                public class Pbe {
+                    static void encrypt(char[] password, byte[] salt) throws Exception {
+                        SecretKeyFactory f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+                        SecretKey key = f.generateSecret(new PBEKeySpec(password, salt, 10000, 256));
+                        Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.ENCRYPT_MODE, key);
+                    }
+                }
+                """;
+        final Bom bom = scanWithCallers(jar("pbe", Map.of("Pbe", source)));
+        final Set<String> names = bom.getComponents().stream().map(Component::getName).collect(Collectors.toCollection(TreeSet::new));
+        assertTrue(names.contains("AES-256-GCM"), names.toString());
+    }
+
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */
     static Bom bom(ArtifactScan scan) {
         return CbomWriter.toBom(CryptoInventory.builder().addAssets(scan.assets()).build(), c -> List.of(), null);

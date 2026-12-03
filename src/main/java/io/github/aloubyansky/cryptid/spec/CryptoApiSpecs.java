@@ -149,9 +149,10 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      *     object itself, e.g. a builder's {@code setProvider}; a generator returns its product,
      *     which carries what the generator was given, e.g. {@code KeyGenerator#generateKey()}'s key,
      *     whose size is the generator's {@code init}. Calls on such a product are the generator's
-     *     too, which holds while no spec is on the product's own methods; products carrying an
-     *     argument's values or one of several keys, e.g. {@code SecretKeyFactory#generateSecret}
-     *     and {@code KeyPair#getPublic()}, will need a field of their own
+     *     too, which holds while no spec is on the product's own methods. A product with a spec of
+     *     its own needs none, e.g. {@code SecretKeyFactory#generateSecret}'s key, which links its
+     *     key spec; one of several keys, e.g. {@code KeyPair#getPublic()}, will need a field of its
+     *     own, as the generator's keys are all of them
      * @param model the name of a model node of cryptid's own the call's action is, instead of
      *     the node sonar-cryptography's translators would make of it, for algorithms they don't
      *     model, e.g. {@code Argon2}
