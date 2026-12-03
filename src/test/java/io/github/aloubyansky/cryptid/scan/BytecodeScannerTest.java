@@ -1324,6 +1324,63 @@ class BytecodeScannerTest {
         assertTrue(lines.keySet().stream().noneMatch(n -> n.startsWith("AES-256-CBC") || n.startsWith("AES-128-CTR")), lines.toString());
     }
 
+    /**
+     * Sizes a key may not have aren't stated: a generator initialized again between its keys gives
+     * each key the size it had then, and a getter whose field a setter may replace gives no size,
+     * or the sizes it may have, not the one it creates.
+     */
+    @Test
+    void aCipherHasNoSizeItsKeyMayNotHave() throws Exception {
+        final String source = """
+                package org.acme.hash;
+
+                import javax.crypto.Cipher;
+                import javax.crypto.KeyGenerator;
+                import javax.crypto.SecretKey;
+                import javax.crypto.spec.SecretKeySpec;
+
+                public class Unsure {
+                    private byte[] payload;
+                    private SecretKey key;
+
+                    static void reinitialized() throws Exception {
+                        KeyGenerator kg = KeyGenerator.getInstance("AES");
+                        kg.init(128);
+                        SecretKey first = kg.generateKey();
+                        kg.init(256);
+                        SecretKey second = kg.generateKey();
+                        Cipher.getInstance("AES/CBC/NoPadding").init(Cipher.ENCRYPT_MODE, first);
+                        Cipher.getInstance("AES/CTR/NoPadding").init(Cipher.ENCRYPT_MODE, second);
+                    }
+
+                    void setKey(SecretKey key) {
+                        this.key = key;
+                    }
+
+                    private SecretKey getKey() {
+                        if (key == null) {
+                            key = new SecretKeySpec(payload, 0, 16, "AES");
+                        }
+                        return key;
+                    }
+
+                    void replaced() throws Exception {
+                        Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.ENCRYPT_MODE, getKey());
+                    }
+
+                    static void configure(Unsure u, byte[] bytes) {
+                        u.setKey(new SecretKeySpec(bytes, 0, 32, "AES"));
+                    }
+                }
+                """;
+        final Bom bom = scanWithCallers(jar("unsure", Map.of("Unsure", source)));
+        final Set<String> names = bom.getComponents().stream().map(Component::getName).collect(Collectors.toCollection(TreeSet::new));
+        // the CBC cipher's key is the first, 128 bits, the CTR cipher's the second, 256 bits
+        assertTrue(names.stream().noneMatch(n -> n.startsWith("AES-256-CBC") || n.startsWith("AES-128-CTR")), names.toString());
+        // the GCM cipher's key is the getter's own, 128 bits, or the setter's, 256 bits
+        assertTrue(!names.contains("AES-128-GCM") || names.contains("AES-256-GCM"), names.toString());
+    }
+
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */
     static Bom bom(ArtifactScan scan) {
         return CbomWriter.toBom(CryptoInventory.builder().addAssets(scan.assets()).build(), c -> List.of(), null);

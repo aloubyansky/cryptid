@@ -43,7 +43,8 @@ import java.util.TreeMap;
  *   <li><b>into the method a call's result comes from</b>: the result of a call to one of the
  *       methods, matching no spec, is the object the method returns, where it returns one, e.g.
  *       the key in {@code init(mode, key())}; not where it returns one of several, which would
- *       hold them all as one, and not back into the method an object was returned from, whose
+ *       hold them all as one, also where a field it returns may hold a parameter another method
+ *       stored, e.g. a setter's, and not back into the method an object was returned from, whose
  *       other objects are other objects.
  * </ul>
  *
@@ -431,7 +432,8 @@ public final class CryptoObjectGraph {
                 final CallSite call = returning.getOrDefault(method, Map.of()).get(o);
                 if (call != null && !path.frames().contains(call) && !returnedThrough.contains(call)) {
                     final AVal returned = methods.get(signature(call)).returned();
-                    if (Long.bitCount(returned.params()) + returned.origins().size() == 1) {
+                    // one object: not also a parameter another method stored into a field, e.g. a setter's
+                    if (Long.bitCount(returned.params()) + returned.origins().size() == 1 && returned.stored().isEmpty()) {
                         object(signature(call), returned.origins(), returned.params(), path.enter(call), hops + 1);
                     }
                 }
