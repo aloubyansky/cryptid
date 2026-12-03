@@ -51,7 +51,15 @@ import picocli.CommandLine.Parameters;
         mixinStandardHelpOptions = true,
         description =
                 "Generates a CBOM for the Maven components of a CycloneDX SBOM by analyzing the"
-                        + " bytecode of their JARs with crypto API specifications derived from sonar-cryptography's Java rules")
+                        + " bytecode of their JARs with crypto API specifications derived from sonar-cryptography's Java rules",
+        footer = {
+            "",
+            "JARs are resolved from the local Maven repository and the repositories in ~/.m2/settings.xml,"
+                    + " Maven Central by default. Add a repository with a system property before -jar, quoting an id with dots:",
+            "  -Dquarkus.maven-resolver.repositories.<id>.url=<url>",
+            "e.g. java '-Dquarkus.maven-resolver.repositories.\"repo.jenkins-ci.org\".url=https://repo.jenkins-ci.org/public/'"
+                    + " -jar cryptid.jar jenkins.cdx.json"
+        })
 public class GenerateCbomCommand implements Callable<Integer> {
 
     private static final Logger log = Logger.getLogger(GenerateCbomCommand.class);

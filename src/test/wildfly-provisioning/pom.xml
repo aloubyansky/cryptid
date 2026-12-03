@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Provisions the WildFly server whose SBOM is cryptid's WildFly benchmark
+  (src/test/resources/wildfly-ee-42.0.1.Final.cdx.json, see docs/wildfly-benchmark.md):
+
+    mvn -f src/test/wildfly-provisioning/pom.xml
+
+  The server and its SBOM are written to src/test/wildfly-provisioning/target/server. Every artifact
+  is WildFly's release, from its channel; only wildfly-galleon-plugins, which writes the SBOM, is
+  overridden (galleon-plugins-override-manifest.yaml) by a local build that records the JBoss
+  Modules dependency graph, installed with mvn install from its sbom-module-dependency-graph branch.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>io.github.aloubyansky.cryptid</groupId>
+    <artifactId>wildfly-benchmark-provisioning</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <properties>
+        <version.wildfly>42.0.1.Final</version.wildfly>
+        <version.wildfly-maven-plugin>6.2.0.Final</version.wildfly-maven-plugin>
+    </properties>
+
+    <!-- OpenSAML and Shibboleth are on Shibboleth's repository, a JBoss build of JSTL on JBoss' -->
+    <repositories>
+        <repository>
+            <id>jboss-public-repository-group</id>
+            <url>https://repository.jboss.org/nexus/content/groups/public/</url>
+            <releases><enabled>true</enabled></releases>
+            <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+        <repository>
+            <id>shibboleth</id>
+            <url>https://build.shibboleth.net/maven/releases/</url>
+            <releases><enabled>true</enabled></releases>
+            <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+    </repositories>
+
+    <build>
+        <defaultGoal>clean wildfly:provision</defaultGoal>
+        <plugins>
+            <plugin>
+                <groupId>org.wildfly.plugins</groupId>
+                <artifactId>wildfly-maven-plugin</artifactId>
+                <version>${version.wildfly-maven-plugin}</version>
+                <configuration>
+                    <channels>
+                        <channel>
+                            <manifest>
+                                <groupId>org.wildfly.channels</groupId>
+                                <artifactId>wildfly-ee</artifactId>
+                                <version>${version.wildfly}</version>
+                            </manifest>
+                        </channel>
+                        <channel>
+                            <manifest>
+                                <url>file://${project.basedir}/galleon-plugins-override-manifest.yaml</url>
+                            </manifest>
+                        </channel>
+                    </channels>
+                    <feature-packs>
+                        <feature-pack>
+                            <groupId>org.wildfly</groupId>
+                            <artifactId>wildfly-ee-galleon-pack</artifactId>
+                        </feature-pack>
+                    </feature-packs>
+                    <provisioningDir>${project.build.directory}/server</provisioningDir>
+                    <galleonOptions>
+                        <jboss-cyclonedx>true</jboss-cyclonedx>
+                        <jboss-cyclonedx-compress>false</jboss-cyclonedx-compress>
+                        <jboss-cyclonedx-pretty-print>true</jboss-cyclonedx-pretty-print>
+                    </galleonOptions>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

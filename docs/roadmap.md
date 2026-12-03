@@ -2,7 +2,9 @@
 
 The single list of what's next, in order, written 2026-11-26. It draws on the [foundation review](foundation.md), the [design review](design-review.md), the [detection redesign](detection-redesign.md), the [reachability design](reachability-design.md), the [coverage gaps](coverage-gaps.md) and [certificates](certificates.md). Those stay as design records, with their reasoning and measurements. Status is kept here.
 
-Each step is checked the usual way: `FixtureConformanceTest`, `PipelineEquivalenceTest`, `ReproducibilityIT`, `SampleSbomIT`, `KeycloakEndToEndIT`, `JenkinsEndToEndIT`, and a per-occurrence comparison of the Keycloak 26.8.2 and Jenkins 2.580.3 CBOMs, with each difference reviewed. Jenkins is the second benchmark since 2026-11-30: its WAR's SBOM, generated from what ships with the dependency graph and bundled JARs nested, a different stack (Stapler, Spring Security, Apache MINA SSHD, its own secrets), and Bouncy Castle bundled and relocated in its CLI.
+Each step is checked the usual way: `FixtureConformanceTest`, `PipelineEquivalenceTest`, `ReproducibilityIT`, `SampleSbomIT`, `KeycloakEndToEndIT`, `JenkinsEndToEndIT`, `WildFlyEndToEndIT`, and a per-occurrence comparison of the Keycloak 26.8.2, Jenkins 2.580.3 and WildFly 42.0.1.Final CBOMs, with each difference reviewed. Jenkins is the second benchmark since 2026-11-30: its WAR's SBOM, generated from what ships with the dependency graph and bundled JARs nested, a different stack (Stapler, Spring Security, Apache MINA SSHD, its own secrets), and Bouncy Castle bundled and relocated in its CLI.
+
+WildFly EE 42.0.1.Final is the third since 2026-12-03: an application server with no application deployed, its SBOM's dependency graph JBoss Modules', Elytron its security layer, and the server's `main` supplied as an entry point. Its SBOM is provisioned from WildFly's channel by `src/test/wildfly-provisioning`; what cryptid reports on it and misses, in six groups, is in [wildfly-benchmark.md](wildfly-benchmark.md).
 
 ### Time budget (2026-11-30)
 
@@ -16,6 +18,8 @@ Each step also reports the time of the Keycloak 26.8.2 SBOM, `--threads` default
 | performance step 2 (2026-11-30) | 31.3–31.6 s | 30–31 s | 14.8–16.1 s | one walk over each JAR's instructions finds the candidate methods and the provider installs, which took two more (9% of the run's samples); the same CBOM |
 
 Jenkins 2.580.3, with repo.jenkins-ci.org added to the resolver: a first run takes 16 s (2026-11-30, `db26cba`).
+
+WildFly EE 42.0.1.Final, with JBoss' and Shibboleth's repositories added: a first run takes 16–20 s (2026-12-03, `4d93d68`).
 
 Target of the performance step that follows: a first run back under 35 s, and detection's cost per question about callers understood. *Met on 2026-11-30.* A profile of what's left: parsing class files (`Analyzer.addClass`, 21% of samples; phase A parses every JAR for the call graph and phase B again for interpreting), interpreting (15%), the call graph's facts (7%); the questions about callers that fields per object ask (`DemandCallIndex.interpret`) are 5.5%, which is what detection still costs over `7b9dd75`. Parsing once for both phases belongs with step 6 (stability and caching).
 

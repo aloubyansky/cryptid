@@ -1,0 +1,14 @@
+schemaVersion: "1.0.0"
+name: "Local galleon-plugins override"
+description: >-
+  Layered on top of the WildFly EE channel to use a local build of wildfly-galleon-plugins that
+  records the JBoss Modules dependency graph in the SBOM. Channel resolution takes the highest
+  version across channels, and this snapshot outranks the version the WildFly channel pins, so
+  these streams win for these two artifacts only; every other artifact stays the release's.
+streams:
+  - groupId: "org.wildfly.galleon-plugins"
+    artifactId: "wildfly-galleon-plugins"
+    version: "8.2.6.Final-SNAPSHOT"
+  - groupId: "org.wildfly.galleon-plugins"
+    artifactId: "wildfly-config-gen"
+    version: "8.2.6.Final-SNAPSHOT"

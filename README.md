@@ -48,6 +48,7 @@ java -jar target/cryptid.jar app.cdx.json -o cbom.json
 | `--application` | the application's own artifacts, searched for entry points, as `groupId:artifactId` with `*`, e.g. `'org.keycloak:*'`; repeatable (default: those with the SBOM metadata component's `groupId`, none if it has none) |
 | `--entry-points` | a YAML file of entry points to add to those detected, each with `method` (`class#name(descriptor)`), `kind`, and optionally `exposure`, `address`, `authenticated` and `artifact` |
 | `-h`, `--help` | show the options |
+| `-Dquarkus.maven-resolver.repositories.<id>.url=<url>` | a Maven repository to resolve JARs from besides those in `~/.m2/settings.xml`, given to the JVM before `-jar`; repeatable with different ids, quoting an id with dots (see below) |
 
 JARs are resolved from your local Maven repository and the repositories in `~/.m2/settings.xml`, Maven Central by default. Components that aren't Maven JARs, or that can't be resolved, are skipped and reported in the log:
 
@@ -68,6 +69,14 @@ Artifacts published to other repositories, e.g. Jenkins' on repo.jenkins-ci.org,
 ```shell
 java '-Dquarkus.maven-resolver.repositories."repo.jenkins-ci.org".url=https://repo.jenkins-ci.org/public/' \
     -jar target/cryptid.jar jenkins.cdx.json -o cbom.json
+```
+
+WildFly needs two: Shibboleth's, for OpenSAML, and JBoss' public one, for builds such as `jakarta.servlet.jsp.jstl:3.0.1-jbossorg-1`:
+
+```shell
+java '-Dquarkus.maven-resolver.repositories.jboss-public-repository-group.url=https://repository.jboss.org/nexus/content/groups/public/' \
+    '-Dquarkus.maven-resolver.repositories.shibboleth.url=https://build.shibboleth.net/maven/releases/' \
+    -jar target/cryptid.jar wildfly.cdx.json -o cbom.json
 ```
 
 Analyzing large SBOMs needs a few GB of heap; Keycloak's completes in 2 GB, not in 1.5 GB.
@@ -180,6 +189,7 @@ More detail:
 - [Detection redesign](docs/detection-redesign.md): the specs and object model, and the migration to them;
 - [Design review](docs/design-review.md): findings, the refactoring plan and the backlog;
 - [Heap abstraction](docs/heap-abstraction.md): fields per object, maps by contract, registries read from the analyzed code, and why it's built in cryptid rather than on a framework;
+- [WildFly benchmark](docs/wildfly-benchmark.md): what cryptid reports on a WildFly server and what it misses: APIs without specs, values not followed, Elytron's own algorithms, classes created by reflection, configuration, and nested components;
 - [Provider resolution](docs/provider-resolution.md): providers' registrations read from bytecode, and reached JCA uses linked to the classes serving them;
 - [Reachability design](docs/reachability-design.md): what a complete CBOM needs and what cryptid covers of it, and marking findings as reached from the application's entry points, which the CBOM has since 2026-11-27 (see [Reachability](#reachability) above).
 

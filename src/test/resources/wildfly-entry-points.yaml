@@ -1,0 +1,7 @@
+# Entry points of a standalone WildFly server for WildFlyEndToEndIT and the WildFly benchmark
+# (docs/wildfly-benchmark.md). jboss-modules' Main, which cryptid detects from its manifest, loads
+# the server's module by reflection, which the call graph doesn't follow: the server's own main is
+# what the module's main-class names (org.jboss.as.standalone).
+- method: org.jboss.as.server.Main#main([Ljava/lang/String;)V
+  kind: main
+  exposure: internal
