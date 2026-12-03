@@ -300,6 +300,27 @@ public final class CryptoObjectGraph {
     }
 
     /**
+     * Returns the call into a method of the graph from a caller at a line, where there's one.
+     *
+     * @param callee the called method, {@code owner.name+descriptor}
+     * @param caller the calling method, {@code owner.name+descriptor}
+     * @param line the call's line
+     * @return the call, or empty if the graph has none or several calls there
+     */
+    public Optional<CallSite> call(String callee, String caller, int line) {
+        CallSite found = null;
+        for (CallSite cs : callers.getOrDefault(callee, List.of())) {
+            if (cs.line() == line && cs.method().equals(caller)) {
+                if (found != null) {
+                    return Optional.empty();
+                }
+                found = cs;
+            }
+        }
+        return Optional.ofNullable(found);
+    }
+
+    /**
      * Returns the calls of the objects a value of a call may be: the calls creating them and their
      * events, in the call's method and, following the objects, in other methods.
      *

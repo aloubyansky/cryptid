@@ -340,22 +340,28 @@ public final class CryptoEventDetector {
                             }
                         });
                     }
-                    fromCallers(spec, context, arg, factory, cs, values.fromCallers());
+                    fromCallers(spec, context, arg, factory, cs, values.fromCallers(), graph, chain);
                 }
                 if (arg.link()) {
                     follow(store, k, linked(cs, k, cs.args()[k], path, graph), arg.roles(), context, graph, chain);
                 }
             }
             if (!spec.next().isEmpty() && cs.created() >= 0) {
-                // in the spec's order, then call order: translation attaches them in this order,
-                // e.g. a signature's verify action before the parameters set on it
-                final List<Reached> next = graph.createdBy(cs, path).stream()
-                        .filter(r -> spec.next().contains(r.call().spec().api()))
-                        .sorted(Comparator.comparingInt(r -> spec.next().indexOf(r.call().spec().api())))
-                        .toList();
-                follow(store, -1, next, spec.nextRoles(), context, graph, chain);
+                follow(store, -1, next(spec, cs, path, graph), spec.nextRoles(), context, graph, chain);
             }
         }
+    }
+
+    /**
+     * The calls on the object a call creates that its spec lists as next, on a path: in the
+     * spec's order, then call order, as translation attaches them in this order, e.g. a
+     * signature's verify action before the parameters set on it.
+     */
+    private static List<Reached> next(ApiSpec spec, CallSite cs, Path path, CryptoObjectGraph graph) {
+        return graph.createdBy(cs, path).stream()
+                .filter(r -> spec.next().contains(r.call().spec().api()))
+                .sorted(Comparator.comparingInt(r -> spec.next().indexOf(r.call().spec().api())))
+                .toList();
     }
 
     /**
@@ -518,7 +524,7 @@ public final class CryptoEventDetector {
 
     @SuppressWarnings("unchecked")
     private void fromCallers(ApiSpec spec, Context context, Arg arg, IValueFactory<Loc> factory, CallSite cs,
-            List<Callers.Hit> hits) {
+            List<Callers.Hit> hits, CryptoObjectGraph graph, Set<Integer> chain) {
         final int index = arg.movedUnder() != null ? arg.movedUnder() : arg.index();
         for (Callers.Hit hit : hits) {
             final Callers.Site site = hit.site();
@@ -533,6 +539,12 @@ public final class CryptoEventDetector {
             factory.apply(new ResolvedValue<>(c, at)).ifPresent(v -> {
                 final CryptoEvent d = CryptoEvent.of(spec, context, site.file());
                 d.addValue(index, v);
+                // the object as the caller passing the value receives it, e.g. the cipher a
+                // helper creates with the caller's name, initialized there with the caller's key
+                if (!spec.next().isEmpty() && cs.created() >= 0) {
+                    graph.call(cs.method(), site.callerMethod(), site.line()).ifPresent(caller -> follow(d, -1,
+                            next(spec, cs, Path.ROOT.enter(caller), graph), spec.nextRoles(), context, graph, chain));
+                }
                 resolved.add(new Finding(at, cs, d, true, hit.servedClass()));
             });
         }

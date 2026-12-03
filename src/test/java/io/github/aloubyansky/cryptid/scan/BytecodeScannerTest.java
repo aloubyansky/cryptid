@@ -1278,6 +1278,52 @@ class BytecodeScannerTest {
         assertTrue(names.containsAll(List.of("secret-key@AES-256", "secret-key@AES-128", "secret-key@AES-192")), names.toString());
     }
 
+    /**
+     * A finding made from the name a caller passes to a helper creating the cipher has that
+     * caller's calls on it, e.g. {@code init} with its key, whose size is the cipher's; not
+     * another caller's (Jenkins' {@code Secret.getCipher}).
+     */
+    @Test
+    void aCallersCipherHasItsCallersKey() throws Exception {
+        final String source = """
+                package org.acme.hash;
+
+                import javax.crypto.Cipher;
+                import javax.crypto.spec.SecretKeySpec;
+
+                public class Helper {
+                    private byte[] payload;
+
+                    static Cipher getCipher(String algorithm) throws Exception {
+                        return Cipher.getInstance(algorithm);
+                    }
+
+                    Cipher cbc() throws Exception {
+                        Cipher c = getCipher("AES/CBC/PKCS5Padding");
+                        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(payload, 0, 16, "AES"));
+                        return c;
+                    }
+
+                    Cipher ctr() throws Exception {
+                        Cipher c = getCipher("AES/CTR/NoPadding");
+                        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(payload, 0, 32, "AES"));
+                        return c;
+                    }
+                }
+                """;
+        final Bom bom = scanWithCallers(jar("helper", Map.of("Helper", source)));
+        final Map<String, Integer> lines = new TreeMap<>();
+        for (Component c : bom.getComponents()) {
+            if (c.getCryptoProperties().getAlgorithmProperties() != null && c.getName().startsWith("AES-")) {
+                c.getEvidence().getOccurrences().forEach(o -> lines.put(c.getName() + "@" + o.getLine(), o.getLine()));
+            }
+        }
+        // each at its caller's line, with its caller's key
+        assertTrue(lines.containsKey("AES-128-CBC-PKCS5@14"), lines.toString());
+        assertTrue(lines.containsKey("AES-256-CTR@20"), lines.toString());
+        assertTrue(lines.keySet().stream().noneMatch(n -> n.startsWith("AES-256-CBC") || n.startsWith("AES-128-CTR")), lines.toString());
+    }
+
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */
     static Bom bom(ArtifactScan scan) {
         return CbomWriter.toBom(CryptoInventory.builder().addAssets(scan.assets()).build(), c -> List.of(), null);
