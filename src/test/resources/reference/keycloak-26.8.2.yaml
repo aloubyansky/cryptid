@@ -3362,464 +3362,459 @@ entries:
       method: "getSignatureContext()Lorg/keycloak/crypto/SignatureSignerContext;"
       line: 740
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BIILjava/lang/String;)V"]
-    reported:
-      - name: "HS256"
-        type: "algorithm"
-        primitive: "other"
-        functions: ["keygen"]
-        reached: true
-      - name: "secret-key@HS256"
+    assets:
+      - name: "secret-key"
         type: "related-crypto-material"
         material-type: "secret-key"
-        reached: true
-    assets: null
+        for: ["HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512"]
+        parameters: {"algorithm": {"configured": "the identity provider's client assertion signing algorithm", "default": "HS256"}}
+    why: "the client secret as the HMAC key of a client_secret_jwt assertion; its algorithm label is the JWS name (HS256 by default, line 737), which the MAC context maps (MacSignatureSignerContext). Reported as an algorithm HS256, a JWS name, not an algorithm"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.cache.ComputedKey"
       method: "getMessageDigest()Ljava/security/MessageDigest;"
       line: 34
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "MD5"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "128"
         functions: ["digest"]
-        reached: true
-    assets: null
+    why: "MD5 of a set of attributes, as a cache key (ComputedKey.computeKey)"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.connections.httpclient.HttpClientBuilder"
       method: "build()Lorg/apache/http/impl/client/CloseableHttpClient;"
       line: 271
     apis: ["javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;"]
-    reported:
+    assets:
       - name: "TLS"
         type: "protocol"
-        reached: true
-    assets: null
+        parameters: {"version": {"configured": "the JDK's TLS defaults", "needs": "jdk"}}
+    why: "SSLContext.getInstance(\"TLS\") for the outgoing HTTP client when it's told to disable trust management (disableTrustManager); TLS versions are the JDK's"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.connections.httpclient.HttpClientBuilder"
       method: "build()Lorg/apache/http/impl/client/CloseableHttpClient;"
       line: 272
     apis: ["java.security.SecureRandom#<init>()V", "javax.net.ssl.SSLContext#init([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.connections.httpclient.HttpClientBuilder:271"
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
+    why: "init with a trust manager that accepts any certificate (PassthroughTrustManager) and a new SecureRandom"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.connections.httpclient.HttpClientBuilder"
       method: "build()Lorg/apache/http/impl/client/CloseableHttpClient;"
       line: 282
     apis: ["javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;"]
-    reported:
+    assets:
       - name: "TLS"
         type: "protocol"
-        reached: true
-    assets: null
+        parameters: {"version": {"configured": "the JDK's TLS defaults", "needs": "jdk"}}
+    why: "SSLContext.getInstance(\"TLS\") for the outgoing HTTP client with the client's key and trust stores"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.connections.httpclient.HttpClientBuilder"
       method: "build()Lorg/apache/http/impl/client/CloseableHttpClient;"
       line: 283
     apis: ["javax.net.ssl.SSLContext#init([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.connections.httpclient.HttpClientBuilder:282"
+    assets: []
+    why: "init with the default key managers, trust managers and randomness"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.crypto.ClientMacSignatureVerifierContext"
       method: "getKey(Lorg/keycloak/models/KeycloakSession;Lorg/keycloak/models/ClientModel;Ljava/lang/String;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 37
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "secret-key"
+        type: "related-crypto-material"
+        material-type: "secret-key"
+        for: ["HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512"]
+        parameters: {"algorithm": {"runtime": "the client's signature algorithm"}}
+    why: "a client secret as an HMAC key for verifying client_secret_jwt; JavaAlgorithm maps other names too, which a MAC wouldn't take. Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.AbstractGeneratedEcKeyProviderFactory"
       method: "getCurveFromPublicKey(Ljava/lang/String;)Ljava/lang/String;"
       line: 117
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "EC"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: true
-      - name: "public-key@EC"
+    assets:
+      - name: "public-key"
         type: "related-crypto-material"
         material-type: "public-key"
-        reached: true
-    assets: null
+        for: "EC"
+    why: "decodes a generated EC key's public key, to read its curve (getCurveFromPublicKey)"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.AbstractGeneratedEcKeyProviderFactory"
       method: "getCurveFromPublicKey(Ljava/lang/String;)Ljava/lang/String;"
       line: 118
     apis: ["java.security.spec.X509EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.AbstractGeneratedEcKeyProviderFactory:117"
+    assets: []
+    why: "the key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEcdhKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 57
     apis: ["java.security.spec.PKCS8EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.GeneratedEcdhKeyProvider:58"
+    assets: []
+    why: "the private key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEcdhKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 58
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "EC"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: true
-      - name: "private-key@EC"
+    assets:
+      - name: "private-key"
         type: "related-crypto-material"
         material-type: "private-key"
-        reached: true
-    assets: null
+        for: "EC"
+        parameters: {"curve": {"configured": "the provider's curve", "default": "secp256r1", "possibilities": ["secp256r1", "secp384r1", "secp521r1"]}}
+      - name: "public-key"
+        type: "related-crypto-material"
+        material-type: "public-key"
+        for: "EC"
+        parameters: {"curve": {"configured": "the provider's curve", "default": "secp256r1", "possibilities": ["secp256r1", "secp384r1", "secp521r1"]}}
+    why: "the realm's generated ECDH key, its private (line 59) and public (line 62) keys from one key factory; the curve is the provider's, P-256 by default (AbstractEcKeyProviderFactory.DEFAULT_EC_ELLIPTIC_CURVE). The public key isn't reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEcdhKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 61
     apis: ["java.security.spec.X509EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.GeneratedEcdhKeyProvider:58"
+    assets: []
+    why: "the public key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEcdsaKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 57
     apis: ["java.security.spec.PKCS8EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.GeneratedEcdsaKeyProvider:58"
+    assets: []
+    why: "the private key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEcdsaKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 58
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "EC"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: true
-      - name: "private-key@EC"
+    assets:
+      - name: "private-key"
         type: "related-crypto-material"
         material-type: "private-key"
-        reached: true
-    assets: null
+        for: "EC"
+        parameters: {"curve": {"configured": "the provider's curve", "default": "secp256r1", "possibilities": ["secp256r1", "secp384r1", "secp521r1"]}}
+      - name: "public-key"
+        type: "related-crypto-material"
+        material-type: "public-key"
+        for: "EC"
+        parameters: {"curve": {"configured": "the provider's curve", "default": "secp256r1", "possibilities": ["secp256r1", "secp384r1", "secp521r1"]}}
+    why: "the realm's generated ECDSA signing key, as GeneratedEcdhKeyProvider:58. The public key isn't reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEcdsaKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 61
     apis: ["java.security.spec.X509EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.GeneratedEcdsaKeyProvider:58"
+    assets: []
+    why: "the public key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEddsaKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 50
     apis: ["java.security.spec.PKCS8EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.GeneratedEddsaKeyProvider:51"
+    assets: []
+    why: "the private key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEddsaKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 51
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "EdDSA"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["keygen"]
-        reached: true
-      - name: "private-key@EdDSA"
+    assets:
+      - name: "private-key"
         type: "related-crypto-material"
         material-type: "private-key"
-        reached: true
-    assets: null
+        for: {"possibilities": ["Ed25519", "Ed448"], "configured": "the provider's curve", "default": "Ed25519"}
+      - name: "public-key"
+        type: "related-crypto-material"
+        material-type: "public-key"
+        for: {"possibilities": ["Ed25519", "Ed448"], "configured": "the provider's curve", "default": "Ed25519"}
+    why: "the realm's generated EdDSA signing key, private and public from KeyFactory EdDSA; the curve is the provider's, Ed25519 by default (GeneratedEddsaKeyProviderFactory.DEFAULT_EDDSA_ELLIPTIC_CURVE). Reported as private-key@EdDSA, without the public key or curve"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEddsaKeyProvider"
       method: "loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 54
     apis: ["java.security.spec.X509EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.GeneratedEddsaKeyProvider:51"
+    assets: []
+    why: "the public key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEddsaKeyProviderFactory"
       method: "getCurveFromPublicKey(Ljava/lang/String;)Ljava/lang/String;"
       line: 135
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "EdDSA"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["keygen"]
-        reached: true
-      - name: "public-key@EdDSA"
+    assets:
+      - name: "public-key"
         type: "related-crypto-material"
         material-type: "public-key"
-        reached: true
-    assets: null
+        for: {"possibilities": ["Ed25519", "Ed448"]}
+    why: "decodes a generated EdDSA key's public key, to read its curve"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.GeneratedEddsaKeyProviderFactory"
       method: "getCurveFromPublicKey(Ljava/lang/String;)Ljava/lang/String;"
       line: 136
     apis: ["java.security.spec.X509EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.keys.GeneratedEddsaKeyProviderFactory:135"
+    assets: []
+    why: "the key's encoding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.keys.JavaKeystoreKeyProvider"
       method: "loadKeyStore(Ljava/io/FileInputStream;Ljava/lang/String;)Ljava/security/KeyStore;"
       line: 143
     apis: ["java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "key-store"
+        type: "related-crypto-material"
+        material-type: "other"
+        parameters: {"format": {"configured": "the provider's keystoreType, else the file's extension", "default": "JKS"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+    why: "the realm keys' Java key store (KeystoreUtil.getKeystoreType, JKS by default, line 142). Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.protocol.docker.DockerKeyIdentifier"
       method: "<init>(Ljava/security/Key;)V"
       line: 37
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: true
-    assets: null
+    why: "Docker's key ID, a SHA-256 of the public key"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.protocol.docker.installation.compose.DockerComposeCertsDirectory"
       method: "<init>(Ljava/lang/String;Ljava/security/cert/Certificate;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
       line: 30
     apis: ["java.security.KeyPairGenerator#initialize(ILjava/security/SecureRandom;)V", "java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.crypto.def.DefaultCryptoProvider:131"
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
+    contributes: {"size": 2048}
+    why: "initialize(2048, new SecureRandom()) on the RSA key pair generator chosen at line 29"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.protocol.oid4vc.issuance.signing.vcdm.Ed255192018Suite"
       method: "digest([B)[B"
       line: 129
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: false
-    assets: null
+    why: "the Ed25519Signature2018 suite's digest of a credential"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.protocol.oidc.mappers.SHA256PairwiseSubMapper"
       method: "generateSub(Ljava/lang/String;Ljava/lang/String;[B)Ljava/lang/String;"
       line: 90
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: true
-    assets: null
+    why: "pairwise subject identifiers, HASH_ALGORITHM SHA-256"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.protocol.oidc.par.endpoints.AbstractParEndpoint"
       method: "getHash(Ljava/lang/String;)[B"
       line: 88
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: false
-    assets: null
+    why: "a hash of the pushed request"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.protocol.saml.DefaultSamlArtifactResolver"
       method: "createArtifact(Ljava/lang/String;)Ljava/lang/String;"
       line: 104
     apis: ["java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
+    why: "a SecureRandom for SAML artifacts' message handles"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.services.clientpolicy.executor.PKCEEnforcerExecutor"
       method: "generateS256CodeChallenge(Ljava/lang/String;)Ljava/lang/String;"
       line: 230
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: true
-    assets: null
+    why: "PKCE's S256 code challenge"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.services.resources.IdentityBrokerService"
       method: "clientInitiatedAccountLinking(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljakarta/ws/rs/core/Response;"
       line: 283
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: true
-    assets: null
+    why: "client-initiated account linking's hash"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.services.util.MtlsHoKTokenUtil"
       method: "getCertificateThumbprintInSHA256DERX509Base64UrlEncoded(Ljava/security/cert/X509Certificate;)Ljava/lang/String;"
       line: 139
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: true
-    assets: null
+    why: "the x5t#S256 thumbprint of a client certificate, DIGEST_ALG SHA-256"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.truststore.JSSETruststoreConfigurator"
       method: "getSSLSocketFactory()Ljavax/net/ssl/SSLSocketFactory;"
       line: 59
     apis: ["javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;"]
-    reported:
+    assets:
       - name: "TLS"
         type: "protocol"
-        reached: true
-    assets: null
+        parameters: {"version": {"configured": "the JDK's TLS defaults", "needs": "jdk"}}
+    why: "SSLContext.getInstance(\"TLS\") for connections using Keycloak's truststore SPI"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.truststore.JSSETruststoreConfigurator"
       method: "getSSLSocketFactory()Ljavax/net/ssl/SSLSocketFactory;"
       line: 60
     apis: ["javax.net.ssl.SSLContext#init([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.truststore.JSSETruststoreConfigurator:59"
+    assets: []
+    why: "init with the truststore's trust managers"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.truststore.JSSETruststoreConfigurator"
       method: "getTrustManagers()[Ljavax/net/ssl/TrustManager;"
       line: 81
     apis: ["javax.net.ssl.TrustManagerFactory#getInstance(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;"]
-    reported: []
-    assets: null
+    assets: []
+    why: "TrustManagerFactory for the default algorithm (PKIX): certificate path validation, which isn't an asset of its own (certificates are a non-goal)"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.utils.BrokerUtil"
       method: "createClientInitiatedLinkURI(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/net/URI;)Lorg/keycloak/representations/account/AccountLinkUriRepresentation;"
       line: 44
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
+    assets:
       - name: "SHA-256"
-        type: "algorithm"
         primitive: "hash"
-        parameterSetIdentifier: "256"
         functions: ["digest"]
-        reached: true
-    assets: null
+    why: "the hash in a client-initiated linking URI"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
       class: "org.keycloak.vault.FilesKeystoreVaultProvider"
       method: "obtainSecretInternal(Ljava/lang/String;)Lorg/keycloak/vault/VaultRawSecret;"
       line: 54
     apis: ["java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "key-store"
+        type: "related-crypto-material"
+        material-type: "other"
+        parameters: {"format": {"configured": "the keystore vault's type", "default": "PKCS12"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+    why: "the vault's key store, PKCS12 by default (FilesKeystoreVaultProviderFactory, line 53). Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
