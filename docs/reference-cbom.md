@@ -1,0 +1,93 @@
+# Reference CBOM for Keycloak 26.8.2
+
+Status: design, proposed 2026-12-03, for review before any entry is written.
+
+## Why
+
+Nothing tells us today how complete or correct Keycloak's CBOM is. Comparisons so far measured cryptid against itself (per-occurrence diffs between versions), against sonar-cryptography's fixtures, against another tool once (crypto-finder, 2026-11-09, see [coverage-gaps.md](coverage-gaps.md)), and against a small generated ground truth (BF-CBOM's micro project, 14 uses). None of them says what share of what Keycloak ships is reported, and reported right. The reference CBOM is that measure: a reviewed list of what a correct CBOM of the Keycloak 26.8.2 release contains, kept in the repository, and a test that scores cryptid's CBOM against it.
+
+It measures the completeness criteria agreed on 2026-12-03:
+
+1. recall: every call in what ships that chooses or performs cryptography is reported, at its line;
+2. identity: name, primitive, mode, padding right;
+3. parameters: stated when the code fixes them, never otherwise; several possibilities listed; configured values said to be configured;
+4. relations: keys linked to their algorithms, dependencies per occurrence;
+5. reachability: reached or not, rightly;
+6. provenance: which provider serves a reached use.
+
+Phase 1 covers 1, 2, 3 and 5. Relations and provenance get entries once 5.3 (dependencies per occurrence) and the JDK as a component are decided.
+
+## What the reference describes
+
+The release, not the SBOM: the files of `keycloak-26.8.2.zip`, as Keycloak publishes it. Measured on 2026-12-03 ([roadmap](roadmap.md), step 7.1):
+
+- the JARs cryptid resolves from Maven are byte for byte the ZIP's, 478 of 480, so today's SBOM-driven run analyzes what ships; the two others are `lib/app/keycloak.jar`, a launcher Quarkus generates, and H2;
+- the test SBOM is derived from the ZIP (`src/test/scripts/ReleaseSbom.java`): it came from a build of keycloak/keycloak#51743 (distribution SBOM generation, open) with the versions changed, listing 57 components the release doesn't ship, what that build adds, which are removed, and the PR build's SHA-256, which are the ZIP's files' now; every file of the ZIP is listed and every hash matches;
+- `lib/quarkus/generated-bytecode.jar` and `transformed-bytecode.jar` reference no crypto API: no entries, but they matter for reachability;
+- `conf/keycloak.conf` sets nothing and `conf/truststores` is empty: configured assets are options' defaults.
+
+Entries are keyed independently of how cryptid got the code, so that the SBOM-driven run and a later `--distribution` run (step 7.1) are scored against the same entries.
+
+## An entry
+
+One per call site that chooses or performs cryptography, in YAML (`src/test/resources/reference/keycloak-26.8.2.yaml`):
+
+```yaml
+- at:
+    component: pkg:maven/org.keycloak/keycloak-core@26.8.2   # or a path in the ZIP, for a file without a purl
+    class: org.keycloak.jose.jws.crypto.RSAProvider
+    method: getSignature(Lorg/keycloak/jose/jws/Algorithm;)Ljava/security/Signature;
+    line: 57
+  api: java.security.Signature#getInstance(java.lang.String)
+  assets:                      # what a correct CBOM reports here
+    - name: RSA-PKCS1-1.5-SHA-256
+      primitive: signature
+      functions: [sign]
+      parameters: none         # none | a value | possibilities: [...] | configured: <option>
+    - name: RSA-PSS
+      ...
+  reached: true                # true | false | unknown (not judged)
+  status: reviewed             # reviewed | expected-not-yet
+  needs: []                    # for expected-not-yet: distribution | configuration | jdk | <roadmap item>
+  why: >                       # the evidence, with the source lines at tag 26.8.2
+    <the mapping that gives these names, as File.java:line>
+```
+
+- `assets` lists every asset a correct CBOM reports at that site, so that a wrong name, a missing variant and an extra variant are each counted.
+- `parameters` says how a parameter is known: fixed by the code, one of several possibilities, configured (with the option and its default), or none. This is what turns "no size" into a checked answer instead of a gap.
+- `expected-not-yet` entries record what only another input shows, e.g. TLS protocols from Keycloak's options' defaults (`needs: configuration`), a provider's default key size (`needs: jdk`). They're the acceptance tests of step 7.
+
+## How entries are made
+
+Reviewing cryptid's own output invites confirming it. Two sources keep the review honest:
+
+1. **Candidate sites found without cryptid's detection.** A per-call-site version of `src/test/scripts/CryptoApiRefs.java` (today it counts per class): every invocation of a JCA, JSSE or Bouncy Castle API in Keycloak's JARs, with its method and line from the class file. Every candidate is reviewed: a use gets an entry, whether cryptid reports it or not; a site that isn't one (the API called with a key it was given, a wrapper's internals) is listed as not a use, with why. That gives recall.
+2. **cryptid's CBOM as a draft.** For each candidate, the draft fills in what cryptid reports, and the review confirms or corrects it against Keycloak's source at tag 26.8.2. That gives identity and parameters.
+
+Reachability is judged on a sample (open question 3): reasoning from the entry points to the site, recorded with the path; the other entries say `unknown`.
+
+## Scope
+
+- **Phase 1** (decided 2026-12-03): Keycloak's own JARs, every candidate site. Today cryptid reports 210 reached occurrences there, at 99 sites in 64 files of 11 artifacts (`keycloak-core` 66, `keycloak-services` 48, `keycloak-crypto-default` 27, `keycloak-saml-core` 24, ...); the candidates will be more, as they include what cryptid misses and what isn't reached. Estimate: one to two days of review.
+- **Phase 2:** a sample of the dependencies: the reached occurrences (396 today, 315 in libraries other than Bouncy Castle and 81 in Bouncy Castle), and a random sample of the not reached, stratified by artifact. Bouncy Castle describing itself (2,410 occurrences) is sampled, not reviewed in full.
+- **Phase 3:** the `expected-not-yet` entries for the distribution: options' defaults that choose cryptography, the image's JDK and `java.security`.
+
+## The test
+
+`ReferenceCbomIT` (`-Pe2e`) runs cryptid on the Keycloak SBOM, matches each entry by component, class, method and line, and reports per criterion:
+
+- recall: entries with a use, reported at their site / all such entries;
+- precision: assets reported at reviewed sites that an entry lists / all reported there;
+- identity and parameters: reported assets equal to the entry's, field by field;
+- reachability: agreeing / judged.
+
+It fails when an entry that matched no longer does, a regression; misses and errors already recorded are reported, not failed on, so that the reference can be complete before cryptid is. The scores go in each step's measurements alongside the per-occurrence diffs.
+
+## Open questions
+
+1. ~~**Phase 1's scope**~~: Keycloak's own JARs only (decided 2026-12-03); the dependencies are sampled in phase 2.
+2. ~~**Runtime choices**~~ (decided 2026-12-04): a site whose algorithm is chosen at runtime, e.g. per realm (JWS signing), lists the possibilities its code maps to, each an expected asset. The default a new realm gets (RS256) is decided elsewhere in Keycloak's code: it's an `expected-not-yet` entry with `needs: configuration` (roadmap step 7.7), so it doesn't count against today's recall.
+3. ~~**Reachability's ground truth**~~ (decided 2026-12-04): spot-checked on a sample, e.g. 20 sites cryptid reports reached and 20 it reports not reached, each judged by reasoning from the entry points with the path recorded; other entries say `reached: unknown`. If the sample shows systematic errors, it's widened. Phase 1's review goes to recall, identity and parameters.
+4. **Where the reference lives**: in this repository, as proposed, or beside it, if it should serve other tools' comparisons too.
+
+Measured on 2026-12-03 and noted for the review: both `keycloak-crypto-default` and `keycloak-crypto-fips1402` are reached (27 and 13 occurrences). Keycloak loads its crypto provider through a service loader, so which one runs depends on `fips-mode`, a configuration option; the reference should say so rather than take both as reached uses.
