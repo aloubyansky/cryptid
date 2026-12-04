@@ -55,7 +55,33 @@ One per call site that chooses or performs cryptography, in YAML (`src/test/reso
 
 - `assets` lists every asset a correct CBOM reports at that site, so that a wrong name, a missing variant and an extra variant are each counted.
 - `parameters` says how a parameter is known: fixed by the code, one of several possibilities, configured (with the option and its default), or none. This is what turns "no size" into a checked answer instead of a gap.
+- Fields added while reviewing `keycloak-core` (2026-12-04): `for`, the algorithm key material is for, or its `possibilities` and the `runtime` value choosing; `material-type`, CycloneDX's type of key material; `chosen-at`, `part-of` and `contributes`, below; `uses`, below; `open`, what the review didn't trace yet; `reported`, cryptid's assets at the site when the draft was made, in draft entries only.
 - `expected-not-yet` entries record what only another input shows, e.g. TLS protocols from Keycloak's options' defaults (`needs: configuration`), a provider's default key size (`needs: jdk`). They're the acceptance tests of step 7.
+
+### Values chosen by callers
+
+Decided 2026-12-04. A helper whose algorithm a caller passes in, e.g. `HashUtils.hash(name, data)` calling `MessageDigest.getInstance(name)`, has one entry, at its API call, listing under `chosen-at` each caller's site with the assets it chooses there. cryptid reports such a value at the caller's line, which is what the score checks. Callers are found while reviewing the entry, in Keycloak's source, so that the candidates stay found by bytecode alone:
+
+```yaml
+- at: {class: org.keycloak.jose.jws.crypto.HashUtils, method: ..., line: 59}
+  apis: [java.security.MessageDigest#getInstance(...)]
+  chosen-at:
+    - at: {class: org.keycloak.mdoc.MdocCredential, method: ..., line: 243}
+      assets: [{name: SHA-256, primitive: hash}]
+    - ...
+```
+
+### Calls on an object created elsewhere
+
+Decided 2026-12-04. An object's assets are in the entry of the call creating it, e.g. AES-GCM at `DefaultCryptoProvider:148`'s `Cipher.getInstance("AES/GCM/NoPadding")`, with each parameter where the code fixes it, e.g. the tag length 128 at `AesGcmEncryptionProvider:92`'s `GCMParameterSpec`. The candidates that only act on it, `init` and specs passed to it, have entries saying `part-of` that entry, so that every candidate is accounted for and the object counted once; their own assets are only what's new there, e.g. the IV a spec carries.
+
+### Algorithms inside algorithms
+
+Decided 2026-12-04. A signature's or MAC's digest is part of its asset, under `uses`, e.g. `RSA-PKCS1-1.5-SHA-256` with `uses: [SHA-256]` for `Signature.getInstance("SHA256withRSA")`, not an asset of its own: the code computes a signature, which hashes inside. cryptid reports the digest as a component of its own that the signature depends on; the score takes it as that `uses`, right if listed, extra if not. A digest the code computes itself, `MessageDigest.getInstance("SHA-256")`, has its own entry.
+
+### Randomness
+
+Decided 2026-12-04. A `SecureRandom` is a `drbg` asset. `new SecureRandom()` names no algorithm, the platform chooses (the JDK's `securerandom.source` and provider order; a FIPS provider's DRBG in FIPS mode), so the entry says the algorithm is configured, `needs: jdk`; cryptid reporting a `drbg` asset there without its algorithm counts as found. `SecureRandom.getInstance("SHA1PRNG")` names it.
 
 ## How entries are made
 
@@ -83,6 +109,12 @@ Reachability is judged on a sample (open question 3): reasoning from the entry p
 - **Phase 1** (decided 2026-12-03): Keycloak's own JARs, every candidate site. Today cryptid reports 210 reached occurrences there, at 99 sites in 64 files of 11 artifacts (`keycloak-core` 66, `keycloak-services` 48, `keycloak-crypto-default` 27, `keycloak-saml-core` 24, ...); the candidates will be more, as they include what cryptid misses and what isn't reached. Estimate: one to two days of review, measured again with the candidates: 265 lines, about 210 distinct sites without `keycloak-admin-cli`'s copies, so two to three days.
 - **Phase 2:** a sample of the dependencies: the reached occurrences (396 today, 315 in libraries other than Bouncy Castle and 81 in Bouncy Castle), and a random sample of the not reached, stratified by artifact. Bouncy Castle describing itself (2,410 occurrences) is sampled, not reviewed in full.
 - **Phase 3:** the `expected-not-yet` entries for the distribution: options' defaults that choose cryptography, the image's JDK and `java.security`.
+
+## Progress
+
+| Artifact | Sites | Reviewed | Found by cryptid |
+| --- | ---: | ---: | --- |
+| `keycloak-core` | 42 | 42 (2026-12-04) | about 42 of 63 expected assets: misses are Ed448 (curve through `KeyWrapper`), JWE's HMACs (overriding dispatch), the algorithms `HashUtils.hash`'s callers choose, public keys from JWKs (ML-DSA, EdDSA, EC curves), `SecureRandom`, IVs; extras at `JWTClientSecretCredentialsProvider` (AES and RSA-PSS names as client secrets) and an algorithm "HMACSHA2", a key's label |
 
 ## The test
 
