@@ -83,6 +83,10 @@ Decided 2026-12-04. A signature's or MAC's digest is part of its asset, under `u
 
 Decided 2026-12-04. A `SecureRandom` is a `drbg` asset. `new SecureRandom()` names no algorithm, the platform chooses (the JDK's `securerandom.source` and provider order; a FIPS provider's DRBG in FIPS mode), so the entry says the algorithm is configured, `needs: jdk`; cryptid reporting a `drbg` asset there without its algorithm counts as found. `SecureRandom.getInstance("SHA1PRNG")` names it.
 
+### Key stores
+
+Decided 2026-12-04. A key store is related crypto material, of CycloneDX's type `other`, as it has none for key stores: its format is what the code chooses (JKS, PKCS12, BCFKS), and its protection the platform's defaults, `needs: jdk`. Its keys are reported where they're used.
+
 ## How entries are made
 
 Reviewing cryptid's own output invites confirming it. Two sources keep the review honest:
@@ -115,6 +119,7 @@ Reachability is judged on a sample (open question 3): reasoning from the entry p
 | Artifact | Sites | Reviewed | Found by cryptid |
 | --- | ---: | ---: | --- |
 | `keycloak-core` | 42 | 42 (2026-12-04) | about 42 of 63 expected assets: misses are Ed448 (curve through `KeyWrapper`), JWE's HMACs (overriding dispatch), the algorithms `HashUtils.hash`'s callers choose, public keys from JWKs (ML-DSA, EdDSA, EC curves), `SecureRandom`, IVs; extras at `JWTClientSecretCredentialsProvider` (AES and RSA-PSS names as client secrets) and an algorithm "HMACSHA2", a key's label |
+| `keycloak-crypto-default` | 40 | 40 (2026-12-04) | about 28 of 49: misses are key stores (JKS, PKCS12, BCFKS), the signature fallback through the crypto provider (10 variants at `AsymmetricSignatureVerifierContext:63`), certificates signed with Ed25519 and Ed448, OCSP's SHA-1 certificate ID and response signature, `DerUtils`' RSA and EC private keys (a constant array), `SecureRandom`; parameters not stated: AES key wrap and content keys' sizes, the ephemeral ECDH-ES key's curve, GCM's tag length, `DockerComposeCertsDirectory`'s RSA-2048 (a generator through the `CryptoProvider` interface); names off the registry's: AES key wrap reported `AES` (`AES-KW`), `RSA` for `RSA-PKCS1-1.5`; a public key reported as a secret key (`DerUtils:75`) |
 
 ## The test
 
