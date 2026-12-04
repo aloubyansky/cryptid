@@ -28,7 +28,7 @@ No SonarSource analyzer under the Sonar Source-Available License (SSALv1) is on 
     "algorithmProperties": { "primitive": "ae", "parameterSetIdentifier": "128", "mode": "gcm" } } }
 ```
 
-Keycloak 26.8.2 (`src/test/resources/keycloak-26.8.2.zip.cdx.json`): 573 Maven components, 548 distinct JARs, giving 725 crypto assets with 4,320 occurrences in 77 components. The assets are algorithms (hash, block cipher, MAC, signature, public-key encryption, KDF, AEAD, stream cipher, XOF, KEM, key agreement), related crypto material (secret, public and private keys, salts, IVs, nonces) and protocols (TLS).
+Keycloak 26.8.2 (`src/test/resources/keycloak-26.8.2.zip.cdx.json`, derived from the release ZIP, see the README): 479 Maven components, 477 distinct JARs, giving 613 crypto assets with 3,721 occurrences in 66 components (2026-12-03). The assets are algorithms (hash, block cipher, MAC, signature, public-key encryption, KDF, AEAD, stream cipher, XOF, KEM, key agreement), related crypto material (secret, public and private keys, salts, IVs, nonces) and protocols (TLS).
 
 ## Packages
 

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
  * Runs the packaged uber-jar on the Keycloak 26.8.2 SBOM, as a user would, and checks the CBOM it
  * writes.
  *
- * <p>Tagged {@code e2e} and excluded from the default build: it resolves 534 JARs from the
+ * <p>Tagged {@code e2e} and excluded from the default build: it resolves 477 JARs from the
  * configured Maven repositories (Maven Central on first use), takes about half a minute and needs
  * several GB of heap (the JVM default, a quarter of the RAM, is enough on a 32 GB machine). Run it
  * with {@code mvn verify -Pe2e}.
@@ -39,7 +39,7 @@ class KeycloakEndToEndIT {
         cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
                 .then()
                     .stdout()
-                        .hasLinesContaining("Resolved 534 of 534 artifacts", "Analyzed 534 artifacts", ", 0 failed", "call graph: ")
+                        .hasLinesContaining("Resolved 477 of 477 artifacts", "Analyzed 477 artifacts", ", 0 failed", "call graph: ")
                         .doesNotHaveLinesContaining("Exception", "ERROR")
                     .exitCodeIs(0)
                 .execute(Duration.ofMinutes(20))
@@ -52,7 +52,7 @@ class KeycloakEndToEndIT {
         // 525 since provider resolution: Bouncy Castle's SPI classes no reached use resolves to are too
         assertTrue(cbom.assets().size() >= 500, "crypto assets: " + cbom.assets().size());
         assertTrue(cbom.occurrenceCount() >= 2400, "occurrences: " + cbom.occurrenceCount());
-        assertTrue(cbom.assetsByComponent().size() >= 70, "components with assets: " + cbom.assetsByComponent().size());
+        assertTrue(cbom.assetsByComponent().size() >= 66, "components with assets: " + cbom.assetsByComponent().size());
 
         // every occurrence is located in an artifact (groupId/artifactId/version/...), and carries no
         // placeholder positions: bytecode has no column offsets, and some JARs no line tables
