@@ -62,13 +62,25 @@ One per call site that chooses or performs cryptography, in YAML (`src/test/reso
 Reviewing cryptid's own output invites confirming it. Two sources keep the review honest:
 
 1. **Candidate sites found without cryptid's detection.** A per-call-site version of `src/test/scripts/CryptoApiRefs.java` (today it counts per class): every invocation of a JCA, JSSE or Bouncy Castle API in Keycloak's JARs, with its method and line from the class file. Every candidate is reviewed: a use gets an entry, whether cryptid reports it or not; a site that isn't one (the API called with a key it was given, a wrapper's internals) is listed as not a use, with why. That gives recall.
+   Written 2026-12-04: `src/test/scripts/CryptoCallSites.java` reads the distribution's JARs of a group (Keycloak's: their classes under `org/keycloak/`, as `keycloak-admin-cli` bundles other libraries), and lists every invocation of a method of a class in `javax.crypto`, `javax.net.ssl`, `java.security` (not its access control, permissions, principals, certificates or exceptions) and Bouncy Castle, with its line, and whether the CBOM has an occurrence in that method at that line. On Keycloak 26.8.2: 2,340 invocations of 471 API methods. Most don't choose cryptography: they handle keys, certificates and ASN.1 (`Key.getEncoded`, `X500Name`, `ASN1InputStream`), or operate on an object made elsewhere (`doFinal`, `update`, `nextBytes`). An entry is for a site that chooses, an algorithm, a parameter or a key; an operation is evidence of the object it's on. The choosing sites, each reviewed:
+
+   | Kind | Sites | At a line the CBOM reports |
+   | --- | ---: | ---: |
+   | JCA and JSSE `getInstance` | 126 | 70 |
+   | key and parameter specs' constructors | 85 | 10 |
+   | `init`, `initialize`, `initSign`, `initVerify`, `setParameter` | 52 | 0 |
+   | Bouncy Castle's engines, digests, MACs, signers, generators, operator builders | 48 | 32 |
+   | `SecureRandom` | 32 | 0 |
+   | JSSE protocol and cipher-suite setters | 5 | 0 |
+
+   348 sites at 265 lines of 81 classes, 56 of them `keycloak-admin-cli`'s copies of Keycloak's classes. A site at a line the CBOM doesn't report isn't necessarily missed: an `init` is reported at the call creating its object, a `getInstance` given its name by a caller at the caller. The others stay in the list, unreviewed, as the context of the choosing sites. The review is more than the 99 sites cryptid reports reached, about 210 distinct sites without the copies.
 2. **cryptid's CBOM as a draft.** For each candidate, the draft fills in what cryptid reports, and the review confirms or corrects it against Keycloak's source at tag 26.8.2. That gives identity and parameters.
 
 Reachability is judged on a sample (open question 3): reasoning from the entry points to the site, recorded with the path; the other entries say `unknown`.
 
 ## Scope
 
-- **Phase 1** (decided 2026-12-03): Keycloak's own JARs, every candidate site. Today cryptid reports 210 reached occurrences there, at 99 sites in 64 files of 11 artifacts (`keycloak-core` 66, `keycloak-services` 48, `keycloak-crypto-default` 27, `keycloak-saml-core` 24, ...); the candidates will be more, as they include what cryptid misses and what isn't reached. Estimate: one to two days of review.
+- **Phase 1** (decided 2026-12-03): Keycloak's own JARs, every candidate site. Today cryptid reports 210 reached occurrences there, at 99 sites in 64 files of 11 artifacts (`keycloak-core` 66, `keycloak-services` 48, `keycloak-crypto-default` 27, `keycloak-saml-core` 24, ...); the candidates will be more, as they include what cryptid misses and what isn't reached. Estimate: one to two days of review, measured again with the candidates: 265 lines, about 210 distinct sites without `keycloak-admin-cli`'s copies, so two to three days.
 - **Phase 2:** a sample of the dependencies: the reached occurrences (396 today, 315 in libraries other than Bouncy Castle and 81 in Bouncy Castle), and a random sample of the not reached, stratified by artifact. Bouncy Castle describing itself (2,410 occurrences) is sampled, not reviewed in full.
 - **Phase 3:** the `expected-not-yet` entries for the distribution: options' defaults that choose cryptography, the image's JDK and `java.security`.
 
@@ -88,6 +100,6 @@ It fails when an entry that matched no longer does, a regression; misses and err
 1. ~~**Phase 1's scope**~~: Keycloak's own JARs only (decided 2026-12-03); the dependencies are sampled in phase 2.
 2. ~~**Runtime choices**~~ (decided 2026-12-04): a site whose algorithm is chosen at runtime, e.g. per realm (JWS signing), lists the possibilities its code maps to, each an expected asset. The default a new realm gets (RS256) is decided elsewhere in Keycloak's code: it's an `expected-not-yet` entry with `needs: configuration` (roadmap step 7.7), so it doesn't count against today's recall.
 3. ~~**Reachability's ground truth**~~ (decided 2026-12-04): spot-checked on a sample, e.g. 20 sites cryptid reports reached and 20 it reports not reached, each judged by reasoning from the entry points with the path recorded; other entries say `reached: unknown`. If the sample shows systematic errors, it's widened. Phase 1's review goes to recall, identity and parameters.
-4. **Where the reference lives**: in this repository, as proposed, or beside it, if it should serve other tools' comparisons too.
+4. ~~**Where the reference lives**~~ (decided 2026-12-04): in this repository, beside the test scoring against it, while its format changes in phase 1; moved to a repository of its own, if scoring other generators becomes a goal, once the format has settled.
 
 Measured on 2026-12-03 and noted for the review: both `keycloak-crypto-default` and `keycloak-crypto-fips1402` are reached (27 and 13 occurrences). Keycloak loads its crypto provider through a service loader, so which one runs depends on `fips-mode`, a configuration option; the reference should say so rather than take both as reached uses.
