@@ -11,12 +11,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The crypto API specs indexed for matching call sites, the way sonar-cryptography's {@code
  * MethodMatcher} matches: by method name, then the owner (the call's owner for exact specs, or one
- * of its supertypes), then the parameters. A class-typed parameter matches when the spec's type is
+ * of its supertypes), then the parameters. The index is by name, then owner: a call whose name no
+ * spec has costs one lookup, and one with a name looks up its owner and supertypes, rather than
+ * trying every spec of the name, which for constructors are hundreds. A class-typed parameter matches when the spec's type is
  * the call's parameter type or one of its supertypes, since an API may have narrowed a parameter
  * since the spec was written, e.g. Bouncy Castle's {@code ShortenedDigest(ExtendedDigest, int)}
  * for a spec of {@code (Digest, int)}. Primitive and array parameters must be equal. A spec with
@@ -29,14 +30,14 @@ public final class CryptoApiMatcher {
     /**
      * A spec split for matching.
      *
-     * @param owner the owner type
      * @param parameters the parameter types, or {@code null} for any
      * @param spec the spec
+     * @param order the spec's position in {@link ApiSpec#api()} order
      */
-    private record Entry(String owner, List<String> parameters, ApiSpec spec) {}
+    private record Entry(List<String> parameters, ApiSpec spec, int order) {}
 
-    /** {@code name/parameter count}, or {@code name/...} for any parameters -> specs, in api order. */
-    private final Map<String, List<Entry>> byMethod = new HashMap<>();
+    /** method name -> owner type, as in the specs -> specs, in api order. */
+    private final Map<String, Map<String, List<Entry>>> byName = new HashMap<>();
     private final Map<String, Map<String, String>> names;
     private final Map<String, CryptoApiSpecs.Registry> registries;
 
@@ -49,7 +50,10 @@ public final class CryptoApiMatcher {
     public CryptoApiMatcher(CryptoApiSpecs specs) {
         this.names = specs.names();
         this.registries = specs.registries();
-        for (ApiSpec spec : specs.apis()) {
+        final List<ApiSpec> ordered = new ArrayList<>(specs.apis());
+        ordered.sort(Comparator.comparing(ApiSpec::api));
+        int order = 0;
+        for (ApiSpec spec : ordered) {
             for (CryptoApiSpecs.Arg arg : spec.args()) {
                 if (arg.value() == null) {
                     continue;
@@ -72,8 +76,8 @@ public final class CryptoApiMatcher {
             final String params = api.substring(paren + 1, api.length() - 1);
             final List<String> types = params.equals(CryptoApiSpecs.ANY_PARAMETERS) ? null
                     : params.isEmpty() ? List.of() : List.of(params.split(", "));
-            byMethod.computeIfAbsent(name + "/" + (types == null ? CryptoApiSpecs.ANY_PARAMETERS : types.size()), k -> new ArrayList<>())
-                    .add(new Entry(api.substring(0, hash), types, spec));
+            byName.computeIfAbsent(name, k -> new HashMap<>()).computeIfAbsent(api.substring(0, hash), k -> new ArrayList<>(1))
+                    .add(new Entry(types, spec, order++));
         }
     }
 
@@ -137,43 +141,68 @@ public final class CryptoApiMatcher {
      * @return the matching specs, in {@link ApiSpec#api()} order; empty if none
      */
     public List<ApiSpec> match(CallSite cs, Types types) {
-        final List<ClassDesc> params = MethodTypeDesc.ofDescriptor(cs.descriptor()).parameterList();
-        final List<Entry> exact = byMethod.getOrDefault(cs.name() + "/" + params.size(), List.of());
-        final List<Entry> any = byMethod.getOrDefault(cs.name() + "/" + CryptoApiSpecs.ANY_PARAMETERS, List.of());
-        if (exact.isEmpty() && any.isEmpty()) {
+        final Map<String, List<Entry>> byOwner = byName.get(cs.name());
+        if (byOwner == null) {
             return List.of();
         }
-        final List<Entry> entries;
-        if (any.isEmpty()) {
-            entries = exact;
-        } else {
-            entries = new ArrayList<>(exact);
-            entries.addAll(any);
-            entries.sort(Comparator.comparing(e -> e.spec().api()));
-        }
-        final String owner = cs.owner().replace('/', '.');
-        Set<String> supertypes = null;
-        final List<ApiSpec> result = new ArrayList<>(1);
-        for (Entry e : entries) {
-            final boolean ownerMatches;
-            if (e.spec().subtypes()) {
-                if (supertypes == null) {
-                    supertypes = types.supertypeNames(cs.owner());
+        List<ClassDesc> params = null;
+        List<Entry> found = null;
+        // the call's owner is among its supertypes: exact specs match it, subtype specs it and its subtypes
+        for (String supertype : types.supertypeNames(cs.owner())) {
+            final List<Entry> entries = byOwner.get(supertype);
+            if (entries == null) {
+                continue;
+            }
+            final boolean own = isOwner(supertype, cs.owner());
+            for (Entry e : entries) {
+                if (!own && !e.spec().subtypes()) {
+                    continue;
                 }
-                ownerMatches = supertypes.contains(e.owner());
-            } else {
-                ownerMatches = e.owner().equals(owner);
+                if (params == null) {
+                    params = MethodTypeDesc.ofDescriptor(cs.descriptor()).parameterList();
+                }
+                if (parametersMatch(e.parameters(), params, types)) {
+                    if (found == null) {
+                        found = new ArrayList<>(2);
+                    }
+                    found.add(e);
+                }
             }
-            if (ownerMatches && parametersMatch(e.parameters(), params, types)) {
-                result.add(e.spec());
-            }
+        }
+        if (found == null) {
+            return List.of();
+        }
+        if (found.size() > 1) {
+            found.sort(Comparator.comparingInt(Entry::order));
+        }
+        final List<ApiSpec> result = new ArrayList<>(found.size());
+        for (Entry e : found) {
+            result.add(e.spec());
         }
         return result;
+    }
+
+    /** Whether a type name as in the specs, {@code a.b.C}, is an internal name, {@code a/b/C}, without converting either. */
+    private static boolean isOwner(String name, String internalName) {
+        if (name.length() != internalName.length()) {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++) {
+            final char c = name.charAt(i);
+            final char d = internalName.charAt(i);
+            if (c != d && !(c == '.' && d == '/')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean parametersMatch(List<String> expected, List<ClassDesc> actual, Types types) {
         if (expected == null) {
             return true;
+        }
+        if (expected.size() != actual.size()) {
+            return false;
         }
         for (int i = 0; i < expected.size(); i++) {
             final ClassDesc d = actual.get(i);

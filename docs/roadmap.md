@@ -16,6 +16,7 @@ Each step also reports the time of the Keycloak 26.8.2 SBOM, `--threads` default
 | `45587bf` (2026-11-30) | 44–45 s | 33 s | 17.5 s | +6 s in detection from fields per object (6,724 caller methods interpreted instead of 3,800); +11.8 s reading 20 providers' registrations, whole JARs, on a first run |
 | performance step 1 (2026-11-30) | 35.6–35.8 s | 33–34 s | 17.7 s | registrations read from the methods registering, their callers and what their values depend on, not whole JARs or packages: 2.7 s instead of 11.8, the same registrations and CBOM |
 | performance step 2 (2026-11-30) | 31.3–31.6 s | 30–31 s | 14.8–16.1 s | one walk over each JAR's instructions finds the candidate methods and the provider installs, which took two more (9% of the run's samples); the same CBOM |
+| spec index (2026-12-05) | 25.4–26.9 s | – | 9.7–10.7 s | measured on the release-derived SBOM (477 JARs), after `SecureRandom`: 26.9–28.4 s and 12.1–12.6 s before. A profile (JFR) put detection proper (object graph, events, modeling, collection) at 1–2% of the CPU samples and spec matching at 5.5%: every call was checked against every spec of its name (212 for a one-argument constructor), with a list copied and sorted per call. Specs are indexed by name, then owner; the same CBOM. The rest of the samples: parsing class files 22%, interpreting 15%, choosing candidates 14%, callers' questions 7%, providers' registrations 5%, reachability 3% |
 
 Jenkins 2.580.3, with repo.jenkins-ci.org added to the resolver: a first run takes 16 s (2026-11-30, `db26cba`).
 
