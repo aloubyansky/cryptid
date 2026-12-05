@@ -138,14 +138,31 @@ Phase 1 finished on 2026-12-05: 273 entries, all reviewed. Counted by hand over 
 
 ## The test
 
-`ReferenceCbomIT` (`-Pe2e`) runs cryptid on the Keycloak SBOM, matches each entry by component, class, method and line, and reports per criterion:
+Since 2026-12-05, `KeycloakEndToEndIT` scores the CBOM it generates against the reference (`ReferenceScore`), writes the score to `target/reference-score.txt`, and fails when an expected asset the baseline (`src/test/resources/reference/keycloak-26.8.2.baseline.tsv`) records as found isn't any more; misses already recorded are reported, not failed on. `-Dreference.updateBaseline=true` rewrites the baseline, to record improvements. `ReferenceScoreTest` checks the rules on a small CBOM and reference.
 
-- recall: entries with a use, reported at their site / all such entries;
-- precision: assets reported at reviewed sites that an entry lists / all reported there;
-- identity and parameters: reported assets equal to the entry's, field by field;
-- reachability: agreeing / judged.
+How an expected asset is matched with the CBOM's at its site (component, class, method and line; a `chosen-at` caller's component, class and line):
 
-It fails when an entry that matched no longer does, a regression; misses and errors already recorded are reported, not failed on, so that the reference can be complete before cryptid is. The scores go in each step's measurements alongside the per-occurrence diffs.
+- an algorithm is **found** when the CBOM has an algorithm there with the same primitive and the same family, the name's first part, e.g. `AES` for `AES-KW`, the primitive ignored for key generation, which a generator doesn't say; **exact** when the name is the same too;
+- key material is found by its material type, and exact when for the expected algorithm; a key for a family generic for it, e.g. `EdDSA` for Ed25519, or for another algorithm, is found but not exact;
+- a protocol by its name;
+- what an expected asset `uses`, or the algorithm key material is `for`, also nested, e.g. the SHA-1 of PBKDF2-HMAC-SHA-1, is part of it, not an extra; anything else the CBOM reports at a reviewed site is an **extra**;
+- a `copy-of` entry is scored as the other's at its own component, with only the callers in the same component.
+
+The score per component and in total: recall (found of expected), exact identity (exact of found), precision (found of found and extras). Parameters (`parameters`, `contributes`) and reachability aren't scored yet.
+
+The first score, 2026-12-05, cryptid at `main` with the reference's 273 entries:
+
+| | Expected | Found | Exact | Extra |
+| --- | ---: | ---: | ---: | ---: |
+| `keycloak-core` | 78 | 50 | 49 | 9 |
+| `keycloak-admin-cli` (copies) | 69 | 49 | 48 | 1 |
+| `keycloak-services` | 43 | 29 | 25 | 1 |
+| `keycloak-crypto-fips1402` | 34 | 12 | 11 | 0 |
+| `keycloak-crypto-default` | 31 | 22 | 15 | 0 |
+| the eight others | 50 | 36 | 35 | 1 |
+| **total** | **305** | **198** | **183** | **12** |
+
+Recall 64.9%, exact identity 92.4% of found, precision 94.3%. Higher than the hand count after the review (about 58%): the score counts `keycloak-admin-cli`'s copies and each caller of a helper separately. Writing the scorer corrected the reference: three callers' classes are nested ones (`DPoPUtil$DPoPReplayCheck`, `ClientIdentifier$1`, `AbstractX509ClientCertificateAuthenticator$UserIdentityExtractorBuilder`), found by checking every `chosen-at` line against the class files' line tables; `HashUtils.hash`'s callers were incomplete (12 now); key pair generators' keys and PBKDF2's derived keys were missing; Ed25519 and Ed448 use SHA-512 and SHAKE256 (RFC 8032).
 
 ## Open questions
 

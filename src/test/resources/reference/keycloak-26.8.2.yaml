@@ -691,6 +691,7 @@ entries:
             primitive: "signature"
             functions: ["keygen"]
             parameters: {"curve": {"configured": "the provider's curve", "default": "Ed25519", "possibilities": ["Ed25519", "Ed448"]}}
+            uses: ["SHA-512"]
           - name: "private-key"
             type: "related-crypto-material"
             material-type: "private-key"
@@ -850,9 +851,11 @@ entries:
       - name: "Ed25519"
         primitive: "signature"
         functions: ["sign"]
+        uses: ["SHA-512"]
       - name: "Ed448"
         primitive: "signature"
         functions: ["sign"]
+        uses: ["SHAKE256"]
     why: "JavaAlgorithm.getJavaAlgorithm(alg, curve) (JavaAlgorithm.java) maps RS*, PS* (SHA*withRSAandMGF1), ES*, and EdDSA to the key's curve or Ed25519; the curve is Ed448 for Keycloak's Ed448 keys (KeyWrapper.getCurve). HS* and AES map too, which Signature rejects."
     reached: unknown
     status: reviewed
@@ -924,9 +927,11 @@ entries:
       - name: "Ed25519"
         primitive: "signature"
         functions: ["verify"]
+        uses: ["SHA-512"]
       - name: "Ed448"
         primitive: "signature"
         functions: ["verify"]
+        uses: ["SHAKE256"]
     why: "as AsymmetricSignatureSignerContext:51; the retry at line 64 asks the crypto provider for the same name"
     reached: unknown
     status: reviewed
@@ -1369,6 +1374,33 @@ entries:
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
     assets: []
     chosen-at:
+      - at: {"class": "org.keycloak.jose.jws.crypto.HashUtils", "line": 44}
+        assets:
+          - name: "SHA-256"
+            primitive: "hash"
+            functions: ["digest"]
+          - name: "SHA-384"
+            primitive: "hash"
+            functions: ["digest"]
+          - name: "SHA-512"
+            primitive: "hash"
+            functions: ["digest"]
+          - name: "SHAKE256"
+            primitive: "xof"
+            functions: ["digest"]
+        why: "accessTokenHash: JavaAlgorithm.getJavaAlgorithmForHash(the JWS algorithm, curve), SHAKE256 for Ed448; at_hash, c_hash, DPoP's ath"
+      - at: {"class": "org.keycloak.jose.jws.crypto.HashUtils", "line": 80}
+        assets:
+          - name: "SHA-256"
+            primitive: "hash"
+            functions: ["digest"]
+        why: "sha256UrlEncodedHash: PKCE, OID4VC nonces and codes, organization brokering"
+      - at: {"class": "org.keycloak.jose.jws.crypto.HashUtils", "line": 86}
+        assets:
+          - name: "SHA-384"
+            primitive: "hash"
+            functions: ["digest"]
+        why: "sha384UrlEncodedHash (AuthenticationManager)"
       - at: {"class": "org.keycloak.mdoc.MdocCredential", "line": 243}
         assets:
           - name: "SHA-256"
@@ -1379,24 +1411,44 @@ entries:
           - name: "SHA-256"
             primitive: "hash"
             functions: ["digest"]
-        why: "computeThumbprint(key) passes JWK_THUMBPRINT_DEFAULT_HASH_ALGORITHM; computeThumbprint(key, hashAlg) callers not traced"
+        why: "computeThumbprint(key) passes JWK_THUMBPRINT_DEFAULT_HASH_ALGORITHM; computeThumbprint(key, hashAlg)'s callers not traced"
       - at: {"component": "keycloak-server-spi", "class": "org.keycloak.models.utils.RecoveryAuthnCodesUtils", "line": 39}
         assets:
           - name: "SHA-512"
             primitive: "hash"
             functions: ["digest"]
-      - at: {"component": "keycloak-services", "class": "org.keycloak.authentication.authenticators.x509.AbstractX509ClientCertificateAuthenticator", "line": 195}
+      - at: {"component": "keycloak-services", "class": "org.keycloak.authentication.authenticators.x509.AbstractX509ClientCertificateAuthenticator$UserIdentityExtractorBuilder", "line": 195}
         assets:
           - name: "SHA-256"
             primitive: "hash"
             functions: ["digest"]
-      - at: {"component": "keycloak-services", "class": "org.keycloak.broker.oid4vp.ClientIdentifier", "line": 41}
+      - at: {"component": "keycloak-services", "class": "org.keycloak.broker.oid4vp.ClientIdentifier$1", "line": 41}
+        assets:
+          - name: "SHA-256"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"component": "keycloak-services", "class": "org.keycloak.forms.login.freemarker.model.AuthenticationSessionBean", "line": 39}
+        assets:
+          - name: "SHA-384"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"component": "keycloak-services", "class": "org.keycloak.services.managers.AuthenticationSessionManager", "line": 122}
+        assets:
+          - name: "SHA-384"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"component": "keycloak-services", "class": "org.keycloak.services.util.DPoPUtil$DPoPReplayCheck", "line": 408}
+        assets:
+          - name: "SHA-1"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"component": "keycloak-model-infinispan", "class": "org.keycloak.infinispan.compatibility.CachingEmbeddedMetadataProvider", "line": 79}
         assets:
           - name: "SHA-256"
             primitive: "hash"
             functions: ["digest"]
     open: "SdJwtUtils:58, DecoyEntry:36 and JavaAlgorithmHashProvider:35 pass their callers' algorithm: not traced yet"
-    why: "MessageDigest.getInstance(javaAlgorithmName) with the caller's name. None of these is reported"
+    why: "MessageDigest.getInstance(javaAlgorithmName) with the caller's name; callers found by searching Keycloak's source for HashUtils' methods (2026-12-05: the first review's search missed services' and Infinispan's)"
     reached: unknown
     status: reviewed
   - at:
@@ -1599,9 +1651,11 @@ entries:
       - name: "Ed25519"
         primitive: "signature"
         functions: ["sign"]
+        uses: ["SHA-512"]
       - name: "Ed448"
         primitive: "signature"
         functions: ["sign"]
+        uses: ["SHAKE256"]
     why: "createSigner for an Ed25519 or Ed448 private key: the key's algorithm name, which is one of the two (case labels at lines 210-211). Not reported"
     reached: unknown
     status: reviewed
@@ -1848,11 +1902,27 @@ entries:
             primitive: "pke"
             functions: ["keygen"]
             parameters: {"size": {"runtime": "generateRsaKeyPair's keysize, from its callers"}}
+          - name: "public-key"
+            type: "related-crypto-material"
+            material-type: "public-key"
+            for: "RSA"
+          - name: "private-key"
+            type: "related-crypto-material"
+            material-type: "private-key"
+            for: "RSA"
       - at: {"component": "keycloak-services", "class": "org.keycloak.protocol.docker.installation.compose.DockerComposeCertsDirectory", "line": 29}
         assets:
           - name: "RSA-2048"
             primitive: "pke"
             functions: ["keygen"]
+          - name: "public-key"
+            type: "related-crypto-material"
+            material-type: "public-key"
+            for: "RSA"
+          - name: "private-key"
+            type: "related-crypto-material"
+            material-type: "private-key"
+            for: "RSA"
         why: "initialize(2048, ...) at line 30; reported as RSA: the generator comes through the CryptoProvider interface, whose calls the caller's next calls aren't followed through"
     why: "KeyPairGenerator.getInstance(algorithm) with the caller's algorithm; the keys of each are typed public and private"
     reached: unknown
@@ -1930,18 +2000,30 @@ entries:
             primitive: "kdf"
             functions: ["keyderive"]
             uses: ["HMAC-SHA-1"]
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: "PBKDF2-HMAC-SHA-1"
       - at: {"component": "keycloak-server-spi-private", "class": "org.keycloak.credential.hash.Pbkdf2Sha256PasswordHashProviderFactory", "line": 23}
         assets:
           - name: "PBKDF2-HMAC-SHA-256"
             primitive: "kdf"
             functions: ["keyderive"]
             uses: ["HMAC-SHA-256"]
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: "PBKDF2-HMAC-SHA-256"
       - at: {"component": "keycloak-server-spi-private", "class": "org.keycloak.credential.hash.Pbkdf2Sha512PasswordHashProviderFactory", "line": 23}
         assets:
           - name: "PBKDF2-HMAC-SHA-512"
             primitive: "kdf"
             functions: ["keyderive"]
             uses: ["HMAC-SHA-512"]
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: "PBKDF2-HMAC-SHA-512"
     why: "SecretKeyFactory.getInstance(keyAlgorithm) for password hashing, the factories passing PBKDF2WithHmacSHA1/256/512 to Pbkdf2PasswordHashProvider's constructor"
     reached: unknown
     status: reviewed
@@ -2022,6 +2104,7 @@ entries:
           - name: "Ed25519"
             primitive: "signature"
             functions: ["verify"]
+            uses: ["SHA-512"]
         why: "the verifier's fallback when the JDK lacks the algorithm; getJavaAlgorithm(name) without the curve, so EdDSA is Ed25519. Not reported"
     why: "Signature.getInstance(JavaAlgorithm.getJavaAlgorithm(sigAlgName)) from Bouncy Castle's provider"
     reached: unknown
@@ -2226,9 +2309,11 @@ entries:
       - name: "Ed25519"
         primitive: "signature"
         functions: ["sign"]
+        uses: ["SHA-512"]
       - name: "Ed448"
         primitive: "signature"
         functions: ["sign"]
+        uses: ["SHAKE256"]
     why: "createSigner for an Ed25519 or Ed448 key, the key's algorithm name, as BCCertificateUtilsProvider:212. Not reported"
     reached: unknown
     status: reviewed

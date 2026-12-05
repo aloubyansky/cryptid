@@ -5,8 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.component.evidence.Occurrence;
 import org.junit.jupiter.api.Tag;
@@ -46,6 +50,7 @@ class KeycloakEndToEndIT {
                 .assertSuccess();
 
         final Cli.Cbom cbom = Cli.Cbom.read(output);
+        scoreAgainstTheReference(output);
         assertEquals("pkg:maven/org.keycloak/keycloak-quarkus-dist@26.8.2?type=zip",
                 cbom.bom().getMetadata().getComponent().getPurl());
         // 650 since fields are read per object: xmlsec's registration rows no lookup chooses are gone;
@@ -74,5 +79,31 @@ class KeycloakEndToEndIT {
         // implementations create the key pair generator; its size is KeyUtils' parameter, so none
         assertTrue(cbom.find("RSA", "org.keycloak/keycloak-common/26.8.2/org/keycloak/common/util/KeyUtils.java").isPresent(),
                 "RSA at KeyUtils not found");
+    }
+
+    /**
+     * Scores the CBOM against the reference CBOM of the release (docs/reference-cbom.md), writes the
+     * score to {@code target/reference-score.txt}, and fails when an expected asset the baseline has
+     * found isn't any more. Run with {@code -Dreference.updateBaseline=true} to record the outcomes.
+     */
+    private static void scoreAgainstTheReference(Path cbom) throws Exception {
+        final Path baseline = Path.of("src/test/resources/reference/keycloak-26.8.2.baseline.tsv");
+        final ReferenceScore.Result score = ReferenceScore.score(cbom, Path.of("src/test/resources/reference/keycloak-26.8.2.yaml"));
+        final List<String> report = new ArrayList<>(score.report());
+        if (Boolean.getBoolean("reference.updateBaseline")) {
+            ReferenceScore.write(score, baseline);
+            report.add("Baseline written to " + baseline);
+        } else {
+            final Map<String, List<String>> diff = ReferenceScore.compare(score, baseline);
+            if (!diff.get("improvements").isEmpty()) {
+                report.add("Found since the baseline (rerun with -Dreference.updateBaseline=true to record them):");
+                diff.get("improvements").forEach(k -> report.add("  " + k));
+            }
+            assertTrue(diff.get("regressions").isEmpty(), "Expected assets found in the baseline and not any more:\n  "
+                    + String.join("\n  ", diff.get("regressions")));
+        }
+        Files.createDirectories(Path.of("target"));
+        Files.write(Path.of("target/reference-score.txt"), report);
+        report.forEach(System.out::println);
     }
 }
