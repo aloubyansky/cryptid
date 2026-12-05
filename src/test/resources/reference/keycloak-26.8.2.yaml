@@ -9,869 +9,550 @@ entries:
       method: "generateThumbprintBytes([Ljava/lang/String;Ljava/lang/String;)[B"
       line: 150
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.DerUtils"
       method: "decodePublicKey([BLjava/lang/String;)Ljava/security/PublicKey;"
       line: 73
     apis: ["java.security.spec.X509EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.DerUtils"
       method: "decodePrivateKey([B)Ljava/security/PrivateKey;"
       line: 87
     apis: ["java.security.spec.PKCS8EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.DerUtils"
       method: "decodePrivateKey([B)Ljava/security/PrivateKey;"
       line: 97
     apis: ["java.security.spec.InvalidKeySpecException#<init>(Ljava/lang/String;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "loadSecretKey([BLjava/lang/String;)Ljavax/crypto/SecretKey;"
       line: 48
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "generateRsaKeyPair(I)Ljava/security/KeyPair;"
       line: 54
     apis: ["java.security.KeyPairGenerator#initialize(I)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "extractPublicKey(Ljava/security/PrivateKey;)Ljava/security/PublicKey;"
       line: 69
     apis: ["java.security.spec.RSAPublicKeySpec#<init>(Ljava/math/BigInteger;Ljava/math/BigInteger;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "extractPublicKey(Ljava/security/PrivateKey;)Ljava/security/PublicKey;"
       line: 70
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "RSA"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: false
-      - name: "public-key@RSA"
-        type: "related-crypto-material"
-        material-type: "public-key"
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "generateEddsaKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;"
       line: 79
     apis: ["java.security.KeyPairGenerator#getInstance(Ljava/lang/String;)Ljava/security/KeyPairGenerator;"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;"
       line: 88
     apis: ["java.security.KeyPairGenerator#getInstance(Ljava/lang/String;)Ljava/security/KeyPairGenerator;"]
-    reported:
-      - name: "EC"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: false
-      - name: "public-key@EC"
-        type: "related-crypto-material"
-        material-type: "public-key"
-        reached: false
-      - name: "private-key@EC"
-        type: "related-crypto-material"
-        material-type: "private-key"
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;"
       line: 89
     apis: ["java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;"
       line: 90
     apis: ["java.security.spec.ECGenParameterSpec#<init>(Ljava/lang/String;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;"
       line: 91
     apis: ["java.security.KeyPairGenerator#initialize(Ljava/security/spec/AlgorithmParameterSpec;Ljava/security/SecureRandom;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeyUtils"
       method: "createKeyId(Ljava/security/Key;)Ljava/lang/String;"
       line: 100
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.KeystoreUtil"
       method: "loadKeyStore(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyStore;"
       line: 101
     apis: ["java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.common.util.SecretGenerator"
       method: "<clinit>()V"
       line: 34
     apis: ["java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-common's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.AsymmetricSignatureSignerContext"
       method: "sign([B)[B"
       line: 51
     apis: ["java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-512"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "512"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-384"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "384"
-        functions: ["digest"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-256"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign"]
-        reached: false
-      - name: "ECDSA-SHA-256"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign"]
-        reached: false
-      - name: "Ed25519"
-        type: "algorithm"
-        primitive: "signature"
-        curve: "Edwards25519"
-        functions: ["sign"]
-        reached: false
-      - name: "RSA-PSS"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign"]
-        reached: false
-      - name: "ECDSA-SHA-384"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-384"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign"]
-        reached: false
-      - name: "ECDSA-SHA-512"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-512"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign"]
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.AsymmetricSignatureSignerContext"
       method: "sign([B)[B"
       line: 52
     apis: ["java.security.Signature#initSign(Ljava/security/PrivateKey;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.AsymmetricSignatureVerifierContext"
       method: "verify([B[B)Z"
       line: 49
     apis: ["java.security.Signature#initVerify(Ljava/security/PublicKey;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.AsymmetricSignatureVerifierContext"
       method: "getSignature()Ljava/security/Signature;"
       line: 60
     apis: ["java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-512"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "512"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-384"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "384"
-        functions: ["digest"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-256"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["verify"]
-        reached: false
-      - name: "RSA-PSS"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["verify"]
-        reached: false
-      - name: "ECDSA-SHA-256"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["verify"]
-        reached: false
-      - name: "ECDSA-SHA-384"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["verify"]
-        reached: false
-      - name: "ECDSA-SHA-512"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["verify"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-384"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["verify"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-512"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["verify"]
-        reached: false
-      - name: "Ed25519"
-        type: "algorithm"
-        primitive: "signature"
-        curve: "Edwards25519"
-        functions: ["verify"]
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.MacSignatureSignerContext"
       method: "sign([B)[B"
       line: 47
     apis: ["javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-512"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "512"
-        functions: ["digest"]
-        reached: false
-      - name: "HMAC-SHA-256"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-      - name: "HMAC-SHA-512"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-      - name: "SHA-384"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "384"
-        functions: ["digest"]
-        reached: false
-      - name: "HMAC-SHA-384"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.MacSignatureSignerContext"
       method: "sign([B)[B"
       line: 48
     apis: ["javax.crypto.Mac#init(Ljava/security/Key;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.MacSignatureVerifierContext"
       method: "verify([B[B)Z"
       line: 45
     apis: ["javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-512"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "512"
-        functions: ["digest"]
-        reached: false
-      - name: "HMAC-SHA-256"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-      - name: "HMAC-SHA-512"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-      - name: "SHA-384"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "384"
-        functions: ["digest"]
-        reached: false
-      - name: "HMAC-SHA-384"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.crypto.MacSignatureVerifierContext"
       method: "verify([B[B)Z"
       line: 46
     apis: ["javax.crypto.Mac#init(Ljava/security/Key;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.JWEUtils"
       method: "generateSecret(I)[B"
       line: 32
     apis: ["java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "encryptBytes([B[BLjava/security/Key;)[B"
       line: 120
     apis: ["javax.crypto.spec.IvParameterSpec#<init>([B)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "encryptBytes([B[BLjava/security/Key;)[B"
       line: 121
     apis: ["javax.crypto.Cipher#init(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "decryptBytes([B[BLjava/security/Key;)[B"
       line: 127
     apis: ["javax.crypto.spec.IvParameterSpec#<init>([B)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "decryptBytes([B[BLjava/security/Key;)[B"
       line: 128
     apis: ["javax.crypto.Cipher#init(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "computeAuthenticationTag([B[B[BLjava/security/Key;)[B"
       line: 150
     apis: ["javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "computeAuthenticationTag([B[B[BLjava/security/Key;)[B"
       line: 151
     apis: ["javax.crypto.Mac#init(Ljava/security/Key;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V"
       line: 168
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    reported:
-      - name: "AES"
-        type: "algorithm"
-        primitive: "block-cipher"
-        functions: ["keygen"]
-        reached: false
-      - name: "secret-key@AES"
-        type: "related-crypto-material"
-        material-type: "secret-key"
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider"
       method: "deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V"
       line: 169
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    reported:
-      - name: "HMACSHA2"
-        type: "algorithm"
-        primitive: "other"
-        functions: ["keygen"]
-        reached: false
-      - name: "secret-key@HMACSHA2"
-        type: "related-crypto-material"
-        material-type: "secret-key"
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider"
       method: "encryptBytes([B[BLjava/security/Key;[B)[B"
       line: 92
     apis: ["javax.crypto.spec.GCMParameterSpec#<init>(I[B)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider"
       method: "encryptBytes([B[BLjava/security/Key;[B)[B"
       line: 93
     apis: ["javax.crypto.Cipher#init(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider"
       method: "decryptBytes([B[BLjava/security/Key;[B)[B"
       line: 102
     apis: ["javax.crypto.spec.GCMParameterSpec#<init>(I[B)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider"
       method: "decryptBytes([B[BLjava/security/Key;[B)[B"
       line: 103
     apis: ["javax.crypto.Cipher#init(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider"
       method: "deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V"
       line: 151
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    reported:
-      - name: "AES"
-        type: "algorithm"
-        primitive: "block-cipher"
-        functions: ["keygen"]
-        reached: false
-      - name: "secret-key@AES"
-        type: "related-crypto-material"
-        material-type: "secret-key"
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.AKPUtils"
       method: "fromEncodedPub(Ljava/lang/String;Ljava/lang/String;)Ljava/security/PublicKey;"
       line: 31
     apis: ["java.security.spec.X509EncodedKeySpec#<init>([B)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.AKPUtils"
       method: "fromEncodedPub(Ljava/lang/String;Ljava/lang/String;)Ljava/security/PublicKey;"
       line: 32
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.EdECUtilsImpl"
       method: "createOKPPublicKey(Lorg/keycloak/jose/jwk/JWK;)Ljava/security/PublicKey;"
       line: 102
     apis: ["java.security.spec.NamedParameterSpec#<init>(Ljava/lang/String;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.EdECUtilsImpl"
       method: "createOKPPublicKey(Lorg/keycloak/jose/jwk/JWK;)Ljava/security/PublicKey;"
       line: 103
     apis: ["java.security.spec.EdECPoint#<init>(ZLjava/math/BigInteger;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.EdECUtilsImpl"
       method: "createOKPPublicKey(Lorg/keycloak/jose/jwk/JWK;)Ljava/security/PublicKey;"
       line: 104
     apis: ["java.security.spec.EdECPublicKeySpec#<init>(Ljava/security/spec/NamedParameterSpec;Ljava/security/spec/EdECPoint;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.EdECUtilsImpl"
       method: "createOKPPublicKey(Lorg/keycloak/jose/jwk/JWK;)Ljava/security/PublicKey;"
       line: 108
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.JWKParser"
       method: "createECPublicKey(Lorg/keycloak/json/RawJsonValue;)Ljava/security/PublicKey;"
       line: 124
     apis: ["java.security.spec.ECPoint#<init>(Ljava/math/BigInteger;Ljava/math/BigInteger;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.JWKParser"
       method: "createECPublicKey(Lorg/keycloak/json/RawJsonValue;)Ljava/security/PublicKey;"
       line: 126
     apis: ["java.security.spec.ECPublicKeySpec#<init>(Ljava/security/spec/ECPoint;Ljava/security/spec/ECParameterSpec;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.JWKParser"
       method: "createRSAPublicKey(Lorg/keycloak/json/RawJsonValue;)Ljava/security/PublicKey;"
       line: 140
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "RSA"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: false
-      - name: "public-key@RSA"
-        type: "related-crypto-material"
-        material-type: "public-key"
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jwk.JWKParser"
       method: "createRSAPublicKey(Lorg/keycloak/json/RawJsonValue;)Ljava/security/PublicKey;"
       line: 141
     apis: ["java.security.spec.RSAPublicKeySpec#<init>(Ljava/math/BigInteger;Ljava/math/BigInteger;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jws.crypto.HMACProvider"
       method: "getMAC(Lorg/keycloak/jose/jws/Algorithm;)Ljavax/crypto/Mac;"
       line: 53
     apis: ["javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-512"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "512"
-        functions: ["digest"]
-        reached: false
-      - name: "HMAC-SHA-256"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-      - name: "HMAC-SHA-512"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-      - name: "SHA-384"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "384"
-        functions: ["digest"]
-        reached: false
-      - name: "HMAC-SHA-384"
-        type: "algorithm"
-        primitive: "mac"
-        functions: ["tag"]
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jws.crypto.HMACProvider"
       method: "sign([BLorg/keycloak/jose/jws/Algorithm;[B)[B"
       line: 64
     apis: ["javax.crypto.Mac#init(Ljava/security/Key;)V", "javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jws.crypto.HMACProvider"
       method: "sign([BLorg/keycloak/jose/jws/Algorithm;Ljavax/crypto/SecretKey;)[B"
       line: 75
     apis: ["javax.crypto.Mac#init(Ljava/security/Key;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jws.crypto.HashUtils"
       method: "hash(Ljava/lang/String;[B)[B"
       line: 59
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jws.crypto.RSAProvider"
       method: "getSignature(Lorg/keycloak/jose/jws/Algorithm;)Ljava/security/Signature;"
       line: 57
     apis: ["java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-512"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "512"
-        functions: ["digest"]
-        reached: false
-      - name: "SHA-384"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "384"
-        functions: ["digest"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-256"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign", "verify"]
-        reached: false
-      - name: "RSA-PSS"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign", "verify"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-384"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign", "verify"]
-        reached: false
-      - name: "RSA-PKCS1-1.5-SHA-512"
-        type: "algorithm"
-        primitive: "signature"
-        functions: ["sign", "verify"]
-        reached: false
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jws.crypto.RSAProvider"
       method: "sign([BLorg/keycloak/jose/jws/Algorithm;Ljava/security/PrivateKey;)[B"
       line: 66
     apis: ["java.security.Signature#initSign(Ljava/security/PrivateKey;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-admin-cli@26.8.2"
       class: "org.keycloak.jose.jws.crypto.RSAProvider"
       method: "verify(Lorg/keycloak/jose/jws/JWSInput;Ljava/security/PublicKey;)Z"
       line: 87
     apis: ["java.security.Signature#initVerify(Ljava/security/PublicKey;)V"]
-    reported: []
-    assets: null
+    copy-of: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
+    why: "keycloak-admin-cli bundles keycloak-core's class: the same code, reviewed there"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
       class: "org.keycloak.common.crypto.PemUtilsProvider"
