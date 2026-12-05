@@ -103,6 +103,8 @@ Reviewing cryptid's own output invites confirming it. Two sources keep the revie
    | `SecureRandom` | 32 | 0 |
    | JSSE protocol and cipher-suite setters | 5 | 0 |
 
+   The rule missed Bouncy Castle's FIPS API (`org.bouncycastle.crypto.fips`), whose operator factories choose by static fields, e.g. `FipsAES.KW`, `FipsRSA.WRAP_OAEP`: its 8 choosing sites in `keycloak-crypto-fips1402` were added by the review. The rule should cover the FIPS API's operator factories and parameter builders (`create*`, `with*` taking an algorithm).
+
    348 sites at 265 lines of 81 classes, 56 of them `keycloak-admin-cli`'s copies of Keycloak's classes. A site at a line the CBOM doesn't report isn't necessarily missed: an `init` is reported at the call creating its object, a `getInstance` given its name by a caller at the caller. The others stay in the list, unreviewed, as the context of the choosing sites. The review is more than the 99 sites cryptid reports reached, about 210 distinct sites without the copies.
 2. **cryptid's CBOM as a draft.** For each candidate, the draft fills in what cryptid reports, and the review confirms or corrects it against Keycloak's source at tag 26.8.2. That gives identity and parameters.
 
@@ -121,8 +123,18 @@ Reachability is judged on a sample (open question 3): reasoning from the entry p
 | `keycloak-core` | 42 | 42 (2026-12-04) | about 42 of 63 expected assets: misses are Ed448 (curve through `KeyWrapper`), JWE's HMACs (overriding dispatch), the algorithms `HashUtils.hash`'s callers choose, public keys from JWKs (ML-DSA, EdDSA, EC curves), `SecureRandom`, IVs; extras at `JWTClientSecretCredentialsProvider` (AES and RSA-PSS names as client secrets) and an algorithm "HMACSHA2", a key's label |
 | `keycloak-crypto-default` | 40 | 40 (2026-12-04) | about 28 of 49: misses are key stores (JKS, PKCS12, BCFKS), the signature fallback through the crypto provider (10 variants at `AsymmetricSignatureVerifierContext:63`), certificates signed with Ed25519 and Ed448, OCSP's SHA-1 certificate ID and response signature, `DerUtils`' RSA and EC private keys (a constant array), `SecureRandom`; parameters not stated: AES key wrap and content keys' sizes, the ephemeral ECDH-ES key's curve, GCM's tag length, `DockerComposeCertsDirectory`'s RSA-2048 (a generator through the `CryptoProvider` interface); names off the registry's: AES key wrap reported `AES` (`AES-KW`), `RSA` for `RSA-PKCS1-1.5`; a public key reported as a secret key (`DerUtils:75`) |
 | `keycloak-services` | 35 | 35 (2026-12-04) | about 18 of 27: misses are the generated EC, ECDH and EdDSA keys' public keys (the private ones are found, without their configured curves), key stores (the realm's JKS, the vault's PKCS12), `ClientMacSignatureVerifierContext`'s client-secret HMAC key, `SecureRandom`; the client assertion's HMAC key reported as an algorithm `HS256`, a JWS name |
+| `keycloak-crypto-fips1402` | 37 + 8 | 45 (2026-12-05) | about 12 of 34: Bouncy Castle's FIPS API isn't covered at all, AES key wraps, ECDH, Concat KDF and the three RSA key wraps (FipsAES, FipsEC, FipsKDF, FipsRSA; 8 sites the candidates' rule didn't list, added by the review, `found-by: review`); misses also the FIPS provider's named DRBG (`DEFAULT`) and `getInstanceStrong`, OCSP, Ed25519 and Ed448 certificates, a key store; the JCA calls mirroring `keycloak-crypto-default`'s are found as there |
 | `keycloak-admin-cli` | 55 | 55 (2026-12-05) | copies of `keycloak-core`'s and `keycloak-common`'s classes (`copy-of`), as those |
 | `keycloak-common`, `-saml-core`, `-saml-core-public`, `-server-spi-private`, `-server-spi`, `-model-infinispan`, `-model-jpa`, `-ldap-federation` | 56 | 56 (2026-12-05) | about 28 of 48: misses are JWK certificate thumbprints (SHA-1, SHA-256 through `PemUtils`), the realm's generated HMAC and AES keys (`KeyUtils.loadSecretKey`), the configured OTP algorithms (HMAC-SHA-256, -512), SAML's assertion encryption key (AES, 256 bits by default), Ed448 and configured EC curves for generated keys, a key store, `SecureRandom` at 9 sites; JGroups' TLSv1.3 not stated; an OTP key's label `RAW` reported as an algorithm; SAML's signature enum, PBKDF2's variants and the DSA and RSA keys from XML right |
+
+Phase 1 finished on 2026-12-05: 273 entries, all reviewed. Counted by hand over the creating sites of the original components (not `keycloak-admin-cli`'s copies), cryptid reports about 128 of 221 expected assets, 58%. The misses, by cause, in the order of how many assets each hides:
+
+1. `SecureRandom`, never reported: about 30 sites;
+2. values not followed: a field of `KeyWrapper` (Ed448), constant arrays (`DerUtils`), calls through an interface (`CryptoProvider`, the signature fallback), overriding dispatch (JWE's HMACs), helpers' callers (`HashUtils`, `PemUtils`, `KeyUtils.loadSecretKey`), configured values (OTP algorithms, curves, key sizes);
+3. APIs without specs: Bouncy Castle's FIPS API, key stores, OCSP's builders, certificates signed by name from a key;
+4. key material not reported: IVs, public keys decoded beside private ones;
+5. parameters the code fixes but the CBOM doesn't state: key sizes per JWE algorithm, curves, GCM's tag length, TLSv1.3;
+6. identity: JWS names (`HS256`) and key labels (`RAW`, `HMACSHA2`) reported as algorithms, `AES` for `AES-KW`, `RSA` for `RSA-PKCS1-1.5`, public keys as secret keys.
 
 ## The test
 

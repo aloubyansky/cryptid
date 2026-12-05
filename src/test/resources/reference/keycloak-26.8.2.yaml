@@ -2133,467 +2133,611 @@ entries:
       method: "setEnabledCipherSuites([Ljava/lang/String;)V"
       line: 74
     apis: ["javax.net.ssl.SSLSocket#setEnabledCipherSuites([Ljava/lang/String;)V"]
-    reported: []
-    assets: null
+    assets: []
+    why: "a delegating SSLSocket passing the caller's cipher suites on: it chooses none"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.AbstractDelegatingSSLSocket"
       method: "setEnabledProtocols([Ljava/lang/String;)V"
       line: 86
     apis: ["javax.net.ssl.SSLSocket#setEnabledProtocols([Ljava/lang/String;)V"]
-    reported: []
-    assets: null
+    assets: []
+    why: "passes the caller's protocols on: it chooses none"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "generateV3Certificate(Ljava/security/KeyPair;Ljava/security/PrivateKey;Ljava/security/cert/X509Certificate;Ljava/lang/String;)Ljava/security/cert/X509Certificate;"
       line: 98
     apis: ["java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
+    why: "a SecureRandom for the certificate's serial number"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "generateV3Certificate(Ljava/security/KeyPair;Ljava/security/PrivateKey;Ljava/security/cert/X509Certificate;Ljava/lang/String;)Ljava/security/cert/X509Certificate;"
       line: 139
     apis: ["org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(Ljava/lang/String;)V"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
+    assets:
       - name: "ECDSA-SHA-256"
-        type: "algorithm"
         primitive: "signature"
         functions: ["sign"]
-        reached: false
-    assets: null
+        uses: ["SHA-256"]
+    why: "as BCCertificateUtilsProvider:139, with Bouncy Castle's FIPS provider"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "generateV3Certificate(Ljava/security/KeyPair;Ljava/security/PrivateKey;Ljava/security/cert/X509Certificate;Ljava/lang/String;)Ljava/security/cert/X509Certificate;"
       line: 143
     apis: ["org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(Ljava/lang/String;)V"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
+    assets:
       - name: "RSA-PKCS1-1.5-SHA-256"
-        type: "algorithm"
         primitive: "signature"
         functions: ["sign"]
-        reached: false
-    assets: null
+        uses: ["SHA-256"]
+    why: "as BCCertificateUtilsProvider:143"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;"
       line: 203
     apis: ["org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(Ljava/lang/String;)V"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: true
+    assets:
       - name: "RSA-PKCS1-1.5-SHA-256"
-        type: "algorithm"
         primitive: "signature"
         functions: ["sign"]
-        reached: true
-    assets: null
+        uses: ["SHA-256"]
+    why: "createSigner for an RSA key"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;"
       line: 208
     apis: ["org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(Ljava/lang/String;)V"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: true
+    assets:
       - name: "ECDSA-SHA-256"
-        type: "algorithm"
         primitive: "signature"
         functions: ["sign"]
-        reached: true
-    assets: null
+        uses: ["SHA-256"]
+    why: "createSigner for an EC key"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;"
       line: 214
     apis: ["org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(Ljava/lang/String;)V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "Ed25519"
+        primitive: "signature"
+        functions: ["sign"]
+      - name: "Ed448"
+        primitive: "signature"
+        functions: ["sign"]
+    why: "createSigner for an Ed25519 or Ed448 key, the key's algorithm name, as BCCertificateUtilsProvider:212. Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "createServicesTestCertificate(Ljava/lang/String;Ljava/util/Date;Ljava/util/Date;Ljava/security/KeyPair;[Ljava/lang/String;)Ljava/security/cert/X509Certificate;"
       line: 300
     apis: ["java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
+    why: "a SecureRandom for a test certificate's serial number"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider"
       method: "createServicesTestCertificate(Ljava/lang/String;Ljava/util/Date;Ljava/util/Date;Ljava/security/KeyPair;[Ljava/lang/String;)Ljava/security/cert/X509Certificate;"
       line: 319
     apis: ["org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(Ljava/lang/String;)V"]
-    reported:
-      - name: "SHA-256"
-        type: "algorithm"
-        primitive: "hash"
-        parameterSetIdentifier: "256"
-        functions: ["digest"]
-        reached: false
+    assets:
       - name: "RSA-PKCS1-1.5-SHA-256"
-        type: "algorithm"
         primitive: "signature"
         functions: ["sign"]
-        reached: false
-    assets: null
+        uses: ["SHA-256"]
+    why: "signs a test certificate"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSECDSACryptoProvider"
       method: "getPublicFromPrivate(Ljava/security/interfaces/ECPrivateKey;)Ljava/security/interfaces/ECPublicKey;"
       line: 83
     apis: ["java.security.spec.ECPoint#<init>(Ljava/math/BigInteger;Ljava/math/BigInteger;)V", "java.security.spec.ECPublicKeySpec#<init>(Ljava/security/spec/ECPoint;Ljava/security/spec/ECParameterSpec;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.crypto.fips.BCFIPSECDSACryptoProvider:86"
+    assets: []
+    why: "the public point and key spec from the private key"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSECDSACryptoProvider"
       method: "getPublicFromPrivate(Ljava/security/interfaces/ECPrivateKey;)Ljava/security/interfaces/ECPublicKey;"
       line: 86
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "EC"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: false
-      - name: "public-key@EC"
+    assets:
+      - name: "public-key"
         type: "related-crypto-material"
         material-type: "public-key"
-        reached: false
-    assets: null
+        for: "EC"
+    why: "derives an EC public key from its private key"
     reached: unknown
-    status: draft
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
+      method: "decodeCek([BLjava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader;Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;)[B"
+      line: 93
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper"]
+    found-by: review
+    assets:
+      - name: "AES-KW"
+        primitive: "key-wrap"
+        functions: ["decrypt"]
+        parameters: {"size": {"possibilities": [128, 192, 256]}}
+    why: "FipsAES.KW unwrapping the CEK with the key ECDH-ES derives (line 94). Not reported: Bouncy Castle's FIPS API has no specs"
+    reached: unknown
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
+      method: "encodeCek(Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;Lorg/keycloak/jose/jwe/JWEKeyStorage;Ljava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader$JWEHeaderBuilder;)[B"
+      line: 130
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper"]
+    found-by: review
+    assets:
+      - name: "AES-KW"
+        primitive: "key-wrap"
+        functions: ["encrypt"]
+        parameters: {"size": {"possibilities": [128, 192, 256]}}
+    why: "FipsAES.KW wrapping the CEK (line 131). Not reported"
+    reached: unknown
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "generateEcKeyPair(Ljava/security/spec/ECParameterSpec;)Ljava/security/KeyPair;"
       line: 142
     apis: ["java.security.KeyPairGenerator#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyPairGenerator;"]
-    reported:
+    assets:
       - name: "EC"
-        type: "algorithm"
-        primitive: "pke"
+        primitive: "key-agree"
         functions: ["keygen"]
-        reached: true
-      - name: "public-key@EC"
+        parameters: {"curve": {"possibilities": ["secp256r1", "secp384r1", "secp521r1"], "runtime": "the recipient's key's curve"}}
+      - name: "public-key"
         type: "related-crypto-material"
         material-type: "public-key"
-        reached: true
-      - name: "private-key@EC"
+        for: "EC"
+      - name: "private-key"
         type: "related-crypto-material"
         material-type: "private-key"
-        reached: true
-    assets: null
+        for: "EC"
+    why: "ECDH-ES's ephemeral key pair from Bouncy Castle's FIPS provider, as BCEcdhEsAlgorithmProvider:132; reported without the curve"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "generateEcKeyPair(Ljava/security/spec/ECParameterSpec;)Ljava/security/KeyPair;"
       line: 143
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/SecureRandom;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"value": "DEFAULT", "provider": "BCFIPS", "needs": "the FIPS provider, which the distribution doesn't ship"}}
+    why: "SecureRandom.getInstance(\"DEFAULT\", \"BCFIPS\"): the FIPS provider's default DRBG, named. Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "generateEcKeyPair(Ljava/security/spec/ECParameterSpec;)Ljava/security/KeyPair;"
       line: 144
     apis: ["java.security.KeyPairGenerator#initialize(Ljava/security/spec/AlgorithmParameterSpec;Ljava/security/SecureRandom;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider:142"
+    assets: []
+    contributes: {"curve": "the recipient's key's"}
+    why: "initialize with the recipient's curve"
     reached: unknown
-    status: draft
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
+      method: "deriveKey(Ljava/security/Key;Ljava/security/Key;ILjava/lang/String;[B[B)[B"
+      line: 164
+    apis: ["org.bouncycastle.crypto.fips.FipsEC$DHAgreementFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsEC$DHAgreementFactory#createAgreement"]
+    found-by: review
+    assets:
+      - name: "ECDH"
+        primitive: "key-agree"
+        functions: ["keyagree"]
+    why: "FipsEC.DH agreement (line 165), JWE ECDH-ES. Not reported"
+    reached: unknown
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
+      method: "deriveKey(Ljava/security/Key;Ljava/security/Key;ILjava/lang/String;[B[B)[B"
+      line: 167
+    apis: ["org.bouncycastle.crypto.fips.FipsKDF$AgreementKDFParametersBuilder#withPRF", "org.bouncycastle.crypto.fips.FipsEC$AgreementParameters#withKDF"]
+    found-by: review
+    assets:
+      - name: "ConcatKDF"
+        primitive: "kdf"
+        functions: ["keyderive"]
+        uses: ["SHA-256"]
+    why: "FipsKDF.CONCATENATION.withPRF(AgreementKDFPRF.SHA256), ECDH-ES's Concat KDF. Not reported"
+    reached: unknown
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "toPublicKey(Lorg/keycloak/jose/jwk/ECPublicJWK;)Ljava/security/PublicKey;"
       line: 200
     apis: ["java.security.spec.ECPoint#<init>(Ljava/math/BigInteger;Ljava/math/BigInteger;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider:205"
+    assets: []
+    why: "the point"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "toPublicKey(Lorg/keycloak/jose/jwk/ECPublicJWK;)Ljava/security/PublicKey;"
       line: 204
     apis: ["java.security.spec.ECPublicKeySpec#<init>(Ljava/security/spec/ECPoint;Ljava/security/spec/ECParameterSpec;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider:205"
+    assets: []
+    why: "the key spec"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "toPublicKey(Lorg/keycloak/jose/jwk/ECPublicJWK;)Ljava/security/PublicKey;"
       line: 205
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported:
-      - name: "EC"
-        type: "algorithm"
-        primitive: "pke"
-        functions: ["keygen"]
-        reached: true
-      - name: "public-key@EC"
+    assets:
+      - name: "public-key"
         type: "related-crypto-material"
         material-type: "public-key"
-        reached: true
-    assets: null
+        for: "EC"
+    why: "the sender's ephemeral public key, from the FIPS provider"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSOCSPProvider"
       method: "check(Lorg/keycloak/models/KeycloakSession;Ljava/security/cert/X509Certificate;Ljava/security/cert/X509Certificate;Ljava/util/List;Ljava/security/cert/X509Certificate;Ljava/util/Date;)Lorg/keycloak/utils/OCSPProvider$OCSPRevocationStatus;"
       line: 116
     apis: ["org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder#<init>()V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "SHA-1"
+        primitive: "hash"
+        functions: ["digest"]
+        at: 118
+    why: "the OCSP certificate ID's SHA-1, CertificateID.HASH_SHA1 at line 118. Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSOCSPProvider"
       method: "verifySignature(Lorg/bouncycastle/cert/ocsp/BasicOCSPResp;Ljava/security/cert/X509Certificate;)Z"
       line: 364
     apis: ["org.bouncycastle.operator.jcajce.JcaContentVerifierProviderBuilder#<init>()V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "unknown"
+        primitive: "signature"
+        functions: ["verify"]
+        parameters: {"algorithm": {"runtime": "the OCSP response's signature algorithm"}}
+    why: "verifies the OCSP response's signature. Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "createECParams(Ljava/lang/String;)Ljava/security/spec/ECParameterSpec;"
       line: 160
     apis: ["java.security.spec.ECFieldF2m#<init>(I[I)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.jose.jwk.JWKParser:126"
+    assets: []
+    why: "createECParams: the named curve's field, for the EC JWK's public key"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "createECParams(Ljava/lang/String;)Ljava/security/spec/ECParameterSpec;"
       line: 165
     apis: ["java.security.spec.ECFieldFp#<init>(Ljava/math/BigInteger;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.jose.jwk.JWKParser:126"
+    assets: []
+    why: "createECParams: the named curve's field"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "createECParams(Ljava/lang/String;)Ljava/security/spec/ECParameterSpec;"
       line: 174
     apis: ["java.security.spec.EllipticCurve#<init>(Ljava/security/spec/ECField;Ljava/math/BigInteger;Ljava/math/BigInteger;[B)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.jose.jwk.JWKParser:126"
+    assets: []
+    why: "createECParams: the curve"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "createECParams(Ljava/lang/String;)Ljava/security/spec/ECParameterSpec;"
       line: 175
     apis: ["java.security.spec.ECPoint#<init>(Ljava/math/BigInteger;Ljava/math/BigInteger;)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.jose.jwk.JWKParser:126"
+    assets: []
+    why: "createECParams: the generator"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "createECParams(Ljava/lang/String;)Ljava/security/spec/ECParameterSpec;"
       line: 176
     apis: ["java.security.spec.ECParameterSpec#<init>(Ljava/security/spec/EllipticCurve;Ljava/security/spec/ECPoint;Ljava/math/BigInteger;I)V"]
-    reported: []
-    assets: null
+    part-of: "org.keycloak.jose.jwk.JWKParser:126"
+    assets: []
+    why: "createECParams: the curve's parameters"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "getKeyPairGen(Ljava/lang/String;)Ljava/security/KeyPairGenerator;"
       line: 198
     apis: ["java.security.KeyPairGenerator#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyPairGenerator;"]
-    reported: []
-    assets: null
+    assets: []
+    chosen-at:
+      - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:131"
+    why: "getKeyPairGen with the caller's algorithm, from the FIPS provider: the same callers as the default provider's, in FIPS mode"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "getKeyFactory(Ljava/lang/String;)Ljava/security/KeyFactory;"
       line: 203
     apis: ["java.security.KeyFactory#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyFactory;"]
-    reported: []
-    assets: null
+    assets: []
+    chosen-at:
+      - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:137"
+    why: "getKeyFactory with the caller's algorithm, in FIPS mode"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "getAesCbcCipher()Ljavax/crypto/Cipher;"
       line: 208
     apis: ["javax.crypto.Cipher#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/Cipher;"]
-    reported:
-      - name: "AES-CBC-PKCS7Padding"
-        type: "algorithm"
+    assets:
+      - name: "AES-CBC-PKCS7"
         primitive: "block-cipher"
-        mode: "cbc"
-        padding: "other"
-        reached: true
-    assets: null
+        functions: ["encrypt", "decrypt"]
+        parameters: {"size": {"possibilities": [128, 192, 256]}}
+    why: "as DefaultCryptoProvider:143, from the FIPS provider; reported as AES-CBC-PKCS7Padding"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "getAesGcmCipher()Ljavax/crypto/Cipher;"
       line: 213
     apis: ["javax.crypto.Cipher#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/Cipher;"]
-    reported:
+    assets:
       - name: "AES-GCM"
-        type: "algorithm"
         primitive: "ae"
-        mode: "gcm"
-        reached: true
-    assets: null
+        functions: ["encrypt", "decrypt"]
+        parameters: {"tag-length": {"value": 128, "at": "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider:92"}, "size": {"possibilities": [128, 192, 256]}}
+    why: "as DefaultCryptoProvider:148"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "getSecretKeyFact(Ljava/lang/String;)Ljavax/crypto/SecretKeyFactory;"
       line: 218
     apis: ["javax.crypto.SecretKeyFactory#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/SecretKeyFactory;"]
-    reported: []
-    assets: null
+    assets: []
+    chosen-at:
+      - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:153"
+    why: "getSecretKeyFact for PBKDF2, in FIPS mode"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "getKeyStore(Lorg/keycloak/common/util/KeystoreUtil$KeystoreFormat;)Ljava/security/KeyStore;"
       line: 223
     apis: ["java.security.KeyStore#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyStore;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "key-store"
+        type: "related-crypto-material"
+        material-type: "other"
+        parameters: {"format": {"possibilities": ["BCFKS", "PKCS12", "JKS"], "runtime": "the caller's KeystoreFormat"}, "protection": {"configured": "the FIPS provider's defaults", "needs": "the FIPS provider"}}
+    why: "KeyStore.getInstance(format) from the FIPS provider. Not reported"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "getSignature(Ljava/lang/String;)Ljava/security/Signature;"
       line: 245
     apis: ["java.security.Signature#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/Signature;"]
-    reported: []
-    assets: null
+    assets: []
+    chosen-at:
+      - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:185"
+    why: "the signature fallback, from the FIPS provider"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "checkSecureRandom(Ljava/lang/Runnable;)V"
       line: 341
     apis: ["java.security.SecureRandom#getInstanceStrong()Ljava/security/SecureRandom;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"configured": "the JDK's securerandom.strongAlgorithms", "needs": "jdk"}}
+    why: "SecureRandom.getInstanceStrong(), which the FIPS provider requires, checked before inserting it"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "checkSecureRandom(Ljava/lang/Runnable;)V"
       line: 348
     apis: ["java.security.SecureRandom#<init>()V"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
+    why: "the fallback when no strong algorithm is configured: the default SecureRandom's algorithm is set as the strong one (line 351)"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPS1402Provider"
       method: "checkSecureRandom(Ljava/lang/Runnable;)V"
       line: 358
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/SecureRandom;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"value": "DEFAULT", "provider": "BCFIPS", "needs": "the FIPS provider"}}
+    why: "SecureRandom.getInstance(\"DEFAULT\", \"BCFIPS\") after inserting the provider"
     reached: unknown
-    status: draft
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.FIPSAesKeyWrapAlgorithmProvider"
+      method: "decodeCek([BLjava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader;Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;)[B"
+      line: 26
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper"]
+    found-by: review
+    assets:
+      - name: "AES-KW"
+        primitive: "key-wrap"
+        functions: ["decrypt"]
+        parameters: {"size": {"possibilities": [128, 192, 256], "runtime": "the realm's AES key"}}
+    why: "FipsAES.KW for JWE's A128KW..A256KW, as AesKeyWrapAlgorithmProvider:39. Not reported"
+    reached: unknown
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.FIPSAesKeyWrapAlgorithmProvider"
+      method: "encodeCek(Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;Lorg/keycloak/jose/jwe/JWEKeyStorage;Ljava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader$JWEHeaderBuilder;)[B"
+      line: 36
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper"]
+    found-by: review
+    assets:
+      - name: "AES-KW"
+        primitive: "key-wrap"
+        functions: ["encrypt"]
+        parameters: {"size": {"possibilities": [128, 192, 256], "runtime": "the realm's AES key"}}
+    why: "as line 26, wrapping. Not reported"
+    reached: unknown
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.FIPSRsaKeyEncryptionJWEAlgorithmProvider"
+      method: "decodeCek([BLjava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader;Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;)[B"
+      line: 37
+    apis: ["org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#createKeyUnwrapper"]
+    found-by: review
+    assets: []
+    chosen-at:
+      - at: {"class": "org.keycloak.crypto.fips.FIPS1402Provider", "line": 95}
+        assets:
+          - name: "RSA-PKCS1-1.5"
+            primitive: "pke"
+            functions: ["encrypt", "decrypt"]
+        why: "FipsRSA.WRAP_PKCS1v1_5 for JWE's RSA1_5"
+      - at: {"class": "org.keycloak.crypto.fips.FIPS1402Provider", "line": 96}
+        assets:
+          - name: "RSA-OAEP"
+            primitive: "pke"
+            functions: ["encrypt", "decrypt"]
+            uses: ["SHA-1", "MGF1"]
+        why: "FipsRSA.WRAP_OAEP for RSA-OAEP"
+      - at: {"class": "org.keycloak.crypto.fips.FIPS1402Provider", "line": 97}
+        assets:
+          - name: "RSA-OAEP"
+            primitive: "pke"
+            functions: ["encrypt", "decrypt"]
+            uses: ["SHA-256", "MGF1"]
+        why: "FipsRSA.WRAP_OAEP.withDigest(SHA256) for RSA-OAEP-256"
+    why: "the FIPS API's RSA key unwrapping with the wrap parameters each provider's constructor is given; wrapping at line 51. Not reported"
+    reached: unknown
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPSRsaKeyEncryptionJWEAlgorithmProvider"
       method: "decodeCek([BLjava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader;Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;)[B"
       line: 41
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"value": "DEFAULT", "needs": "the provider serving DEFAULT, the FIPS provider in FIPS mode"}}
+    why: "the randomness of RSA key unwrapping"
     reached: unknown
-    status: draft
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
+      class: "org.keycloak.crypto.fips.FIPSRsaKeyEncryptionJWEAlgorithmProvider"
+      method: "encodeCek(Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;Lorg/keycloak/jose/jwe/JWEKeyStorage;Ljava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader$JWEHeaderBuilder;)[B"
+      line: 51
+    apis: ["org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#createKeyWrapper"]
+    found-by: review
+    part-of: "org.keycloak.crypto.fips.FIPSRsaKeyEncryptionJWEAlgorithmProvider:37"
+    assets: []
+    why: "key wrapping with the same parameters"
+    reached: unknown
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPSRsaKeyEncryptionJWEAlgorithmProvider"
       method: "encodeCek(Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;Lorg/keycloak/jose/jwe/JWEKeyStorage;Ljava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader$JWEHeaderBuilder;)[B"
       line: 55
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;"]
-    reported: []
-    assets: null
+    assets:
+      - name: "DRBG"
+        primitive: "drbg"
+        parameters: {"algorithm": {"value": "DEFAULT", "needs": "the provider serving DEFAULT"}}
+    why: "the randomness of RSA key wrapping"
     reached: unknown
-    status: draft
+    status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-ldap-federation@26.8.2"
       class: "org.keycloak.storage.ldap.mappers.HardcodedLDAPAttributeMapper"
