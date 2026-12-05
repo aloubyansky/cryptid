@@ -1,0 +1,80 @@
+package io.github.aloubyansky.cryptid.scan;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.Key;
+import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.PrivateKey;
+import com.ibm.mapper.model.PublicKey;
+import com.ibm.mapper.model.PublicKeyEncryption;
+import com.ibm.mapper.model.SecretKey;
+import com.ibm.mapper.model.algorithms.AES;
+import com.ibm.mapper.model.algorithms.RSA;
+import com.ibm.mapper.model.functionality.Encrypt;
+import com.ibm.mapper.utils.DetectionLocation;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** A finding's nodes as parts, the way sonar-cryptography's output made components of them. */
+class FindingPartsTest {
+
+    private static DetectionLocation at(int line) {
+        return new DetectionLocation("App.java", line, 0, List.of("javax.crypto.Cipher#getInstance"), null);
+    }
+
+    @Test
+    void algorithmsOfEqualNameAreOnePartAndMaterialIsEach() {
+        final AES first = new AES(at(10));
+        first.put(new Encrypt(at(10)));
+        final AES second = new AES(at(20));
+        final FindingParts parts = FindingParts.of(List.of(first, second));
+        assertEquals(1, parts.parts.size());
+        final FindingParts.Part aes = parts.parts.get(0);
+        // the first's properties, both occurrences
+        assertEquals(List.of(CryptoAssetProperties.CryptoFunction.ENCRYPT), aes.functions);
+        assertEquals(List.of(10, 20), aes.sites.stream().map(FindingParts.Site::line).toList());
+    }
+
+    @Test
+    void aKeysFunctionsAndLengthAreItsAlgorithms() {
+        final AES aes = new AES(at(10));
+        final SecretKey key = new SecretKey(aes);
+        key.put(new Encrypt(at(10)));
+        key.put(new KeyLength(256, at(10)));
+        final FindingParts parts = FindingParts.of(List.<INode>of(key));
+        final FindingParts.Part material = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).findFirst().orElseThrow();
+        assertEquals("secret-key", material.name);
+        assertEquals(CryptoAssetProperties.MaterialType.SECRET_KEY, material.materialType);
+        assertEquals(256, material.size);
+        final FindingParts.Part algorithm = material.dependsOn.get(0);
+        assertEquals(List.of(CryptoAssetProperties.CryptoFunction.ENCRYPT), algorithm.functions);
+        assertEquals("256", algorithm.parameterSet);
+        // the function moved, the length was copied
+        assertTrue(key.hasChildOfType(Encrypt.class).isEmpty());
+        assertTrue(key.hasChildOfType(KeyLength.class).isPresent());
+    }
+
+    /**
+     * A key pair's keys share their key's map of children ({@code PublicKey(Key)} and {@code
+     * PrivateKey(Key)}, as {@code AssetAssembler.withKeys} makes them): the first key's length,
+     * copied under the algorithm, is found there by the second, and both come out equal, of one
+     * algorithm.
+     */
+    @Test
+    void keysSharingTheirChildrenComeOutEqual() {
+        final RSA rsa = new RSA(PublicKeyEncryption.class, at(10));
+        final Key key = new Key(rsa);
+        key.put(new KeyLength(2048, at(10)));
+        final FindingParts parts = FindingParts.of(List.of(new PublicKey(key), new PrivateKey(key)));
+        final List<FindingParts.Part> keys = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).toList();
+        assertEquals(List.of(CryptoAssetProperties.MaterialType.PUBLIC_KEY, CryptoAssetProperties.MaterialType.PRIVATE_KEY),
+                keys.stream().map(p -> p.materialType).toList());
+        keys.forEach(k -> assertEquals(2048, k.size, k.name));
+        final List<FindingParts.Part> algorithms = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.ALGORITHM).toList();
+        assertEquals(1, algorithms.size(), algorithms.toString());
+        assertEquals("2048", algorithms.get(0).parameterSet);
+    }
+}
