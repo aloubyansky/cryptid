@@ -1420,6 +1420,36 @@ class BytecodeScannerTest {
         assertTrue(names.contains("AES-256-GCM"), names.toString());
     }
 
+    /**
+     * A random bit generator is reported under the name the code gives it, or DRBG where it gives
+     * none and the platform chooses, as the reference CBOM's randomness decision says.
+     */
+    @Test
+    void reportsRandomGenerators() throws Exception {
+        final String source = """
+                package org.acme.hash;
+
+                import java.security.SecureRandom;
+
+                public class Random {
+                    static void all() throws Exception {
+                        new SecureRandom().nextInt();
+                        new SecureRandom(new byte[8]).nextInt();
+                        SecureRandom.getInstance("SHA1PRNG").nextInt();
+                        SecureRandom.getInstance("DEFAULT", "BCFIPS").nextInt();
+                        SecureRandom.getInstanceStrong().nextInt();
+                    }
+                }
+                """;
+        final Bom bom = scanWithCallers(jar("random", Map.of("Random", source)));
+        final Map<Integer, String> byLine = new TreeMap<>();
+        for (Component c : bom.getComponents()) {
+            assertEquals(Primitive.DRBG, c.getCryptoProperties().getAlgorithmProperties().getPrimitive(), c.getName());
+            c.getEvidence().getOccurrences().forEach(o -> byLine.put(o.getLine(), c.getName()));
+        }
+        assertEquals(Map.of(7, "DRBG", 8, "DRBG", 9, "SHA1PRNG", 10, "DEFAULT", 11, "DRBG"), byLine);
+    }
+
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */
     static Bom bom(ArtifactScan scan) {
         return CbomWriter.toBom(CryptoInventory.builder().addAssets(scan.assets()).build(), c -> List.of(), null);

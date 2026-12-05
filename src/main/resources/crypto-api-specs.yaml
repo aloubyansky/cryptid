@@ -348,6 +348,79 @@ apis:
           factory: AlgorithmFactory
       - index: 1
         type: java.security.Provider
+  - api: java.security.SecureRandom#<init>()
+    subtypes: false
+    library: Jca
+    context:
+      type: PRNGContext
+    root: true
+    action:
+      factory: ValueActionFactory
+      config:
+        value: SecureRandom
+    model: DRBG
+  - api: "java.security.SecureRandom#<init>(byte[])"
+    subtypes: false
+    library: Jca
+    context:
+      type: PRNGContext
+    root: true
+    action:
+      factory: ValueActionFactory
+      config:
+        value: SecureRandom
+    model: DRBG
+  - api: java.security.SecureRandom#getInstance(java.lang.String)
+    subtypes: false
+    library: Jca
+    context:
+      type: PRNGContext
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: AlgorithmFactory
+    model: DRBG
+  - api: "java.security.SecureRandom#getInstance(java.lang.String, java.lang.String)"
+    subtypes: false
+    library: Jca
+    context:
+      type: PRNGContext
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: AlgorithmFactory
+      - index: 1
+        type: java.lang.String
+    model: DRBG
+  - api: "java.security.SecureRandom#getInstance(java.lang.String, java.security.Provider)"
+    subtypes: false
+    library: Jca
+    context:
+      type: PRNGContext
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: AlgorithmFactory
+      - index: 1
+        type: java.security.Provider
+    model: DRBG
+  - api: java.security.SecureRandom#getInstanceStrong()
+    subtypes: false
+    library: Jca
+    context:
+      type: PRNGContext
+    root: true
+    action:
+      factory: ValueActionFactory
+      config:
+        value: SecureRandom
+    model: DRBG
   - api: java.security.Signature#getInstance(java.lang.String)
     subtypes: true
     library: Jca

@@ -153,9 +153,10 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      *     its own needs none, e.g. {@code SecretKeyFactory#generateSecret}'s key, which links its
      *     key spec; one of several keys, e.g. {@code KeyPair#getPublic()}, will need a field of its
      *     own, as the generator's keys are all of them
-     * @param model the name of a model node of cryptid's own the call's action is, instead of
-     *     the node sonar-cryptography's translators would make of it, for algorithms they don't
-     *     model, e.g. {@code Argon2}
+     * @param model the name of a model node of cryptid's own the call's action is, or its
+     *     arguments' values name, instead of the node sonar-cryptography's translators would make
+     *     of it, for algorithms they don't model, e.g. {@code Argon2}, or name differently, e.g.
+     *     {@code DRBG} for a random generator, named by {@code SecureRandom.getInstance}'s argument
      * @param keys the keys the object the call creates gives, as CycloneDX's material types, for
      *     an object whose context doesn't say, e.g. {@code [public-key, private-key]} for a key
      *     pair generator, whose {@code KeyContext} makes one untyped key; empty if the context says

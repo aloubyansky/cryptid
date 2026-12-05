@@ -166,7 +166,10 @@ final class AssetAssembler {
                 .ifPresent(n -> nodes.computeIfAbsent(-1, k -> new ArrayList<>()).add(n)));
         d.values().forEach((index, values) -> {
             for (IValue<Loc> v : values) {
-                translator.translate(d.library(), v, d.detectionContext(), d.file())
+                // an own model's node named by the value, e.g. a random generator getInstance names
+                (d.model().isPresent()
+                        ? OwnModels.named(d.model().get(), v.asString(), locator.locate(d.library(), v.getLocation(), d.file()))
+                        : translator.translate(d.library(), v, d.detectionContext(), d.file()))
                         .ifPresent(n -> nodes.computeIfAbsent(index, k -> new ArrayList<>()).add(n));
             }
         });

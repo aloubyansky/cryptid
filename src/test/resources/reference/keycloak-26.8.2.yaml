@@ -2428,7 +2428,7 @@ entries:
       line: 143
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/SecureRandom;"]
     assets:
-      - name: "DRBG"
+      - name: "DEFAULT"
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "provider": "BCFIPS", "needs": "the FIPS provider, which the distribution doesn't ship"}}
     why: "SecureRandom.getInstance(\"DEFAULT\", \"BCFIPS\"): the FIPS provider's default DRBG, named. Not reported"
@@ -2717,7 +2717,7 @@ entries:
       line: 358
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/SecureRandom;"]
     assets:
-      - name: "DRBG"
+      - name: "DEFAULT"
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "provider": "BCFIPS", "needs": "the FIPS provider"}}
     why: "SecureRandom.getInstance(\"DEFAULT\", \"BCFIPS\") after inserting the provider"
@@ -2792,7 +2792,7 @@ entries:
       line: 41
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;"]
     assets:
-      - name: "DRBG"
+      - name: "DEFAULT"
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "needs": "the provider serving DEFAULT, the FIPS provider in FIPS mode"}}
     why: "the randomness of RSA key unwrapping"
@@ -2817,7 +2817,7 @@ entries:
       line: 55
     apis: ["java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;"]
     assets:
-      - name: "DRBG"
+      - name: "DEFAULT"
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "needs": "the provider serving DEFAULT"}}
     why: "the randomness of RSA key wrapping"

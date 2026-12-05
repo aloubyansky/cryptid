@@ -43,7 +43,8 @@ class SpecResourcesTest {
             roles(spec.nextRoles(), contexts);
             if (spec.model() != null) {
                 assertTrue(OwnModels.names().contains(spec.model()), spec.api() + " names the unknown model " + spec.model());
-                assertNotNull(spec.action(), spec.api() + ": a model node is made of the call's action");
+                assertTrue(spec.action() != null || spec.args().stream().anyMatch(a -> a.value() != null),
+                        spec.api() + ": a model node is made of the call's action, or named by an argument's value");
             }
         }
         for (Context c : contexts) {

@@ -162,7 +162,12 @@ The first score, 2026-12-05, cryptid at `main` with the reference's 273 entries:
 | the eight others | 50 | 36 | 35 | 1 |
 | **total** | **305** | **198** | **183** | **12** |
 
-Recall 64.9%, exact identity 92.4% of found, precision 94.3%. Higher than the hand count after the review (about 58%): the score counts `keycloak-admin-cli`'s copies and each caller of a helper separately. Writing the scorer corrected the reference: three callers' classes are nested ones (`DPoPUtil$DPoPReplayCheck`, `ClientIdentifier$1`, `AbstractX509ClientCertificateAuthenticator$UserIdentityExtractorBuilder`), found by checking every `chosen-at` line against the class files' line tables; `HashUtils.hash`'s callers were incomplete (12 now); key pair generators' keys and PBKDF2's derived keys were missing; Ed25519 and Ed448 use SHA-512 and SHAKE256 (RFC 8032).
+Recall 64.9%, exact identity 92.4% of found, precision 94.3%.
+
+| Date | Change | Found of 305 | Recall | Exact | Precision |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2026-12-05 | first score | 198 | 64.9% | 92.4% | 94.3% |
+| 2026-12-05 | random generators (`SecureRandom`) | 227 | 74.4% | 93.4% | 95.0% | Higher than the hand count after the review (about 58%): the score counts `keycloak-admin-cli`'s copies and each caller of a helper separately. Writing the scorer corrected the reference: three callers' classes are nested ones (`DPoPUtil$DPoPReplayCheck`, `ClientIdentifier$1`, `AbstractX509ClientCertificateAuthenticator$UserIdentityExtractorBuilder`), found by checking every `chosen-at` line against the class files' line tables; `HashUtils.hash`'s callers were incomplete (12 now); key pair generators' keys and PBKDF2's derived keys were missing; Ed25519 and Ed448 use SHA-512 and SHAKE256 (RFC 8032).
 
 ## Open questions
 
