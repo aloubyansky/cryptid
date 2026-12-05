@@ -70,6 +70,7 @@ import com.ibm.mapper.model.protocol.TLS;
 import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,6 +89,8 @@ import java.util.Map;
  *       children are walked as the parent's;
  *   <li>algorithms and protocols of equal name are one part, which keeps the first's properties
  *       and gains the others' occurrences; material is a part each;
+ *   <li>unlike there, children are walked in a fixed order, by their kinds' names, not their
+ *       map's, which changes from run to run;
  *   <li>a part depends on the parts among its node's children, each once;
  *   <li>a key's functions, and its key length, are put under its algorithm before the key is made a
  *       part, as the key's size is its algorithm's;
@@ -200,7 +203,7 @@ final class FindingParts {
                     || node instanceof NonceLength) {
                 material(parent, node, ((IProperty) node).getDetectionContext());
             } else if (node.hasChildren()) {
-                add(parent, List.copyOf(node.getChildren().values()));
+                add(parent, children(node));
             }
         }
     }
@@ -266,7 +269,7 @@ final class FindingParts {
             parent.dependsOn(p);
         }
         if (node.hasChildren()) {
-            add(null, List.copyOf(node.getChildren().values()));
+            add(null, children(node));
         }
     }
 
@@ -319,15 +322,32 @@ final class FindingParts {
             parent.dependsOn(p);
         }
         if (node.hasChildren()) {
-            add(p, List.copyOf(node.getChildren().values()));
+            add(p, children(node));
         }
         return p;
     }
 
-    /** The part kept for a name, with another's occurrences. */
+    /**
+     * The part kept for a name, with another's occurrences. Its properties are the first node's, as
+     * in {@code CBOMOutputFile}: merging functions instead would give a cipher its key's, e.g. the
+     * {@code keygen} of the {@code SecretKeySpec} a cipher of the same name is given.
+     */
     private static Part merged(Part kept, Part other) {
         other.sites.forEach(kept::occurs);
         return kept;
+    }
+
+    /**
+     * A node's children in a fixed order, by their kinds' names: the children's map is keyed by
+     * class, whose hash is an object's, so its order changes from run to run, and with it which of
+     * two equally named nodes a finding keeps.
+     */
+    static List<INode> children(INode node) {
+        final List<INode> children = new ArrayList<>(node.getChildren().values());
+        if (children.size() > 1) {
+            children.sort(Comparator.comparing(c -> c.getKind().getName()));
+        }
+        return children;
     }
 
     private static Site site(DetectionLocation l) {

@@ -13,6 +13,7 @@ import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.algorithms.AES;
 import com.ibm.mapper.model.algorithms.RSA;
 import com.ibm.mapper.model.functionality.Encrypt;
+import com.ibm.mapper.model.mode.CBC;
 import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import java.util.List;
@@ -76,5 +77,20 @@ class FindingPartsTest {
         final List<FindingParts.Part> algorithms = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.ALGORITHM).toList();
         assertEquals(1, algorithms.size(), algorithms.toString());
         assertEquals("2048", algorithms.get(0).parameterSet);
+    }
+
+    /**
+     * Children are walked by their kinds' names, not in their map's order, which follows classes'
+     * identity hashes and so changes between runs: which of two equally named algorithms a finding
+     * keeps mustn't (WildFly's Apache CXF {@code CryptoUtils}, one or two AES variants by run).
+     */
+    @Test
+    void childrenInAFixedOrder() {
+        final AES aes = new AES(at(10));
+        aes.put(new KeyLength(256, at(10)));
+        aes.put(new Encrypt(at(10)));
+        aes.put(new CBC(at(10)));
+        final List<String> kinds = FindingParts.children(aes).stream().map(n -> n.getKind().getName()).toList();
+        assertEquals(kinds.stream().sorted().toList(), kinds);
     }
 }
