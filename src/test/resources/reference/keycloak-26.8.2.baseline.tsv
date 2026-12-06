@@ -70,8 +70,8 @@ org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jws.crypto.RSAProvider|
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.mdoc.MdocCredential|243	SHA-256	missed
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.util.JWKSUtils|175	SHA-256	missed
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|75	public-key (public-key for RSA|EC)	missed
-org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|92	private-key (private-key for EC)	missed
-org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|92	private-key (private-key for RSA)	missed
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|92	private-key (private-key for EC)	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|92	private-key (private-key for RSA)	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|53	RSA	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|53	private-key (private-key for RSA)	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|53	public-key (public-key for RSA)	found

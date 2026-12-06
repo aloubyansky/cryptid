@@ -811,8 +811,11 @@ public final class Analyzer {
                     s.push(AVal.UNKNOWN);
                 } else if (el instanceof ArrayLoadInstruction al) {
                     s.pop();
-                    s.pop();
-                    s.push(AVal.unknown(al.typeKind().slotSize()));
+                    final AVal array = s.pop();
+                    // an element of an array built with constants is one of them, e.g. the
+                    // algorithm in for (String alg : new String[] {"RSA", "EC"})
+                    s.push(array.consts().isEmpty() || array.anyConst() ? AVal.unknown(al.typeKind().slotSize())
+                            : AVal.elementOf(array, al.typeKind().slotSize()));
                 } else if (el instanceof ArrayStoreInstruction as) {
                     final AVal value = s.pop();
                     s.pop();

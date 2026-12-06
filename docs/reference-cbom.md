@@ -130,7 +130,7 @@ Reachability is judged on a sample (open question 3): reasoning from the entry p
 Phase 1 finished on 2026-12-05: 273 entries, all reviewed. Counted by hand over the creating sites of the original components (not `keycloak-admin-cli`'s copies), cryptid reports about 128 of 221 expected assets, 58%. The misses, by cause, in the order of how many assets each hides:
 
 1. `SecureRandom`, never reported: about 30 sites;
-2. values not followed: a field of `KeyWrapper` (Ed448), constant arrays (`DerUtils`), calls through an interface (`CryptoProvider`, the signature fallback), overriding dispatch (JWE's HMACs), helpers' callers (`HashUtils`, `PemUtils`, `KeyUtils.loadSecretKey`), configured values (OTP algorithms, curves, key sizes);
+2. values not followed: a field of `KeyWrapper` (Ed448), ~~constant arrays (`DerUtils`)~~ (2026-12-06), calls through an interface (`CryptoProvider`, the signature fallback), overriding dispatch (JWE's HMACs), helpers' callers (`HashUtils`, `PemUtils`, `KeyUtils.loadSecretKey`), configured values (OTP algorithms, curves, key sizes);
 3. APIs without specs: Bouncy Castle's FIPS API, key stores, OCSP's builders, certificates signed by name from a key;
 4. key material not reported: ~~IVs~~ (reported since 2026-12-06), public keys decoded beside private ones;
 5. parameters the code fixes but the CBOM doesn't state: key sizes per JWE algorithm, curves, GCM's tag length, TLSv1.3;
@@ -170,6 +170,7 @@ Recall 64.9%, exact identity 92.4% of found, precision 94.3%.
 | 2026-12-05 | random generators (`SecureRandom`) | 227 | 74.4% | 93.4% | 95.0% | Higher than the hand count after the review (about 58%): the score counts `keycloak-admin-cli`'s copies and each caller of a helper separately. Writing the scorer corrected the reference: three callers' classes are nested ones (`DPoPUtil$DPoPReplayCheck`, `ClientIdentifier$1`, `AbstractX509ClientCertificateAuthenticator$UserIdentityExtractorBuilder`), found by checking every `chosen-at` line against the class files' line tables; `HashUtils.hash`'s callers were incomplete (12 now); key pair generators' keys and PBKDF2's derived keys were missing; Ed25519 and Ed448 use SHA-512 and SHAKE256 (RFC 8032).
 | 2026-12-06 | objects to callers in other JARs | 227 | 74.4% | 93.8% | 95.0% | the provider ciphers' functions, `JWKParser`'s EC key a public key: exact, not more found; the GCM tag length and IVs reached, but IVs weren't assets |
 | 2026-12-06 | IVs as assets | 235 | 77.0% | 94.0% | 95.1% | the 8 IVs of the JWE encryption providers, without a size: their bytes are the caller's |
+| 2026-12-06 | constant array elements | 237 | 77.7% | 94.1% | 95.2% | `DerUtils:92`'s RSA and EC private keys, tried in a loop over `new String[] {"RSA", "EC"}` |
 
 ## Open questions
 

@@ -214,6 +214,18 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
     }
 
     /**
+     * An element of an array: one of the constants the array was built with. As for any value, the
+     * constants are those known: an element given a value that isn't constant adds none.
+     *
+     * @param array the array's value
+     * @param size the number of stack slots an element takes
+     * @return the element's value
+     */
+    static AVal elementOf(AVal array, int size) {
+        return new AVal(array.consts, false, 0, Set.of(), Set.of(), size == 2);
+    }
+
+    /**
      * The object a site creates.
      *
      * @param id the id of the creating site: a {@code new}, or a call returning an object

@@ -75,6 +75,37 @@ class BytecodeScannerTest {
     @TempDir
     Path tmp;
 
+    /**
+     * An element of an array built with constants is one of them: the algorithms a loop tries,
+     * as Keycloak's {@code DerUtils.decodePrivateKey} tries RSA and EC.
+     */
+    @Test
+    void constantArrayElementsAreTheirConstants() throws Exception {
+        final Path jar = compile("org/acme/der/Der.java", """
+                package org.acme.der;
+                public class Der {
+                    public static java.security.PrivateKey decode(byte[] der) throws Exception {
+                        java.security.spec.PKCS8EncodedKeySpec spec = new java.security.spec.PKCS8EncodedKeySpec(der);
+                        for (String alg : new String[] {"RSA", "EC"}) {
+                            try {
+                                return java.security.KeyFactory.getInstance(alg).generatePrivate(spec);
+                            } catch (Exception e) {
+                                // the next one
+                            }
+                        }
+                        throw new IllegalArgumentException();
+                    }
+                }
+                """);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/der/1.0"), List.of(), jars, null));
+        }
+        final List<String> names = names(bom);
+        assertTrue(names.contains("private-key@RSA @ org.acme/der/1.0/org/acme/der/Der.java:7"), names.toString());
+        assertTrue(names.contains("private-key@EC @ org.acme/der/1.0/org/acme/der/Der.java:7"), names.toString());
+    }
+
     private static final String IVS = """
             package org.acme.iv;
 
