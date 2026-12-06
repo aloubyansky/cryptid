@@ -323,6 +323,7 @@ public final class CryptoEventDetector {
             final CallSite cs = reached.call().site();
             final CallChain path = reached.path();
             final Loc loc = Loc.of(cs, artifact(reached.call(), graph));
+            store.at(loc);
             if (spec.action() != null) {
                 final Object factory = ValueFactories.create(spec.action());
                 if (factory == null) {

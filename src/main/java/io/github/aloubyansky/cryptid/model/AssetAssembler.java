@@ -4,6 +4,8 @@ import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.IDetectionContext;
 import com.ibm.engine.rule.IBundle;
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.IPrimitive;
+import com.ibm.mapper.model.InitializationVectorLength;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.NodeOrigin;
 import com.ibm.mapper.model.PrivateKey;
@@ -15,6 +17,7 @@ import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Loc;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -105,7 +108,35 @@ final class AssetAssembler {
         final List<INode> result = new ArrayList<>();
         nodes.values().forEach(result::addAll);
         result.addAll(alternatives);
+        for (INode n : result) {
+            oneIvPerAlgorithm(n, n, new IdentityHashMap<>());
+        }
         return result;
+    }
+
+    /**
+     * Merges the IVs under one algorithm into one node with each IV's locations: they're attached
+     * under the calls giving them, e.g. an {@code init}'s {@code ENCRYPT} and another's {@code
+     * DECRYPT}, and the reorganizer moves those children up to the algorithm, which holds one node
+     * of a kind, so all but one IV would be lost.
+     *
+     * @param node the node to walk
+     * @param algorithm the nearest algorithm above it, or the tree's root
+     * @param ivs the first IV found under each algorithm
+     */
+    private static void oneIvPerAlgorithm(INode node, INode algorithm, Map<INode, OwnModels.InitializationVector> ivs) {
+        final INode owner = node instanceof IPrimitive ? node : algorithm;
+        for (INode child : List.copyOf(node.getChildren().values())) {
+            if (child instanceof OwnModels.InitializationVector iv) {
+                final OwnModels.InitializationVector first = ivs.putIfAbsent(owner, iv);
+                if (first != null && first != iv) {
+                    first.merge(iv);
+                    node.removeChildOfType(OwnModels.InitializationVector.class);
+                }
+            } else {
+                oneIvPerAlgorithm(child, owner, ivs);
+            }
+        }
     }
 
     /**
@@ -176,6 +207,34 @@ final class AssetAssembler {
         return nodes;
     }
 
+    /**
+     * The IV an event's object is, where no argument gave its length, e.g. the caller's bytes:
+     * reported without a size, beside the event's nodes, not as their parent, so that the nodes of
+     * what the IV's parameters hold, e.g. a key's length, still go to the algorithm.
+     */
+    private Optional<INode> unsizedIv(CryptoEvent d, Map<Integer, List<INode>> nodes) {
+        if (d.material().isEmpty() || d.locations().isEmpty()) {
+            return Optional.empty();
+        }
+        for (List<INode> l : nodes.values()) {
+            for (INode n : l) {
+                if (n instanceof InitializationVectorLength) {
+                    return Optional.empty();
+                }
+            }
+        }
+        OwnModels.InitializationVector iv = null;
+        for (Loc loc : d.locations()) {
+            final OwnModels.InitializationVector at = new OwnModels.InitializationVector(locator.locate(d.library(), loc, d.file()));
+            if (iv == null) {
+                iv = at;
+            } else {
+                iv.merge(at);
+            }
+        }
+        return Optional.of(iv);
+    }
+
     private void visitChildren(CryptoEvent d, Map<Integer, List<INode>> nodes) {
         for (CryptoEvent child : d.children().getOrDefault(-1, List.of())) {
             attach(-1, child, nodes);
@@ -191,37 +250,88 @@ final class AssetAssembler {
         Map<Integer, List<INode>> childNodes = own(child);
         final List<INode> flat = new ArrayList<>();
         childNodes.values().forEach(flat::addAll);
+        unsizedIv(child, childNodes).ifPresent(flat::add);
+        Map<INode, List<INode>> kept = Map.of();
         if (!flat.isEmpty()) {
             final List<INode> atIndex = parentNodes.get(index);
             if (atIndex != null) {
-                append(atIndex, flat);
+                kept = append(atIndex, flat);
             } else if (parentNodes.isEmpty()) {
                 parentNodes.put(-1, flat);
             } else {
-                append(parentNodes.values().iterator().next(), flat);
+                kept = append(parentNodes.values().iterator().next(), flat);
             }
         }
         if (childNodes.isEmpty()) {
             childNodes = parentNodes;
+        } else if (!kept.isEmpty()) {
+            childNodes = keptInstead(childNodes, kept);
         }
         visitChildren(child, childNodes);
     }
 
-    private void append(List<INode> parents, List<INode> children) {
+    /**
+     * Merges nodes under parents.
+     *
+     * @return the nodes kept in place of those equal to one a parent had, e.g. an {@code init}'s
+     *     {@code ENCRYPT} where another call's was there: what the dropped node's own children are
+     *     attached to instead, so that they aren't lost, e.g. the IV given at that call
+     */
+    private Map<INode, List<INode>> append(List<INode> parents, List<INode> children) {
+        Map<INode, List<INode>> kept = null;
         for (INode parent : List.copyOf(parents)) {
             for (INode child : children) {
-                merge(parent, child);
+                final INode in = merge(parent, child);
+                if (in != child) {
+                    if (kept == null) {
+                        kept = new IdentityHashMap<>();
+                    }
+                    kept.computeIfAbsent(child, k -> new ArrayList<>(1)).add(in);
+                }
             }
         }
+        return kept == null ? Map.of() : kept;
     }
 
-    private void merge(INode parent, INode child) {
+    /** A child's nodes, those a parent kept others for replaced by them, for attaching the child's children. */
+    private static Map<Integer, List<INode>> keptInstead(Map<Integer, List<INode>> nodes, Map<INode, List<INode>> kept) {
+        final Map<Integer, List<INode>> result = new TreeMap<>();
+        nodes.forEach((index, list) -> {
+            final List<INode> l = new ArrayList<>(list.size());
+            for (INode n : list) {
+                final List<INode> instead = kept.get(n);
+                if (instead == null) {
+                    l.add(n);
+                } else {
+                    for (INode i : instead) {
+                        if (l.stream().noneMatch(x -> x == i)) {
+                            l.add(i);
+                        }
+                    }
+                }
+            }
+            result.put(index, l);
+        });
+        return result;
+    }
+
+    /**
+     * Merges a node under a parent.
+     *
+     * @return the node standing for it there: itself, the parent's equal node it was dropped for,
+     *     or the collection it was merged into
+     */
+    private INode merge(INode parent, INode child) {
         final Optional<INode> existing = parent.hasChildOfType(child.getKind());
         if (existing.isEmpty()) {
             parent.put(child);
-            return;
+            return child;
         }
         final INode e = existing.get();
+        if (e instanceof OwnModels.InitializationVector iv && child instanceof OwnModels.InitializationVector other) {
+            iv.merge(other);
+            return e;
+        }
         if (child instanceof AbstractAssetCollection c && e instanceof AbstractAssetCollection ec
                 && c.isMergeable() && c.getClass().equals(ec.getClass())) {
             final List<INode> all = new ArrayList<>(ec.getCollection());
@@ -230,19 +340,21 @@ final class AssetAssembler {
             ((INode) c).getChildren().values().forEach(merged::put);
             ((INode) ec).getChildren().values().forEach(merged::put);
             parent.put(merged);
-            return;
+            return merged;
         }
         if (!e.is(child.getKind()) || e.asString().equals(child.asString())) {
-            return;
+            return e;
         }
         if (e.getOrigin() == NodeOrigin.DEFAULT || e.getOrigin() == NodeOrigin.ENRICHED) {
-            if (child.getOrigin() == NodeOrigin.DETECTED) {
-                parent.put(child);
+            if (child.getOrigin() != NodeOrigin.DETECTED) {
+                return e;
             }
+            parent.put(child);
         } else if (child.getOrigin() != NodeOrigin.DEFAULT && child.getOrigin() != NodeOrigin.ENRICHED) {
             final INode alternative = parent.deepCopy();
             alternative.put(child);
             alternatives.add(alternative);
         }
+        return child;
     }
 }

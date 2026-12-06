@@ -40,13 +40,13 @@ org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.JWEUtils|generateSe
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-256 uses SHA-256	missed
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-384 uses SHA-384	missed
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-512 uses SHA-512	missed
-org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|decryptBytes([B[BLjava/security/Key;)[B|127	iv (initialization-vector for )	missed
+org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|decryptBytes([B[BLjava/security/Key;)[B|127	iv (initialization-vector for )	found
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V|168	secret-key (secret-key for AES)	found
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V|169	secret-key (secret-key for HMAC-SHA-256|HMAC-SHA-384|HMAC-SHA-512)	found
-org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|encryptBytes([B[BLjava/security/Key;)[B|120	iv (initialization-vector for )	missed
-org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|decryptBytes([B[BLjava/security/Key;[B)[B|102	iv (initialization-vector for )	missed
+org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|encryptBytes([B[BLjava/security/Key;)[B|120	iv (initialization-vector for )	found
+org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|decryptBytes([B[BLjava/security/Key;[B)[B|102	iv (initialization-vector for )	found
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V|151	secret-key (secret-key for AES)	found
-org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|encryptBytes([B[BLjava/security/Key;[B)[B|92	iv (initialization-vector for )	missed
+org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|encryptBytes([B[BLjava/security/Key;[B)[B|92	iv (initialization-vector for )	found
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwk.AKPUtils|fromEncodedPub(Ljava/lang/String;Ljava/lang/String;)Ljava/security/PublicKey;|32	public-key (public-key for ML-DSA-44|ML-DSA-65|ML-DSA-87)	missed
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwk.EdECUtilsImpl|createOKPPublicKey(Lorg/keycloak/jose/jwk/JWK;)Ljava/security/PublicKey;|108	public-key (public-key for Ed25519|Ed448)	missed
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.jose.jwk.JWKParser|createECPublicKey(Lorg/keycloak/json/RawJsonValue;)Ljava/security/PublicKey;|126	public-key (public-key for EC)	missed
@@ -125,13 +125,13 @@ org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.JWEUtils|generateSecret(
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-256 uses SHA-256	missed
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-384 uses SHA-384	missed
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-512 uses SHA-512	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|decryptBytes([B[BLjava/security/Key;)[B|127	iv (initialization-vector for )	missed
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|decryptBytes([B[BLjava/security/Key;)[B|127	iv (initialization-vector for )	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V|168	secret-key (secret-key for AES)	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V|169	secret-key (secret-key for HMAC-SHA-256|HMAC-SHA-384|HMAC-SHA-512)	found
-org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|encryptBytes([B[BLjava/security/Key;)[B|120	iv (initialization-vector for )	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|decryptBytes([B[BLjava/security/Key;[B)[B|102	iv (initialization-vector for )	missed
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|encryptBytes([B[BLjava/security/Key;)[B|120	iv (initialization-vector for )	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|decryptBytes([B[BLjava/security/Key;[B)[B|102	iv (initialization-vector for )	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|deserializeCEK(Lorg/keycloak/jose/jwe/JWEKeyStorage;)V|151	secret-key (secret-key for AES)	found
-org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|encryptBytes([B[BLjava/security/Key;[B)[B|92	iv (initialization-vector for )	missed
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider|encryptBytes([B[BLjava/security/Key;[B)[B|92	iv (initialization-vector for )	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.AKPUtils|fromEncodedPub(Ljava/lang/String;Ljava/lang/String;)Ljava/security/PublicKey;|32	public-key (public-key for ML-DSA-44|ML-DSA-65|ML-DSA-87)	missed
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.EdECUtilsImpl|createOKPPublicKey(Lorg/keycloak/jose/jwk/JWK;)Ljava/security/PublicKey;|108	public-key (public-key for Ed25519|Ed448)	missed
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.JWKParser|createECPublicKey(Lorg/keycloak/json/RawJsonValue;)Ljava/security/PublicKey;|126	public-key (public-key for EC)	missed

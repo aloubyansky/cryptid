@@ -35,6 +35,7 @@ public final class CryptoEvent {
     private IAction<Loc> action;
     private final Map<Integer, List<IValue<Loc>>> values = new TreeMap<>();
     private final Map<Integer, List<CryptoEvent>> children = new TreeMap<>();
+    private final List<Loc> locations = new ArrayList<>();
 
     private CryptoEvent(ApiSpec spec, Context context, String file) {
         this.spec = spec;
@@ -127,6 +128,34 @@ public final class CryptoEvent {
      */
     public List<String> keys() {
         return spec.keys();
+    }
+
+    /**
+     * The material type the object the event creates is, from {@link ApiSpec#material()}.
+     *
+     * @return the CycloneDX material type, e.g. {@code initialization-vector}, or empty
+     */
+    public Optional<String> material() {
+        return Optional.ofNullable(spec.material());
+    }
+
+    /**
+     * Records where one of the event's calls is.
+     *
+     * @param loc the call's location
+     */
+    void at(Loc loc) {
+        locations.add(loc);
+    }
+
+    /**
+     * Where the event's calls are, also those stating nothing, e.g. an IV's constructor given bytes
+     * of unknown length.
+     *
+     * @return the calls' locations, in the order they were processed; unmodifiable
+     */
+    public List<Loc> locations() {
+        return Collections.unmodifiableList(locations);
     }
 
     /**

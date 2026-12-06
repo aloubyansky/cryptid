@@ -66,6 +66,6 @@ class ApiKeysTest {
     @Test
     void keysAreCycloneDxKeyTypes() {
         assertThrows(IllegalArgumentException.class, () -> new ApiSpec("a.B#c()", false, "Jca", null, true, null, List.of(), List.of(),
-                List.of(), false, null, List.of("key-pair"), null));
+                List.of(), false, null, List.of("key-pair"), null, null));
     }
 }

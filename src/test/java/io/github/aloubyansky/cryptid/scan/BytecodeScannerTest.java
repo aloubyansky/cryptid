@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,6 +42,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
+import org.cyclonedx.model.component.crypto.enums.RelatedCryptoMaterialType;
 import org.cyclonedx.model.component.crypto.RelatedCryptoMaterialProperties;
 import org.cyclonedx.model.component.crypto.enums.CryptoFunction;
 import org.cyclonedx.model.component.crypto.enums.Primitive;
@@ -72,6 +74,151 @@ class BytecodeScannerTest {
 
     @TempDir
     Path tmp;
+
+    private static final String IVS = """
+            package org.acme.iv;
+
+            import java.security.Key;
+            import javax.crypto.Cipher;
+            import javax.crypto.spec.GCMParameterSpec;
+            import javax.crypto.spec.IvParameterSpec;
+
+            public class Ivs {
+                byte[] known(Key key, byte[] data) throws Exception {
+                    Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                    c.init(Cipher.ENCRYPT_MODE, key, new IvParameterSpec(new byte[16]));
+                    return c.doFinal(data);
+                }
+
+                byte[] cbc(Key key, byte[] iv, byte[] data) throws Exception {
+                    Cipher c = Cipher.getInstance("DESede/CBC/PKCS5Padding");
+                    c.init(Cipher.DECRYPT_MODE, key, new IvParameterSpec(iv));
+                    return c.doFinal(data);
+                }
+
+                byte[] gcm(Key key, byte[] iv, byte[] data) throws Exception {
+                    Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                    c.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+                    return c.doFinal(data);
+                }
+            }
+            """;
+
+    /**
+     * IVs given to one cipher by a file that only encrypts and one that only decrypts are both
+     * reported: attached under {@code ENCRYPT} and {@code DECRYPT}, which the reorganizer moves up
+     * to the algorithm, holding one node of a kind, they're one node first.
+     */
+    @Test
+    void ivsUnderEncryptAndDecryptAreBothReported() throws Exception {
+        final Path jar = jar("encdec", Map.of("Gcm", """
+                package org.acme.hash;
+                public class Gcm {
+                    public static javax.crypto.Cipher cipher() throws Exception {
+                        return javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                    }
+                }
+                """, "Enc", """
+                package org.acme.hash;
+                public class Enc {
+                    byte[] encrypt(java.security.Key key, byte[] iv, byte[] data) throws Exception {
+                        javax.crypto.Cipher c = Gcm.cipher();
+                        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
+                        return c.doFinal(data);
+                    }
+                }
+                """, "Dec", """
+                package org.acme.hash;
+                public class Dec {
+                    byte[] decrypt(java.security.Key key, byte[] iv, byte[] data) throws Exception {
+                        javax.crypto.Cipher c = Gcm.cipher();
+                        c.init(javax.crypto.Cipher.DECRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
+                        return c.doFinal(data);
+                    }
+                }
+                """));
+        assertEquals(List.of("Dec.java:5", "Enc.java:5"), ivSites(jar));
+    }
+
+    /** The sites of a JAR's IVs, by file name and line, each IV checked to be AES-GCM's. */
+    private static List<String> ivSites(Path jar) {
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/iv/1.0"), List.of(), jars, null));
+        }
+        final List<String> sites = new ArrayList<>();
+        for (Component c : bom.getComponents()) {
+            final var m = c.getCryptoProperties().getRelatedCryptoMaterialProperties();
+            if (m != null && m.getType() == RelatedCryptoMaterialType.INITIALIZATION_VECTOR) {
+                assertEquals("initialization-vector@AES-GCM", c.getName());
+                c.getEvidence().getOccurrences().forEach(o -> sites.add(o.getLocation().substring(o.getLocation().lastIndexOf('/') + 1) + ":" + o.getLine()));
+            }
+        }
+        Collections.sort(sites);
+        return sites;
+    }
+
+    /**
+     * The IVs given to one cipher at four calls in two files are all reported, as in Keycloak's
+     * JWE providers, in {@code keycloak-core} and in {@code keycloak-admin-cli}'s copy: each file's
+     * {@code init}s are an event of their own, whose nodes equal the other file's, so what's
+     * attached under them, the IVs, goes to the nodes kept; and the IVs under {@code ENCRYPT} and
+     * {@code DECRYPT}, which the reorganizer moves up to the algorithm, are one node first.
+     */
+    @Test
+    void ivsGivenToOneCipherInTwoFilesAreAllReported() throws Exception {
+        final String provider = """
+                package org.acme.hash;
+                public class %s {
+                    byte[] encrypt(java.security.Key key, byte[] iv, byte[] data) throws Exception {
+                        javax.crypto.Cipher c = Gcm.cipher();
+                        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
+                        return c.doFinal(data);
+                    }
+
+                    byte[] decrypt(java.security.Key key, byte[] iv, byte[] data) throws Exception {
+                        javax.crypto.Cipher c = Gcm.cipher();
+                        c.init(javax.crypto.Cipher.DECRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
+                        return c.doFinal(data);
+                    }
+                }
+                """;
+        final Path jar = jar("ivs", Map.of("Gcm", """
+                package org.acme.hash;
+                public class Gcm {
+                    public static javax.crypto.Cipher cipher() throws Exception {
+                        return javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                    }
+                }
+                """, "Core", provider.formatted("Core"), "Copy", provider.formatted("Copy")));
+        assertEquals(List.of("Copy.java:11", "Copy.java:5", "Core.java:11", "Core.java:5"), ivSites(jar));
+    }
+
+    /**
+     * An IV given to a cipher is reported where it's given, for the cipher's algorithm, without a
+     * size where no argument states one: the caller's bytes, as in Keycloak's JWE encryption
+     * providers, and, for now, a local array, whose length the analyzer doesn't track. Sizes come
+     * where a spec's argument states one, e.g. Bouncy Castle's engines' default IV sizes.
+     */
+    @Test
+    void ivsAreReportedWithOrWithoutTheirSize() throws Exception {
+        final Path jar = compile("org/acme/iv/Ivs.java", IVS);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/iv/1.0"), List.of(), jars, null));
+        }
+        final Map<String, String> ivs = new TreeMap<>();
+        for (Component c : bom.getComponents()) {
+            final var m = c.getCryptoProperties().getRelatedCryptoMaterialProperties();
+            if (m != null && m.getType() == RelatedCryptoMaterialType.INITIALIZATION_VECTOR) {
+                for (Occurrence o : c.getEvidence().getOccurrences()) {
+                    ivs.put(o.getLine() + " " + c.getName(), String.valueOf(m.getSize()));
+                }
+            }
+        }
+        assertEquals(Map.of("11 initialization-vector@AES-CBC-PKCS5", "null", "17 initialization-vector@3DES-CBC", "null",
+                "23 initialization-vector@AES-GCM", "null"), ivs);
+    }
 
     @Test
     void detectsCryptoAssetsInBytecode() throws Exception {

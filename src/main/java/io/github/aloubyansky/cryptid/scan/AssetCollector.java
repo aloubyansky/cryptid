@@ -264,7 +264,11 @@ public final class AssetCollector {
                         chosen = together;
                     }
                 }
-                if (chosen.size() == 1) {
+                if (chosen == NO_ALGORITHM && m.type() == CryptoAssetProperties.MaterialType.INITIALIZATION_VECTOR && m.size() == null) {
+                    // an IV of unknown length for no known algorithm, e.g. in a finding whose cipher
+                    // name comes from callers, each of whom is a finding with the IV for its cipher
+                    result = List.of();
+                } else if (chosen.size() == 1) {
                     result = List.of(materialAsset(name, m, chosen.get(0)));
                 } else {
                     final CryptoAsset[] each = new CryptoAsset[chosen.size()];
@@ -290,7 +294,10 @@ public final class AssetCollector {
             return (CryptoAssetProperties.RelatedMaterial) materials.computeIfAbsent(c, r -> properties(c, this));
         }
 
-        /** The algorithms a part is linked to, in the order of their names. */
+        /**
+         * The algorithms a part is linked to, in the order of their names: those it depends on, or,
+         * for an IV, which depends on none, those depending on it, the ciphers it's given to.
+         */
         private List<CryptoAsset> algorithms(FindingParts.Part c) {
             List<CryptoAsset> result = null;
             for (FindingParts.Part target : c.dependsOn) {
@@ -302,6 +309,19 @@ public final class AssetCollector {
                         continue;
                     }
                     result.add(algorithm);
+                }
+            }
+            if (result == null && c.materialType == CryptoAssetProperties.MaterialType.INITIALIZATION_VECTOR) {
+                for (FindingParts.Part p : ordered) {
+                    if (p.kind == FindingParts.Kind.ALGORITHM && p.dependsOn.contains(c)) {
+                        final CryptoAsset algorithm = one(p);
+                        if (result == null) {
+                            result = new ArrayList<>(2);
+                        } else if (result.contains(algorithm)) {
+                            continue;
+                        }
+                        result.add(algorithm);
+                    }
                 }
             }
             if (result == null) {

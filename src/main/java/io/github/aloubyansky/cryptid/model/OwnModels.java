@@ -3,8 +3,12 @@ package io.github.aloubyansky.cryptid.model;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PasswordBasedKeyDerivationFunction;
+import com.ibm.mapper.model.Property;
 import com.ibm.mapper.model.PseudorandomNumberGenerator;
 import com.ibm.mapper.utils.DetectionLocation;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -121,6 +125,66 @@ public final class OwnModels {
          */
         DefaultRandom(String name, DetectionLocation location) {
             super(name, PseudorandomNumberGenerator.class, location);
+        }
+    }
+
+    /**
+     * An initialization vector the code gives an algorithm, of unknown length, e.g. the caller's
+     * bytes in {@code new IvParameterSpec(iv)}: sonar-cryptography's model has only its length,
+     * {@code InitializationVectorLength}, made where the length is a constant. Of its own kind, so
+     * that no reorganizer rule takes it for a length, e.g. one giving AES a key size from an IV's.
+     */
+    public static final class InitializationVector extends Property {
+
+        /** Where the IV is given: this node's location, then those of IVs merged into it. */
+        private final List<DetectionLocation> locations = new ArrayList<>(1);
+
+        /**
+         * Creates the node.
+         *
+         * @param location where the IV is given, e.g. the {@code IvParameterSpec} constructor
+         */
+        public InitializationVector(DetectionLocation location) {
+            super(InitializationVector.class, location);
+            locations.add(location);
+        }
+
+        /**
+         * Where the IV is given: an algorithm holds one node of a kind, so IVs given to it at
+         * several calls, e.g. one encrypting and one decrypting, are one node with each call's
+         * location.
+         *
+         * @return the locations, this node's first; unmodifiable
+         */
+        public List<DetectionLocation> locations() {
+            return Collections.unmodifiableList(locations);
+        }
+
+        /**
+         * Adds the locations of an IV given to the same algorithm.
+         *
+         * @param other the other IV
+         */
+        void merge(InitializationVector other) {
+            for (DetectionLocation l : other.locations) {
+                if (!locations.contains(l)) {
+                    locations.add(l);
+                }
+            }
+        }
+
+        @Override
+        public String asString() {
+            return "iv";
+        }
+
+        @Override
+        public INode deepCopy() {
+            final InitializationVector copy = new InitializationVector(detectionLocation);
+            copy.locations.clear();
+            copy.locations.addAll(locations);
+            children.values().forEach(c -> copy.put(c.deepCopy()));
+            return copy;
         }
     }
 }

@@ -160,12 +160,16 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * @param keys the keys the object the call creates gives, as CycloneDX's material types, for
      *     an object whose context doesn't say, e.g. {@code [public-key, private-key]} for a key
      *     pair generator, whose {@code KeyContext} makes one untyped key; empty if the context says
+     * @param material the CycloneDX material type the object the call creates is, e.g. {@code
+     *     initialization-vector} for {@code IvParameterSpec}: reported where the call is, for the
+     *     algorithm the object is given to, also where no argument says more, e.g. its length; one
+     *     of {@link #MATERIAL_TYPES}, or {@code null}
      * @param correction for an entry exported from sonar-cryptography's rules and changed since,
      *     why it differs from what the rules say, e.g. a length in bytes the rule reads as bits
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     @JsonPropertyOrder({"api", "subtypes", "library", "context", "root", "action", "args", "next", "nextRoles", "returnsReceiver",
-            "model", "keys", "correction"})
+            "model", "keys", "material", "correction"})
     public record ApiSpec(
             String api,
             boolean subtypes,
@@ -179,6 +183,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
             @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean returnsReceiver,
             String model,
             List<String> keys,
+            String material,
             String correction) {
 
         /** Normalizes missing lists, which the YAML leaves out when empty, to empty lists. */
@@ -192,7 +197,13 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
                     throw new IllegalArgumentException(api + ": keys can be " + KEY_TYPES + ", not " + key);
                 }
             }
+            if (material != null && !MATERIAL_TYPES.contains(material)) {
+                throw new IllegalArgumentException(api + ": material can be " + MATERIAL_TYPES + ", not " + material);
+            }
         }
+
+        /** The material types {@link #material()} can name. */
+        public static final List<String> MATERIAL_TYPES = List.of("initialization-vector");
 
         /** The key types {@link #keys()} can name. */
         public static final List<String> KEY_TYPES = List.of("public-key", "private-key", "secret-key");
@@ -210,11 +221,11 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          * @param args what the arguments contribute
          * @param next API methods called on the created object that contribute to it
          * @param nextRoles roles of those calls that differ from their own context
-         * @see #ApiSpec(String, boolean, String, Context, boolean, Factory, List, List, List, boolean, String, List, String)
+         * @see #ApiSpec(String, boolean, String, Context, boolean, Factory, List, List, List, boolean, String, List, String, String)
          */
         public ApiSpec(String api, boolean subtypes, String library, Context context, boolean root, Factory action,
                 List<Arg> args, List<String> next, List<Role> nextRoles) {
-            this(api, subtypes, library, context, root, action, args, next, nextRoles, false, null, List.of(), null);
+            this(api, subtypes, library, context, root, action, args, next, nextRoles, false, null, List.of(), null, null);
         }
 
         /**
@@ -224,7 +235,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          */
         public ApiSpec withoutCorrection() {
             return correction == null ? this
-                    : new ApiSpec(api, subtypes, library, context, root, action, args, next, nextRoles, returnsReceiver, model, keys, null);
+                    : new ApiSpec(api, subtypes, library, context, root, action, args, next, nextRoles, returnsReceiver, model, keys, material, null);
         }
     }
 

@@ -1476,6 +1476,8 @@ apis:
           factory: InitializationVectorSizeFactory
           config:
             interpretAsUnitType: BYTE
+    material: initialization-vector
+    correction: "the IV is material of its own, reported for the cipher it is given to, also of unknown length; the rule reads only the tag length"
   - api: "javax.crypto.spec.GCMParameterSpec#<init>(int, byte[], int, int)"
     subtypes: true
     library: Jca
@@ -1502,6 +1504,8 @@ apis:
           factory: InitializationVectorSizeFactory
           config:
             interpretAsUnitType: BYTE
+    material: initialization-vector
+    correction: "the IV is material of its own, reported for the cipher it is given to, also of unknown length; the rule reads only the tag length"
   - api: "javax.crypto.spec.IvParameterSpec#<init>(byte[])"
     subtypes: true
     library: Jca
@@ -1515,6 +1519,8 @@ apis:
           factory: InitializationVectorSizeFactory
           config:
             interpretAsUnitType: BYTE
+    material: initialization-vector
+    correction: "the IV is material of its own, reported for the cipher it is given to, also of unknown length; the rule reads only a constant length"
   - api: "javax.crypto.spec.IvParameterSpec#<init>(byte[], int, int)"
     subtypes: true
     library: Jca
@@ -1532,6 +1538,8 @@ apis:
         type: int
       - index: 2
         type: int
+    material: initialization-vector
+    correction: "the IV is material of its own, reported for the cipher it is given to, also of unknown length; the rule reads only a constant length"
   - api: "javax.crypto.spec.PBEKeySpec#<init>(char[])"
     subtypes: true
     library: Jca
@@ -6706,6 +6714,8 @@ apis:
         link: true
       - index: 1
         type: "byte[]"
+    material: initialization-vector
+    correction: "the IV is material of its own, reported for the cipher it is given to, also of unknown length; the rule reads nothing of it"
   - api: "org.bouncycastle.crypto.params.ParametersWithIV#<init>(org.bouncycastle.crypto.CipherParameters, byte[], int, int)"
     subtypes: true
     library: Bc
@@ -6722,6 +6732,8 @@ apis:
         type: int
       - index: 3
         type: int
+    material: initialization-vector
+    correction: "the IV is material of its own, reported for the cipher it is given to, also of unknown length; the rule reads nothing of it"
   - api: org.bouncycastle.crypto.params.ParametersWithRandom#<init>(org.bouncycastle.crypto.CipherParameters)
     subtypes: true
     library: Bc

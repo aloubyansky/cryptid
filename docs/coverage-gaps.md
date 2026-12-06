@@ -40,7 +40,7 @@ In the modules the distribution ships, in the order worth doing:
 | ~~SHA-1 in `SHAPasswordEncoder`~~ | 1 | Not a miss (checked 2026-11-29): Keycloak 26.8.2 never constructs `SHAPasswordEncoder`, so `"SHA-" + this.strength` has no strength to resolve. | None. |
 | ~~RSA-OAEP and RSA 1.5 in `SAMLEncryptionAlgorithms`~~ | 2 | Not a miss of a use (checked 2026-11-29): the URIs the enum passes as varargs never reach a crypto API. They go into SAML metadata (`SPMetadataDescriptor.buildKeyDescriptorType`) and map an incoming algorithm back to the enum (`SAMLDecryptionKeysLocator`); crypto-finder reports them as constants in the source. | None. |
 | RSA-OAEP with SHA-256 in `DefaultRsaKeyEncryption256JWEAlgorithmProvider` | 1 | The `Cipher` comes from the superclass through an overridden `initCipher`, with its name in a field. | Overriding dispatch in the object graph, and fields from constructor parameters. |
-| IVs of `AesCbcHmacShaEncryptionProvider` and `AesGcmEncryptionProvider` | 4 | The ciphers are found; the IV isn't modeled as its own asset. | Low priority. |
+| ~~IVs of `AesCbcHmacShaEncryptionProvider` and `AesGcmEncryptionProvider`~~ | 4 | Reported since 2026-12-06, without a size: the bytes are the caller's. | Done. |
 
 Not worth adopting: crypto-finder's ML-DSA findings come from string constant declarations in `Algorithm.java`, not from calls, and its certificate findings are certificate handling, which cryptid doesn't report by design. Its `protocol` findings in `services` and `saml-core` are calls of Keycloak's own SAML signing API, with the algorithm chosen at runtime.
 

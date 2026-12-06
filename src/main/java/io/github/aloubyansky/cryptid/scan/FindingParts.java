@@ -69,6 +69,7 @@ import com.ibm.mapper.model.protocol.IPSec;
 import com.ibm.mapper.model.protocol.TLS;
 import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.model.OwnModels;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -85,7 +86,8 @@ import java.util.Map;
  *
  * <ul>
  *   <li>the nodes are walked from the roots: an algorithm, a key, a protocol, a cipher suite (as a
- *       TLS protocol) or the length of a salt, password, IV or nonce is a part; another node's
+ *       TLS protocol) or the length of a salt, password, IV or nonce is a part, and so is, unlike
+ *       there, an IV of unknown length ({@link OwnModels.InitializationVector}); another node's
  *       children are walked as the parent's;
  *   <li>algorithms and protocols of equal name are one part, which keeps the first's properties
  *       and gains the others' occurrences; material is a part each;
@@ -200,7 +202,7 @@ final class FindingParts {
             } else if (node instanceof CipherSuite suite) {
                 cipherSuite(parent, suite);
             } else if (node instanceof SaltLength || node instanceof PasswordLength || node instanceof InitializationVectorLength
-                    || node instanceof NonceLength) {
+                    || node instanceof NonceLength || node instanceof OwnModels.InitializationVector) {
                 material(parent, node, ((IProperty) node).getDetectionContext());
             } else if (node.hasChildren()) {
                 add(parent, children(node));
@@ -301,7 +303,11 @@ final class FindingParts {
         final Part part = new Part(Kind.MATERIAL, materialName(node));
         part.materialType = materialType(node);
         part.size = size(oneOf(node.getChildren().get(KeyLength.class), node));
-        part.occurs(site(location));
+        if (node instanceof OwnModels.InitializationVector iv) {
+            iv.locations().forEach(l -> part.occurs(site(l)));
+        } else {
+            part.occurs(site(location));
+        }
         linked(parent, part, node, false);
     }
 
@@ -522,7 +528,7 @@ final class FindingParts {
             return "key";
         } else if (n instanceof NonceLength) {
             return "nonce";
-        } else if (n instanceof InitializationVectorLength) {
+        } else if (n instanceof InitializationVectorLength || n instanceof OwnModels.InitializationVector) {
             return "iv";
         } else if (n instanceof TagLength) {
             return "tag";
@@ -543,7 +549,7 @@ final class FindingParts {
             return CryptoAssetProperties.MaterialType.PUBLIC_KEY;
         } else if (n instanceof NonceLength) {
             return CryptoAssetProperties.MaterialType.NONCE;
-        } else if (n instanceof InitializationVectorLength) {
+        } else if (n instanceof InitializationVectorLength || n instanceof OwnModels.InitializationVector) {
             return CryptoAssetProperties.MaterialType.INITIALIZATION_VECTOR;
         } else if (n instanceof TagLength) {
             return CryptoAssetProperties.MaterialType.TAG;
