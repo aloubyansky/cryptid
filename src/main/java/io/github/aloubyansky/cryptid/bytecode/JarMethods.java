@@ -1,0 +1,142 @@
+package io.github.aloubyansky.cryptid.bytecode;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * A JAR's interpreted methods and, reached from them, the methods of other JARs calling them,
+ * interpreted on demand: for following objects a JAR's methods return to callers elsewhere, e.g. a
+ * cipher a crypto provider creates, initialized by the code asking the provider for it.
+ *
+ * <p>The JAR's own methods are ids {@code 0} to {@code n - 1}, as in {@link MethodSource#of}; a
+ * method of another JAR gets the next id when it's first seen. Within the JAR, calls run the
+ * method of their exact signature and callers are the JAR's own, as before. A method's callers in
+ * other JARs are the calls that may run it, through supertypes too (see {@link
+ * DemandCallIndex#callsReaching}), each with its caller's interpretation there. A method of
+ * another JAR has callers in further JARs, but calls in it aren't followed into callees, and its
+ * callers in this JAR aren't asked for, whose interpretation here is another.
+ *
+ * <p>Not thread-safe: one per JAR's detection.
+ */
+public final class JarMethods implements MethodSource {
+
+    private final MethodSource own;
+    private final int ownCount;
+    private final String ownPrefix;
+    private final Function<String, List<Callers.Call>> reaching;
+    private final Function<String, Types> typesOf;
+    /** artifact path -> the class table as it sees it, made once per detection: {@code Types} isn't thread-safe */
+    private final Map<String, Types> types = new HashMap<>();
+    /** id - ownCount -> a call in that method, giving its interpretation and artifact */
+    private final List<Callers.Call> others = new ArrayList<>();
+    private final Map<Analyzer.MethodResult, Integer> otherIds = new IdentityHashMap<>();
+    private final Map<Integer, List<Caller>> callers = new HashMap<>();
+    /** Methods of other JARs asked about and calls found, for logging. */
+    private int asked;
+
+    /**
+     * Creates the methods of a JAR.
+     *
+     * @param methods the JAR's interpreted methods
+     * @param types the class table as the JAR sees it
+     * @param artifact the JAR's path in the class table, e.g. {@code g/a/v}
+     * @param reaching the calls that may run a method, by {@code owner.name+descriptor}, in any
+     *     artifact, e.g. {@link DemandCallIndex#callsReaching}
+     * @param typesOf makes the class table as an artifact sees it, by its path, e.g. from {@link
+     *     CallResolver#view}; asked once per artifact
+     */
+    public JarMethods(List<Analyzer.MethodResult> methods, Types types, String artifact, Function<String, List<Callers.Call>> reaching,
+            Function<String, Types> typesOf) {
+        this.own = MethodSource.of(methods, types);
+        this.ownCount = methods.size();
+        this.ownPrefix = artifact + "/";
+        this.reaching = reaching;
+        this.typesOf = typesOf;
+    }
+
+    @Override
+    public int[] methods() {
+        return own.methods();
+    }
+
+    @Override
+    public int target(int caller, CallSite call) {
+        return caller < ownCount ? own.target(caller, call) : -1;
+    }
+
+    @Override
+    public List<Caller> callers(int method) {
+        final List<Caller> known = callers.get(method);
+        if (known != null) {
+            return known;
+        }
+        final List<Caller> result = new ArrayList<>();
+        if (method < ownCount) {
+            result.addAll(own.callers(method));
+        }
+        asked++;
+        for (Callers.Call c : reaching.apply(result(method).method())) {
+            // this JAR's calls are its own methods', found above
+            if (!c.prefix().equals(ownPrefix)) {
+                result.add(new Caller(other(c), c.call()));
+            }
+        }
+        final List<Caller> found = List.copyOf(result);
+        callers.put(method, found);
+        return found;
+    }
+
+    /** The id of the method a call of another JAR is in. */
+    private int other(Callers.Call c) {
+        Integer id = otherIds.get(c.caller());
+        if (id == null) {
+            id = ownCount + others.size();
+            others.add(c);
+            otherIds.put(c.caller(), id);
+        }
+        return id;
+    }
+
+    @Override
+    public Analyzer.MethodResult result(int method) {
+        return method < ownCount ? own.result(method) : others.get(method - ownCount).caller();
+    }
+
+    @Override
+    public ArtifactCoordinates artifact(int method) {
+        return method < ownCount ? null : others.get(method - ownCount).artifact();
+    }
+
+    @Override
+    public Types types(int method) {
+        if (method < ownCount) {
+            return own.types(method);
+        }
+        final String prefix = others.get(method - ownCount).prefix();
+        return prefix.isEmpty() ? own.types(0)
+                : types.computeIfAbsent(prefix.substring(0, prefix.length() - 1), typesOf);
+    }
+
+    /**
+     * The methods of other JARs reached, for logging.
+     *
+     * @return their number
+     */
+    public int othersReached() {
+        return others.size();
+    }
+
+    /**
+     * The methods whose callers in other JARs were asked for, for logging.
+     *
+     * @return their number
+     */
+    public int callersAsked() {
+        return asked;
+    }
+}

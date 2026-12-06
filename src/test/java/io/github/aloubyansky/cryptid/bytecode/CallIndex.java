@@ -187,6 +187,20 @@ public final class CallIndex implements CallResolver {
                 stored);
     }
 
+    @Override
+    public List<Callers.Call> callsReaching(String method) {
+        final List<Callers.Call> result = new ArrayList<>();
+        for (String source : Callers.dispatchSources(hierarchy, method)) {
+            result.addAll(callsByDeclaring.getOrDefault(source, List.of()));
+        }
+        return result;
+    }
+
+    @Override
+    public Hierarchy.View view(String artifact) {
+        return hierarchy.view(List.of(artifact));
+    }
+
     /**
      * Returns the number of indexed call sites, for logging.
      *

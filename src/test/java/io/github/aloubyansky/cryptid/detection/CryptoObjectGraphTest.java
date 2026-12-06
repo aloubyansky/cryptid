@@ -3,8 +3,11 @@ package io.github.aloubyansky.cryptid.detection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoObject;
@@ -12,7 +15,9 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -249,6 +254,84 @@ class CryptoObjectGraphTest {
                 .filter(c -> c.site().method().contains(method) && c.spec().api().startsWith("javax.crypto.Cipher#init("))
                 .findFirst().orElseThrow().site();
         return graph.related(init, init.args()[1], CallChain.ROOT);
+    }
+
+    /**
+     * An object a JAR's method returns is followed to callers in another JAR, through the
+     * interface they call it on: a crypto provider's cipher, initialized by the code asking for it,
+     * as Keycloak's {@code DefaultCryptoProvider.getAesGcmCipher} and {@code
+     * AesGcmEncryptionProvider.encryptBytes}. The caller's calls are located in its artifact.
+     */
+    @Test
+    void anObjectReturnedToACallerInAnotherJarIsFollowedThere() throws Exception {
+        final Path providerClasses = compile("provider", null, "org/acme/api/Crypto.java", """
+                package org.acme.api;
+                public interface Crypto {
+                    javax.crypto.Cipher gcm() throws Exception;
+                }
+                """, "org/acme/impl/Provider.java", """
+                package org.acme.impl;
+                public class Provider implements org.acme.api.Crypto {
+                    public javax.crypto.Cipher gcm() throws Exception {
+                        return javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                    }
+                }
+                """);
+        final Path userClasses = compile("user", providerClasses, "org/acme/user/User.java", """
+                package org.acme.user;
+                public class User {
+                    public byte[] encrypt(org.acme.api.Crypto crypto, java.security.Key key, byte[] iv, byte[] data) throws Exception {
+                        javax.crypto.Cipher c = crypto.gcm();
+                        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
+                        return c.doFinal(data);
+                    }
+                }
+                """);
+        final List<Analyzer.MethodResult> provider = interpret(providerClasses);
+        final List<Analyzer.MethodResult> user = interpret(userClasses);
+        final ArtifactCoordinates userArtifact = ArtifactCoordinates.jar("org.acme", "user", "1");
+        // the calls through the interface, as the run's index finds them
+        final Function<String, List<Callers.Call>> reaching = method -> method.equals("org/acme/impl/Provider.gcm()Ljavax/crypto/Cipher;")
+                ? user.stream().flatMap(m -> m.calls().stream().filter(cs -> cs.name().equals("gcm"))
+                        .map(cs -> new Callers.Call(null, null, m, cs, userArtifact, "org.acme/user/1/"))).toList()
+                : List.of();
+        final Types types = new Types(getClass().getClassLoader());
+        final CryptoObjectGraph graph = CryptoObjectGraph.of(new JarMethods(provider, types, "org.acme/provider/1", reaching, a -> types),
+                new CryptoApiMatcher(CryptoApiSpecs.load()));
+
+        final CryptoApiCall getInstance = call(graph, "getInstance");
+        final List<CryptoObjectGraph.Reached> reached = graph.createdBy(getInstance.site(), CallChain.ROOT);
+        final CryptoObjectGraph.Reached init = reached.stream().filter(r -> r.call().site().name().equals("init")).findFirst()
+                .orElseThrow(() -> new AssertionError("init not reached: " + reached));
+        assertTrue(init.call().site().method().startsWith("org/acme/user/User.encrypt("), init.toString());
+        assertEquals(userArtifact, graph.artifact(init.call()));
+        assertEquals(null, graph.artifact(getInstance), "the provider's own call is in the JAR the graph is for");
+        // the GCM parameters, an argument of init, in the caller's method
+        final List<CryptoObjectGraph.Reached> spec = graph.related(init.call().site(), init.call().site().args()[2], init.path());
+        assertTrue(spec.stream().anyMatch(r -> r.call().site().owner().equals("javax/crypto/spec/GCMParameterSpec")), spec.toString());
+    }
+
+    /** Compiles sources into a directory of their own, with another on the classpath. */
+    private Path compile(String name, Path classpath, String... pathsAndSources) throws Exception {
+        final List<String> args = new ArrayList<>(List.of("-g", "-d", tmp.resolve("classes-" + name).toString()));
+        if (classpath != null) {
+            args.addAll(List.of("-cp", classpath.toString()));
+        }
+        for (int i = 0; i < pathsAndSources.length; i += 2) {
+            final Path src = tmp.resolve("src-" + name).resolve(pathsAndSources[i]);
+            Files.createDirectories(src.getParent());
+            Files.writeString(src, pathsAndSources[i + 1]);
+            args.add(src.toString());
+        }
+        Files.createDirectories(tmp.resolve("classes-" + name));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)));
+        return tmp.resolve("classes-" + name);
+    }
+
+    private static List<Analyzer.MethodResult> interpret(Path classes) throws Exception {
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(classes);
+        return analyzer.analyze();
     }
 
     private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {

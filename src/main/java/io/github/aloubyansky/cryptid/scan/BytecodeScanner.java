@@ -16,6 +16,8 @@ import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
@@ -332,7 +334,12 @@ public final class BytecodeScanner {
         // all methods at once, so that crypto objects are followed between them
         final Map<CodeLocation, String> served = new HashMap<>();
         final Set<CodeLocation> unconditional = new HashSet<>();
-        for (Finding f : detector.detect(methods)) {
+        // objects returned to callers in other JARs are followed there, where the resolver knows calls
+        final MethodSource source = callIndex != null && artifact != null
+                ? new JarMethods(methods, types, ArtifactPaths.of(artifact), callIndex::callsReaching,
+                        a -> Types.of(callIndex.view(a)))
+                : MethodSource.of(methods, types);
+        for (Finding f : detector.detect(source)) {
             final Map<String, CodeLocation> locations = new HashMap<>();
             final List<INode> nodes = modeler.process(f.event(), locations);
             // a variant whose value the API wouldn't take, e.g. a MAC name for a signature

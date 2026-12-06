@@ -29,4 +29,27 @@ public interface CallResolver {
     default List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
         return resolve(stored.method(), 1L << stored.index());
     }
+
+    /**
+     * Returns the calls that may run a method, through supertypes too, in any analyzed artifact,
+     * each with its caller's interpretation there: for following objects a method returns to
+     * callers in other artifacts.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return the calls, in a stable order; empty where the resolver doesn't know calls, which
+     *     keeps objects within their artifact
+     */
+    default List<Callers.Call> callsReaching(String method) {
+        return List.of();
+    }
+
+    /**
+     * The class table as an artifact sees it, for matching the calls of its methods.
+     *
+     * @param artifact the artifact's path, e.g. {@code g/a/v}
+     * @return its view
+     */
+    default Hierarchy.View view(String artifact) {
+        throw new UnsupportedOperationException("no class table");
+    }
 }

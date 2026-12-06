@@ -86,6 +86,16 @@ class DemandCallIndexEquivalenceTest {
         public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
             return delegate.resolveOnReceiver(method, stored);
         }
+
+        @Override
+        public List<Callers.Call> callsReaching(String method) {
+            return delegate.callsReaching(method);
+        }
+
+        @Override
+        public Hierarchy.View view(String artifact) {
+            return delegate.view(artifact);
+        }
     }
 
     private static Path jarOf(Class<?> c) throws Exception {

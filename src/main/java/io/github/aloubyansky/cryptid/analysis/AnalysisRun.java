@@ -386,10 +386,11 @@ public final class AnalysisRun {
         // each artifact's calls reach the copies of classes it sees, as spec matching does
         final Map<String, InputArtifact> byPath = new HashMap<>();
         artifacts.forEach(a -> byPath.put(ArtifactPaths.of(a.coordinates()), a));
-        callGraph.finish(path -> {
+        final Function<String, Hierarchy.View> views = path -> {
             final InputArtifact a = byPath.get(path);
             return hierarchy.view(a == null ? List.of(path) : preference(a));
-        });
+        };
+        callGraph.finish(views);
         log.infof("Read %d classes in %d ms, %d of them in several artifacts with different contents; call graph: %d methods,"
                         + " %d calls (%d through method handles), %d instantiations",
                 allClasses.size(), System.currentTimeMillis() - t0, hierarchy.ambiguousClasses(), callGraph.methodCount(),
@@ -399,7 +400,7 @@ public final class AnalysisRun {
             sources.put(ArtifactPaths.of(a.coordinates()), new DemandCallIndex.Source(a.coordinates(), a.jar()));
         }
         walk(callGraph);
-        return new DemandCallIndex(allClasses, hierarchy, callGraph, sources, jarCache);
+        return new DemandCallIndex(allClasses, hierarchy, callGraph, sources, jarCache, views);
     }
 
     /**

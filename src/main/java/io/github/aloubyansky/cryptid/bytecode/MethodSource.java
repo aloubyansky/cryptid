@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -58,9 +59,9 @@ public interface MethodSource {
      * The artifact a method is in, for the occurrences of its calls.
      *
      * @param method the method's id
-     * @return the artifact's path, or {@code ""} where the source doesn't know artifacts
+     * @return the artifact, or {@code null} where it's the one the source was made for
      */
-    String artifact(int method);
+    ArtifactCoordinates artifact(int method);
 
     /**
      * The class table a method's calls are matched against specs with: its artifact's view.
@@ -144,8 +145,8 @@ public interface MethodSource {
         }
 
         @Override
-        public String artifact(int method) {
-            return "";
+        public ArtifactCoordinates artifact(int method) {
+            return null;
         }
 
         @Override

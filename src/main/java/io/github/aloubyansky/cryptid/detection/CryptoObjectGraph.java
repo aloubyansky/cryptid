@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.detection;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
@@ -17,6 +18,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -186,9 +188,9 @@ public final class CryptoObjectGraph {
      * The artifact a call is in.
      *
      * @param call the call
-     * @return the artifact's path, as its source knows it
+     * @return the artifact, or {@code null} where it's the one the source was made for
      */
-    public String artifact(CryptoApiCall call) {
+    public ArtifactCoordinates artifact(CryptoApiCall call) {
         return source.artifact(call.method());
     }
 
@@ -239,24 +241,31 @@ public final class CryptoObjectGraph {
      * @param in a call in the called method
      * @param caller the calling method, {@code owner.name+descriptor}
      * @param line the call's line
+     * @param artifact the caller's artifact, or {@code null} for the one the source was made for:
+     *     artifacts may have copies of the same class, e.g. a client bundling a library
      * @return the call, or empty if the graph has none or several calls there
      */
-    public Optional<CallSite> call(CallSite in, String caller, int line) {
+    public Optional<CallSite> call(CallSite in, String caller, int line, ArtifactCoordinates artifact) {
         final int callee = methodOf(in);
         if (callee < 0) {
             return Optional.empty();
         }
-        CallSite found = null;
+        MethodSource.Caller found = null;
         for (MethodSource.Caller c : source.callers(callee)) {
             final CallSite cs = c.site();
-            if (cs.line() == line && cs.method().equals(caller)) {
+            if (cs.line() == line && cs.method().equals(caller) && Objects.equals(source.artifact(c.method()), artifact)) {
                 if (found != null) {
                     return Optional.empty();
                 }
-                found = cs;
+                found = c;
             }
         }
-        return Optional.ofNullable(found);
+        if (found == null) {
+            return Optional.empty();
+        }
+        // the caller's method summarized, so that the walk knows the method of the call site
+        summary(found.method());
+        return Optional.of(found.site());
     }
 
     /**

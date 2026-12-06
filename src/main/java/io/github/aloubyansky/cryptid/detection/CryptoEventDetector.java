@@ -12,6 +12,7 @@ import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Alternative;
@@ -31,6 +32,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -159,7 +161,19 @@ public final class CryptoEventDetector {
      *     of values its callers pass
      */
     public List<Finding> detect(List<Analyzer.MethodResult> methods) {
-        final CryptoObjectGraph graph = CryptoObjectGraph.of(methods, matcher, types);
+        return detect(MethodSource.of(methods, types));
+    }
+
+    /**
+     * Detects the findings of a source's methods, following crypto objects between them and into
+     * the other methods the source has, e.g. callers in other JARs.
+     *
+     * @param methods the methods
+     * @return the findings, as for {@link #detect(List)}; an occurrence in another artifact is
+     *     located there
+     */
+    public List<Finding> detect(MethodSource methods) {
+        final CryptoObjectGraph graph = CryptoObjectGraph.of(methods, matcher);
         final List<Finding> findings = new ArrayList<>();
         for (CryptoApiCall root : graph.roots()) {
             use(root.site());
@@ -297,10 +311,10 @@ public final class CryptoEventDetector {
      *     among them is a cycle between objects and isn't attached again, which is what bounds
      *     the tree
      */
-    private void process(CryptoEvent store, List<Reached> calls, CryptoObjectGraph graph, Set<Integer> ancestors) {
-        final Set<Integer> chain = new HashSet<>(ancestors);
+    private void process(CryptoEvent store, List<Reached> calls, CryptoObjectGraph graph, Set<CallSite> ancestors) {
+        final Set<CallSite> chain = new HashSet<>(ancestors);
         for (Reached r : calls) {
-            chain.add(r.call().site().id());
+            chain.add(r.call().site());
         }
         final ApiSpec spec = store.spec();
         final Context context = store.context();
@@ -308,7 +322,7 @@ public final class CryptoEventDetector {
         for (Reached reached : calls) {
             final CallSite cs = reached.call().site();
             final CallChain path = reached.path();
-            final Loc loc = Loc.of(cs, artifact);
+            final Loc loc = Loc.of(cs, artifact(reached.call(), graph));
             if (spec.action() != null) {
                 final Object factory = ValueFactories.create(spec.action());
                 if (factory == null) {
@@ -433,8 +447,8 @@ public final class CryptoEventDetector {
      * calls, as rule trees held all calls of a rule.
      */
     private void follow(CryptoEvent parent, int index, List<Reached> related, List<Role> roles, Context parentContext,
-            CryptoObjectGraph graph, Set<Integer> ancestors) {
-        related = related.stream().filter(r -> !ancestors.contains(r.call().site().id())).toList();
+            CryptoObjectGraph graph, Set<CallSite> ancestors) {
+        related = related.stream().filter(r -> !ancestors.contains(r.call().site())).toList();
         if (related.isEmpty()) {
             return;
         }
@@ -443,7 +457,7 @@ public final class CryptoEventDetector {
         final Map<ApiSpec, Map<String, List<Reached>>> byApi = new LinkedHashMap<>();
         for (Reached r : related) {
             byApi.computeIfAbsent(r.call().spec(), k -> new LinkedHashMap<>())
-                    .computeIfAbsent(file(r.call().site()), k -> new ArrayList<>()).add(r);
+                    .computeIfAbsent(file(r.call(), graph), k -> new ArrayList<>()).add(r);
         }
         byApi.forEach((spec, byFile) -> byFile.forEach((file, calls) -> {
             final CryptoEvent child = CryptoEvent.of(spec, role(roles, parentContext, spec), file);
@@ -495,6 +509,18 @@ public final class CryptoEventDetector {
     /** The source file of a call, prefixed with the artifact path. */
     private String file(CallSite cs) {
         return locationPrefix + cs.sourceFile();
+    }
+
+    /** The source file of a call, prefixed with the path of the artifact it's in. */
+    private String file(CryptoApiCall call, CryptoObjectGraph graph) {
+        final ArtifactCoordinates in = graph.artifact(call);
+        return in == null ? file(call.site()) : ArtifactPaths.of(in) + "/" + call.site().sourceFile();
+    }
+
+    /** The artifact a call is in: the JAR's, unless the graph reached it in another. */
+    private ArtifactCoordinates artifact(CryptoApiCall call, CryptoObjectGraph graph) {
+        final ArtifactCoordinates in = graph.artifact(call);
+        return in == null ? artifact : in;
     }
 
     /**
@@ -559,7 +585,7 @@ public final class CryptoEventDetector {
 
     @SuppressWarnings("unchecked")
     private void fromCallers(ApiSpec spec, Context context, Arg arg, IValueFactory<Loc> factory, CallSite cs,
-            List<Callers.Hit> hits, CryptoObjectGraph graph, Set<Integer> chain) {
+            List<Callers.Hit> hits, CryptoObjectGraph graph, Set<CallSite> chain) {
         final int index = arg.movedUnder() != null ? arg.movedUnder() : arg.index();
         for (Callers.Hit hit : hits) {
             final Callers.Site site = hit.site();
@@ -577,7 +603,7 @@ public final class CryptoEventDetector {
                 // the object as the caller passing the value receives it, e.g. the cipher a
                 // helper creates with the caller's name, initialized there with the caller's key
                 if (!spec.next().isEmpty() && cs.created() >= 0) {
-                    graph.call(cs, site.callerMethod(), site.line()).ifPresent(caller -> follow(d, -1,
+                    graph.call(cs, site.callerMethod(), site.line(), Objects.equals(site.artifact(), artifact) ? null : site.artifact()).ifPresent(caller -> follow(d, -1,
                             next(spec, cs, CallChain.ROOT.enter(caller), graph), spec.nextRoles(), context, graph, chain));
                 }
                 resolved.add(new Finding(at, cs, d, true, hit.servedClass()));

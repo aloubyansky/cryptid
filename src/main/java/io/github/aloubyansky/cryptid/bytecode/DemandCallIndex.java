@@ -11,6 +11,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 
 /**
  * Resolves the values of a method's parameters from its callers, finding the callers in the call
@@ -38,6 +39,7 @@ public final class DemandCallIndex implements CallResolver {
     private final CallGraph graph;
     private final Map<String, Source> artifacts;
     private final JarCache jarCache;
+    private final Function<String, Hierarchy.View> views;
 
     /** declaring method key -> the call sites reaching it, in {@link Callers#SITE_ORDER} */
     private final Map<String, List<Callers.Site>> sites = new ConcurrentHashMap<>();
@@ -63,6 +65,23 @@ public final class DemandCallIndex implements CallResolver {
      */
     public DemandCallIndex(Set<String> analyzedClasses, Hierarchy hierarchy, CallGraph graph, Map<String, Source> artifacts,
             JarCache jarCache) {
+        this(analyzedClasses, hierarchy, graph, artifacts, jarCache, artifact -> hierarchy.view(List.of(artifact)));
+    }
+
+    /**
+     * Creates an index over a finished call graph, with how each artifact sees the class table.
+     *
+     * @param analyzedClasses internal names of all classes of all artifacts
+     * @param hierarchy the class table, complete
+     * @param graph the call graph, finished
+     * @param artifacts the analyzed artifacts by path
+     * @param jarCache the JAR cache
+     * @param views how each artifact, by path, sees the classes: which copy of a class in several
+     *     artifacts it gets, as for the call graph
+     */
+    public DemandCallIndex(Set<String> analyzedClasses, Hierarchy hierarchy, CallGraph graph, Map<String, Source> artifacts,
+            JarCache jarCache, Function<String, Hierarchy.View> views) {
+        this.views = views;
         this.analyzedClasses = analyzedClasses;
         this.hierarchy = hierarchy;
         this.graph = graph;
@@ -78,6 +97,39 @@ public final class DemandCallIndex implements CallResolver {
     @Override
     public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
         return Callers.resolveOnReceiver(hierarchy, this::callsTo, this, method, stored);
+    }
+
+    /**
+     * Returns the calls that may run a method: those to it and, through a supertype, to the same
+     * method declared there, interfaces included, in any analyzed artifact, each with its caller's
+     * interpretation in that artifact.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return the calls, by the method they invoke as {@link Callers#dispatchSources} orders them,
+     *     then in {@link Callers.Call#ORDER}
+     */
+    @Override
+    public List<Callers.Call> callsReaching(String method) {
+        final List<String> sources = Callers.dispatchSources(hierarchy, method);
+        if (sources.size() == 1) {
+            return callsTo(sources.get(0));
+        }
+        final List<Callers.Call> result = new ArrayList<>();
+        for (String source : sources) {
+            result.addAll(callsTo(source));
+        }
+        return result;
+    }
+
+    /**
+     * The class table as an artifact sees it.
+     *
+     * @param artifact the artifact's path
+     * @return its view
+     */
+    @Override
+    public Hierarchy.View view(String artifact) {
+        return views.apply(artifact);
     }
 
     /** The calls reaching a method, by its declaring key, with their callers' analyses; computed once. */
