@@ -4428,6 +4428,64 @@ apis:
         value: Zuc256Engine
     next:
       - "org.bouncycastle.crypto.StreamCipher#init(boolean, org.bouncycastle.crypto.CipherParameters)"
+  - api: "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper(org.bouncycastle.crypto.SymmetricKey, org.bouncycastle.crypto.fips.FipsAES$WrapParameters)"
+    subtypes: false
+    library: Jca
+    context:
+      type: CipherContext
+    root: true
+    args:
+      - index: 1
+        type: org.bouncycastle.crypto.fips.FipsAES$WrapParameters
+        value:
+          factory: AlgorithmFactory
+          names: bc-fips
+  - api: "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper(org.bouncycastle.crypto.SymmetricKey, org.bouncycastle.crypto.fips.FipsAES$WrapParameters)"
+    subtypes: false
+    library: Jca
+    context:
+      type: CipherContext
+    root: true
+    args:
+      - index: 1
+        type: org.bouncycastle.crypto.fips.FipsAES$WrapParameters
+        value:
+          factory: AlgorithmFactory
+          names: bc-fips
+  - api: "org.bouncycastle.crypto.fips.FipsEC$DHAgreementFactory#createAgreement(org.bouncycastle.crypto.AsymmetricPrivateKey, org.bouncycastle.crypto.fips.FipsEC$AgreementParameters)"
+    subtypes: false
+    library: Jca
+    context:
+      type: KeyAgreementContext
+    root: true
+    action:
+      factory: ValueActionFactory
+      config:
+        value: ECDH
+  - api: "org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#createKeyUnwrapper(org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey, org.bouncycastle.crypto.fips.FipsRSA$WrapParameters)"
+    subtypes: false
+    library: Jca
+    context:
+      type: CipherContext
+    root: true
+    args:
+      - index: 1
+        type: org.bouncycastle.crypto.fips.FipsRSA$WrapParameters
+        value:
+          factory: AlgorithmFactory
+          names: bc-fips
+  - api: "org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#createKeyWrapper(org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey, org.bouncycastle.crypto.fips.FipsRSA$WrapParameters)"
+    subtypes: false
+    library: Jca
+    context:
+      type: CipherContext
+    root: true
+    args:
+      - index: 1
+        type: org.bouncycastle.crypto.fips.FipsRSA$WrapParameters
+        value:
+          factory: AlgorithmFactory
+          names: bc-fips
   - api: org.bouncycastle.crypto.generators.Argon2BytesGenerator#<init>()
     subtypes: true
     library: Bc
@@ -9211,6 +9269,12 @@ apis:
       config:
         value: BCryptPasswordEncoder
     model: bcrypt
+names:
+  bc-fips:
+    org.bouncycastle.crypto.fips.FipsAES.KW: AESWrap
+    org.bouncycastle.crypto.fips.FipsAES.KWP: AESWrapPad
+    org.bouncycastle.crypto.fips.FipsRSA.WRAP_OAEP: RSA/ECB/OAEPWithSHA-1AndMGF1Padding
+    org.bouncycastle.crypto.fips.FipsRSA.WRAP_PKCS1v1_5: RSA/ECB/PKCS1Padding
 registries:
   w3c-xml-encryption:
     map: org.apache.xml.security.algorithms.JCEMapper.algorithmsMap

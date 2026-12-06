@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.spec;
 
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.StaticField;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import java.lang.constant.ClassDesc;
@@ -117,6 +118,18 @@ public final class CryptoApiMatcher {
     public Object name(CryptoApiSpecs.Factory value, Object constant, RegistryNames registries) {
         if ("".equals(constant)) {
             return null;
+        }
+        if (constant instanceof StaticField f) {
+            // a library's field, e.g. FipsAES.KW: by its qualified name in a names table, else as
+            // the bare name factories have always been given
+            if (value.names() != null && !this.registries.containsKey(value.names())) {
+                final Map<String, String> table = names.get(value.names());
+                final String named = table == null ? null : table.get(f.qualified());
+                if (named != null) {
+                    return named;
+                }
+            }
+            return name(value, f.name(), registries);
         }
         if (value.names() != null && this.registries.containsKey(value.names())) {
             return registries.table(value.names()).get(String.valueOf(constant));

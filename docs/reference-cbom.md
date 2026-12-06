@@ -75,6 +75,10 @@ Decided 2026-12-04. A helper whose algorithm a caller passes in, e.g. `HashUtils
 
 Decided 2026-12-04. An object's assets are in the entry of the call creating it, e.g. AES-GCM at `DefaultCryptoProvider:148`'s `Cipher.getInstance("AES/GCM/NoPadding")`, with each parameter where the code fixes it, e.g. the tag length 128 at `AesGcmEncryptionProvider:92`'s `GCMParameterSpec`. The candidates that only act on it, `init` and specs passed to it, have entries saying `part-of` that entry, so that every candidate is accounted for and the object counted once; their own assets are only what's new there, e.g. the IV a spec carries.
 
+### Factories
+
+Decided 2026-12-06. In an API whose factory objects create the objects doing the cryptography, e.g. Bouncy Castle FIPS's `new FipsAES.KeyWrapOperatorFactory().createKeyWrapper(key, FipsAES.KW)`, the entry is at the call creating that object, `createKeyWrapper`, not the factory's constructor: it carries the whole choice (the factory's family, the parameters' mode, the key and the operation), and a factory created once and used at several calls, e.g. with `KW` at one and `KWP` at another, is that many uses, each with its own parameters, which is what a consumer reviewing or replacing them needs located. A JCA object is created with its whole name, `Cipher.getInstance("AESWrap")`, and a Bouncy Castle lightweight engine is the algorithm itself, `new AESWrapEngine()`, so both stay at their creating call. Five entries were moved accordingly: `FIPSAesKeyWrapAlgorithmProvider` 26 to 27 and 36 to 37, `BCFIPSEcdhEsAlgorithmProvider` 93 to 94, 130 to 131 and 164 to 165.
+
 ### Algorithms inside algorithms
 
 Decided 2026-12-04. A signature's or MAC's digest is part of its asset, under `uses`, e.g. `RSA-PKCS1-1.5-SHA-256` with `uses: [SHA-256]` for `Signature.getInstance("SHA256withRSA")`, not an asset of its own: the code computes a signature, which hashes inside. cryptid reports the digest as a component of its own that the signature depends on; the score takes it as that `uses`, right if listed, extra if not. A digest the code computes itself, `MessageDigest.getInstance("SHA-256")`, has its own entry.
@@ -171,6 +175,8 @@ Recall 64.9%, exact identity 92.4% of found, precision 94.3%.
 | 2026-12-06 | objects to callers in other JARs | 227 | 74.4% | 93.8% | 95.0% | the provider ciphers' functions, `JWKParser`'s EC key a public key: exact, not more found; the GCM tag length and IVs reached, but IVs weren't assets |
 | 2026-12-06 | IVs as assets | 235 | 77.0% | 94.0% | 95.1% | the 8 IVs of the JWE encryption providers, without a size: their bytes are the caller's |
 | 2026-12-06 | constant array elements | 237 | 77.7% | 94.1% | 95.2% | `DerUtils:92`'s RSA and EC private keys, tried in a loop over `new String[] {"RSA", "EC"}` |
+| 2026-12-06 | Bouncy Castle FIPS API, static fields by owner | 241 | 79.0% | 92.5% | 95.3% | the four AES key wraps, named `AES` where the reference says `AES-KW`; the five FIPS entries moved to the creating call first (see *Factories*) |
+| 2026-12-06 | fields read on objects that give nothing | 243 | 79.7% | 92.2% | 95.3% | `FIPS1402Provider:95` and `:96`, the RSA key wraps' parameters each constructor call stores, read in `decodeCek` on a provider from a registry; PKCS#1 v1.5 named `RSA` where the reference says `RSA-PKCS1-1.5` |
 
 ## Open questions
 

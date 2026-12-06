@@ -1156,8 +1156,9 @@ public final class Analyzer {
                     s.push(v.withSize(size));
                 } else if (!analyzedClasses.contains(fi.owner().asInternalName())) {
                     // a library constant without a known value, e.g. MLKEMParameters.ml_kem_1024:
-                    // sonar-cryptography's mappers recognize such constants by their name
-                    s.push(AVal.constant(fi.name().stringValue(), size));
+                    // sonar-cryptography's mappers recognize such constants by their name, which
+                    // is its text; names tables can name it by owner, e.g. FipsAES.KW
+                    s.push(AVal.constant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue()), size));
                 } else {
                     s.push(AVal.unknown(size));
                 }
@@ -1404,7 +1405,8 @@ public final class Analyzer {
      * "AES".toUpperCase()}; other calls return a new object.
      */
     private static AVal stringResult(CallSite cs, AVal receiver, AVal[] args) {
-        if (cs.owner.equals("java/lang/String") && receiver.single() instanceof String str) {
+        final String str = cs.owner.equals("java/lang/String") ? AVal.text(receiver.single()) : null;
+        if (str != null) {
             switch (cs.name) {
                 case "toUpperCase", "toLowerCase", "trim", "intern", "toString" -> {
                     if (args.length == 0 || cs.name.startsWith("to") && args.length == 1) {

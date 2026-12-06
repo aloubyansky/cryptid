@@ -115,7 +115,9 @@ public final class Callers {
 
     /**
      * Resolves a field read on the receiver of a method from its callers (see {@link
-     * CallResolver#resolveOnReceiver}).
+     * CallResolver#resolveOnReceiver}); if the objects calls call it on give no value, e.g. they
+     * come from a lookup no caller resolves, from every call storing the field. A method nothing
+     * calls gives nothing: a library's provision, resolved where a caller elsewhere uses it.
      *
      * @param hierarchy the class table, for the methods a call may dispatch to
      * @param callsTo the calls reaching a method, by its declaring key, in {@link Call#ORDER}
@@ -127,44 +129,52 @@ public final class Callers {
     static List<Hit> resolveOnReceiver(Hierarchy hierarchy, Function<String, List<Call>> callsTo, CallResolver params,
             String method, AVal.StoredParam stored) {
         final List<Hit> hits = new ArrayList<>();
-        onReceiver(hierarchy, callsTo, params, method, stored, new HashSet<>(), hits);
+        if (onReceiver(hierarchy, callsTo, params, method, stored, new HashSet<>(), hits) && hits.isEmpty()) {
+            // calls whose objects give nothing, e.g. a provider a registry hands out, called through
+            // its interface: every call storing the field, each value where it's chosen
+            return everyStoring(hierarchy, params, method, stored);
+        }
         return hits;
     }
 
-    private static void onReceiver(Hierarchy hierarchy, Function<String, List<Call>> callsTo, CallResolver params,
+    /** Adds the values for the calls' objects; whether a call's objects gave nothing. */
+    private static boolean onReceiver(Hierarchy hierarchy, Function<String, List<Call>> callsTo, CallResolver params,
             String method, AVal.StoredParam stored, Set<String> visited, List<Hit> hits) {
         // as far up the callers as receivers are passed on: each method once
         if (!visited.add(method + "#" + stored)) {
-            return;
+            return false;
         }
         // a callback only the JDK calls, e.g. a provider's engineGenerateKey, on objects it creates
         // from registrations: every caller of the storing method, until uses are resolved to the
         // registrations that serve them (roadmap: provider resolution)
         final List<Call> calls = reaching(hierarchy, callsTo, method);
         if (calls.isEmpty() && overridesJdk(hierarchy, method)) {
-            // each value chosen in the class whose registration would make the JCA create the object
-            for (Hit h : params.resolve(stored.method(), 1L << stored.index())) {
-                final String caller = h.site().callerMethod();
-                hits.add(new Hit(h.value(), h.site(), caller.substring(0, caller.indexOf('.')).replace('/', '.')));
-            }
-            return;
+            hits.addAll(everyStoring(hierarchy, params, method, stored));
+            return false;
         }
+        boolean unknown = false;
         for (Call c : calls) {
             if (c.analyzer() == null) {
                 // the caller's objects aren't known: every caller of the storing method
                 hits.addAll(params.resolve(stored.method(), 1L << stored.index()));
                 continue;
             }
-            for (AVal.StoredParam sp : c.analyzer().onReceiver(stored, c.call(), c.caller().method())) {
+            final int before = hits.size();
+            final Set<AVal.StoredParam> inCaller = c.analyzer().onReceiver(stored, c.call(), c.caller().method());
+            // the caller's own receiver, which its callers answer for: a method nothing calls passing
+            // it on is a provision, not objects giving nothing; no answer is objects only opaque calls return
+            boolean ownReceiverOnly = !inCaller.isEmpty();
+            for (AVal.StoredParam sp : inCaller) {
                 final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
                 if (objects.remove(AVal.RECEIVER)) {
                     // the caller's own receiver: from its callers
-                    onReceiver(hierarchy, callsTo, params, c.caller().method(),
+                    unknown |= onReceiver(hierarchy, callsTo, params, c.caller().method(),
                             new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), visited, hits);
                     if (objects.isEmpty()) {
                         continue;
                     }
                 }
+                ownReceiverOnly = false;
                 final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
                 c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), c.artifact(),
                         c.prefix(), new HashSet<>(), hits, rest);
@@ -172,7 +182,27 @@ public final class Callers {
                     hits.addAll(params.resolve(r.method(), 1L << r.index()));
                 }
             }
+            unknown |= !ownReceiverOnly && hits.size() == before;
         }
+        return unknown;
+    }
+
+    /**
+     * A field's values from every call storing it. For a method the JDK may call, e.g. a provider's
+     * {@code engineGenerateKey}, each value is chosen in the class whose registration would make
+     * the JCA create the object.
+     */
+    private static List<Hit> everyStoring(Hierarchy hierarchy, CallResolver params, String method, AVal.StoredParam stored) {
+        final List<Hit> found = params.resolve(stored.method(), 1L << stored.index());
+        if (found.isEmpty() || !overridesJdk(hierarchy, method)) {
+            return found;
+        }
+        final List<Hit> served = new ArrayList<>(found.size());
+        for (Hit h : found) {
+            final String caller = h.site().callerMethod();
+            served.add(new Hit(h.value(), h.site(), caller.substring(0, caller.indexOf('.')).replace('/', '.')));
+        }
+        return served;
     }
 
     /**
@@ -263,15 +293,15 @@ public final class Callers {
     }
 
     /**
-     * Whether arguments of a type are indexed: {@code String} and {@code int}, the values specs
-     * turn into names and sizes.
+     * Whether arguments of a type are indexed: {@code int}, and objects, e.g. a {@code String} or
+     * a library's static field, the values specs turn into names and sizes.
      *
      * @param type the parameter type
-     * @return {@code true} for {@code String} and {@code int}
+     * @return {@code true} for {@code int} and class types
      */
     static boolean isResolvableType(ClassDesc type) {
         final String d = type.descriptorString();
-        return d.equals("Ljava/lang/String;") || d.equals("I");
+        return d.charAt(0) == 'L' || d.equals("I");
     }
 
     /**

@@ -226,12 +226,14 @@ public final class CryptoEventDetector {
     private static Set<String> strings(Flow.Values v) {
         final Set<String> result = new TreeSet<>();
         v.local().forEach(c -> {
-            if (c instanceof String s) {
+            final String s = AVal.text(c);
+            if (s != null) {
                 result.add(s);
             }
         });
         v.fromCallers().forEach(h -> {
-            if (h.value() instanceof String s) {
+            final String s = AVal.text(h.value());
+            if (s != null) {
                 result.add(s);
             }
         });

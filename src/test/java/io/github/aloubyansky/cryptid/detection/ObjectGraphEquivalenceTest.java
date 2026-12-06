@@ -11,6 +11,7 @@ import com.ibm.engine.model.factory.IValueFactory;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.StaticField;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
@@ -238,7 +239,8 @@ class ObjectGraphEquivalenceTest {
             if (arg.value() != null) {
                 final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
                 for (Object c : value.consts()) {
-                    factory.apply(new ResolvedValue<>(c, loc)).ifPresent(v -> {
+                    // a library's static field as the rules read it, by its bare name
+                    factory.apply(new ResolvedValue<>(c instanceof StaticField f ? f.name() : c, loc)).ifPresent(v -> {
                         if (arg.movedUnder() != null) {
                             out.add(path + "/" + arg.movedUnder() + ":" + ctx + "/" + spec.library() + " | v" + arg.movedUnder() + " " + describe(v));
                         } else {

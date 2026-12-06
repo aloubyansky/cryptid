@@ -20,7 +20,8 @@ public interface CallResolver {
     /**
      * Resolves a field read on the receiver of a method, {@code this.f}, from its callers: through
      * the objects each call's receiver is, in the caller's analysis, as far up as receivers are
-     * passed on. A method nothing calls gives nothing.
+     * passed on. A method nothing calls gives nothing. If the calls' objects give no value, e.g.
+     * they come from a lookup no caller resolves, every call storing the field gives its value.
      *
      * @param method the method reading the field, {@code owner.name+descriptor}
      * @param stored the field's stored parameter, tagged with the receiver only

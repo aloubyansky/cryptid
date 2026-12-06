@@ -180,8 +180,9 @@ public final class JdkProviders {
                 continue;
             }
             for (CallSite cs : m.calls()) {
-                if (cs.owner().equals(PROVIDER) && cs.name().equals("<init>") && cs.args().length > 0
-                        && cs.args()[0].single() instanceof String name) {
+                final String name = cs.owner().equals(PROVIDER) && cs.name().equals("<init>") && cs.args().length > 0
+                        ? AVal.text(cs.args()[0].single()) : null;
+                if (name != null) {
                     return name;
                 }
             }

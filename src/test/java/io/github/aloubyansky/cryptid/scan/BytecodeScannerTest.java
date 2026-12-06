@@ -106,6 +106,99 @@ class BytecodeScannerTest {
         assertTrue(names.contains("private-key@EC @ org.acme/der/1.0/org/acme/der/Der.java:7"), names.toString());
     }
 
+    /** Stubs of Bouncy Castle FIPS's API, compiled apart, so that its classes are outside the analysis, as in Keycloak. */
+    private static final Map<String, String> FIPS_STUBS = Map.of(
+            "org/bouncycastle/crypto/SymmetricKey.java", "package org.bouncycastle.crypto; public interface SymmetricKey {}",
+            "org/bouncycastle/crypto/AsymmetricPrivateKey.java", "package org.bouncycastle.crypto; public interface AsymmetricPrivateKey {}",
+            "org/bouncycastle/crypto/asymmetric/AsymmetricRSAKey.java", "package org.bouncycastle.crypto.asymmetric; public class AsymmetricRSAKey {}",
+            "org/bouncycastle/crypto/fips/FipsAES.java", """
+                    package org.bouncycastle.crypto.fips;
+                    public final class FipsAES {
+                        public static class WrapParameters {}
+                        public static final WrapParameters KW = new WrapParameters();
+                        public static final class KeyWrapOperatorFactory {
+                            public Object createKeyWrapper(org.bouncycastle.crypto.SymmetricKey key, WrapParameters p) { return null; }
+                        }
+                    }
+                    """,
+            "org/bouncycastle/crypto/fips/FipsRSA.java", """
+                    package org.bouncycastle.crypto.fips;
+                    public final class FipsRSA {
+                        public static class WrapParameters {}
+                        public static final WrapParameters WRAP_PKCS1v1_5 = new WrapParameters();
+                        public static final WrapParameters WRAP_OAEP = new WrapParameters();
+                        public static final class KeyWrapOperatorFactory {
+                            public Object createKeyWrapper(org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey key, WrapParameters p) { return null; }
+                        }
+                    }
+                    """,
+            "org/bouncycastle/crypto/fips/FipsEC.java", """
+                    package org.bouncycastle.crypto.fips;
+                    public final class FipsEC {
+                        public static class AgreementParameters {}
+                        public static final AgreementParameters DH = new AgreementParameters();
+                        public static final class DHAgreementFactory {
+                            public Object createAgreement(org.bouncycastle.crypto.AsymmetricPrivateKey key, AgreementParameters p) { return null; }
+                        }
+                    }
+                    """);
+
+    /**
+     * Bouncy Castle FIPS's API chooses by static fields of its classes, e.g. {@code FipsAES.KW},
+     * read where its library isn't analyzed: a names table names them by owner and name. As in
+     * Keycloak's {@code keycloak-crypto-fips1402}: AES key wrap with {@code FipsAES.KW}, RSA key
+     * wraps whose parameters a constructor stores, chosen by the code creating the object, and an
+     * ECDH agreement.
+     */
+    @Test
+    void bouncyCastleFipsChoosesByStaticFields() throws Exception {
+        final Path stubs = Files.createDirectories(tmp.resolve("fips-stubs"));
+        final List<String> args = new ArrayList<>(List.of("-d", stubs.toString()));
+        for (Map.Entry<String, String> e : FIPS_STUBS.entrySet()) {
+            final Path src = tmp.resolve("fips-stubs-src").resolve(e.getKey());
+            Files.createDirectories(src.getParent());
+            Files.writeString(src, e.getValue());
+            args.add(src.toString());
+        }
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)));
+        final Path jar = compile("fips", "org/acme/fips/Fips.java", """
+                package org.acme.fips;
+                import org.bouncycastle.crypto.fips.*;
+                interface Provider {
+                    Object rsa(org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey key);
+                }
+                public class Fips implements Provider {
+                    private final FipsRSA.WrapParameters parameters;
+                    Fips(FipsRSA.WrapParameters parameters) {
+                        this.parameters = parameters;
+                    }
+                    public Object rsa(org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey key) {
+                        return new FipsRSA.KeyWrapOperatorFactory().createKeyWrapper(key, parameters);
+                    }
+                    static Object aes(org.bouncycastle.crypto.SymmetricKey key) {
+                        return new FipsAES.KeyWrapOperatorFactory().createKeyWrapper(key, FipsAES.KW);
+                    }
+                    static Object ecdh(org.bouncycastle.crypto.AsymmetricPrivateKey key) {
+                        return new FipsEC.DHAgreementFactory().createAgreement(key, FipsEC.DH);
+                    }
+                    static void register(java.util.Map<String, Object> algorithms) {
+                        algorithms.put("RSA1_5", new Fips(FipsRSA.WRAP_PKCS1v1_5));
+                        algorithms.put("RSA-OAEP", new Fips(FipsRSA.WRAP_OAEP));
+                    }
+                    static Object use(java.util.Map<String, Provider> providers, String alg,
+                            org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey key) {
+                        return providers.get(alg).rsa(key);
+                    }
+                }
+                """, stubs);
+        final List<String> names = names(scanWithCallers(jar));
+        // named as sonar-cryptography's JCA mapper names AESWrap
+        assertTrue(names.contains("AES @ org.acme/hash/1.0/org/acme/fips/Fips.java:15"), names.toString());
+        // the parameters' objects come from a map no caller fills: each value at the constructor call choosing it
+        assertTrue(names.contains("RSA @ org.acme/hash/1.0/org/acme/fips/Fips.java:21"), names.toString());
+        assertTrue(names.contains("RSA-OAEP @ org.acme/hash/1.0/org/acme/fips/Fips.java:22"), names.toString());
+    }
+
     private static final String IVS = """
             package org.acme.iv;
 

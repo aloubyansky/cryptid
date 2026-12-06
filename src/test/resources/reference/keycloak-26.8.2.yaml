@@ -2373,30 +2373,30 @@ entries:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "decodeCek([BLjava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader;Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;)[B"
-      line: 93
-    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper"]
+      line: 94
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper"]
     found-by: review
     assets:
       - name: "AES-KW"
         primitive: "key-wrap"
         functions: ["decrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256]}}
-    why: "FipsAES.KW unwrapping the CEK with the key ECDH-ES derives (line 94). Not reported: Bouncy Castle's FIPS API has no specs"
+    why: "FipsAES.KW unwrapping the CEK with the key ECDH-ES derives, at the call creating the unwrapper (moved from line 93)"
     reached: unknown
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "encodeCek(Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;Lorg/keycloak/jose/jwe/JWEKeyStorage;Ljava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader$JWEHeaderBuilder;)[B"
-      line: 130
-    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper"]
+      line: 131
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper"]
     found-by: review
     assets:
       - name: "AES-KW"
         primitive: "key-wrap"
         functions: ["encrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256]}}
-    why: "FipsAES.KW wrapping the CEK (line 131). Not reported"
+    why: "FipsAES.KW wrapping the CEK, at the call creating the wrapper (moved from line 130)"
     reached: unknown
     status: reviewed
   - at:
@@ -2450,14 +2450,14 @@ entries:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider"
       method: "deriveKey(Ljava/security/Key;Ljava/security/Key;ILjava/lang/String;[B[B)[B"
-      line: 164
-    apis: ["org.bouncycastle.crypto.fips.FipsEC$DHAgreementFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsEC$DHAgreementFactory#createAgreement"]
+      line: 165
+    apis: ["org.bouncycastle.crypto.fips.FipsEC$DHAgreementFactory#createAgreement"]
     found-by: review
     assets:
       - name: "ECDH"
         primitive: "key-agree"
         functions: ["keyagree"]
-    why: "FipsEC.DH agreement (line 165), JWE ECDH-ES. Not reported"
+    why: "FipsEC.DH agreement, JWE ECDH-ES, at the call creating the agreement with its parameters (moved from line 164)"
     reached: unknown
     status: reviewed
   - at:
@@ -2727,30 +2727,30 @@ entries:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPSAesKeyWrapAlgorithmProvider"
       method: "decodeCek([BLjava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader;Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;)[B"
-      line: 26
-    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper"]
+      line: 27
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper"]
     found-by: review
     assets:
       - name: "AES-KW"
         primitive: "key-wrap"
         functions: ["decrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256], "runtime": "the realm's AES key"}}
-    why: "FipsAES.KW for JWE's A128KW..A256KW, as AesKeyWrapAlgorithmProvider:39. Not reported"
+    why: "FipsAES.KW for JWE's A128KW..A256KW, as AesKeyWrapAlgorithmProvider:39; at the call creating the unwrapper with its parameters, not the factory's constructor (moved from line 26 on 2026-12-06, see anchoring in reference-cbom.md)"
     reached: unknown
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
       class: "org.keycloak.crypto.fips.FIPSAesKeyWrapAlgorithmProvider"
       method: "encodeCek(Lorg/keycloak/jose/jwe/enc/JWEEncryptionProvider;Lorg/keycloak/jose/jwe/JWEKeyStorage;Ljava/security/Key;Lorg/keycloak/jose/jwe/JWEHeader$JWEHeaderBuilder;)[B"
-      line: 36
-    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#<init>()V", "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper"]
+      line: 37
+    apis: ["org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper"]
     found-by: review
     assets:
       - name: "AES-KW"
         primitive: "key-wrap"
         functions: ["encrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256], "runtime": "the realm's AES key"}}
-    why: "as line 26, wrapping. Not reported"
+    why: "as line 27, wrapping (moved from line 36)"
     reached: unknown
     status: reviewed
   - at:

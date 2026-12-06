@@ -214,6 +214,17 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
     }
 
     /**
+     * A constant as text, where text is expected, e.g. a JCA name: a string, or a static field's
+     * bare name, as constants of library fields were before they kept their owner.
+     *
+     * @param constant the constant, or {@code null}
+     * @return the text, or {@code null} for a constant of another kind
+     */
+    public static String text(Object constant) {
+        return constant instanceof String s ? s : constant instanceof StaticField f ? f.name() : null;
+    }
+
+    /**
      * An element of an array: one of the constants the array was built with. As for any value, the
      * constants are those known: an element given a value that isn't constant adds none.
      *

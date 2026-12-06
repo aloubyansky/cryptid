@@ -12,6 +12,7 @@ import com.ibm.engine.rule.MethodDetectionRule;
 import com.ibm.engine.rule.Parameter;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
+import io.github.aloubyansky.cryptid.bytecode.StaticField;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
@@ -260,7 +261,7 @@ public final class RuleDetector {
                 final AVal arg = cs.args()[k];
                 if (p instanceof DetectableParameter<Loc> dp) {
                     for (Object value : values(cs, k, arg)) {
-                        dp.getiValueFactory().apply(new ResolvedValue<>(value, loc)).ifPresent(v -> {
+                        dp.getiValueFactory().apply(new ResolvedValue<>(asRulesRead(value), loc)).ifPresent(v -> {
                             if (dp.getShouldBeMovedUnder().isPresent()) {
                                 final int id = dp.getShouldBeMovedUnder().get();
                                 final DetectionStore<Object, Loc, Object, Object> sub =
@@ -299,7 +300,7 @@ public final class RuleDetector {
         for (Callers.Hit hit : callIndex.resolve(cs.method(), params)) {
             final Callers.Site site = hit.site();
             final Loc at = new Loc(site.file(), site.line(), site.signature(), site.name());
-            dp.getiValueFactory().apply(new ResolvedValue<>(hit.value(), at)).ifPresent(v -> {
+            dp.getiValueFactory().apply(new ResolvedValue<>(asRulesRead(hit.value()), at)).ifPresent(v -> {
                 final DetectionStore<Object, Loc, Object, Object> store =
                         StoreAccess.create(0, rule, new ScanContext(site.file()));
                 StoreAccess.addValue(store, index, v);
@@ -331,4 +332,9 @@ public final class RuleDetector {
         }
     }
 
+
+    /** A constant as the rules read it: a library's static field by its bare name, as they always got it. */
+    private static Object asRulesRead(Object value) {
+        return value instanceof StaticField f ? f.name() : value;
+    }
 }
