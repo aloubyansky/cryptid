@@ -351,8 +351,10 @@ public final class CryptoObjectGraph {
         for (int o : returned.origins()) {
             result.add(new Created(call, o));
         }
-        for (int p : bits(returned.params())) {
-            result.add(new Passed(call, p));
+        long params = returned.params();
+        while (params != 0) {
+            result.add(new Passed(call, Long.numberOfTrailingZeros(params)));
+            params &= params - 1;
         }
         for (AVal.StoredParam sp : returned.stored()) {
             boolean stored = false;
@@ -631,15 +633,5 @@ public final class CryptoObjectGraph {
                 }
             }
         }
-    }
-
-    private static List<Integer> bits(long mask) {
-        final List<Integer> result = new ArrayList<>();
-        for (int i = 0; i < 64; i++) {
-            if ((mask & (1L << i)) != 0) {
-                result.add(i);
-            }
-        }
-        return result;
     }
 }

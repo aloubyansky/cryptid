@@ -189,11 +189,7 @@ public final class CallIndex implements CallResolver {
 
     @Override
     public List<Callers.Call> callsReaching(String method) {
-        final List<Callers.Call> result = new ArrayList<>();
-        for (String source : Callers.dispatchSources(hierarchy, method)) {
-            result.addAll(callsByDeclaring.getOrDefault(source, List.of()));
-        }
-        return result;
+        return Callers.reaching(hierarchy, source -> callsByDeclaring.getOrDefault(source, List.of()), method);
     }
 
     @Override

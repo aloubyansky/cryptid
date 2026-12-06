@@ -50,16 +50,7 @@ class CryptoObjectGraphTest {
 
     @Test
     void objectsHaveTheirCreationsAndEvents() throws Exception {
-        final Path src = tmp.resolve("src/org/acme/Encrypt.java");
-        Files.createDirectories(src.getParent());
-        Files.writeString(src, SOURCE);
-        final Path classes = tmp.resolve("classes");
-        Files.createDirectories(classes);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
-
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addClasses(classes);
-        final Analyzer.MethodResult run = analyzer.analyze().stream().filter(m -> m.method().contains(".run(")).findFirst().orElseThrow();
+        final Analyzer.MethodResult run = analyze("org/acme/Encrypt.java", SOURCE).stream().filter(m -> m.method().contains(".run(")).findFirst().orElseThrow();
         final CryptoObjectGraph graph = CryptoObjectGraph.of(run, new CryptoApiMatcher(CryptoApiSpecs.load()), new Types(getClass().getClassLoader()));
 
         final CryptoApiCall getInstance = call(graph, "getInstance");
@@ -335,15 +326,7 @@ class CryptoObjectGraphTest {
     }
 
     private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {
-        final Path src = tmp.resolve("src-" + path.hashCode()).resolve(path);
-        Files.createDirectories(src.getParent());
-        Files.writeString(src, source);
-        final Path classes = tmp.resolve("classes-" + path.hashCode());
-        Files.createDirectories(classes);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addClasses(classes);
-        return analyzer.analyze();
+        return interpret(compile(Integer.toString(path.hashCode()), null, path, source));
     }
 
     private static CryptoApiCall call(CryptoObjectGraph graph, String name) {

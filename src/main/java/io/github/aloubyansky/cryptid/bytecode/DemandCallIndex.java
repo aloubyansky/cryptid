@@ -110,15 +110,7 @@ public final class DemandCallIndex implements CallResolver {
      */
     @Override
     public List<Callers.Call> callsReaching(String method) {
-        final List<String> sources = Callers.dispatchSources(hierarchy, method);
-        if (sources.size() == 1) {
-            return callsTo(sources.get(0));
-        }
-        final List<Callers.Call> result = new ArrayList<>();
-        for (String source : sources) {
-            result.addAll(callsTo(source));
-        }
-        return result;
+        return Callers.reaching(hierarchy, this::callsTo, method);
     }
 
     /**
@@ -233,51 +225,15 @@ public final class DemandCallIndex implements CallResolver {
         return raced == null ? found : raced;
     }
 
+    /** The call sites reaching a method, by its declaring key: those of the calls reaching it. */
     private List<Callers.Site> findSites(String source) {
-        // the callers of every copy of the method, interpreted in every artifact containing their
-        // class, in the class table's order
-        final Set<String> callerKeys = new TreeSet<>();
-        for (int id : graph.methods(source)) {
-            for (int caller : graph.callers(id)) {
-                callerKeys.add(graph.methodKey(caller));
-            }
-        }
-        if (callerKeys.isEmpty()) {
-            return List.of();
-        }
-        final Map<String, List<String>> byArtifact = new TreeMap<>(hierarchy::compare);
-        for (String key : callerKeys) {
-            for (String artifact : hierarchy.artifacts(key.substring(0, key.indexOf('.')))) {
-                byArtifact.computeIfAbsent(artifact, k -> new ArrayList<>()).add(key);
-            }
-        }
         final List<Callers.Site> result = new ArrayList<>();
-        byArtifact.forEach((artifact, callers) -> {
-            final Source src = artifacts.get(artifact);
-            final Map<String, Analyzer.MethodResult> results = interpret(artifact, callers);
-            // the calls on objects among what the artifact's analyzer interpreted, whose ids are its
-            final ObjectCalls objects;
-            synchronized (results) {
-                objects = new ObjectCalls(List.copyOf(results.values()));
+        for (Callers.Call c : callsTo(source)) {
+            final Callers.Site site = Callers.site(c.caller(), c.call(), c.artifact(), c.prefix(), c.objects());
+            if (site != null) {
+                result.add(site);
             }
-            for (String key : callers) {
-                final Analyzer.MethodResult m = results.get(key);
-                if (m == null) {
-                    continue;
-                }
-                for (CallSite cs : m.calls()) {
-                    if (!analyzedClasses.contains(cs.owner)
-                            || !hierarchy.declaring(cs.owner + "." + cs.name + cs.descriptor).equals(source)) {
-                        continue;
-                    }
-                    final Callers.Site site = Callers.site(m, cs, src == null ? null : src.coordinates(),
-                            artifact.isEmpty() ? "" : artifact + "/", objects);
-                    if (site != null) {
-                        result.add(site);
-                    }
-                }
-            }
-        });
+        }
         result.sort(Callers.SITE_ORDER);
         return List.copyOf(result);
     }

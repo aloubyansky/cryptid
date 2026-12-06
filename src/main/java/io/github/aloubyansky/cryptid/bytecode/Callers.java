@@ -140,8 +140,8 @@ public final class Callers {
         // a callback only the JDK calls, e.g. a provider's engineGenerateKey, on objects it creates
         // from registrations: every caller of the storing method, until uses are resolved to the
         // registrations that serve them (roadmap: provider resolution)
-        if (dispatchSources(hierarchy, method).stream().allMatch(src -> callsTo.apply(src).isEmpty())
-                && overridesJdk(hierarchy, method)) {
+        final List<Call> calls = reaching(hierarchy, callsTo, method);
+        if (calls.isEmpty() && overridesJdk(hierarchy, method)) {
             // each value chosen in the class whose registration would make the JCA create the object
             for (Hit h : params.resolve(stored.method(), 1L << stored.index())) {
                 final String caller = h.site().callerMethod();
@@ -149,29 +149,27 @@ public final class Callers {
             }
             return;
         }
-        for (String source : dispatchSources(hierarchy, method)) {
-            for (Call c : callsTo.apply(source)) {
-                if (c.analyzer() == null) {
-                    // the caller's objects aren't known: every caller of the storing method
-                    hits.addAll(params.resolve(stored.method(), 1L << stored.index()));
-                    continue;
+        for (Call c : calls) {
+            if (c.analyzer() == null) {
+                // the caller's objects aren't known: every caller of the storing method
+                hits.addAll(params.resolve(stored.method(), 1L << stored.index()));
+                continue;
+            }
+            for (AVal.StoredParam sp : c.analyzer().onReceiver(stored, c.call(), c.caller().method())) {
+                final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
+                if (objects.remove(AVal.RECEIVER)) {
+                    // the caller's own receiver: from its callers
+                    onReceiver(hierarchy, callsTo, params, c.caller().method(),
+                            new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), visited, hits);
+                    if (objects.isEmpty()) {
+                        continue;
+                    }
                 }
-                for (AVal.StoredParam sp : c.analyzer().onReceiver(stored, c.call(), c.caller().method())) {
-                    final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
-                    if (objects.remove(AVal.RECEIVER)) {
-                        // the caller's own receiver: from its callers
-                        onReceiver(hierarchy, callsTo, params, c.caller().method(),
-                                new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), visited, hits);
-                        if (objects.isEmpty()) {
-                            continue;
-                        }
-                    }
-                    final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
-                    c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), c.artifact(),
-                            c.prefix(), new HashSet<>(), hits, rest);
-                    for (AVal.StoredParam r : rest) {
-                        hits.addAll(params.resolve(r.method(), 1L << r.index()));
-                    }
+                final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
+                c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), c.artifact(),
+                        c.prefix(), new HashSet<>(), hits, rest);
+                for (AVal.StoredParam r : rest) {
+                    hits.addAll(params.resolve(r.method(), 1L << r.index()));
                 }
             }
         }
@@ -274,6 +272,28 @@ public final class Callers {
     static boolean isResolvableType(ClassDesc type) {
         final String d = type.descriptorString();
         return d.equals("Ljava/lang/String;") || d.equals("I");
+    }
+
+    /**
+     * Returns the calls that may run a method: those to it and to the same method declared in its
+     * class's supertypes.
+     *
+     * @param hierarchy the class table
+     * @param callsTo the calls reaching a method, by its declaring key
+     * @param method {@code owner.name+descriptor}
+     * @return the calls, by the method they invoke as {@link #dispatchSources} orders them, each
+     *     group in the order {@code callsTo} gives
+     */
+    static List<Call> reaching(Hierarchy hierarchy, Function<String, List<Call>> callsTo, String method) {
+        final List<String> sources = dispatchSources(hierarchy, method);
+        if (sources.size() == 1) {
+            return callsTo.apply(sources.get(0));
+        }
+        final List<Call> result = new ArrayList<>();
+        for (String source : sources) {
+            result.addAll(callsTo.apply(source));
+        }
+        return result;
     }
 
     /**
