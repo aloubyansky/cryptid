@@ -184,6 +184,7 @@ final class CryptoAssetComponents {
         if (!a.occurrences().isEmpty()) {
             final List<Occurrence> occurrences = new ArrayList<>(a.occurrences().size());
             final List<Property> reached = new ArrayList<>();
+            final List<Property> unavailable = new ArrayList<>();
             AssetOccurrence shortest = null;
             boolean anyKnown = false;
             for (int i = 0; i < a.occurrences().size(); i++) {
@@ -199,6 +200,9 @@ final class CryptoAssetComponents {
                     if (shortest == null || better(o, shortest)) {
                         shortest = o;
                     }
+                }
+                if (!o.unavailable().isEmpty()) {
+                    unavailable.add(new Property(UNAVAILABLE, occurrenceRef + " " + String.join(" ", o.unavailable())));
                 }
                 out.setLocation(location(o.location()));
                 if (o.location().line() > 0) {
@@ -218,6 +222,8 @@ final class CryptoAssetComponents {
             c.setEvidence(evidence);
             c.addProperty(new Property(REACHABILITY, !anyKnown ? "unknown" : reached.isEmpty() ? "not-reached" : "reached"));
             reached.forEach(c::addProperty);
+            c.addProperty(new Property(AVAILABILITY, unavailable.size() < a.occurrences().size() ? "available" : "unavailable"));
+            unavailable.forEach(c::addProperty);
         }
         c.setCryptoProperties(properties(a, refs));
         return c;
@@ -246,6 +252,15 @@ final class CryptoAssetComponents {
      * it, and the kind and address, or method, of the one it was first reached from.
      */
     static final String REACHED = "cryptid:reached";
+
+    /** The asset property saying whether the code at any of its occurrences may run: available or unavailable. */
+    static final String AVAILABILITY = "cryptid:availability";
+
+    /**
+     * The asset property of an occurrence whose code can't run: its bom-ref and the missing
+     * classes it can't run without, binary names.
+     */
+    static final String UNAVAILABLE = "cryptid:unavailable";
 
     /** The entry point an occurrence was first reached from, as {@code kind address-or-method}, or {@code runtime}. */
     private static String firstEntryPoint(AssetOccurrence o) {

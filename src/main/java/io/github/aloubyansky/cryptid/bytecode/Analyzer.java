@@ -18,6 +18,7 @@ import io.smallrye.classfile.attribute.RuntimeInvisibleParameterAnnotationsAttri
 import io.smallrye.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import io.smallrye.classfile.attribute.RuntimeVisibleParameterAnnotationsAttribute;
 import io.smallrye.classfile.constantpool.ClassEntry;
+import io.smallrye.classfile.constantpool.PoolEntry;
 import io.smallrye.classfile.extras.reflect.AccessFlag;
 import io.smallrye.classfile.instruction.ArrayLoadInstruction;
 import io.smallrye.classfile.instruction.ArrayStoreInstruction;
@@ -316,6 +317,51 @@ public final class Analyzer {
     private static String binaryName(String descriptor) {
         final String d = descriptor.startsWith("L") && descriptor.endsWith(";") ? descriptor.substring(1, descriptor.length() - 1) : descriptor;
         return d.replace('/', '.');
+    }
+
+    /**
+     * Returns the classes the classes read reference, in their constant pools, that are neither
+     * among them nor known, e.g. in no analyzed artifact and not the JDK's: where {@link
+     * Availability} starts.
+     *
+     * @param known whether a class is known to exist, by internal name; asked once per name
+     * @return internal name of a class read -> the unknown classes it references, sorted; empty if
+     *     none
+     */
+    public Map<String, Set<String>> missingReferences(Predicate<String> known) {
+        final Set<String> own = new HashSet<>();
+        for (ClassModel cm : classes) {
+            own.add(cm.thisClass().asInternalName());
+        }
+        final Map<String, Boolean> answers = new HashMap<>();
+        final Map<String, Set<String>> result = new TreeMap<>();
+        for (ClassModel cm : classes) {
+            for (PoolEntry e : cm.constantPool()) {
+                if (!(e instanceof ClassEntry ce)) {
+                    continue;
+                }
+                String name = ce.asInternalName();
+                if (name.startsWith("[")) {
+                    final int l = name.indexOf('L');
+                    if (l < 0) {
+                        continue;
+                    }
+                    name = name.substring(l + 1, name.length() - 1);
+                }
+                if (own.contains(name)) {
+                    continue;
+                }
+                Boolean k = answers.get(name);
+                if (k == null) {
+                    k = known.test(name);
+                    answers.put(name, k);
+                }
+                if (!k) {
+                    result.computeIfAbsent(cm.thisClass().asInternalName(), c -> new TreeSet<>()).add(name);
+                }
+            }
+        }
+        return result;
     }
 
     /**

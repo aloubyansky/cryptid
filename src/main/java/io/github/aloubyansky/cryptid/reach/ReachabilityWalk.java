@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.reach;
 
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.bytecode.Availability;
 import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
@@ -98,6 +99,21 @@ public final class ReachabilityWalk {
         roots.forEach(this::addEntryPoint);
     }
 
+    /** What can't run, which the walk doesn't enter. */
+    private Availability availability = Availability.ALL;
+
+    /**
+     * Leaves out code that can't run: methods that can't, and classes without instances aren't
+     * instantiated.
+     *
+     * @param availability what can't run
+     * @return this walk
+     */
+    public ReachabilityWalk skipping(Availability availability) {
+        this.availability = availability;
+        return this;
+    }
+
     /**
      * What the walk found.
      *
@@ -147,6 +163,9 @@ public final class ReachabilityWalk {
     }
 
     private void reach(int method, int from, int pred) {
+        if (method >= 0 && !reached.get(method) && availability.any() && availability.stops(graph.methodKey(method)) != null) {
+            return;
+        }
         if (method < 0 || reached.get(method)) {
             if (method >= 0 && pred >= 0) {
                 successors.computeIfAbsent(pred, k -> new LinkedHashSet<>()).add(method);
@@ -191,6 +210,9 @@ public final class ReachabilityWalk {
     }
 
     private void instantiate(int type, int from, int pred) {
+        if (!instantiated.get(type) && availability.any() && !availability.instantiable(graph.typeName(type))) {
+            return;
+        }
         if (instantiated.get(type)) {
             if (pred >= 0) {
                 // the instantiating method leads to what instantiating the type reaches

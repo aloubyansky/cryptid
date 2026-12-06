@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Function;
 import org.cyclonedx.Version;
 import org.cyclonedx.exception.GeneratorException;
@@ -66,6 +67,7 @@ public final class CbomWriter {
         final Bom bom = new Bom();
         bom.setMetadata(metadata());
         reachabilityMetadata(inventory, bom.getMetadata());
+        availabilityMetadata(inventory, bom.getMetadata());
         providerMetadata(inventory, bom.getMetadata());
         final String rootRef = metadataComponent == null ? null : metadataComponent.getBomRef();
         if (metadataComponent != null) {
@@ -98,6 +100,28 @@ public final class CbomWriter {
     /** The JDK whose providers served the uses naming none, when provider resolution consulted them. */
     private static void providerMetadata(CryptoInventory inventory, Metadata metadata) {
         inventory.providerJdk().ifPresent(jdk -> metadata.addProperty(new Property("cryptid:providers:jdk", jdk)));
+    }
+
+    /**
+     * The packages of missing classes that stop code from running, each with the number of
+     * occurrences it stops: what adding a library would make live.
+     */
+    private static void availabilityMetadata(CryptoInventory inventory, Metadata metadata) {
+        final Map<String, Integer> counts = new TreeMap<>();
+        for (CryptoAsset a : inventory.assets()) {
+            for (AssetOccurrence o : a.occurrences()) {
+                if (o.unavailable().isEmpty()) {
+                    continue;
+                }
+                final Set<String> packages = new TreeSet<>();
+                for (String c : o.unavailable()) {
+                    final int dot = c.lastIndexOf('.');
+                    packages.add(dot < 0 ? "" : c.substring(0, dot));
+                }
+                packages.forEach(p -> counts.merge(p, 1, Integer::sum));
+            }
+        }
+        counts.forEach((p, n) -> metadata.addProperty(new Property("cryptid:availability:missing", p + " " + n)));
     }
 
     private static void reachabilityMetadata(CryptoInventory inventory, Metadata metadata) {

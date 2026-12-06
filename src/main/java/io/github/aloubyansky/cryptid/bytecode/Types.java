@@ -118,6 +118,18 @@ public final class Types {
         return new Types(JdkClasses::read, null, List.of(), view);
     }
 
+    private static final Map<String, Boolean> JDK_CLASSES = new ConcurrentHashMap<>();
+
+    /**
+     * Whether the running JDK's runtime image has a class.
+     *
+     * @param internalName the class's internal name
+     * @return {@code true} if one of its modules has it
+     */
+    public static boolean isJdkClass(String internalName) {
+        return JDK_CLASSES.computeIfAbsent(internalName, JdkClasses::exists);
+    }
+
     private static final Map<String, Set<String>> JDK_MEMBERS = new ConcurrentHashMap<>();
 
     /**
@@ -288,6 +300,19 @@ public final class Types {
                 }
             }
             return null;
+        }
+
+        static boolean exists(String internalName) {
+            final int slash = internalName.lastIndexOf('/');
+            if (slash < 0) {
+                return false;
+            }
+            for (String module : modules(internalName.substring(0, slash).replace('/', '.'))) {
+                if (Files.exists(JRT.getPath("/modules", module, internalName + ".class"))) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static List<String> modules(String pkg) {

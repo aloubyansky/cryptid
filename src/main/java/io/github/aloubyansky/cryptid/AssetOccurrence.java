@@ -64,15 +64,21 @@ public final class AssetOccurrence {
     private final CodeLocation location;
     private final Role role;
     private final Reach reach;
+    private final List<String> unavailable;
 
     AssetOccurrence(CodeLocation location, Role role) {
-        this(location, role, Reach.UNKNOWN);
+        this(location, role, Reach.UNKNOWN, List.of());
     }
 
     AssetOccurrence(CodeLocation location, Role role, Reach reach) {
+        this(location, role, reach, List.of());
+    }
+
+    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable) {
         this.location = Objects.requireNonNull(location, "location");
         this.role = Objects.requireNonNull(role, "role");
         this.reach = Objects.requireNonNull(reach, "reach");
+        this.unavailable = List.copyOf(unavailable);
     }
 
     /**
@@ -123,9 +129,25 @@ public final class AssetOccurrence {
         return reach.path();
     }
 
+    /**
+     * The missing classes the code at the occurrence can't run without: classes in neither the
+     * analyzed artifacts nor the JDK, e.g. a library the distribution leaves out.
+     *
+     * @return their binary names, sorted; empty if the code may run, or availability wasn't
+     *     computed
+     */
+    public List<String> unavailable() {
+        return unavailable;
+    }
+
     /** This occurrence with a reachability. */
     AssetOccurrence withReach(Reach r) {
-        return new AssetOccurrence(location, role, r);
+        return new AssetOccurrence(location, role, r, unavailable);
+    }
+
+    /** This occurrence with the missing classes it can't run without. */
+    AssetOccurrence withUnavailable(List<String> missing) {
+        return new AssetOccurrence(location, role, reach, missing);
     }
 
     /**

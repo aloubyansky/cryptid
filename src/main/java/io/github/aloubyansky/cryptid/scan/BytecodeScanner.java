@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Detects cryptographic assets in a binary JAR by analyzing its bytecode with the crypto API
@@ -154,6 +155,19 @@ public final class BytecodeScanner {
      */
     public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
             CallGraph callGraph, Set<String> annotationTypes, boolean allMethods) {
+        return read(jar, artifact, jarCache, hierarchy, callGraph, annotationTypes, allMethods, null);
+    }
+
+    /**
+     * Records a JAR's classes and calls as {@link #read(Path, ArtifactCoordinates, JarCache, Hierarchy,
+     * CallGraph, Set, boolean)} does, with the classes they reference that are missing.
+     *
+     * @param known whether a class exists, e.g. is in an analyzed artifact or the JDK; {@code null}
+     *     to leave missing references out
+     * @return the declarations, with the missing references
+     */
+    public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
+            CallGraph callGraph, Set<String> annotationTypes, boolean allMethods, Predicate<String> known) {
         final String locationPrefix = ArtifactPaths.of(artifact);
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
@@ -161,11 +175,12 @@ public final class BytecodeScanner {
         if (callGraph != null) {
             callGraph.addMethods(locationPrefix, analyzer.graphFacts());
         }
+        final Map<String, Set<String>> missing = known == null ? Map.of() : analyzer.missingReferences(known);
         if (annotationTypes.isEmpty() && !allMethods) {
-            return ArtifactDeclarations.NONE;
+            return ArtifactDeclarations.NONE.withMissingReferences(missing);
         }
         return new ArtifactDeclarations(analyzer.declarations(annotationTypes::contains, allMethods), jarCache.services(jar),
-                jarCache.mainClass(jar));
+                jarCache.mainClass(jar), missing);
     }
 
     /**

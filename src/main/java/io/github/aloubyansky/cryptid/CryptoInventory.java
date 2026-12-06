@@ -87,6 +87,7 @@ public final class CryptoInventory {
         private final List<ArtifactAnalysis> artifacts = new ArrayList<>();
         private final List<EntryPoint> entryPoints = new ArrayList<>();
         private Function<CodeLocation, AssetOccurrence.Reach> reachability;
+        private Function<CodeLocation, List<String>> availability;
         private String providerJdk;
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
@@ -169,6 +170,20 @@ public final class CryptoInventory {
         public Builder reachability(Function<CodeLocation, AssetOccurrence.Reach> reach) {
             check();
             this.reachability = reach;
+            return this;
+        }
+
+        /**
+         * Sets which occurrences' code can't run, applied to every occurrence when the inventory is
+         * built. Without it, every occurrence may run.
+         *
+         * @param missing the missing classes the code at a location can't run without, binary
+         *     names, sorted; empty or {@code null} if it may run
+         * @return this builder
+         */
+        public Builder availability(Function<CodeLocation, List<String>> missing) {
+            check();
+            this.availability = missing;
             return this;
         }
 
@@ -287,6 +302,12 @@ public final class CryptoInventory {
         public CryptoInventory build() {
             check();
             built = true;
+            if (availability != null) {
+                assets.values().forEach(a -> a.replaceOccurrences(o -> {
+                    final List<String> missing = availability.apply(o.location());
+                    return missing == null || missing.isEmpty() ? o : o.withUnavailable(missing);
+                }));
+            }
             if (reachability != null) {
                 assets.values().forEach(a -> a.replaceOccurrences(o -> o.withReach(reachability.apply(o.location()))));
             }

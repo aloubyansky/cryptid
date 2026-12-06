@@ -10,7 +10,9 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
+import io.github.aloubyansky.cryptid.bytecode.Availability;
 import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
@@ -37,6 +39,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -81,6 +84,8 @@ public final class AnalysisRun {
     private List<EntryPoint> reachableEntryPoints;
     /** How each location is reached, once the walk has run. */
     private Function<CodeLocation, AssetOccurrence.Reach> reachability;
+    /** What can't run because classes it needs are missing; known once phase A has read every artifact. */
+    private Availability availability;
     private final List<InputArtifact> artifacts;
     private final Map<ArtifactCoordinates, InputArtifact> byCoordinates = new HashMap<>();
     private final List<Path> allJars;
@@ -232,6 +237,10 @@ public final class AnalysisRun {
         if (providerJdk != null) {
             inventory.providerJdk(providerJdk);
         }
+        if (availability != null && availability.any()) {
+            final Availability a = availability;
+            inventory.availability(l -> unavailable(a, l));
+        }
         final Set<String> served = servedClasses;
         for (ArtifactScan s : scans) {
             inventory.artifact(s.analysis());
@@ -376,7 +385,8 @@ public final class AnalysisRun {
         final Set<String> annotationTypes = entryPointSpecs.annotationTypes();
         final List<ArtifactDeclarations> declared = parallel(artifacts, a -> {
             try {
-                return scanner.read(a.jar(), a.coordinates(), jarCache, hierarchy, callGraph, annotationTypes, a.application());
+                return scanner.read(a.jar(), a.coordinates(), jarCache, hierarchy, callGraph, annotationTypes, a.application(),
+                        c -> allClasses.contains(c) || Types.isJdkClass(c));
             } catch (Exception | LinkageError e) {
                 log.warnf(e, "Failed to read %s", a.coordinates());
                 return ArtifactDeclarations.NONE;
@@ -399,8 +409,59 @@ public final class AnalysisRun {
         for (InputArtifact a : artifacts) {
             sources.put(ArtifactPaths.of(a.coordinates()), new DemandCallIndex.Source(a.coordinates(), a.jar()));
         }
+        availability = availability(declared, allClasses, callGraph, byPath, jarCache);
         walk(callGraph);
         return new DemandCallIndex(allClasses, hierarchy, callGraph, sources, jarCache, views);
+    }
+
+    /** What can't run because classes it needs are missing, from the missing references phase A found. */
+    private Availability availability(List<ArtifactDeclarations> declared, Set<String> allClasses, CallGraph callGraph,
+            Map<String, InputArtifact> byPath, JarCache jarCache) {
+        final long t0 = System.currentTimeMillis();
+        final Set<String> referencing = new TreeSet<>();
+        final Set<String> missing = new HashSet<>();
+        for (ArtifactDeclarations d : declared) {
+            referencing.addAll(d.missingReferences().keySet());
+            d.missingReferences().values().forEach(missing::addAll);
+        }
+        final Function<String, Collection<String>> callers = key -> {
+            final Set<String> classes = new TreeSet<>();
+            for (int m : callGraph.methods(key)) {
+                for (int caller : callGraph.callers(m)) {
+                    final String k = callGraph.methodKey(caller);
+                    classes.add(k.substring(0, k.indexOf('.')));
+                }
+            }
+            return classes;
+        };
+        final Function<String, byte[]> read = c -> {
+            for (String path : hierarchy.artifacts(c)) {
+                final InputArtifact a = byPath.get(path);
+                if (a != null) {
+                    return jarCache.read(a.jar(), c);
+                }
+            }
+            return null;
+        };
+        final Availability result = Availability.compute(referencing, missing, hierarchy::get, allClasses, hierarchy::declaring,
+                callers, read);
+        final int[] counts = result.counts();
+        log.infof("Availability: %d classes missing, referenced by %d classes; %d classes walked, %d can't be used,"
+                        + " %d methods of classes without instances, %d methods with calls that can't run, in %d ms",
+                missing.size(), referencing.size(), counts[0], counts[1], counts[2], counts[3], System.currentTimeMillis() - t0);
+        return result;
+    }
+
+    /** The missing classes the code at a location can't run without, or {@code null} if it may run. */
+    private static List<String> unavailable(Availability availability, CodeLocation l) {
+        if (availability == null || !availability.any()) {
+            return null;
+        }
+        final String method = l.method().className().replace('.', '/') + "." + l.method().name() + l.method().descriptor();
+        final MethodId invoked = l.invokedMethod();
+        return invoked == null ? availability.stops(method)
+                : availability.stops(method, l.line(),
+                        invoked.className().replace('.', '/') + "." + invoked.name() + invoked.descriptor());
     }
 
     /**
@@ -420,7 +481,9 @@ public final class AnalysisRun {
         final long t0 = System.currentTimeMillis();
         final Set<String> runtimeInstantiated = new HashSet<>(entryPoints.instantiated());
         input.instantiatedClasses().forEach(c -> runtimeInstantiated.add(c.replace('.', '/')));
-        final ReachabilityWalk walk = new ReachabilityWalk(callGraph, hierarchy, roots, entryPoints.callbacks());
+        final ReachabilityWalk walk = new ReachabilityWalk(callGraph, hierarchy, roots, entryPoints.callbacks())
+                .skipping(availability == null ? Availability.ALL : availability);
+        final Availability unavailable = availability;
         final ReachabilityWalk.Summary summary = walk.walk(runtimeInstantiated);
         reachableEntryPoints = summary.entryPoints();
         reachability = l -> {
@@ -429,7 +492,7 @@ public final class AnalysisRun {
             }
             final int m = callGraph.method(ArtifactPaths.of(l.artifact()),
                     l.method().className().replace('.', '/') + "." + l.method().name() + l.method().descriptor());
-            return walk.isReached(m)
+            return walk.isReached(m) && unavailable(unavailable, l) == null
                     ? new AssetOccurrence.Reach(AssetOccurrence.Reachability.REACHED, walk.entryPointsOf(m), walk.pathTo(m))
                     : AssetOccurrence.Reach.NOT_REACHED;
         };
