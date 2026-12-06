@@ -15,7 +15,6 @@ import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Alternative;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Path;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Reached;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
@@ -227,7 +226,7 @@ public final class CryptoEventDetector {
 
     private List<CryptoEvent> variants(CryptoApiCall root, CryptoObjectGraph graph) {
         final String file = file(root.site());
-        final List<Reached> start = List.of(new Reached(root, Path.ROOT));
+        final List<Reached> start = List.of(new Reached(root, CallChain.ROOT));
         multiValued = new LinkedHashMap<>();
         final CryptoEvent merged = CryptoEvent.of(root.spec(), root.spec().context(), file);
         process(merged, start, graph, Set.of());
@@ -308,7 +307,7 @@ public final class CryptoEventDetector {
         final String file = store.file();
         for (Reached reached : calls) {
             final CallSite cs = reached.call().site();
-            final Path path = reached.path();
+            final CallChain path = reached.path();
             final Loc loc = Loc.of(cs, artifact);
             if (spec.action() != null) {
                 final Object factory = ValueFactories.create(spec.action());
@@ -358,7 +357,7 @@ public final class CryptoEventDetector {
      * spec's order, then call order, as translation attaches them in this order, e.g. a
      * signature's verify action before the parameters set on it.
      */
-    private static List<Reached> next(ApiSpec spec, CallSite cs, Path path, CryptoObjectGraph graph) {
+    private static List<Reached> next(ApiSpec spec, CallSite cs, CallChain path, CryptoObjectGraph graph) {
         return graph.createdBy(cs, path).stream()
                 .filter(r -> spec.next().contains(r.call().spec().api()))
                 .sorted(Comparator.comparingInt(r -> spec.next().indexOf(r.call().spec().api())))
@@ -371,7 +370,7 @@ public final class CryptoEventDetector {
      * choice, as each constant of a multi-valued argument is: one finding per object, instead of
      * one finding holding them all, where translation would keep one of them.
      */
-    private List<Reached> linked(CallSite cs, int index, AVal value, Path path, CryptoObjectGraph graph) {
+    private List<Reached> linked(CallSite cs, int index, AVal value, CallChain path, CryptoObjectGraph graph) {
         final List<Alternative> alternatives = graph.alternatives(cs, value);
         if (!alternatives.isEmpty()) {
             return chosen(cs, index, value, path, graph, alternatives);
@@ -404,7 +403,7 @@ public final class CryptoEventDetector {
      * finding per object with calls to specified APIs, as for an argument that may be several
      * objects; the one, where only one has; none, where no choice is made.
      */
-    private List<Reached> chosen(CallSite cs, int index, AVal value, Path path, CryptoObjectGraph graph,
+    private List<Reached> chosen(CallSite cs, int index, AVal value, CallChain path, CryptoObjectGraph graph,
             List<Alternative> alternatives) {
         final Point point = new Point(cs, index, true);
         final Object chosenAlternative = chosen.get(point);
@@ -578,8 +577,8 @@ public final class CryptoEventDetector {
                 // the object as the caller passing the value receives it, e.g. the cipher a
                 // helper creates with the caller's name, initialized there with the caller's key
                 if (!spec.next().isEmpty() && cs.created() >= 0) {
-                    graph.call(cs.method(), site.callerMethod(), site.line()).ifPresent(caller -> follow(d, -1,
-                            next(spec, cs, Path.ROOT.enter(caller), graph), spec.nextRoles(), context, graph, chain));
+                    graph.call(cs, site.callerMethod(), site.line()).ifPresent(caller -> follow(d, -1,
+                            next(spec, cs, CallChain.ROOT.enter(caller), graph), spec.nextRoles(), context, graph, chain));
                 }
                 resolved.add(new Finding(at, cs, d, true, hit.servedClass()));
             });

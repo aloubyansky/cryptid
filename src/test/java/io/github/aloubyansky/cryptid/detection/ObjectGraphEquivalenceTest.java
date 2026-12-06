@@ -248,14 +248,14 @@ class ObjectGraphEquivalenceTest {
                 }
             }
             if (arg.link() && depth < MAX_DEPTH) {
-                for (CryptoApiCall linked : calls(graph.related(cs, value, CryptoObjectGraph.Path.ROOT))) {
+                for (CryptoApiCall linked : calls(graph.related(cs, value, CallChain.ROOT))) {
                     final Context c = role(arg.roles(), ctx, linked.spec());
                     lines(graph, linked, c, path + "/" + arg.index() + ":" + c + "/" + linked.spec().library(), depth + 1, out);
                 }
             }
         }
         if (!spec.next().isEmpty() && cs.created() >= 0 && depth < MAX_DEPTH) {
-            for (CryptoApiCall next : calls(graph.createdBy(cs, CryptoObjectGraph.Path.ROOT))) {
+            for (CryptoApiCall next : calls(graph.createdBy(cs, CallChain.ROOT))) {
                 if (spec.next().contains(next.spec().api())) {
                     final Context c = role(spec.nextRoles(), ctx, next.spec());
                     lines(graph, next, c, path + "/-1:" + c + "/" + next.spec().library(), depth + 1, out);

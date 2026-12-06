@@ -116,7 +116,7 @@ public record Answer<T>(List<T> resolved, Gap gap) {
 ```
 
 - `values` takes over `CryptoEventDetector.values` and `resolveFromCallers`: constants in the method, from callers and from fields, each with the site where it's chosen, as `Callers.Hit` has it.
-- `objects` takes over the `origins` that `CryptoObjectGraph.related` reads. `Path` stays the call string the graph uses.
+- `objects` takes over the `origins` that `CryptoObjectGraph.related` reads. `Path` stays the call string the graph uses (`CallChain` since 2026-12-06).
 - `Gap` says why an answer is incomplete, which today looks the same as nothing to find.
 
 Decided 2026-11-29:

@@ -63,15 +63,15 @@ class CryptoObjectGraphTest {
                 .filter(c -> c.spec().api().startsWith("javax.crypto.spec.SecretKeySpec#<init>")).findFirst().orElseThrow();
 
         // the cipher: created by getInstance, init is an event on it
-        final CryptoObject cipher = graph.object(run.method(), getInstance.site().created()).orElseThrow();
+        final CryptoObject cipher = graph.object(getInstance.site(), getInstance.site().created()).orElseThrow();
         assertEquals(List.of(getInstance), cipher.creations());
         assertTrue(cipher.events().contains(init), "events: " + cipher.events());
 
         // init's key argument refers to the object SecretKeySpec's constructor creates
-        final List<CryptoApiCall> keyCalls = graph.related(init.site(), init.site().args()[1], CryptoObjectGraph.Path.ROOT)
+        final List<CryptoApiCall> keyCalls = graph.related(init.site(), init.site().args()[1], CallChain.ROOT)
                 .stream().map(CryptoObjectGraph.Reached::call).toList();
         assertEquals(List.of(keySpec), keyCalls);
-        final CryptoObject key = graph.object(run.method(), keySpec.site().created()).orElseThrow();
+        final CryptoObject key = graph.object(keySpec.site(), keySpec.site().created()).orElseThrow();
         assertEquals(List.of(keySpec), key.creations());
         assertEquals(List.of(), key.events());
 
@@ -124,14 +124,14 @@ class CryptoObjectGraphTest {
                 .findFirst().orElseThrow();
 
         // the factory's cipher: init in the caller, reached through the returned object
-        final List<CryptoObjectGraph.Reached> aesCalls = graph.createdBy(aes.site(), CryptoObjectGraph.Path.ROOT);
+        final List<CryptoObjectGraph.Reached> aesCalls = graph.createdBy(aes.site(), CallChain.ROOT);
         final CryptoObjectGraph.Reached aesInit = aesCalls.stream()
                 .filter(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")).findFirst()
                 .orElseThrow(() -> new AssertionError("init after create() not reached: " + aesCalls));
         assertTrue(aesInit.call().site().method().contains(".encrypt("), aesInit.toString());
 
         // the helper's init on the cipher passed in, with the path through configure
-        final List<CryptoObjectGraph.Reached> desCalls = graph.createdBy(des.site(), CryptoObjectGraph.Path.ROOT);
+        final List<CryptoObjectGraph.Reached> desCalls = graph.createdBy(des.site(), CallChain.ROOT);
         final CryptoObjectGraph.Reached desInit = desCalls.stream()
                 .filter(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")).findFirst()
                 .orElseThrow(() -> new AssertionError("init in configure() not reached: " + desCalls));
@@ -149,7 +149,7 @@ class CryptoObjectGraphTest {
         // the factory's own graph alone doesn't see the caller's init
         final Analyzer.MethodResult create = methods.stream().filter(m -> m.method().contains(".create(")).findFirst().orElseThrow();
         assertTrue(CryptoObjectGraph.of(create, new CryptoApiMatcher(CryptoApiSpecs.load()), new Types(getClass().getClassLoader()))
-                .createdBy(aes.site(), CryptoObjectGraph.Path.ROOT).stream()
+                .createdBy(aes.site(), CallChain.ROOT).stream()
                 .noneMatch(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")));
     }
 
@@ -228,7 +228,7 @@ class CryptoObjectGraphTest {
         final List<CryptoObjectGraph.Alternative> alternatives = graph.alternatives(choiceInit, choiceInit.args()[1]);
         assertEquals(2, alternatives.size(), alternatives.toString());
         for (CryptoObjectGraph.Alternative a : alternatives) {
-            final List<CryptoObjectGraph.Reached> one = graph.related(choiceInit, choiceInit.args()[1], CryptoObjectGraph.Path.ROOT, a);
+            final List<CryptoObjectGraph.Reached> one = graph.related(choiceInit, choiceInit.args()[1], CallChain.ROOT, a);
             assertEquals(1, one.size(), one.toString());
             assertTrue(one.get(0).call().site().method().contains(".either("), one.toString());
         }
@@ -239,7 +239,7 @@ class CryptoObjectGraphTest {
         assertEquals(2, ciphers.size(), ciphers.toString());
         // in bytecode order: DES, then AES
         final CryptoApiCall aes = ciphers.get(1);
-        assertTrue(graph.createdBy(aes.site(), CryptoObjectGraph.Path.ROOT).stream()
+        assertTrue(graph.createdBy(aes.site(), CallChain.ROOT).stream()
                 .noneMatch(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#getInstance") && r.call() != aes));
     }
 
@@ -248,7 +248,7 @@ class CryptoObjectGraphTest {
         final CallSite init = graph.calls().stream()
                 .filter(c -> c.site().method().contains(method) && c.spec().api().startsWith("javax.crypto.Cipher#init("))
                 .findFirst().orElseThrow().site();
-        return graph.related(init, init.args()[1], CryptoObjectGraph.Path.ROOT);
+        return graph.related(init, init.args()[1], CallChain.ROOT);
     }
 
     private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {
