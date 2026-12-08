@@ -40,7 +40,8 @@ java -jar target/cryptid.jar app.cdx.json -o cbom.json
 
 | Option | Meaning |
 | --- | --- |
-| `SBOM` | the input CycloneDX SBOM, JSON or XML |
+| `SBOM` | the input CycloneDX SBOM, JSON or XML; optional with `--distribution` |
+| `--distribution` | the distribution to analyze, e.g. a ZIP or a WAR: what it bundles is what's analyzed, and every SBOM component with a SHA-256 must be in it (default: the SBOM root component's Maven artifact, read for what it bundles) |
 | `-o`, `--output` | the CBOM to write (default: `cbom.json`) |
 | `--work-dir` | a directory to keep each artifact's result in; reusing it skips artifacts analyzed before by the same build of cryptid, with the same resolved JARs and dependencies (default: none, nothing is kept) |
 | `--rescan` | analyze artifacts again even if `--work-dir` has results for them; the new results are kept |
@@ -51,7 +52,9 @@ java -jar target/cryptid.jar app.cdx.json -o cbom.json
 | `-h`, `--help` | show the options |
 | `-Dquarkus.maven-resolver.repositories.<id>.url=<url>` | a Maven repository to resolve JARs from besides those in `~/.m2/settings.xml`, given to the JVM before `-jar`; repeatable with different ids, quoting an id with dots (see below) |
 
-JARs are resolved from your local Maven repository and the repositories in `~/.m2/settings.xml`, Maven Central by default. Components that aren't Maven JARs, or that can't be resolved, are skipped and reported in the log. Nested components aren't resolved: a component bundled in another is analyzed as part of its parent's JAR, and its findings are the parent's; the content of a parent that isn't a Maven JAR, such as a WAR, isn't analyzed yet.
+What's analyzed is what ships (since 2026-12-08). The file given with `--distribution`, or else the SBOM root component's Maven artifact, is read for what it bundles, whatever its type: the JARs inside it, at any depth, e.g. a WAR's `WEB-INF/lib` and the `winstone.jar` beside it, or a distribution ZIP's `lib/`; a plain JAR bundles nothing. SBOM components are matched to the bundled JARs by SHA-256 only, and analyzed from the bundled bytes, which may differ from Maven's: two of Keycloak's 477 do. Components the file doesn't bundle are resolved from your local Maven repository and the repositories in `~/.m2/settings.xml`, Maven Central by default, and checked against their SHA-256 in the SBOM. Components that aren't Maven JARs, or that can't be resolved, are skipped and reported in the log; a component nested in another without a hash of its own, e.g. shaded into it, is analyzed as part of its parent's JAR, and its findings are the parent's. Components with `scope: excluded` are declared as not shipping, and are left out.
+
+The run fails with exit code 3 when the SBOM doesn't describe what's analyzed: with `--distribution`, a component with a SHA-256 that no file of the distribution has; otherwise, the root's artifact or a resolved JAR whose SHA-256 isn't the SBOM's. An archive the build unpacks has no file of its own in the result, so its component shouldn't carry the archive's hash. A bundled JAR no component names is analyzed too, under the coordinates of its own `pom.properties` when it has exactly one, and logged otherwise, not analyzed yet: coordinates aren't guessed from file names. Without an SBOM, every bundled JAR is identified that way, the distribution file is the CBOM's metadata component, and the application's artifacts have to be named with `--application` or `--entry-points`.
 
 ```text
 INFO  Found 5 Maven components in sample-sbom.json
@@ -162,7 +165,7 @@ Such occurrences are reported, as known facts about the code, with properties:
 - an asset has `cryptid:availability`: `available` if any occurrence may run, else `unavailable`;
 - `metadata` has `cryptid:availability:missing`, per package of missing classes, the number of occurrences it stops: what adding a library would make live.
 
-The reachability walk doesn't enter code that can't run, nor instantiate a class without instances, so an occurrence is never both reached and unavailable. In Keycloak's distribution, 19 occurrences of `keycloak-crypto-fips1402` can't run, and reached occurrences go from 689 to 666; in WildFly, 33, for optional dependencies the distribution leaves out (Azure Key Vault, Netty's tcnative, Tink). Components an SBOM nests under one that isn't analyzed aren't in the class table yet, so their classes count as missing: Jenkins' `winstone`, bundled by the WAR, which carries the servlet API, so 9 of `jenkins-core`'s occurrences are wrongly marked unavailable. Reading distribution archives (WAR, ZIP) is the next step (roadmap).
+The reachability walk doesn't enter code that can't run, nor instantiate a class without instances, so an occurrence is never both reached and unavailable. In Keycloak's distribution, 19 occurrences of `keycloak-crypto-fips1402` can't run, and reached occurrences go from 689 to 666; in WildFly, 33, for optional dependencies the distribution leaves out (Azure Key Vault, Netty's tcnative, Tink). In Jenkins, 3 of `spring-security-crypto`'s occurrences need Bouncy Castle, which the WAR doesn't ship. Before the WAR was read for what it bundles, `winstone`, which carries the servlet API, wasn't in the class table, and 9 of `jenkins-core`'s occurrences were wrongly marked unavailable.
 
 ### Limitations
 

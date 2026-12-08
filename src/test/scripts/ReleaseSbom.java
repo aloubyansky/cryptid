@@ -14,7 +14,9 @@ import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Derives the SBOM of a distribution as released from an SBOM of another build of it, e.g. one
@@ -24,10 +26,14 @@ import java.util.Set;
  * distribution are removed, with their nested components and their entries in the dependency graph; locations that aren't
  * files of it are removed from the components kept; every hash of a component with a file is
  * computed again from the distribution's file, for each algorithm the SBOM records. Components
- * without locations are kept as they are. A component whose files differ from each other is
- * reported, and takes the first file's hashes.
+ * without locations are kept, and lose their hashes if no file of the distribution has their
+ * SHA-256: what such a component names doesn't ship as a file of its own, e.g. an archive the
+ * build unpacks, as Keycloak's {@code keycloak-client-cli-dist} ZIP into {@code bin/client}. A
+ * component whose files differ from each other is reported, and takes the first file's hashes. The
+ * metadata component, the distribution itself, takes the archive's hashes.
  *
- * <p>Usage: {@code jbang src/test/scripts/ReleaseSbom.java SBOM DISTRIBUTION_DIR OUTPUT}
+ * <p>Usage: {@code jbang src/test/scripts/ReleaseSbom.java SBOM DISTRIBUTION_DIR ARCHIVE OUTPUT},
+ * with the archive unpacked into the directory, which locations are relative to
  */
 public class ReleaseSbom {
 
@@ -37,23 +43,31 @@ public class ReleaseSbom {
     private final Set<String> removed = new HashSet<>();
     private int locationsRemoved;
     private int rehashed;
+    private int unhashed;
+    /** SHA-256 of every file of the distribution, read when first needed */
+    private Set<String> fileHashes;
 
     ReleaseSbom(Path distribution) {
         this.distribution = distribution;
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 3) {
-            System.err.println("Usage: ReleaseSbom SBOM DISTRIBUTION_DIR OUTPUT");
+        if (args.length != 4) {
+            System.err.println("Usage: ReleaseSbom SBOM DISTRIBUTION_DIR ARCHIVE OUTPUT");
             System.exit(2);
         }
         final ObjectNode bom = (ObjectNode) JSON.readTree(Path.of(args[0]).toFile());
         final ReleaseSbom r = new ReleaseSbom(Path.of(args[1]));
         r.components((ArrayNode) bom.get("components"));
         r.dependencies((ArrayNode) bom.get("dependencies"));
-        JSON.writeValue(Path.of(args[2]).toFile(), bom);
-        System.out.printf("Removed %d components not in the distribution and %d locations; computed the hashes of %d components%n",
-                r.removed.size(), r.locationsRemoved, r.rehashed);
+        final JsonNode root = bom.path("metadata").path("component");
+        if (root.isObject()) {
+            rehash((ObjectNode) root, Path.of(args[2]));
+        }
+        JSON.writeValue(Path.of(args[3]).toFile(), bom);
+        System.out.printf("Removed %d components not in the distribution and %d locations; computed the hashes of %d components;"
+                        + " removed the hashes of %d components without a file of their own%n",
+                r.removed.size(), r.locationsRemoved, r.rehashed, r.unhashed);
         r.removed.stream().sorted().forEach(ref -> System.out.println("  removed " + ref));
     }
 
@@ -85,6 +99,12 @@ public class ReleaseSbom {
     private boolean keep(ObjectNode c) throws Exception {
         final JsonNode occurrences = c.path("evidence").path("occurrences");
         if (!occurrences.isArray() || occurrences.isEmpty()) {
+            // no location: what it names ships as a file only if one has its hash
+            final String sha = sha256(c);
+            if (sha != null && !fileHashes().contains(sha)) {
+                c.remove("hashes");
+                unhashed++;
+            }
             return true;
         }
         Path first = null;
@@ -109,14 +129,45 @@ public class ReleaseSbom {
             return false;
         }
         locationsRemoved += gone;
-        final JsonNode hashes = c.get("hashes");
-        if (hashes != null && hashes.isArray()) {
-            for (JsonNode h : hashes) {
-                ((ObjectNode) h).put("content", digest(h.get("alg").asText(), first));
-            }
+        if (rehash(c, first)) {
             rehashed++;
         }
         return true;
+    }
+
+    /** Computes a component's hashes again from a file, for each algorithm it records; whether it records any. */
+    private static boolean rehash(ObjectNode c, Path file) throws Exception {
+        final JsonNode hashes = c.get("hashes");
+        if (hashes == null || !hashes.isArray()) {
+            return false;
+        }
+        for (JsonNode h : hashes) {
+            ((ObjectNode) h).put("content", digest(h.get("alg").asText(), file));
+        }
+        return true;
+    }
+
+    /** A component's SHA-256, lower-case, or {@code null} if it records none. */
+    private static String sha256(JsonNode c) {
+        for (JsonNode h : c.path("hashes")) {
+            if ("SHA-256".equalsIgnoreCase(h.path("alg").asText())) {
+                return h.path("content").asText().toLowerCase(Locale.ROOT);
+            }
+        }
+        return null;
+    }
+
+    /** The SHA-256 of every file of the distribution. */
+    private Set<String> fileHashes() throws Exception {
+        if (fileHashes == null) {
+            fileHashes = new HashSet<>();
+            try (Stream<Path> files = Files.walk(distribution)) {
+                for (Path f : files.filter(Files::isRegularFile).toList()) {
+                    fileHashes.add(digest("SHA-256", f));
+                }
+            }
+        }
+        return fileHashes;
     }
 
     /** Removes the removed components from the dependency graph. */

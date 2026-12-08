@@ -12,12 +12,14 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.cyclonedx.exception.ParseException;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Dependency;
+import org.cyclonedx.model.Hash;
 import org.cyclonedx.parsers.BomParserFactory;
 import org.jboss.logging.Logger;
 
@@ -73,6 +75,57 @@ public class SbomReader {
             }
         }
         return new ArrayList<>(result.values());
+    }
+
+    /**
+     * A component that is a file of its own: one with a SHA-256.
+     *
+     * @param component the SBOM component
+     * @param sha256 its SHA-256, lower-case hex
+     * @param maven the component as a Maven artifact, or {@code null} if it isn't one, e.g. a
+     *     {@code pkg:generic} file
+     */
+    record Hashed(Component component, String sha256, MavenComponent maven) {}
+
+    /**
+     * Returns the components with a SHA-256, at any depth, those whose scope is {@code excluded}
+     * left out: declared as not part of what ships. Nested components without a hash, e.g. ones
+     * shaded into their parent, are covered by their parent's file.
+     *
+     * @param bom the SBOM
+     * @return the components in encounter order, the metadata component first if it has a hash
+     */
+    public List<Hashed> hashedComponents(Bom bom) {
+        final List<Hashed> result = new ArrayList<>();
+        if (bom.getMetadata() != null && bom.getMetadata().getComponent() != null) {
+            hashed(bom.getMetadata().getComponent(), result);
+        }
+        if (bom.getComponents() != null) {
+            final Deque<Component> todo = new ArrayDeque<>(bom.getComponents());
+            while (!todo.isEmpty()) {
+                final Component c = todo.pollFirst();
+                hashed(c, result);
+                if (c.getComponents() != null) {
+                    final List<Component> nested = c.getComponents();
+                    for (int i = nested.size() - 1; i >= 0; i--) {
+                        todo.addFirst(nested.get(i));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static void hashed(Component c, List<Hashed> result) {
+        if (c.getScope() == Component.Scope.EXCLUDED || c.getHashes() == null) {
+            return;
+        }
+        for (Hash h : c.getHashes()) {
+            if ("SHA-256".equalsIgnoreCase(h.getAlgorithm()) && h.getValue() != null) {
+                result.add(new Hashed(c, h.getValue().toLowerCase(Locale.ROOT), toMavenComponent(c)));
+                return;
+            }
+        }
     }
 
     /**

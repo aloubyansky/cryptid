@@ -21,8 +21,12 @@ import org.junit.jupiter.api.io.TempDir;
  * Runs the packaged uber-jar on the Keycloak 26.8.2 SBOM, as a user would, and checks the CBOM it
  * writes.
  *
- * <p>Tagged {@code e2e} and excluded from the default build: it resolves 477 JARs from the
- * configured Maven repositories (Maven Central on first use), takes about half a minute and needs
+ * <p>The root component's artifact, the distribution ZIP, is read for what it bundles: all 477 JARs
+ * are analyzed from it, each matched to its SBOM component by SHA-256. Two differ from Maven
+ * Central's ({@code keycloak-quarkus-server-app}, {@code h2}): the ZIP's are what ships.
+ *
+ * <p>Tagged {@code e2e} and excluded from the default build: it resolves the ZIP, about 200 MB, from
+ * the configured Maven repositories (Maven Central on first use), takes about half a minute and needs
  * several GB of heap (the JVM default, a quarter of the RAM, is enough on a 32 GB machine). Run it
  * with {@code mvn verify -Pe2e}.
  *
@@ -43,7 +47,9 @@ class KeycloakEndToEndIT {
         cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
                 .then()
                     .stdout()
-                        .hasLinesContaining("Resolved 477 of 477 artifacts", "Analyzed 477 artifacts", ", 0 failed", "call graph: ")
+                        .hasLinesContaining("Read keycloak-quarkus-dist-26.8.2.zip: 483 bundled JARs",
+                                "Resolved 477 of 477 artifacts, 477 of them bundled", "Analyzed 477 artifacts", ", 0 failed",
+                                "call graph: ")
                         .doesNotHaveLinesContaining("Exception", "ERROR")
                     .exitCodeIs(0)
                 .execute(Duration.ofMinutes(20))

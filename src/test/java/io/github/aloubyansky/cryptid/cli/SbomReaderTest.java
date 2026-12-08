@@ -11,6 +11,7 @@ import java.util.Set;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Dependency;
+import org.cyclonedx.model.Hash;
 import org.cyclonedx.model.Metadata;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +70,39 @@ class SbomReaderTest {
         assertEquals(
                 List.of("pkg:maven/org.acme/cli@1.0", "pkg:maven/commons-io/commons-io@2.22.0"),
                 reader.mavenComponents(bom).stream().map(MavenComponent::bomRef).toList());
+    }
+
+    /** Files of their own: components with a SHA-256 at any depth, those excluded from what ships left out. */
+    @Test
+    void hashedComponents() {
+        final Bom bom = new Bom();
+        final Component war = component("war", "pkg:maven/org.acme/app@1.0?type=war");
+        war.addHash(new Hash(Hash.Algorithm.SHA_256, "AA"));
+        final Metadata md = new Metadata();
+        md.setComponent(war);
+        bom.setMetadata(md);
+        final Component lib = component("lib", "pkg:maven/org.acme/lib@1.0");
+        lib.addHash(new Hash(Hash.Algorithm.SHA1, "11"));
+        lib.addHash(new Hash(Hash.Algorithm.SHA_256, "BB"));
+        // shaded into its parent: no file, no hash
+        lib.addComponent(component("shaded", "pkg:maven/org.acme/shaded@1.0"));
+        // a JAR the parent bundles as a file of its own
+        final Component launcher = component("launcher", "pkg:maven/org.acme/launcher@1.0");
+        launcher.addHash(new Hash(Hash.Algorithm.SHA_256, "CC"));
+        lib.addComponent(launcher);
+        bom.addComponent(lib);
+        final Component build = component("build", "pkg:generic/appmodel.dat@1.0");
+        build.addHash(new Hash(Hash.Algorithm.SHA_256, "DD"));
+        build.setScope(Component.Scope.EXCLUDED);
+        bom.addComponent(build);
+        final Component file = component("file", "pkg:generic/LICENSE.txt@1.0");
+        file.addHash(new Hash(Hash.Algorithm.SHA_256, "EE"));
+        bom.addComponent(file);
+        final List<SbomReader.Hashed> hashed = reader.hashedComponents(bom);
+        assertEquals(List.of("war aa", "lib bb", "launcher cc", "file ee"),
+                hashed.stream().map(h -> h.component().getBomRef() + " " + h.sha256()).toList());
+        assertEquals("org.acme:launcher::jar:1.0", hashed.get(2).maven().key());
+        assertNull(hashed.get(3).maven());
     }
 
     private static Component component(String bomRef, String purl) {
