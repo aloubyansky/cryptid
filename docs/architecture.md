@@ -126,14 +126,13 @@ Green: this project. Blue: sonar-cryptography modules (Apache-2.0). Beige: other
 
 ### Bytecode interpretation
 
-`Analyzer` interprets each method over abstract values (`AVal`):
+`Analyzer` interprets each method over abstract values (`AVal`), which hold three kinds of fact:
 
-- up to 16 possible constants (more become "any constant"), kept in sorted order so results don't depend on the JVM run;
-- a bitmask of the enclosing method's parameters the value may be passed through from;
-- the parameters of other methods it may be passed through from by way of a field (`StoredParam`: the storing method, the parameter index, and the objects the field was read on, at most 16), e.g. a constructor's parameter kept in a field;
-- the call sites that may have created the object;
-- whether it is the enclosing method's receiver, `this`;
-- whether it takes two stack slots.
+- what the value is: up to 16 possible constants, and its completeness: `EXACT` when the constants and sources are all it may be, `OPEN` when it may also be something else (a runtime value, `null`, an object, or what a limit left out), `TOO_MANY` past 16 constants, when none is kept;
+- where it comes from: a bitmask of the enclosing method's parameters it may be passed through from unchanged, and the parameters of other methods it may be passed through from by way of a field (`StoredParam`: the storing method, the parameter index, and the objects the field was read on, or explicitly any object; at most 16), e.g. a constructor's parameter kept in a field;
+- which objects it refers to (`Ref`): created at a site (`Alloc` for a `new`, `Result` for a call returning one), or the enclosing method's receiver; the analysis's own ids, meaning nothing in another.
+
+Sets are kept sorted (`OrderedSet`), so results don't depend on the JVM run, and two of them merge in one pass. Every limit marks the value instead of dropping silently. Only the first two kinds leave an analysis: `AVal.passed()` gives them as a `Passed`, without objects and with stored parameters as read on the receiver or on any object, which is what call sites in other JARs (`Callers.Arg`) are made of. Whether a stack entry takes two slots is the interpreter's, kept with the stack, not with the value. Detection's object graph knows objects by the id of the site creating them (`AVal.createdSites()`).
 
 Values merge at control-flow joins; static and instance fields reach a fixpoint per JAR, or per closure of methods within a JAR, with the same values. A field's value is the union of what is stored into it, but a read on objects of known allocation sites keeps which objects it was read on (`Heap`, see [heap-abstraction.md](heap-abstraction.md)): its stored parameters are tagged with those objects, and resolve through the calls that created and set them up (`ObjectCalls`), located there, instead of through every caller of the storing method. Objects are followed through exact methods' returns, through getters on `this`, and through maps by contract (`map-contracts.yaml`), with keys passed as parameters resolved where they're passed. A read on objects only opaque calls return gives nothing, and is counted per run. Detection asks for argument values through `Flow`: the constants chosen in the method, and those passed in by callers, each with the call choosing it. A field read on `this` at the API's call resolves through the objects the method's callers call it on, in any JAR, each caller's artifact answering with its own analysis (`CallResolver.resolveOnReceiver`); a method nothing analyzed calls gives nothing, except a callback only the JDK calls, which keeps every caller of the storing method and leaves the choice to provider resolution. Calls dispatch by the class a receiver's objects are, a factory's objects keep the call that returned them, one level, and a method returning its receiver, as a builder's setters do, makes its call's result the receiver's objects. A read on objects only opaque calls return gives nothing, and the run logs how many there were ("Field reads on objects of unknown origin").
 

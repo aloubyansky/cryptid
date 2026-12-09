@@ -42,6 +42,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
+import org.cyclonedx.model.Property;
 import org.cyclonedx.model.component.crypto.enums.RelatedCryptoMaterialType;
 import org.cyclonedx.model.component.crypto.RelatedCryptoMaterialProperties;
 import org.cyclonedx.model.component.crypto.enums.CryptoFunction;
@@ -772,6 +773,50 @@ class BytecodeScannerTest {
             final Component rsa = appBom.getComponents().stream().filter(c -> c.getName().equals("RSA-PKCS1-1.5-SHA-256"))
                     .findFirst().orElseThrow(() -> new AssertionError(names(appBom)));
             assertEquals(List.of(CryptoFunction.SIGN), rsa.getCryptoProperties().getAlgorithmProperties().getCryptoFunctions());
+        }
+    }
+
+    private static final String OPEN_VALUES = """
+            package org.acme.open;
+
+            import java.security.MessageDigest;
+
+            public class Digests {
+                static MessageDigest local(boolean b) throws Exception {
+                    return MessageDigest.getInstance(b ? "SHA-256" : System.getProperty("digest"));
+                }
+
+                static MessageDigest helper(String name) throws Exception {
+                    return MessageDigest.getInstance(name);
+                }
+
+                static void callers(boolean b) throws Exception {
+                    helper("SHA-384");
+                    helper(b ? "SHA-512" : System.getProperty("digest"));
+                }
+            }
+            """;
+
+    /**
+     * An occurrence whose value may be other than the constants found, e.g. a runtime value on
+     * another path, says so where the value is chosen: at the API call for its own value, at the
+     * caller for a value a caller passes; a caller passing a constant only isn't open.
+     */
+    @Test
+    void marksOccurrencesWhoseValuesAreOpen() throws Exception {
+        final Path jar = compile("open", "org/acme/open/Digests.java", OPEN_VALUES, null);
+        try (JarCache jars = new JarCache()) {
+            final Analysis a = read(jars, Map.of(coords("org.acme/open/1.0"), jar));
+            final Bom bom = bom(a.scan(new BytecodeScanner(), jar, coords("org.acme/open/1.0"), jars));
+            final Map<String, Boolean> open = new TreeMap<>();
+            for (Component c : bom.getComponents()) {
+                final Set<String> refs = c.getProperties() == null ? Set.of() : c.getProperties().stream()
+                        .filter(pr -> pr.getName().equals("cryptid:open-values")).map(Property::getValue).collect(Collectors.toSet());
+                for (Occurrence o : c.getEvidence().getOccurrences()) {
+                    open.put(c.getName() + ":" + o.getLine(), refs.contains(o.getBomRef()));
+                }
+            }
+            assertEquals(Map.of("SHA-256:7", true, "SHA-384:15", false, "SHA-512:16", true), open);
         }
     }
 

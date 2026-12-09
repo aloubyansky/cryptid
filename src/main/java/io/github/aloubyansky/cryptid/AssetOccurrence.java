@@ -65,20 +65,22 @@ public final class AssetOccurrence {
     private final Role role;
     private final Reach reach;
     private final List<String> unavailable;
+    private final boolean openValues;
 
     AssetOccurrence(CodeLocation location, Role role) {
-        this(location, role, Reach.UNKNOWN, List.of());
+        this(location, role, Reach.UNKNOWN, List.of(), false);
     }
 
     AssetOccurrence(CodeLocation location, Role role, Reach reach) {
-        this(location, role, reach, List.of());
+        this(location, role, reach, List.of(), false);
     }
 
-    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable) {
+    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable, boolean openValues) {
         this.location = Objects.requireNonNull(location, "location");
         this.role = Objects.requireNonNull(role, "role");
         this.reach = Objects.requireNonNull(reach, "reach");
         this.unavailable = List.copyOf(unavailable);
+        this.openValues = openValues;
     }
 
     /**
@@ -140,14 +142,30 @@ public final class AssetOccurrence {
         return unavailable;
     }
 
+    /**
+     * Whether a value chosen at the occurrence may be other than those the asset was found with,
+     * e.g. a runtime value on some path besides the constants: the occurrence's assets aren't all
+     * the code there may use.
+     *
+     * @return {@code true} if a value chosen here is open
+     */
+    public boolean openValues() {
+        return openValues;
+    }
+
     /** This occurrence with a reachability. */
     AssetOccurrence withReach(Reach r) {
-        return new AssetOccurrence(location, role, r, unavailable);
+        return new AssetOccurrence(location, role, r, unavailable, openValues);
+    }
+
+    /** This occurrence with its values open. */
+    AssetOccurrence withOpenValues() {
+        return openValues ? this : new AssetOccurrence(location, role, reach, unavailable, true);
     }
 
     /** This occurrence with the missing classes it can't run without. */
     AssetOccurrence withUnavailable(List<String> missing) {
-        return new AssetOccurrence(location, role, reach, missing);
+        return new AssetOccurrence(location, role, reach, missing, openValues);
     }
 
     /**

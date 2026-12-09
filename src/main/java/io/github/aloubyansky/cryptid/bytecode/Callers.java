@@ -10,7 +10,9 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 
 /**
@@ -33,25 +35,24 @@ public final class Callers {
     private Callers() {}
 
     /**
-     * An argument as seen at a call site.
+     * An argument as seen at a call site, in terms any analysis can use: without the caller's
+     * objects.
      *
-     * @param consts the constants it may be
-     * @param params the caller's parameters it may be passed through from
-     * @param stored parameters of other methods it may be passed through from, by way of a field
+     * @param value its constants, the caller's parameters it may be passed through from, and the
+     *     parameters of other methods kept in fields it may be, those of fields of objects of known
+     *     sites left out when expanded into {@code chosen}
      * @param chosen constants of fields of objects of known sites, chosen at the calls on those
      *     objects in the caller's artifact, each with that call
      */
-    public record Arg(Set<Object> consts, long params, Set<AVal.StoredParam> stored, List<Hit> chosen) {
+    public record Arg(AVal.Passed value, List<Hit> chosen) {
 
         /**
          * An argument without constants chosen elsewhere.
          *
-         * @param consts the constants it may be
-         * @param params the caller's parameters it may be passed through from
-         * @param stored parameters of other methods it may be passed through from
+         * @param value the argument
          */
-        public Arg(Set<Object> consts, long params, Set<AVal.StoredParam> stored) {
-            this(consts, params, stored, List.of());
+        public Arg(AVal.Passed value) {
+            this(value, List.of());
         }
     }
 
@@ -78,17 +79,19 @@ public final class Callers {
      *     engineGenerateKey}, on objects the JCA creates from registrations: the class the value is
      *     chosen in, which a registration serving a reached use has to name for the value to be
      *     reported (roadmap: provider resolution); {@code null} otherwise
+     * @param open whether the value the site passes may also be other than its constants, e.g. a
+     *     runtime value on some path: the constants found there aren't all it may choose
      */
-    public record Hit(Object value, Site site, String servedClass) {
+    public record Hit(Object value, Site site, String servedClass, boolean open) {
 
         /**
-         * A value resolved from a caller.
+         * A value resolved from a caller, passed with no other possibility.
          *
          * @param value the constant
          * @param site the call site passing it
          */
         public Hit(Object value, Site site) {
-            this(value, site, null);
+            this(value, site, null, false);
         }
     }
 
@@ -200,7 +203,7 @@ public final class Callers {
         final List<Hit> served = new ArrayList<>(found.size());
         for (Hit h : found) {
             final String caller = h.site().callerMethod();
-            served.add(new Hit(h.value(), h.site(), caller.substring(0, caller.indexOf('.')).replace('/', '.')));
+            served.add(new Hit(h.value(), h.site(), caller.substring(0, caller.indexOf('.')).replace('/', '.'), h.open()));
         }
         return served;
     }
@@ -250,7 +253,7 @@ public final class Callers {
      * @param cs the call
      * @param artifact the caller's artifact, or {@code null} if not known
      * @param prefix the artifact path followed by {@code /}, or empty
-     * @return the site, or {@code null} if no argument carries anything to resolve
+     * @return the site, or {@code null} if no argument is of a type values are resolved for
      */
     static Site site(Analyzer.MethodResult m, CallSite cs, ArtifactCoordinates artifact, String prefix) {
         return site(m, cs, artifact, prefix, null);
@@ -262,7 +265,7 @@ public final class Callers {
      *
      * @param objects the calls on objects in the caller's artifact, or {@code null} to leave fields
      *     of objects to resolve through all callers of the storing methods
-     * @return the site, or {@code null} if no argument carries anything to resolve
+     * @return the site, or {@code null} if no argument is of a type values are resolved for
      */
     static Site site(Analyzer.MethodResult m, CallSite cs, ArtifactCoordinates artifact, String prefix,
             ObjectCalls objects) {
@@ -270,23 +273,24 @@ public final class Callers {
         Arg[] args = null;
         for (int p = 0; p < cs.args.length && p < types.size(); p++) {
             final AVal a = cs.args[p];
-            if (!isResolvableType(types.get(p)) || (a.consts().isEmpty() && a.params() == 0 && a.stored().isEmpty())) {
+            if (!isResolvableType(types.get(p))) {
                 continue;
             }
             if (args == null) {
                 args = new Arg[cs.args.length];
             }
-            if (objects == null || a.stored().stream().allMatch(sp -> sp.objects().isEmpty())) {
-                args[p] = new Arg(a.consts(), a.params(), a.stored());
+            // also an argument nothing is known about: the caller exists, passing a runtime value
+            if (objects == null || a.stored().stream().allMatch(AVal.StoredParam::anyObject)) {
+                args[p] = new Arg(a.passed());
                 continue;
             }
             final List<Hit> chosen = new ArrayList<>();
             final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
-            final Set<String> visited = new HashSet<>();
+            final Set<AVal.StoredParam> visited = new HashSet<>();
             for (AVal.StoredParam sp : a.stored()) {
                 objects.expand(sp, artifact, prefix, visited, chosen, rest);
             }
-            args[p] = new Arg(a.consts(), a.params(), AVal.ordered(rest), List.copyOf(chosen));
+            args[p] = new Arg(new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest)), List.copyOf(chosen));
         }
         return args == null ? null
                 : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name, args);
@@ -362,13 +366,26 @@ public final class Callers {
      */
     static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
             long params) {
+        return resolve(hierarchy, sitesOf, method, params, null);
+    }
+
+    /**
+     * Resolves the values of a method's parameters from its callers, collecting why the answer may
+     * be incomplete: a caller passing an open or unknown value, or too many constants, and a method
+     * the values are passed into that nothing analyzed calls.
+     *
+     * @param gaps receives each gap with the methods where it is, or {@code null} not to collect them
+     * @return the constants passed by callers, each with the call site passing it
+     */
+    static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
+            long params, Map<Flow.Gap, Set<String>> gaps) {
         final List<Hit> hits = new ArrayList<>();
-        resolve(hierarchy, sitesOf, method, params, new HashSet<>(), hits);
+        resolve(hierarchy, sitesOf, method, params, new HashSet<>(), hits, gaps);
         return hits;
     }
 
     private static void resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
-            long params, Set<String> visited, List<Hit> hits) {
+            long params, Set<String> visited, List<Hit> hits, Map<Flow.Gap, Set<String>> gaps) {
         // as far up the callers as values are passed on: each method and parameter set once
         if (!visited.add(method + "#" + params)) {
             return;
@@ -377,6 +394,9 @@ public final class Callers {
         for (String source : dispatchSources(hierarchy, method)) {
             sites.addAll(sitesOf.apply(source));
         }
+        if (sites.isEmpty() && gaps != null) {
+            gaps.computeIfAbsent(Flow.Gap.NO_CALLERS, k -> new TreeSet<>()).add(method);
+        }
         for (Site site : sites) {
             long callerParams = 0;
             for (int p = 0; p < site.args().length && p < AVal.MAX_PARAMS; p++) {
@@ -384,18 +404,27 @@ public final class Callers {
                 if (a == null || (params & (1L << p)) == 0) {
                     continue;
                 }
-                for (Object c : a.consts()) {
-                    hits.add(new Hit(c, site));
+                if (gaps != null) {
+                    final Flow.Gap gap = a.value().isEmpty() && a.chosen().isEmpty() ? Flow.Gap.CALLER_UNKNOWN
+                            : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Gap.TOO_MANY
+                            : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Gap.CALLER_OPEN : null;
+                    if (gap != null) {
+                        gaps.computeIfAbsent(gap, k -> new TreeSet<>()).add(site.callerMethod());
+                    }
+                }
+                final boolean open = a.value().completeness() != AVal.Completeness.EXACT;
+                for (Object c : a.value().consts()) {
+                    hits.add(new Hit(c, site, null, open));
                 }
                 hits.addAll(a.chosen());
-                callerParams |= a.params();
+                callerParams |= a.value().params();
                 // a field the caller passes on: from the callers of the method that stored it
-                for (AVal.StoredParam sp : a.stored()) {
-                    resolve(hierarchy, sitesOf, sp.method(), 1L << sp.index(), visited, hits);
+                for (AVal.StoredParam sp : a.value().stored()) {
+                    resolve(hierarchy, sitesOf, sp.method(), 1L << sp.index(), visited, hits, gaps);
                 }
             }
             if (callerParams != 0) {
-                resolve(hierarchy, sitesOf, site.callerMethod(), callerParams, visited, hits);
+                resolve(hierarchy, sitesOf, site.callerMethod(), callerParams, visited, hits, gaps);
             }
         }
     }

@@ -119,8 +119,8 @@ class ClosureEquivalenceTest {
 
     private static String describe(AVal v, Map<Integer, String> keys) {
         final Set<String> origins = new TreeSet<>();
-        v.origins().forEach(o -> origins.add(keys.get(o)));
-        return v.consts() + (v.anyConst() ? "*" : "") + " p" + v.params() + " s" + new TreeSet<>(v.stored().stream()
-                .map(sp -> sp.method() + "/" + sp.index()).toList()) + " o" + origins + (v.wide() ? " w" : "");
+        v.createdSites().forEach(o -> origins.add(keys.get(o)));
+        return v.consts() + " " + v.completeness() + " p" + v.params() + " s" + new TreeSet<>(v.stored().stream()
+                .map(sp -> sp.method() + "/" + sp.index()).toList()) + " o" + origins + (v.mayBeThis() ? " this" : "");
     }
 }

@@ -1,23 +1,29 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.aloubyansky.cryptid.bytecode.AVal.Completeness;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks that abstract values iterate their constants and origins in a fixed order, whatever the
- * order they were merged in: detection feeds constants to rules in that order, so it decides the
- * CBOM's content when a parameter has several possible values.
+ * Abstract values: their sets iterate in a fixed order, whatever the order they were merged in,
+ * since detection feeds constants to rules in that order, so it decides the CBOM's content when a
+ * parameter has several possible values; every limit marks the value; and what leaves an analysis
+ * carries none of its objects.
  */
 class AValTest {
 
     @Test
     void constantsIterateInFixedOrder() {
-        final AVal a = AVal.constant(2048, 1).merge(AVal.constant(-1, 1)).merge(AVal.constant(256, 1));
-        final AVal b = AVal.constant(256, 1).merge(AVal.constant(2048, 1)).merge(AVal.constant(-1, 1));
+        final AVal a = AVal.constant(2048).merge(AVal.constant(-1)).merge(AVal.constant(256));
+        final AVal b = AVal.constant(256).merge(AVal.constant(2048)).merge(AVal.constant(-1));
         assertEquals(List.of(-1, 256, 2048), new ArrayList<>(a.consts()));
         assertEquals(new ArrayList<>(a.consts()), new ArrayList<>(b.consts()));
         assertEquals(a, b);
@@ -25,19 +31,90 @@ class AValTest {
 
     @Test
     void mixedConstantsOrderByTypeThenValue() {
-        final AVal v = AVal.constant("SHA-256", 1).merge(AVal.constant(128, 1)).merge(AVal.constant("AES", 1))
-                .merge(AVal.constant(64L, 2));
+        final AVal v = AVal.constant("SHA-256").merge(AVal.constant(128)).merge(AVal.constant("AES"))
+                .merge(AVal.constant(64L));
         assertEquals(List.of(128, 64L, "AES", "SHA-256"), new ArrayList<>(v.consts()));
     }
 
     @Test
-    void originsIterateInAscendingOrder() {
-        final AVal v = AVal.origin(42).merge(AVal.origin(7)).merge(AVal.origin(19));
-        assertEquals(List.of(7, 19, 42), new ArrayList<>(v.origins()));
+    void objectsIterateInAscendingOrder() {
+        final AVal v = AVal.allocated(42).merge(AVal.result(7)).merge(AVal.allocated(19)).merge(AVal.SELF);
+        assertEquals(List.of(AVal.RECEIVER, new AVal.Result(7), new AVal.Alloc(19), new AVal.Alloc(42)),
+                new ArrayList<>(v.objects()));
+        assertEquals(List.of(7, 19, 42), new ArrayList<>(v.createdSites()));
+        assertTrue(v.mayBeThis());
+        assertTrue(v.createdAt(19));
+        assertFalse(v.createdAt(20));
     }
 
     @Test
-    void constantsCopyIsOrdered() {
+    void setsAreOrderedWhateverTheyAreBuiltFrom() {
         assertEquals(List.of("A", "B", "C"), new ArrayList<>(AVal.constants(Set.<Object>of("C", "A", "B")).consts()));
+        final AVal v = new AVal(Set.of("C", "A", "B"), Completeness.EXACT, 0,
+                Set.of(new AVal.StoredParam("b.m()V", 0), new AVal.StoredParam("a.m()V", 1)), Set.of());
+        assertEquals(List.of("A", "B", "C"), new ArrayList<>(v.consts()));
+        assertEquals(List.of("a.m()V", "b.m()V"), v.stored().stream().map(AVal.StoredParam::method).toList());
+    }
+
+    @Test
+    void mergingNothingNewKeepsTheValue() {
+        final AVal v = AVal.constant("AES").merge(AVal.constant("DES"));
+        assertSame(v, v.merge(AVal.constant("AES")));
+    }
+
+    /** A constant is all a value is; a path where it's something unknown makes it open. */
+    @Test
+    void completeness() {
+        assertEquals(Completeness.EXACT, AVal.constant("AES").completeness());
+        assertEquals(Completeness.EXACT, AVal.param(0).completeness());
+        final AVal open = AVal.constant("AES").merge(AVal.UNKNOWN);
+        assertEquals(Completeness.OPEN, open.completeness());
+        assertEquals(Set.of("AES"), open.consts());
+        // a parameter beyond those tracked
+        assertEquals(Completeness.OPEN, AVal.param(AVal.MAX_PARAMS).completeness());
+        AVal many = AVal.constant(0);
+        for (int i = 1; i <= AVal.MAX_CONSTS; i++) {
+            many = many.merge(AVal.constant(i));
+        }
+        assertEquals(Completeness.TOO_MANY, many.completeness());
+        assertTrue(many.anyConst());
+        assertTrue(many.consts().isEmpty());
+    }
+
+    /** Stored parameters past the limit are left out, and the value says so. */
+    @Test
+    void storedParametersPastTheLimitOpenTheValue() {
+        AVal v = AVal.param(0);
+        for (int i = 0; i < AVal.MAX_STORED; i++) {
+            v = v.merge(new AVal(Set.of(), Completeness.EXACT, 0, Set.of(new AVal.StoredParam("m" + (char) ('a' + i) + "()V", 0)), Set.of()));
+        }
+        assertEquals(AVal.MAX_STORED, v.stored().size());
+        assertEquals(Completeness.EXACT, v.completeness());
+        v = v.merge(new AVal(Set.of(), Completeness.EXACT, 0, Set.of(new AVal.StoredParam("z()V", 0)), Set.of()));
+        assertEquals(AVal.MAX_STORED, v.stored().size());
+        assertEquals(Completeness.OPEN, v.completeness());
+    }
+
+    /** What leaves an analysis: no objects, stored parameters read on its objects as any object's. */
+    @Test
+    void passedCarriesNoObjectsOfTheAnalysis() {
+        final AVal.StoredParam onObject = new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0, List.of(new AVal.Alloc(5)));
+        final AVal.StoredParam onThis = new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0, List.of(AVal.RECEIVER));
+        final AVal v = new AVal(Set.of("AES"), Completeness.EXACT, 2, Set.of(onObject), Set.of(new AVal.Alloc(3)));
+        final AVal.Passed p = v.passed();
+        assertEquals(Set.of("AES"), p.consts());
+        assertEquals(2, p.params());
+        assertEquals(Set.of(new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0)), p.stored());
+        assertEquals(Set.of(onThis), new AVal(Set.of(), Completeness.EXACT, 0, Set.of(onThis), Set.of()).passed().stored());
+        assertThrows(IllegalArgumentException.class, () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject)));
+    }
+
+    /** Any object is said, not left to an empty list. */
+    @Test
+    void anyObjectIsExplicit() {
+        assertTrue(new AVal.StoredParam("m()V", 0).anyObject());
+        assertFalse(new AVal.StoredParam("m()V", 0, List.of(AVal.RECEIVER)).anyObject());
+        assertThrows(IllegalArgumentException.class, () -> new AVal.StoredParam("m()V", 0, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new AVal.StoredParam("m()V", 0, List.of(AVal.ANY_OBJECT, AVal.RECEIVER)));
     }
 }

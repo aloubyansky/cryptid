@@ -656,7 +656,7 @@ public final class Analyzer {
                     if (exactMethods.contains(method) || dispatchable.contains(method)) {
                         putReturn(method, returned);
                     }
-                    if (returned.self() && returnsReceiver.add(method)) {
+                    if (returned.mayBeThis() && returnsReceiver.add(method)) {
                         changed = true;
                     }
                     results.add(new MethodResult(className, method, source, calls, returned));
@@ -698,9 +698,16 @@ public final class Analyzer {
 
     // ---- interpretation ----
 
+    /**
+     * The interpreter's frame: the locals and the operand stack. The stack keeps which entries take
+     * two slots ({@code long}, {@code double}), for the instructions that move slots rather than
+     * values, e.g. {@code dup2}: a property of the slot, not of the value.
+     */
     private static final class State {
         AVal[] locals;
         final ArrayList<AVal> stack = new ArrayList<>();
+        /** Per stack entry, whether it takes two slots. */
+        final ArrayList<Boolean> wide = new ArrayList<>();
 
         State(int locals) {
             this.locals = new AVal[Math.max(locals, 1)];
@@ -711,6 +718,7 @@ public final class Analyzer {
             final State s = new State(0);
             s.locals = locals.clone();
             s.stack.addAll(stack);
+            s.wide.addAll(wide);
             return s;
         }
 
@@ -731,16 +739,40 @@ public final class Analyzer {
                 final AVal m = stack.get(i).merge(o.stack.get(i));
                 changed |= m != stack.get(i);
                 stack.set(i, m);
+                if (o.wide.get(i) && !wide.get(i)) {
+                    wide.set(i, Boolean.TRUE);
+                    changed = true;
+                }
             }
             return changed;
         }
 
+        /** Pushes a value taking one slot. */
         void push(AVal v) {
+            push(v, false);
+        }
+
+        /** Pushes a value taking {@code size} slots. */
+        void push(AVal v, int size) {
+            push(v, size == 2);
+        }
+
+        void push(AVal v, boolean twoSlots) {
             stack.add(v);
+            wide.add(twoSlots);
         }
 
         AVal pop() {
-            return stack.isEmpty() ? AVal.UNKNOWN : stack.remove(stack.size() - 1);
+            if (stack.isEmpty()) {
+                return AVal.UNKNOWN;
+            }
+            wide.remove(wide.size() - 1);
+            return stack.remove(stack.size() - 1);
+        }
+
+        /** Whether the top entry takes two slots. */
+        boolean topWide() {
+            return !wide.isEmpty() && wide.get(wide.size() - 1);
         }
 
         AVal load(int slot) {
@@ -753,7 +785,7 @@ public final class Analyzer {
                 locals = Arrays.copyOf(locals, slot + 1);
                 Arrays.fill(locals, old, locals.length, AVal.UNKNOWN);
             }
-            locals[slot] = v.withSize(1);
+            locals[slot] = v;
         }
     }
 
@@ -786,7 +818,7 @@ public final class Analyzer {
         }
         for (int p = 0; p < type.parameterCount(); p++) {
             final int size = TypeKind.from(type.parameterType(p)).slotSize();
-            entry.store(slot, AVal.param(p, size));
+            entry.store(slot, AVal.param(p));
             slot += size;
         }
 
@@ -795,7 +827,8 @@ public final class Analyzer {
         final Deque<Integer> work = new ArrayDeque<>();
         work.add(0);
         final Map<Integer, CallSite> calls = new LinkedHashMap<>();
-        AVal returned = AVal.UNKNOWN;
+        // merged into by every return, from nothing yet
+        AVal returned = AVal.NONE;
         final Map<Integer, Integer> newSites = new HashMap<>();
 
         while (!work.isEmpty()) {
@@ -816,16 +849,16 @@ public final class Analyzer {
                     }
                 }
                 if (el instanceof LoadInstruction li) {
-                    s.push(s.load(li.slot()).withSize(li.typeKind().slotSize()));
+                    s.push(s.load(li.slot()), li.typeKind().slotSize());
                 } else if (el instanceof StoreInstruction si) {
                     s.store(si.slot(), s.pop());
                 } else if (el instanceof ConstantInstruction ci) {
-                    s.push(constant(ci));
+                    s.push(constant(ci), ci.typeKind().slotSize());
                 } else if (el instanceof OperatorInstruction oi) {
                     operator(s, oi);
                 } else if (el instanceof ConvertInstruction ci) {
                     s.pop();
-                    s.push(AVal.unknown(ci.toType().slotSize()));
+                    s.push(AVal.UNKNOWN, ci.toType().slotSize());
                 } else if (el instanceof StackInstruction si) {
                     stack(s, si.opcode());
                 } else if (el instanceof FieldInstruction fi) {
@@ -835,7 +868,7 @@ public final class Analyzer {
                     final String name = className(previousInstruction(elements, i), ii);
                     if (name != null) {
                         s.pop();
-                        s.push(AVal.constant(name, 1));
+                        s.push(AVal.constant(name));
                     }
                 } else if (el instanceof InvokeDynamicInstruction id) {
                     invokeDynamic(s, id, method, source, i, lines[i], calls);
@@ -843,7 +876,7 @@ public final class Analyzer {
                     final int id = siteId(method, i);
                     newSites.put(id, i);
                     heap.allocation(id, n.className().asInternalName());
-                    s.push(AVal.origin(id));
+                    s.push(AVal.allocated(id));
                 } else if (el instanceof NewPrimitiveArrayInstruction n) {
                     s.pop();
                     s.push(AVal.UNKNOWN);
@@ -860,8 +893,8 @@ public final class Analyzer {
                     final AVal array = s.pop();
                     // an element of an array built with constants is one of them, e.g. the
                     // algorithm in for (String alg : new String[] {"RSA", "EC"})
-                    s.push(array.consts().isEmpty() || array.anyConst() ? AVal.unknown(al.typeKind().slotSize())
-                            : AVal.elementOf(array, al.typeKind().slotSize()));
+                    s.push(array.consts().isEmpty() || array.anyConst() ? AVal.UNKNOWN : AVal.elementOf(array),
+                            al.typeKind().slotSize());
                 } else if (el instanceof ArrayStoreInstruction as) {
                     final AVal value = s.pop();
                     s.pop();
@@ -907,6 +940,9 @@ public final class Analyzer {
                 } else if (el instanceof ReturnInstruction r) {
                     if (r.opcode() == Opcode.ARETURN && !s.stack.isEmpty()) {
                         returned = returned.merge(s.stack.get(s.stack.size() - 1));
+                    } else if (r.opcode() != Opcode.RETURN) {
+                        // a primitive's value isn't summarized
+                        returned = returned.merge(AVal.UNKNOWN);
                     }
                     i = elements.size();
                 } else if (el instanceof ThrowInstruction t) {
@@ -1173,11 +1209,10 @@ public final class Analyzer {
             return AVal.UNKNOWN;
         }
         final Object v = ci.constantValue();
-        final int size = ci.typeKind().slotSize();
         if (v instanceof String || v instanceof Integer || v instanceof Long || v instanceof Float || v instanceof Double) {
-            return AVal.constant(v, size);
+            return AVal.constant(v);
         }
-        return AVal.unknown(size);
+        return AVal.UNKNOWN;
     }
 
     private static void operator(State s, OperatorInstruction oi) {
@@ -1188,7 +1223,7 @@ public final class Analyzer {
         }
         switch (oi.opcode()) {
             case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> s.push(AVal.UNKNOWN);
-            default -> s.push(AVal.unknown(oi.typeKind().slotSize()));
+            default -> s.push(AVal.UNKNOWN, oi.typeKind().slotSize());
         }
     }
 
@@ -1199,19 +1234,19 @@ public final class Analyzer {
             case GETSTATIC -> {
                 final AVal v = fields.get(key);
                 if (v != null) {
-                    s.push(v.withSize(size));
+                    s.push(v, size);
                 } else if (!analyzedClasses.contains(fi.owner().asInternalName())) {
                     // a library constant without a known value, e.g. MLKEMParameters.ml_kem_1024:
                     // sonar-cryptography's mappers recognize such constants by their name, which
                     // is its text; names tables can name it by owner, e.g. FipsAES.KW
-                    s.push(AVal.constant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue()), size));
+                    s.push(AVal.constant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue())), size);
                 } else {
-                    s.push(AVal.unknown(size));
+                    s.push(AVal.UNKNOWN, size);
                 }
             }
             case GETFIELD -> {
                 final AVal receiver = s.pop();
-                s.push(heap.read(fields.getOrDefault(key, AVal.UNKNOWN), receiver, method, method + "#" + index).withSize(size));
+                s.push(heap.read(fields.getOrDefault(key, AVal.UNKNOWN), receiver, method, method + "#" + index), size);
             }
             case PUTSTATIC -> putField(key, s.pop(), method);
             default -> {
@@ -1256,9 +1291,9 @@ public final class Analyzer {
         if (map == null) {
             return registry;
         }
-        for (int m : heap.allocationsOf(map.origins())) {
+        for (int m : heap.allocationsOf(map)) {
             for (Map.Entry<Object, AVal> e : heap.entries(m).entrySet()) {
-                final List<Integer> stored = heap.allocationsOf(e.getValue().origins());
+                final List<Integer> stored = heap.allocationsOf(e.getValue());
                 final Map<String, Set<Object>> row = registry.computeIfAbsent(e.getKey(), k -> new TreeMap<>());
                 for (String field : valueFields) {
                     final Set<Object> consts = row.computeIfAbsent(field, k -> new TreeSet<>(Comparator.comparing(String::valueOf)));
@@ -1288,7 +1323,7 @@ public final class Analyzer {
      * @return the stored parameters, in the caller's terms
      */
     public synchronized Set<AVal.StoredParam> onReceiver(AVal.StoredParam stored, CallSite call, String caller) {
-        final AVal v = new AVal(Set.of(), false, 0, Set.of(stored), Set.of(), false);
+        final AVal v = new AVal(Set.of(), AVal.Completeness.EXACT, 0, Set.of(stored), Set.of());
         return heap.onCall(v, call.receiver(), call.args(), call.signature(), caller, caller + "#" + call.id()).stored();
     }
 
@@ -1317,7 +1352,11 @@ public final class Analyzer {
         for (AVal.StoredParam p : stored.stored()) {
             kept.add(Heap.detached(p));
         }
-        final AVal v = new AVal(stored.consts(), stored.anyConst(), 0, AVal.union(AVal.ordered(kept), params), stored.origins(), false);
+        final Set<AVal.StoredParam> all = AVal.union(AVal.ordered(kept), params);
+        // the storing method's receiver isn't the reader's: only objects created at sites
+        final AVal v = new AVal(stored.consts(),
+                all.size() < kept.size() + params.size() ? stored.completeness().max(AVal.Completeness.OPEN) : stored.completeness(),
+                0, all, stored.createdObjects().objects());
         final AVal prev = fields.get(key);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
@@ -1329,7 +1368,7 @@ public final class Analyzer {
     /** Records what a method returns: its constants and parameters, not its own objects. */
     private void putReturn(String method, AVal returned) {
         heap.returned(method, returned);
-        final AVal v = new AVal(returned.consts(), returned.anyConst(), returned.params(), returned.stored(), Set.of(), false);
+        final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of());
         final AVal prev = returns.get(method);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
@@ -1398,26 +1437,34 @@ public final class Analyzer {
         final MethodTypeDesc t = ii.typeSymbol();
         final AVal[] args = new AVal[t.parameterCount()];
         for (int p = args.length - 1; p >= 0; p--) {
-            args[p] = s.pop().withSize(1);
+            args[p] = s.pop();
         }
         final boolean isStatic = ii.opcode() == Opcode.INVOKESTATIC;
         final AVal receiver = isStatic ? AVal.UNKNOWN : s.pop();
         final String name = ii.name().stringValue();
 
         final int id = siteId(method, index);
-        final CallSite cs = calls.computeIfAbsent(index, k -> new CallSite(id, method, source,
-                ii.owner().asInternalName(), name, ii.type().stringValue(), isStatic, line, args.length));
+        final CallSite cs = calls.computeIfAbsent(index, k -> {
+            final CallSite c = new CallSite(id, method, source, ii.owner().asInternalName(), name, ii.type().stringValue(),
+                    isStatic, line, args.length);
+            // merged into on every path reaching the call, from nothing yet
+            Arrays.fill(c.args, AVal.NONE);
+            if (!isStatic) {
+                c.receiver = AVal.NONE;
+            }
+            return c;
+        });
         cs.receiver = cs.receiver.merge(receiver);
         for (int p = 0; p < args.length; p++) {
             cs.args[p] = cs.args[p].merge(args[p]);
         }
 
-        AVal result = AVal.origin(id);
+        AVal result = AVal.result(id);
         if (name.equals("<init>")) {
             // the constructor creates the object allocated by the matching 'new'
-            for (int o : receiver.origins()) {
-                if (newSites.containsKey(o)) {
-                    cs.created = o;
+            for (AVal.Ref o : receiver.objects()) {
+                if (o instanceof AVal.Alloc a && newSites.containsKey(a.site())) {
+                    cs.created = a.site();
                 }
             }
         } else if (!t.returnType().descriptorString().equals("V")) {
@@ -1438,17 +1485,24 @@ public final class Analyzer {
             } else if (contract != null && contract.value() != null && contract.value() < args.length) {
                 heap.put(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]);
             }
-            result = stringResult(cs, receiver, args).merge(
-                    target == null ? AVal.UNKNOWN : returnedBy(target, args, receiver, method, method + "#" + index));
+            final AVal folded = stringResult(cs, receiver, args);
+            if (folded != null) {
+                result = target == null ? folded : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index));
+            } else if (target != null) {
+                // what the method returns, as complete as its summary, and the object the call returns
+                result = returnedBy(target, args, receiver, method, method + "#" + index).withObject(new AVal.Result(id));
+            }
         }
         if (!t.returnType().descriptorString().equals("V")) {
-            s.push(result.withSize(TypeKind.from(t.returnType()).slotSize()));
+            s.push(result, TypeKind.from(t.returnType()).slotSize());
         }
     }
 
     /**
      * Folds a few common {@code String} methods on constant receivers, e.g. {@code
-     * "AES".toUpperCase()}; other calls return a new object.
+     * "AES".toUpperCase()}.
+     *
+     * @return the constant, or {@code null} if the call isn't folded
      */
     private static AVal stringResult(CallSite cs, AVal receiver, AVal[] args) {
         final String str = cs.owner.equals("java/lang/String") ? AVal.text(receiver.single()) : null;
@@ -1462,16 +1516,16 @@ public final class Analyzer {
                             case "trim" -> str.trim();
                             default -> str;
                         };
-                        return AVal.constant(v, 1);
+                        return AVal.constant(v);
                     }
                 }
                 default -> {}
             }
         }
         if (cs.owner.equals("java/lang/String") && cs.name.equals("valueOf") && args.length == 1 && args[0].single() != null) {
-            return AVal.constant(String.valueOf(args[0].single()), 1);
+            return AVal.constant(String.valueOf(args[0].single()));
         }
-        return AVal.origin(cs.id);
+        return null;
     }
 
     /**
@@ -1490,7 +1544,7 @@ public final class Analyzer {
         if (t.returnType().descriptorString().equals("V")) {
             return;
         }
-        AVal result = AVal.unknown(TypeKind.from(t.returnType()).slotSize());
+        AVal result = AVal.UNKNOWN;
         if (id.bootstrapMethod().methodName().equals("makeConcatWithConstants")
                 && !id.bootstrapArgs().isEmpty()
                 && id.bootstrapArgs().get(0) instanceof String recipe) {
@@ -1513,10 +1567,10 @@ public final class Analyzer {
                 }
             }
             if (ok) {
-                result = AVal.constant(sb.toString(), 1);
+                result = AVal.constant(sb.toString());
             }
         }
-        s.push(result);
+        s.push(result, TypeKind.from(t.returnType()).slotSize());
     }
 
     /**
@@ -1574,106 +1628,119 @@ public final class Analyzer {
         return cs;
     }
 
+    /** An entry of the operand stack: a value and whether it takes two slots. */
+    private record Entry(AVal value, boolean wide) {
+        static Entry pop(State s) {
+            final boolean w = s.topWide();
+            return new Entry(s.pop(), w);
+        }
+
+        void push(State s) {
+            s.push(value, wide);
+        }
+    }
+
+    /** The instructions moving stack slots, by the JVM's rules for values taking one or two slots. */
     private static void stack(State s, Opcode op) {
         switch (op) {
             case POP -> s.pop();
             case POP2 -> {
-                if (!s.pop().wide()) {
+                if (!Entry.pop(s).wide()) {
                     s.pop();
                 }
             }
             case DUP -> {
-                final AVal v = s.pop();
-                s.push(v);
-                s.push(v);
+                final Entry v = Entry.pop(s);
+                v.push(s);
+                v.push(s);
             }
             case DUP_X1 -> {
-                final AVal v1 = s.pop(), v2 = s.pop();
-                s.push(v1);
-                s.push(v2);
-                s.push(v1);
+                final Entry v1 = Entry.pop(s), v2 = Entry.pop(s);
+                v1.push(s);
+                v2.push(s);
+                v1.push(s);
             }
             case DUP_X2 -> {
-                final AVal v1 = s.pop(), v2 = s.pop();
+                final Entry v1 = Entry.pop(s), v2 = Entry.pop(s);
                 if (v2.wide()) {
-                    s.push(v1);
-                    s.push(v2);
-                    s.push(v1);
+                    v1.push(s);
+                    v2.push(s);
+                    v1.push(s);
                 } else {
-                    final AVal v3 = s.pop();
-                    s.push(v1);
-                    s.push(v3);
-                    s.push(v2);
-                    s.push(v1);
+                    final Entry v3 = Entry.pop(s);
+                    v1.push(s);
+                    v3.push(s);
+                    v2.push(s);
+                    v1.push(s);
                 }
             }
             case DUP2 -> {
-                final AVal v1 = s.pop();
+                final Entry v1 = Entry.pop(s);
                 if (v1.wide()) {
-                    s.push(v1);
-                    s.push(v1);
+                    v1.push(s);
+                    v1.push(s);
                 } else {
-                    final AVal v2 = s.pop();
-                    s.push(v2);
-                    s.push(v1);
-                    s.push(v2);
-                    s.push(v1);
+                    final Entry v2 = Entry.pop(s);
+                    v2.push(s);
+                    v1.push(s);
+                    v2.push(s);
+                    v1.push(s);
                 }
             }
             case DUP2_X1 -> {
-                final AVal v1 = s.pop();
+                final Entry v1 = Entry.pop(s);
                 if (v1.wide()) {
-                    final AVal v2 = s.pop();
-                    s.push(v1);
-                    s.push(v2);
-                    s.push(v1);
+                    final Entry v2 = Entry.pop(s);
+                    v1.push(s);
+                    v2.push(s);
+                    v1.push(s);
                 } else {
-                    final AVal v2 = s.pop(), v3 = s.pop();
-                    s.push(v2);
-                    s.push(v1);
-                    s.push(v3);
-                    s.push(v2);
-                    s.push(v1);
+                    final Entry v2 = Entry.pop(s), v3 = Entry.pop(s);
+                    v2.push(s);
+                    v1.push(s);
+                    v3.push(s);
+                    v2.push(s);
+                    v1.push(s);
                 }
             }
             case DUP2_X2 -> {
-                final AVal v1 = s.pop();
+                final Entry v1 = Entry.pop(s);
                 if (v1.wide()) {
-                    final AVal v2 = s.pop();
+                    final Entry v2 = Entry.pop(s);
                     if (v2.wide()) {
-                        s.push(v1);
-                        s.push(v2);
-                        s.push(v1);
+                        v1.push(s);
+                        v2.push(s);
+                        v1.push(s);
                     } else {
-                        final AVal v3 = s.pop();
-                        s.push(v1);
-                        s.push(v3);
-                        s.push(v2);
-                        s.push(v1);
+                        final Entry v3 = Entry.pop(s);
+                        v1.push(s);
+                        v3.push(s);
+                        v2.push(s);
+                        v1.push(s);
                     }
                 } else {
-                    final AVal v2 = s.pop(), v3 = s.pop();
+                    final Entry v2 = Entry.pop(s), v3 = Entry.pop(s);
                     if (v3.wide()) {
-                        s.push(v2);
-                        s.push(v1);
-                        s.push(v3);
-                        s.push(v2);
-                        s.push(v1);
+                        v2.push(s);
+                        v1.push(s);
+                        v3.push(s);
+                        v2.push(s);
+                        v1.push(s);
                     } else {
-                        final AVal v4 = s.pop();
-                        s.push(v2);
-                        s.push(v1);
-                        s.push(v4);
-                        s.push(v3);
-                        s.push(v2);
-                        s.push(v1);
+                        final Entry v4 = Entry.pop(s);
+                        v2.push(s);
+                        v1.push(s);
+                        v4.push(s);
+                        v3.push(s);
+                        v2.push(s);
+                        v1.push(s);
                     }
                 }
             }
             case SWAP -> {
-                final AVal v1 = s.pop(), v2 = s.pop();
-                s.push(v1);
-                s.push(v2);
+                final Entry v1 = Entry.pop(s), v2 = Entry.pop(s);
+                v1.push(s);
+                v2.push(s);
             }
             default -> {}
         }

@@ -124,12 +124,12 @@ final class Heap {
      * @return the allocated classes, or {@code null} if any of its objects isn't known
      */
     Set<String> allocatedTypes(AVal receiver) {
-        if (receiver.self() || receiver.params() != 0 || !receiver.stored().isEmpty() || receiver.origins().isEmpty()) {
+        if (receiver.mayBeThis() || receiver.params() != 0 || !receiver.stored().isEmpty() || !receiver.hasCreated()) {
             return null;
         }
         final Set<Ref> found = new HashSet<>();
-        for (int o : receiver.origins()) {
-            if (!objects(o, found, new HashSet<>(), null, v -> v, -1)) {
+        for (Ref o : receiver.objects()) {
+            if (!objects(((AVal.Created) o).site(), found, new HashSet<>(), null, v -> v, -1)) {
                 return null;
             }
         }
@@ -182,11 +182,11 @@ final class Heap {
      * the key, or under any key if the key isn't known.
      */
     void put(AVal receiver, AVal key, AVal value) {
-        if (value.origins().isEmpty()) {
+        if (!value.hasCreated()) {
             return;
         }
-        final AVal stored = new AVal(Set.of(), false, 0, Set.of(), value.origins(), false);
-        for (int map : allocationsOf(receiver.origins())) {
+        final AVal stored = value.createdObjects();
+        for (int map : allocationsOf(receiver)) {
             if (key.consts().isEmpty() || key.anyConst()) {
                 changed |= merge(mapAnyKey, map, stored);
             } else {
@@ -200,22 +200,29 @@ final class Heap {
 
     /** Records the objects an exact method returns. */
     void returned(String method, AVal returned) {
-        if (!returned.origins().isEmpty()
-                && returnedObjects.computeIfAbsent(method, k -> new HashSet<>()).addAll(returned.origins())) {
-            changed = true;
+        if (!returned.hasCreated()) {
+            return;
+        }
+        final Set<Integer> objects = returnedObjects.computeIfAbsent(method, k -> new HashSet<>());
+        for (Ref o : returned.objects()) {
+            if (o instanceof AVal.Created c && objects.add(c.site())) {
+                changed = true;
+            }
         }
     }
 
     /**
-     * The allocation sites origins may be, as far as followed.
+     * The allocation sites a value's objects created at sites may be, as far as followed.
      *
-     * @param origins origin ids
+     * @param value the value
      * @return the allocation sites, ascending
      */
-    List<Integer> allocationsOf(Set<Integer> origins) {
+    List<Integer> allocationsOf(AVal value) {
         final Set<Ref> found = new HashSet<>();
-        for (int o : origins) {
-            objects(o, found, new HashSet<>(), null, v -> v, -2);
+        for (Ref o : value.objects()) {
+            if (o instanceof AVal.Created c) {
+                objects(c.site(), found, new HashSet<>(), null, v -> v, -2);
+            }
         }
         final Set<Integer> sites = new HashSet<>();
         for (Ref o : found) {
@@ -251,15 +258,15 @@ final class Heap {
         if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
             return value;
         }
-        if (receiver.origins().isEmpty()) {
-            return receiver.self() ? tag(value, List.of(AVal.RECEIVER)) : value;
+        if (!receiver.hasCreated()) {
+            return receiver.mayBeThis() ? tag(value, List.of(AVal.RECEIVER)) : value;
         }
-        if (receiver.self()) {
+        if (receiver.mayBeThis()) {
             return value;
         }
         final Set<Ref> found = new HashSet<>();
-        for (int o : receiver.origins()) {
-            if (!objects(o, found, new HashSet<>(), method, v -> v, -1)) {
+        for (Ref o : receiver.objects()) {
+            if (!objects(((AVal.Created) o).site(), found, new HashSet<>(), method, v -> v, -1)) {
                 return value;
             }
         }
@@ -282,14 +289,14 @@ final class Heap {
             return returned;
         }
         List<Ref> receiverObjects = null;
-        if (receiver.self() && receiver.origins().isEmpty() && receiver.params() == 0 && receiver.stored().isEmpty()) {
+        if (receiver.mayBeThis() && !receiver.hasCreated() && receiver.params() == 0 && receiver.stored().isEmpty()) {
             receiverObjects = List.of(AVal.RECEIVER);
-        } else if (!receiver.self() && !receiver.origins().isEmpty() && receiver.params() == 0
+        } else if (!receiver.mayBeThis() && receiver.hasCreated() && receiver.params() == 0
                 && receiver.stored().isEmpty()) {
             final Set<Ref> found = new HashSet<>();
             boolean known = true;
-            for (int o : receiver.origins()) {
-                known &= objects(o, found, new HashSet<>(), method, v -> v, -1);
+            for (Ref o : receiver.objects()) {
+                known &= objects(((AVal.Created) o).site(), found, new HashSet<>(), method, v -> v, -1);
             }
             if (known) {
                 receiverObjects = sorted(found);
@@ -297,6 +304,10 @@ final class Heap {
         }
         final Set<AVal.StoredParam> stored = new HashSet<>();
         for (AVal.StoredParam p : returned.stored()) {
+            if (p.anyObject()) {
+                stored.add(p);
+                continue;
+            }
             final Set<Ref> objects = new HashSet<>();
             boolean anyObject = false;
             for (Ref o : p.objects()) {
@@ -309,23 +320,25 @@ final class Heap {
                 } else if (resolvedAt(o, callee)) {
                     final Pending pending = pendings.get(((PendingKey) o).id());
                     final Set<Ref> found = new HashSet<>();
-                    final AVal key = new AVal(Set.of(), false, pending.params(), Set.of(), Set.of(), false).inCaller(args);
+                    final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, pending.params(), Set.of(), Set.of()).inCaller(args);
                     lookupObjects(pending.lookup(), key, found, new HashSet<>(), method);
                     objects.addAll(found);
                 } else {
                     objects.add(o);
                 }
             }
-            if (anyObject || p.objects().isEmpty()) {
-                stored.add(new AVal.StoredParam(p.method(), p.index()));
+            if (anyObject) {
+                stored.add(p.ofAnyObject());
             } else if (objects.isEmpty()) {
                 unknownOriginReads.add(at);
             } else {
                 stored.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
             }
         }
-        return new AVal(returned.consts(), returned.anyConst(), returned.params(), AVal.union(Set.of(), stored),
-                returned.origins(), returned.wide(), returned.self());
+        final Set<AVal.StoredParam> kept = AVal.union(Set.of(), stored);
+        return new AVal(returned.consts(),
+                kept.size() < stored.size() ? returned.completeness().max(AVal.Completeness.OPEN) : returned.completeness(),
+                returned.params(), kept, returned.objects());
     }
 
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
@@ -338,7 +351,7 @@ final class Heap {
      * method's, so it's any object's.
      */
     static AVal.StoredParam detached(AVal.StoredParam p) {
-        return p.objects().contains(AVal.RECEIVER) ? new AVal.StoredParam(p.method(), p.index()) : p;
+        return p.objects().contains(AVal.RECEIVER) ? p.ofAnyObject() : p;
     }
 
     /**
@@ -370,11 +383,10 @@ final class Heap {
             if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
                 return false;
             }
-            if (receiver.self()) {
-                found.add(AVal.RECEIVER);
-            }
-            for (int o : receiver.origins()) {
-                if (!objects(o, found, visited, in, toIn, via)) {
+            for (Ref o : receiver.objects()) {
+                if (o == AVal.RECEIVER) {
+                    found.add(AVal.RECEIVER);
+                } else if (!objects(((AVal.Created) o).site(), found, visited, in, toIn, via)) {
                     return false;
                 }
             }
@@ -425,7 +437,7 @@ final class Heap {
         if (key.consts().isEmpty() || key.anyConst()) {
             return;
         }
-        for (int map : allocationsOf(l.map().origins())) {
+        for (int map : allocationsOf(l.map())) {
             final List<AVal> values = new ArrayList<>();
             for (Object k : key.consts()) {
                 final AVal v = entries(map).get(k);
@@ -438,8 +450,8 @@ final class Heap {
                 values.add(any);
             }
             for (AVal v : values) {
-                for (int o : v.origins()) {
-                    objects(o, found, visited, null, x -> x, -2);
+                for (Ref o : v.objects()) {
+                    objects(((AVal.Created) o).site(), found, visited, null, x -> x, -2);
                 }
             }
         }
@@ -449,15 +461,13 @@ final class Heap {
     private static AVal tag(AVal value, List<Ref> objects) {
         final Set<AVal.StoredParam> tagged = new HashSet<>();
         for (AVal.StoredParam p : value.stored()) {
-            tagged.add(p.objects().isEmpty() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
+            tagged.add(p.anyObject() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
         }
-        return new AVal(value.consts(), value.anyConst(), 0, AVal.union(Set.of(), tagged), value.origins(), false);
+        return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged), value.objects());
     }
 
     private static List<Ref> sorted(Collection<Ref> refs) {
-        final List<Ref> l = new ArrayList<>(refs);
-        l.sort(null);
-        return List.copyOf(l);
+        return AVal.sorted(refs);
     }
 
     private static <K> boolean merge(Map<K, AVal> map, K key, AVal value) {

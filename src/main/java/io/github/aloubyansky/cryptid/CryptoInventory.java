@@ -88,6 +88,7 @@ public final class CryptoInventory {
         private final List<EntryPoint> entryPoints = new ArrayList<>();
         private Function<CodeLocation, AssetOccurrence.Reach> reachability;
         private Function<CodeLocation, List<String>> availability;
+        private Predicate<CodeLocation> openValues;
         private String providerJdk;
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
@@ -184,6 +185,19 @@ public final class CryptoInventory {
         public Builder availability(Function<CodeLocation, List<String>> missing) {
             check();
             this.availability = missing;
+            return this;
+        }
+
+        /**
+         * Sets where values are chosen that may be other than those found, applied to every
+         * occurrence when the inventory is built. Without it, no occurrence's values are open.
+         *
+         * @param open whether a value chosen at a location may be other than those found
+         * @return this builder
+         */
+        public Builder openValues(Predicate<CodeLocation> open) {
+            check();
+            this.openValues = open;
             return this;
         }
 
@@ -302,6 +316,9 @@ public final class CryptoInventory {
         public CryptoInventory build() {
             check();
             built = true;
+            if (openValues != null) {
+                assets.values().forEach(a -> a.replaceOccurrences(o -> openValues.test(o.location()) ? o.withOpenValues() : o));
+            }
             if (availability != null) {
                 assets.values().forEach(a -> a.replaceOccurrences(o -> {
                     final List<String> missing = availability.apply(o.location());

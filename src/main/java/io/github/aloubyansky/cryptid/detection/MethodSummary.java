@@ -69,7 +69,7 @@ record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCal
                 returning.put(cs.created(), cs);
             }
             // calls run in bytecode order, so the receiver's own receivers are known
-            final Refs receiver = expand(returned, cs.receiver().origins(), cs.receiver().params());
+            final Refs receiver = expand(returned, cs.receiver().createdSites(), cs.receiver().params());
             if (cs.created() >= 0 && specs.stream().anyMatch(ApiSpec::returnsReceiver)) {
                 returned.put(cs.created(), receiver);
             }

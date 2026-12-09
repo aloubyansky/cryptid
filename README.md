@@ -167,6 +167,12 @@ Such occurrences are reported, as known facts about the code, with properties:
 
 The reachability walk doesn't enter code that can't run, nor instantiate a class without instances, so an occurrence is never both reached and unavailable. In Keycloak's distribution, 19 occurrences of `keycloak-crypto-fips1402` can't run, and reached occurrences go from 689 to 666; in WildFly, 33, for optional dependencies the distribution leaves out (Azure Key Vault, Netty's tcnative, Tink). In Jenkins, 3 of `spring-security-crypto`'s occurrences need Bouncy Castle, which the WAR doesn't ship. Before the WAR was read for what it bundles, `winstone`, which carries the servlet API, wasn't in the class table, and 9 of `jenkins-core`'s occurrences were wrongly marked unavailable.
 
+#### Open values
+
+An occurrence reports the constants a value may be, chosen where the occurrence is: at the API call, or at the caller passing them. A value may also be something else, e.g. `Cipher.getInstance(configured != null ? configured : "AES")` reports AES, but also takes whatever is configured (since 2026-12-09). Such an occurrence has a `cryptid:open-values` property with its `bom-ref`: the assets found there aren't all the code may use. A value is open on a path where it's computed at runtime, may be `null` or an object, comes from more than 16 constants, or from a limit of the analysis; an element of an array is always open, since writes to arrays outside their initializer aren't tracked (e.g. a loop over `new String[] {"RSA", "EC"}`). A field's value is what's stored into it: its default value before the first store doesn't count.
+
+A value chosen entirely at runtime, e.g. a caller passing a name read from configuration, or a method nothing analyzed calls, gives no constant, so no occurrence there. In Keycloak's distribution, 339 of 3937 occurrences are open, at 39 locations, among them the EdDSA curve of `AsymmetricSignatureVerifierContext:60` and `GeneratedEddsaKeyProviderFactory`, which configuration may make Ed448; Jenkins 174 of 625, at 9 locations, mostly Bouncy Castle's PKCS#12 key store taking algorithms from the file; WildFly 377 of 4373, at 65 locations.
+
 ### Limitations
 
 - Only Java bytecode, and only the APIs in the specs (JCA/JCE, JSSE, Bouncy Castle). Other libraries, such as Google Tink or Conscrypt, need spec entries.

@@ -277,7 +277,7 @@ public final class RuleDetector {
                         resolveFromCallers(rule, dp, cs, arg.params());
                     }
                 }
-                follow(store, p.getIndex(), p.getDetectionRules(), arg.origins(), method, ctx, depth);
+                follow(store, p.getIndex(), p.getDetectionRules(), arg.createdSites(), method, ctx, depth);
             }
             follow(store, -1, dr.nextDetectionRules(), created, method, ctx, depth);
         }
@@ -323,7 +323,7 @@ public final class RuleDetector {
             final List<CallSite> matched = new ArrayList<>();
             for (CallSite cs : method.calls()) {
                 final boolean related = origins.contains(cs.created())
-                        || cs.receiver().origins().stream().anyMatch(origins::contains);
+                        || cs.receiver().createdSites().stream().anyMatch(origins::contains);
                 if (related && matches(rule, cs)) {
                     matched.add(cs);
                 }

@@ -76,6 +76,8 @@ public final class CryptoEventDetector {
 
     private List<Finding> resolved = new ArrayList<>();
     private final List<JcaUse> uses = new ArrayList<>();
+    /** Where values are chosen that may be other than the constants found. */
+    private final Set<CodeLocation> openValues = new HashSet<>();
     private Map<Point, List<Object>> multiValued;
     private Map<Point, Object> chosen = Map.of();
 
@@ -195,6 +197,17 @@ public final class CryptoEventDetector {
      */
     public List<JcaUse> uses() {
         return List.copyOf(uses);
+    }
+
+    /**
+     * The locations where values are chosen that may be other than the constants found: the call
+     * whose own value is open, e.g. a runtime value on some path, and each caller passing such a
+     * value. The occurrences there are reported with their values open.
+     *
+     * @return the locations found by the {@link #detect} calls so far
+     */
+    public Set<CodeLocation> openValues() {
+        return Set.copyOf(openValues);
     }
 
     /** Records a call to a JCA engine class's getInstance, with the names and providers it may take. */
@@ -341,6 +354,10 @@ public final class CryptoEventDetector {
                 }
                 if (arg.value() != null) {
                     final Flow.Values values = flow.values(cs, k);
+                    if (!values.local().isEmpty() && values.gaps().containsKey(Flow.Gap.OPEN)) {
+                        // the constants chosen here may be others too, e.g. a runtime value on some path
+                        openValues.add(loc.code());
+                    }
                     final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
                     for (Object constant : values(cs, k, values.local())) {
                         final Object c = registered(spec, context, arg, factory, matcher.name(arg.value(), constant, registries), loc);
@@ -392,7 +409,7 @@ public final class CryptoEventDetector {
         if (!alternatives.isEmpty()) {
             return chosen(cs, index, value, path, graph, alternatives);
         }
-        if (value.origins().size() < 2) {
+        if (value.createdSites().size() < 2) {
             return graph.related(cs, value, path);
         }
         final Point point = new Point(cs, index, true);
@@ -402,7 +419,7 @@ public final class CryptoEventDetector {
         }
         if (multiValued != null) {
             final List<Object> objects = new ArrayList<>();
-            for (int o : value.origins()) {
+            for (int o : value.createdSites()) {
                 if (!graph.related(cs, Set.of(o), 0, path).isEmpty()) {
                     objects.add(o);
                 }
@@ -480,7 +497,7 @@ public final class CryptoEventDetector {
         // calls on one object, in one method: the calls creating several objects are a choice of objects already
         if (calls.size() < 2 || calls.stream().map(r -> r.call().site().method()).distinct().count() > 1
                 || calls.stream().anyMatch(r -> r.call().site().name().equals("<init>"))
-                || calls.stream().map(r -> r.call().site().receiver().origins()).distinct().count() > 1
+                || calls.stream().map(r -> r.call().site().receiver().createdSites()).distinct().count() > 1
                 || calls.stream().map(r -> r.call().site().receiver().params()).distinct().count() > 1) {
             return calls;
         }
@@ -596,6 +613,9 @@ public final class CryptoEventDetector {
                 continue;
             }
             final Loc at = new Loc(site.file(), site.line(), site.signature(), site.name(), CodeLocations.of(site));
+            if (hit.open()) {
+                openValues.add(at.code());
+            }
             final Object c = registered(spec, context, arg, factory, matcher.name(arg.value(), hit.value(), registries), at);
             if (c == null) {
                 continue;

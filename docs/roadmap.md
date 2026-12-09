@@ -37,6 +37,41 @@ Target of the performance step that follows: a first run back under 35 s, and de
 
 ## Next
 
+### Value model review (2026-12-09)
+
+Started from the reference CBOM's largest missed group: `AsymmetricSignatureVerifierContext:63` (10 entries) passes the JWS name through `CryptoProvider.getSignature` to `DefaultCryptoProvider:185`, which maps it with `JavaAlgorithm.getJavaAlgorithm`, in another JAR, and calls `Signature.getInstance`. Two gaps: a method's returned constants reach its callers within one JAR only, and a value computed from a parameter has no location rule (dropped, or, returned by a callee, counted as chosen in the caller even when the caller's parameter selects it). Agreed: a value is reported where what selects it is chosen (option A). Before that, the model of values crossing methods and JARs, and `AVal` itself, are reviewed so that one rule holds whatever the packaging.
+
+**The model.** Sources of a value at a use, each with one location rule:
+
+| Source | Meaning | Reported at |
+| --- | --- | --- |
+| `Const` | Selected in the method: a literal, or constants a callee returns whatever its arguments | The call in the method carrying it to the use |
+| `Param(i)` | The method's parameter, unchanged | Its callers' sites (as today) |
+| `Stored(m, i, objects)` | A parameter of `m` kept in a field | The storing calls, or the calls on the objects (as today) |
+| `Mapped(f, selector)` | The result of exact method `f` selected by a `Param` or `Stored` | Up the callers as the selector; at the first frame where the selector isn't a parameter, `f`'s possible results |
+
+Return summaries are JAR-neutral (no object ids), so any analyzed JAR's exact methods give them, as callers already cross JARs.
+
+**`AVal` review findings.** Two vocabularies for objects (`origins` as untyped ids, a `new` or a call told apart only by `Heap`'s maps, beside `StoredParam`'s typed `Ref`s; `this` both `self` and `Ref.Receiver`); no type separating what may leave a method from analysis-local ids, each boundary stripping them by hand (`putReturn`, `inCaller`, `Heap.onCall`, `Callers.site`); `consts` means the constants among the possibilities, with no mark for "others possible"; limits inconsistent (constants flagged `anyConst`, stored parameters past 16 and parameters past 63 dropped silently, origins unbounded); an empty `StoredParam.objects` means any object; `wide` is the interpreter's, not the value's; sorted-set copies on every merge.
+
+**Tasks, in order** (each a decision presented on its own, then implemented):
+
+| # | Task | Status |
+| ---: | --- | --- |
+| 1 | Restructure `AVal`, flat (proposed A): typed `Ref`s for all objects (`Alloc`, `Result`, `Receiver`, `PendingKey`) replacing `origins` and `self`; `wide` moved to the interpreter's stack; a boundary type (`Passed`, made by `AVal.passed()`) for return summaries, `Callers.Arg` and cross-JAR answers, without analysis ids; limits explicit (`completeness`: exact, open, too many); `StoredParam` with an explicit any-object marker; fewer allocations per merge. No output change: identical CBOMs for Keycloak, Jenkins, WildFly, `-Pe2e`, memory and time from an empty work dir | done 2026-12-09: `Ref` (`Alloc`, `Result`, `Receiver`, `PendingKey`, `AnyObject`) for all objects, detection reading them by site id (`createdSites()`); `Completeness` replacing `anyConst`, set by every limit; `StoredParam` rejecting an empty list; `Passed` in `Callers.Arg`; sets in `OrderedSet`, merged in one pass. CBOMs byte-identical (apart from UUIDs) for Keycloak, Jenkins and WildFly; Keycloak 28.0–29.0 s from an empty work dir (29.5 s before), Jenkins 15.9 s (15.4), WildFly 31.0 s (31.9) |
+| 2 | Whether and how an open set of possibilities (`OPEN`) reaches the CBOM | done 2026-12-09 (decided: measure, then mark where the value is chosen; values chosen entirely at runtime are a decision of their own). Measured per argument evaluation with values: Keycloak 832 of 912 exact, Jenkins 158 of 190, WildFly 931 of 1056; gaps by cause: open at the call, a caller passing a runtime value, a caller passing a partly known value, a method without callers. An occurrence whose value may be more than its constants has `cryptid:open-values`: Keycloak 339 of 3937 at 39 locations, Jenkins 174 of 625 at 9, WildFly 377 of 4373 at 65; nothing else changed. Fixed on the way: merges start from `AVal.NONE` (nothing yet), not unknown, and an exact callee's result keeps its summary's completeness. `Flow.Values` gives the gaps, each with where it is; `Callers.Hit.open`; call sites keep arguments nothing is known about. Left: array elements are always open (3 false marks in Keycloak, 3 in WildFly, loops over constant arrays; task 2c); values chosen entirely at runtime (task 2b) |
+| 2b | Values chosen entirely at runtime: an occurrence without an algorithm where a caller passes a runtime value or a method nothing analyzed calls receives the value (about 50 in Keycloak, 25 in Jenkins, 70 in WildFly) | open |
+| 2c | Arrays as heap objects: today an array has no object identity, only the initializer idiom's constants are kept, merged into whatever is on top of the stack at `aastore` (unguarded outside the idiom), without index, element objects, parameters or stored parameters, and writes through another reference aren't seen, so elements are always open. Proposed: an array creation is an allocation site, its elements one field of the object (`[]`, no index sensitivity), every `aastore` through any reference merges into it, `aaload` reads it per allocation site as fields are read; an array passed to code not interpreted makes its elements open. Removes the 6 false open marks (Keycloak `DerUtils:92`, xmlsec `DEREncodedKeyValue:117`; WildFly OpenSAML `KeyInfoSupport:1151`, wildfly-cli `FingerprintGenerator:24`) and lets task 3 treat a table lookup by a parameter-derived index as a mapping, as a `switch`. Before task 3 (decided 2026-12-09); no recall change expected; measure time and memory | open |
+| 3 | What "selected by a parameter" means: dependence tracked by the interpreter, data and control (a `dependsOn` mask; branches on dependent values mark what they control, to their post-dominator), proposed; or a heuristic (a call to an exact method passing the caller's parameter is a mapping) | proposed A, open |
+| 4 | `Mapped(f, selector)`: carried through returns and caller sites, resolved up the callers, `f`'s results reported where the selector stops being a parameter | agreed (option A) |
+| 5 | Cross-JAR return summaries for exact methods: a global fixpoint after phase A (deterministic) or on demand (cycles across JARs make it order-dependent) | open |
+| 6 | Evaluating `f` on a caller's constants instead of its whole range (e.g. `"RS256"` gives only `SHA256withRSA`); the range includes `HMACSHA*` and `AES` at 63, which the reference doesn't expect | open, later |
+| 7 | Static fields of another analyzed JAR's classes: their values, not `StaticField` names (the same packaging dependence) | open |
+
+**Missed groups after these** (reference CBOM, 62 entries missed on 2026-12-09, recall 79.7%): `AesCbcHmacSha:150`, an abstract `getHmacShaAlgorithm` overridden in subclasses (6, overriding dispatch for returned values); key factories (7); FIPS (about 8; derived values such as `FipsEC.DH.withKDF(...)`); OCSP and certificates (4); `OTP:104` (3); key stores (3); `AbstractGeneratedSecretKeyProvider:55` (2); Ed448 (2).
+
+**Deferred, from the same sessions**: the generator of library facts tables (answers on demand or summaries; the hand-written bc-fips table doesn't qualify until generated); identities for bundled JARs without a single `pom.properties` and for class directories, as `pkg:generic` with location and hash (decided 2026-12-08); `metadata` on what was read; availability per classpath (runtime layouts); the reachability sample check.
+
 ### Sequence (reviewed 2026-11-29)
 
 The order from here. The sections below keep their detail and history; this list says what comes first.
@@ -432,7 +467,7 @@ Pull from this list between steps, or when a coverage comparison points at an it
 
 | Item | Why now | Source |
 | --- | --- | --- |
-| Values derived from parameters (concatenation recipes) | No Keycloak miss: the 3 listed were checked on 2026-11-29 and aren't uses (see [coverage gaps](coverage-gaps.md)). Arrays and collections moved into provider resolution, where registration reading needs them | backlog, coverage gaps |
+| Values derived from parameters (concatenation recipes) | 10 Keycloak misses at `AsymmetricSignatureVerifierContext:63` (2026-12-09): a mapping of a parameter in another JAR, tasks 3–5 of the *Value model review*. Before: no Keycloak miss: the 3 listed were checked on 2026-11-29 and aren't uses (see [coverage gaps](coverage-gaps.md)). Arrays and collections moved into provider resolution, where registration reading needs them | backlog, coverage gaps |
 | Overriding dispatch in the object graph | 1 Keycloak miss: `DefaultRsaKeyEncryption256JWEAlgorithmProvider`. Reuses the `Hierarchy` from the call graph. For values, calls dispatch by the class a receiver's objects are since 2026-11-29 (heap abstraction, step 5); objects in `CryptoObjectGraph` don't yet | coverage gaps, *Object flow limits* |
 | ~~Fields merged over objects (field values per allocation site)~~ | Done on the `heap-abstraction` branch, 2026-11-29: see [heap-abstraction.md](heap-abstraction.md) | backlog |
 | Alternative calls merged, and values merged across branches | Wrong results (webauthn4j PSS, DESede sizes). Needs control flow, then bounded path sensitivity | backlog |

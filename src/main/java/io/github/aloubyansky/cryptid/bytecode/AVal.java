@@ -1,66 +1,91 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Abstract value of the bytecode interpreter: the constants a value may be, the enclosing method's
- * parameters it may be passed through from, and the objects it may refer to, identified by the call
- * site that created them ({@code new}, or a method returning an object). Values merge by union at
- * control flow joins.
+ * Abstract value of the bytecode interpreter. It holds three kinds of fact, which follow different
+ * rules where values leave a method:
  *
- * <p>Sets of constants and origins iterate in a fixed order (see {@link #ordered}), so that the
- * order values reach detection rules, and so the CBOM, is the same in every run. The JDK's {@code
- * Set.of} randomizes its iteration order per JVM.
+ * <ul>
+ *   <li>what the value is: the constants it may be, and whether those, with its sources, are all
+ *       it may be ({@link Completeness});
+ *   <li>where it comes from: the enclosing method's parameters it is passed through from
+ *       unchanged, and the parameters of other methods kept in fields ({@link StoredParam});
+ *   <li>which objects it refers to ({@link Ref}): the analysis's own, meaning nothing in another.
+ * </ul>
+ *
+ * Only the first two leave the analysis: {@link #passed()} gives them, as a {@link Passed}, which
+ * is what callers in other JARs and their answers are made of. Values merge by union at control
+ * flow joins.
+ *
+ * <p>Sets iterate in a fixed order ({@link OrderedSet}), so that the order values reach detection
+ * rules, and so the CBOM, is the same in every run.
  *
  * <p>The lattice is finite, so the data-flow analysis terminates: when a value may be more than
- * {@value #MAX_CONSTS} constants, it becomes {@code anyConst}, which absorbs all further constants.
+ * {@value #MAX_CONSTS} constants, it is {@link Completeness#TOO_MANY}, which absorbs all further
+ * constants. Every other limit marks the value {@link Completeness#OPEN}: nothing is dropped
+ * without a mark.
  *
- * @param consts possible constant values: {@code String}, {@code Integer}, {@code Long}, ...; empty
- *     if {@code anyConst}
- * @param anyConst whether the value may be too many constants to track, i.e. no usable constant
+ * @param consts possible constant values: {@code String}, {@code Integer}, {@code Long}, a
+ *     library's {@link StaticField}, ...; empty if {@link Completeness#TOO_MANY}
+ * @param completeness whether the constants and sources are all the value may be
  * @param params bit {@code p} set = the value may be the enclosing method's parameter {@code p},
  *     passed through unchanged (loads, stores, casts); values computed from a parameter don't
  *     carry it, since a caller's constant wouldn't be their value
  * @param stored parameters of other methods the value may be passed through from, by way of a
  *     field they were stored into, e.g. a constructor's parameter kept in a field; at most
  *     {@value #MAX_STORED}
- * @param origins ids of the call sites that may have created the object
- * @param wide whether the value takes two stack slots ({@code long}, {@code double})
- * @param self whether the value may be the receiver of the enclosing method, {@code this}
+ * @param objects the objects it may refer to: created at a site ({@link Created}), or the
+ *     enclosing method's receiver ({@link #RECEIVER})
  */
-public record AVal(Set<Object> consts, boolean anyConst, long params, Set<StoredParam> stored, Set<Integer> origins,
-        boolean wide, boolean self) {
+public record AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects) {
 
-    /**
-     * A value that isn't the enclosing method's receiver.
-     *
-     * @param consts possible constant values
-     * @param anyConst whether the value may be too many constants to track
-     * @param params the enclosing method's parameters it may be
-     * @param stored parameters of other methods it may be passed through from, by way of a field
-     * @param origins ids of the sites that may have created the object
-     * @param wide whether the value takes two stack slots
-     */
-    public AVal(Set<Object> consts, boolean anyConst, long params, Set<StoredParam> stored, Set<Integer> origins,
-            boolean wide) {
-        this(consts, anyConst, params, stored, origins, wide, false);
+    /** Normalizes the sets to {@link OrderedSet}s, so every value iterates in the same order. */
+    public AVal {
+        consts = OrderedSet.copyOf(consts, ORDER);
+        stored = OrderedSet.copyOf(stored, STORED_ORDER);
+        objects = OrderedSet.copyOf(objects, REF_ORDER);
     }
 
     /**
-     * What a stored parameter was read on, in {@link StoredParam#objects}: objects of one analysis,
-     * whose ids mean nothing in another. Ordered, and printed, by {@link #key()}, as the ints they
-     * replace were.
+     * Whether a value's constants and sources are all it may be.
      */
-    public sealed interface Ref extends Comparable<Ref> {
+    public enum Completeness {
+        /** They are: the value is one of the constants, or of the values of its sources. */
+        EXACT,
+        /**
+         * It may also be something else: a value computed at runtime, {@code null}, an object, or
+         * what a limit left out. The constants are those known.
+         */
+        OPEN,
+        /** It may be more constants than are tracked: none is kept. */
+        TOO_MANY;
 
         /**
-         * The ordering key: an allocation site's id, -1 for the receiver, -2 and less for pending keys.
+         * The completeness of a union.
+         *
+         * @param o another
+         * @return the less complete of the two
+         */
+        Completeness max(Completeness o) {
+            return compareTo(o) >= 0 ? this : o;
+        }
+    }
+
+    /**
+     * An object a value may refer to, or a stored parameter was read on ({@link
+     * StoredParam#objects}): of one analysis, whose ids mean nothing in another. Ordered, and
+     * printed, by {@link #key()}.
+     */
+    public sealed interface Ref extends Comparable<Ref> permits Created, Receiver, PendingKey, AnyObject {
+
+        /**
+         * The ordering key: a site's id, -1 for the receiver, -2 and less for pending keys, {@link
+         * Integer#MIN_VALUE} for any object.
          *
          * @return the key
          */
@@ -68,7 +93,24 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
 
         @Override
         default int compareTo(Ref o) {
-            return Integer.compare(key(), o.key());
+            final int c = Integer.compare(key(), o.key());
+            return c != 0 ? c : getClass().getName().compareTo(o.getClass().getName());
+        }
+    }
+
+    /** An object created at a site of the analysis: a {@code new}, or a call returning it. */
+    public sealed interface Created extends Ref permits Alloc, Result {
+
+        /**
+         * The creating site.
+         *
+         * @return its id, as {@link CallSite#created()} gives it
+         */
+        int site();
+
+        @Override
+        default int key() {
+            return site();
         }
     }
 
@@ -79,7 +121,7 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
      * @param via the id of the call to the exact method returning them, e.g. a factory's, whose
      *     arguments are the method's parameters for them; -1 for any call
      */
-    public record Alloc(int site, int via) implements Ref {
+    public record Alloc(int site, int via) implements Created {
 
         /**
          * The objects a {@code new} creates, however they were returned.
@@ -91,13 +133,8 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
         }
 
         @Override
-        public int key() {
-            return site;
-        }
-
-        @Override
         public int compareTo(Ref o) {
-            final int c = Integer.compare(key(), o.key());
+            final int c = Created.super.compareTo(o);
             return c != 0 || !(o instanceof Alloc a) ? c : Integer.compare(via, a.via);
         }
 
@@ -107,7 +144,20 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
         }
     }
 
-    /** The receiver of the method reading the field, which a call to the method replaces with its own. */
+    /**
+     * The object a call returns, whatever method it runs: which objects those are, {@link Heap}
+     * finds where it can.
+     *
+     * @param site the id of the call
+     */
+    public record Result(int site) implements Created {
+        @Override
+        public String toString() {
+            return "r" + site;
+        }
+    }
+
+    /** The receiver of the enclosing method, {@code this}, which a call to the method replaces with its own. */
     public record Receiver() implements Ref {
         @Override
         public int key() {
@@ -138,21 +188,41 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
         }
     }
 
-    /** In {@link StoredParam#objects}: the receiver of the method reading the field. */
-    public static final Ref RECEIVER = new Receiver();
+    /** In {@link StoredParam#objects}, alone: any object's field, so every caller of the storing method passes it. */
+    public record AnyObject() implements Ref {
+        @Override
+        public int key() {
+            return Integer.MIN_VALUE;
+        }
+
+        @Override
+        public String toString() {
+            return "*";
+        }
+    }
 
     /** The enclosing method's receiver, {@code this}. */
-    static final AVal SELF = new AVal(Set.of(), false, 0, Set.of(), Set.of(), false, true);
+    public static final Ref RECEIVER = new Receiver();
+
+    /** Any object, see {@link AnyObject}. */
+    public static final Ref ANY_OBJECT = new AnyObject();
 
     /**
      * A parameter of a method that stored it into a field, passed through unchanged.
      *
      * @param method the storing method, as in {@link CallSite#method()}
      * @param index the parameter index, not the local variable slot
-     * @param objects the objects whose field it was read from, ascending; empty if any object's:
-     *     then every caller of the storing method passes it
+     * @param objects the objects whose field it was read from, ascending; {@link #ANY_OBJECT} alone
+     *     if any object's: then every caller of the storing method passes it
      */
-    public record StoredParam(String method, int index, List<Ref> objects) {
+    public record StoredParam(String method, int index, List<Ref> objects) implements Comparable<StoredParam> {
+
+        /** Checks that the objects are some, and {@link #ANY_OBJECT} only alone. */
+        public StoredParam {
+            if (objects.isEmpty() || objects.size() > 1 && objects.contains(ANY_OBJECT)) {
+                throw new IllegalArgumentException("objects: " + objects);
+            }
+        }
 
         /**
          * A parameter stored into a field of any object.
@@ -161,7 +231,71 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
          * @param index the parameter index
          */
         public StoredParam(String method, int index) {
-            this(method, index, List.of());
+            this(method, index, List.of(ANY_OBJECT));
+        }
+
+        /**
+         * Whether it was read on any object.
+         *
+         * @return {@code true} if every caller of the storing method passes it
+         */
+        public boolean anyObject() {
+            return objects.get(0) == ANY_OBJECT;
+        }
+
+        /**
+         * The same parameter read on any object, as the callers of the storing method see it.
+         *
+         * @return this, if already any object's
+         */
+        StoredParam ofAnyObject() {
+            return anyObject() ? this : new StoredParam(method, index);
+        }
+
+        @Override
+        public int compareTo(StoredParam o) {
+            int c = method.compareTo(o.method);
+            if (c == 0) {
+                c = Integer.compare(index, o.index);
+            }
+            for (int i = 0; c == 0 && i < Math.min(objects.size(), o.objects.size()); i++) {
+                c = objects.get(i).compareTo(o.objects.get(i));
+            }
+            return c != 0 ? c : Integer.compare(objects.size(), o.objects.size());
+        }
+    }
+
+    /**
+     * What of a value may leave its analysis: its constants and sources, without objects, and
+     * stored parameters only as read on the receiver or on any object. Callers in other JARs,
+     * return summaries and the answers to their questions are made of these.
+     *
+     * @param consts the constants it may be
+     * @param completeness whether those and the sources are all it may be
+     * @param params the method's parameters it may be passed through from
+     * @param stored parameters of other methods it may be passed through from, by way of a field,
+     *     each read on {@link #RECEIVER} or {@link #ANY_OBJECT}
+     */
+    public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored) {
+
+        /** Checks that no object of an analysis is left. */
+        public Passed {
+            consts = OrderedSet.copyOf(consts, ORDER);
+            stored = OrderedSet.copyOf(stored, STORED_ORDER);
+            for (StoredParam sp : stored) {
+                if (!sp.anyObject() && !sp.objects().equals(List.of(RECEIVER))) {
+                    throw new IllegalArgumentException("objects of an analysis: " + sp);
+                }
+            }
+        }
+
+        /**
+         * Whether it carries anything a caller could resolve.
+         *
+         * @return {@code true} if it has constants, parameters or stored parameters
+         */
+        public boolean isEmpty() {
+            return consts.isEmpty() && params == 0 && stored.isEmpty();
         }
     }
 
@@ -176,41 +310,46 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
 
     /** Orders constants by type, then by value; consistent with {@code equals} for constant types. */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static final Comparator<Object> ORDER = Comparator.<Object, String>comparing(o -> o.getClass().getName())
-            .thenComparing((a, b) -> a instanceof Comparable ca ? ca.compareTo(b) : a.toString().compareTo(b.toString()));
+    static final Comparator<Object> ORDER = (a, b) -> {
+        if (a.getClass() != b.getClass()) {
+            return a.getClass().getName().compareTo(b.getClass().getName());
+        }
+        return a instanceof Comparable ca ? ca.compareTo(b) : a.toString().compareTo(b.toString());
+    };
 
-    static final AVal UNKNOWN = new AVal(Set.of(), false, 0, Set.of(), Set.of(), false);
-    static final AVal UNKNOWN_WIDE = new AVal(Set.of(), false, 0, Set.of(), Set.of(), true);
+    private static final Comparator<StoredParam> STORED_ORDER = Comparator.naturalOrder();
+    private static final Comparator<Ref> REF_ORDER = Comparator.naturalOrder();
 
     /**
-     * A value nothing is known about.
-     *
-     * @param size the number of stack slots it takes
-     * @return the unknown value of that size
+     * No value yet: what a merge over the paths reaching a point starts from, e.g. a call's
+     * arguments or a method's returned value, which every path adds to.
      */
-    static AVal unknown(int size) {
-        return size == 2 ? UNKNOWN_WIDE : UNKNOWN;
-    }
+    static final AVal NONE = new AVal(Set.of(), Completeness.EXACT, 0, Set.of(), Set.of());
+
+    /** A value nothing is known about. */
+    static final AVal UNKNOWN = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of());
+
+    /** The enclosing method's receiver, {@code this}. */
+    static final AVal SELF = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(RECEIVER));
 
     /**
      * A constant.
      *
      * @param value the constant, e.g. a {@code String} or an {@code Integer}
-     * @param size the number of stack slots it takes
      * @return the value
      */
-    static AVal constant(Object value, int size) {
-        return new AVal(Set.of(value), false, 0, Set.of(), Set.of(), size == 2);
+    static AVal constant(Object value) {
+        return new AVal(OrderedSet.of(value, ORDER), Completeness.EXACT, 0, Set.of(), Set.of());
     }
 
     /**
      * One of several constants.
      *
      * @param values the constants
-     * @return the value, taking one stack slot
+     * @return the value
      */
     static AVal constants(Set<Object> values) {
-        return new AVal(ordered(values), false, 0, Set.of(), Set.of(), false);
+        return new AVal(values, Completeness.EXACT, 0, Set.of(), Set.of());
     }
 
     /**
@@ -226,36 +365,45 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
 
     /**
      * An element of an array: one of the constants the array was built with. As for any value, the
-     * constants are those known: an element given a value that isn't constant adds none.
+     * constants are those known: an element given a value that isn't constant adds none, so the
+     * element may be something else.
      *
      * @param array the array's value
-     * @param size the number of stack slots an element takes
      * @return the element's value
      */
-    static AVal elementOf(AVal array, int size) {
-        return new AVal(array.consts, false, 0, Set.of(), Set.of(), size == 2);
+    static AVal elementOf(AVal array) {
+        return new AVal(array.consts, Completeness.OPEN, 0, Set.of(), Set.of());
     }
 
     /**
-     * The object a site creates.
+     * The object a {@code new} creates.
      *
-     * @param id the id of the creating site: a {@code new}, or a call returning an object
+     * @param site the id of the {@code new}
      * @return the value referring to it
      */
-    static AVal origin(int id) {
-        return new AVal(Set.of(), false, 0, Set.of(), Set.of(id), false);
+    static AVal allocated(int site) {
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.of(new Alloc(site), REF_ORDER));
+    }
+
+    /**
+     * The object a call returns.
+     *
+     * @param site the id of the call
+     * @return the value referring to it, which may be anything else
+     */
+    static AVal result(int site) {
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.of(new Result(site), REF_ORDER));
     }
 
     /**
      * The value of a method parameter on entry.
      *
      * @param index the parameter index, not the local variable slot
-     * @param size the number of slots the parameter takes
-     * @return the value, passed through from the parameter; parameters beyond {@link #MAX_PARAMS}
-     *     aren't tracked
+     * @return the value, passed through from the parameter; a parameter beyond {@link #MAX_PARAMS}
+     *     isn't tracked, so its value is open
      */
-    static AVal param(int index, int size) {
-        return new AVal(Set.of(), false, index < MAX_PARAMS ? 1L << index : 0, Set.of(), Set.of(), size == 2);
+    static AVal param(int index) {
+        return index < MAX_PARAMS ? new AVal(Set.of(), Completeness.EXACT, 1L << index, Set.of(), Set.of()) : UNKNOWN;
     }
 
     /**
@@ -266,23 +414,127 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
      * @return the value, without objects: a callee's objects aren't the caller's
      */
     AVal inCaller(AVal[] args) {
-        AVal result = new AVal(consts, anyConst, 0, stored, Set.of(), wide);
+        AVal result = new AVal(consts, completeness, 0, stored, Set.of());
         for (int p = 0; p < AVal.MAX_PARAMS && p < args.length; p++) {
             if ((params & (1L << p)) != 0) {
-                result = result.merge(new AVal(args[p].consts, args[p].anyConst, args[p].params, args[p].stored, Set.of(), wide));
+                result = result.merge(new AVal(args[p].consts, args[p].completeness, args[p].params, args[p].stored, Set.of()));
             }
         }
         return result;
     }
 
     /**
-     * This value, taking the given number of stack slots.
+     * What of the value may leave its analysis: stored parameters read on objects of the analysis
+     * become any object's, as the callers of the storing method see them.
      *
-     * @param size 1, or 2 for {@code long} and {@code double}
-     * @return this value if its size is already that, otherwise a copy
+     * @return the value without objects
      */
-    AVal withSize(int size) {
-        return (size == 2) == wide ? this : new AVal(consts, anyConst, params, stored, origins, size == 2, self);
+    public Passed passed() {
+        Set<StoredParam> s = stored;
+        for (StoredParam sp : stored) {
+            if (!sp.anyObject() && !sp.objects().equals(List.of(RECEIVER))) {
+                final List<StoredParam> mapped = new ArrayList<>(stored.size());
+                for (StoredParam p : stored) {
+                    mapped.add(p.objects().equals(List.of(RECEIVER)) ? p : p.ofAnyObject());
+                }
+                s = OrderedSet.copyOf(mapped, STORED_ORDER);
+                break;
+            }
+        }
+        return new Passed(consts, completeness, params, s);
+    }
+
+    /**
+     * The value, also referring to an object, as complete as it was: e.g. what a call to an exact
+     * method returns, which is the method's summary and the object the call returns.
+     *
+     * @param ref the object
+     * @return the value with the object
+     */
+    AVal withObject(Ref ref) {
+        return objects.contains(ref) ? this
+                : new AVal(consts, completeness, params, stored, OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE));
+    }
+
+    /**
+     * The value's objects created at sites, without the receiver, e.g. for what a map holds.
+     *
+     * @return the value referring to those objects only, open
+     */
+    AVal createdObjects() {
+        final List<Ref> created = new ArrayList<>(objects.size());
+        for (Ref r : objects) {
+            if (r instanceof Created) {
+                created.add(r);
+            }
+        }
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.copyOf(created, REF_ORDER));
+    }
+
+    /**
+     * Whether the value may be too many constants to track.
+     *
+     * @return {@code true} if {@link Completeness#TOO_MANY}
+     */
+    public boolean anyConst() {
+        return completeness == Completeness.TOO_MANY;
+    }
+
+    /**
+     * Whether the value may be the enclosing method's receiver.
+     *
+     * @return {@code true} if its objects hold {@link #RECEIVER}
+     */
+    public boolean mayBeThis() {
+        return objects.contains(RECEIVER);
+    }
+
+    /**
+     * Whether the value may be an object created at a site.
+     *
+     * @return {@code true} if its objects hold one
+     */
+    public boolean hasCreated() {
+        for (Ref r : objects) {
+            if (r instanceof Created) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the value may be the object a site creates.
+     *
+     * @param site the site's id
+     * @return {@code true} if it may
+     */
+    public boolean createdAt(int site) {
+        for (Ref r : objects) {
+            if (r instanceof Created c && c.site() == site) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The sites creating the objects the value may be, as detection's object graph knows objects:
+     * by the id of the site creating them.
+     *
+     * @return the site ids, ascending
+     */
+    public Set<Integer> createdSites() {
+        if (objects.isEmpty()) {
+            return Set.of();
+        }
+        final List<Integer> sites = new ArrayList<>(objects.size());
+        for (Ref r : objects) {
+            if (r instanceof Created c) {
+                sites.add(c.site());
+            }
+        }
+        return OrderedSet.copyOf(sites, Comparator.naturalOrder());
     }
 
     /**
@@ -304,67 +556,60 @@ public record AVal(Set<Object> consts, boolean anyConst, long params, Set<Stored
         if (o == this) {
             return this;
         }
-        final boolean any = anyConst || o.anyConst;
-        final boolean sameConsts = any ? anyConst : consts.containsAll(o.consts);
-        final boolean sameOrigins = origins.containsAll(o.origins);
+        final boolean any = anyConst() || o.anyConst();
+        final boolean sameConsts = any ? anyConst() : consts.containsAll(o.consts);
+        final boolean sameObjects = objects.containsAll(o.objects);
         final boolean sameParams = (params | o.params) == params;
-        final boolean sameStored = stored.containsAll(o.stored) || stored.size() >= MAX_STORED;
-        if (sameConsts && sameOrigins && sameParams && sameStored && (wide || !o.wide) && (self || !o.self)) {
+        final boolean sameStored = stored.containsAll(o.stored) || stored.size() >= MAX_STORED && completeness != Completeness.EXACT;
+        final boolean sameCompleteness = completeness.compareTo(o.completeness) >= 0;
+        if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness) {
             return this;
         }
+        Completeness k = completeness.max(o.completeness);
         Set<Object> c;
-        boolean anyResult = any;
         if (any) {
             c = Set.of();
         } else {
-            final Set<Object> u = new HashSet<>(consts);
-            u.addAll(o.consts);
-            if (u.size() > MAX_CONSTS) {
+            c = OrderedSet.union(consts, o.consts, ORDER, Integer.MAX_VALUE);
+            if (c.size() > MAX_CONSTS) {
                 c = Set.of();
-                anyResult = true;
-            } else {
-                c = ordered(u);
+                k = Completeness.TOO_MANY;
             }
         }
-        final Set<Integer> r;
-        if (sameOrigins) {
-            r = origins;
-        } else {
-            final Set<Integer> u = new HashSet<>(origins);
-            u.addAll(o.origins);
-            r = ordered(u);
+        final Set<StoredParam> s = union(stored, o.stored);
+        if (s.size() == MAX_STORED && OrderedSet.exceeds(stored, o.stored, MAX_STORED)) {
+            // stored parameters left out: the value may be what they'd give
+            k = k.max(Completeness.OPEN);
         }
-        return new AVal(c, anyResult, params | o.params, union(stored, o.stored), r, wide || o.wide, self || o.self);
+        return new AVal(c, k, params | o.params, s, OrderedSet.union(objects, o.objects, REF_ORDER, Integer.MAX_VALUE));
     }
 
     /**
-     * Unites stored parameters, keeping at most {@value #MAX_STORED}, the first in {@link #ORDER},
-     * so the result is the same whatever order values merge in.
+     * Unites stored parameters, keeping at most {@value #MAX_STORED}, the first in their order, so
+     * the result is the same whatever order values merge in. A caller keeping the result marks the
+     * value open when some were left out.
      */
     static Set<StoredParam> union(Set<StoredParam> a, Set<StoredParam> b) {
-        if (a.containsAll(b)) {
-            return a;
-        }
-        final Set<StoredParam> u = new HashSet<>(a);
-        u.addAll(b);
-        final List<StoredParam> sorted = new ArrayList<>(ordered(u));
-        return ordered(new HashSet<>(sorted.subList(0, Math.min(sorted.size(), MAX_STORED))));
+        return OrderedSet.union(OrderedSet.copyOf(a, STORED_ORDER), b, STORED_ORDER, MAX_STORED);
     }
 
     /**
-     * An unmodifiable copy of a set that iterates in ascending {@link #ORDER}, independent of the
-     * order elements were added in and of the JVM.
+     * Stored parameters in their order.
      *
-     * @param <E> the element type
-     * @param set the elements
-     * @return the ordered copy
+     * @param stored the stored parameters
+     * @return an ordered copy
      */
-    static <E> Set<E> ordered(Set<E> set) {
-        if (set.size() <= 1) {
-            return Set.copyOf(set);
-        }
-        final List<E> sorted = new ArrayList<>(set);
-        sorted.sort(ORDER);
-        return Collections.unmodifiableSet(new LinkedHashSet<>(sorted));
+    static Set<StoredParam> ordered(Collection<StoredParam> stored) {
+        return OrderedSet.copyOf(stored, STORED_ORDER);
+    }
+
+    /**
+     * Objects in their order.
+     *
+     * @param refs the objects
+     * @return an ordered copy
+     */
+    static List<Ref> sorted(Collection<Ref> refs) {
+        return List.copyOf(OrderedSet.copyOf(refs, REF_ORDER));
     }
 }

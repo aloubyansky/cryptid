@@ -185,6 +185,7 @@ final class CryptoAssetComponents {
             final List<Occurrence> occurrences = new ArrayList<>(a.occurrences().size());
             final List<Property> reached = new ArrayList<>();
             final List<Property> unavailable = new ArrayList<>();
+            final List<Property> open = new ArrayList<>();
             AssetOccurrence shortest = null;
             boolean anyKnown = false;
             for (int i = 0; i < a.occurrences().size(); i++) {
@@ -203,6 +204,9 @@ final class CryptoAssetComponents {
                 }
                 if (!o.unavailable().isEmpty()) {
                     unavailable.add(new Property(UNAVAILABLE, occurrenceRef + " " + String.join(" ", o.unavailable())));
+                }
+                if (o.openValues()) {
+                    open.add(new Property(OPEN_VALUES, occurrenceRef));
                 }
                 out.setLocation(location(o.location()));
                 if (o.location().line() > 0) {
@@ -224,6 +228,7 @@ final class CryptoAssetComponents {
             reached.forEach(c::addProperty);
             c.addProperty(new Property(AVAILABILITY, unavailable.size() < a.occurrences().size() ? "available" : "unavailable"));
             unavailable.forEach(c::addProperty);
+            open.forEach(c::addProperty);
         }
         c.setCryptoProperties(properties(a, refs));
         return c;
@@ -261,6 +266,12 @@ final class CryptoAssetComponents {
      * classes it can't run without, binary names.
      */
     static final String UNAVAILABLE = "cryptid:unavailable";
+
+    /**
+     * The asset property of an occurrence where a value chosen may be other than those the asset
+     * was found with, e.g. a runtime value on some path besides the constants: its bom-ref.
+     */
+    static final String OPEN_VALUES = "cryptid:open-values";
 
     /** The entry point an occurrence was first reached from, as {@code kind address-or-method}, or {@code runtime}. */
     private static String firstEntryPoint(AssetOccurrence o) {

@@ -359,7 +359,7 @@ public final class ProviderRegistrations {
                 }
             }
             final String method = level == 0 ? ctx.method() : ctx.callers().get(level - 1).method();
-            for (int o : v.origins()) {
+            for (int o : v.createdSites()) {
                 final CallSite creator = creators.get(o);
                 if (creator == null) {
                     result.add(UNKNOWN);

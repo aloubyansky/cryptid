@@ -29,7 +29,7 @@ import java.util.TreeSet;
  * works from.
  *
  * <p>An object is abstract: it stands for all instances created at one site, as in points-to
- * analysis. Its origin is the id of that site in {@link AVal#origins()}: the {@code new} for a
+ * analysis. Its origin is the id of that site in {@link AVal#createdSites()}: the {@code new} for a
  * constructor call, or the call for a method returning an object, e.g. {@code
  * Cipher.getInstance}. A call creates the object of its own site, and is an event of every other
  * object its receiver may be; a constructor, which runs on the object its {@code new} allocated,
@@ -280,7 +280,7 @@ public final class CryptoObjectGraph {
      *     other methods
      */
     public List<Reached> related(CallSite at, AVal value, CallChain path) {
-        return related(at, value.origins(), value.params(), path);
+        return related(at, value.createdSites(), value.params(), path);
     }
     /**
      * One of several objects a call's result may be, inside the method of the graph returning it:
@@ -334,12 +334,12 @@ public final class CryptoObjectGraph {
      *     in the graph, where the object may be one the graph doesn't see
      */
     public List<Alternative> alternatives(CallSite at, AVal value) {
-        if (value.origins().size() != 1 || value.params() != 0) {
+        if (value.createdSites().size() != 1 || value.params() != 0) {
             return List.of();
         }
         final int method = methodOf(at);
         final MethodSummary s = summary(method);
-        final CallSite call = s == null ? null : s.returning().get(value.origins().iterator().next());
+        final CallSite call = s == null ? null : s.returning().get(value.createdSites().iterator().next());
         if (call == null) {
             return List.of();
         }
@@ -348,7 +348,7 @@ public final class CryptoObjectGraph {
             return List.of();
         }
         final List<Alternative> result = new ArrayList<>();
-        for (int o : returned.origins()) {
+        for (int o : returned.createdSites()) {
             result.add(new Created(call, o));
         }
         long params = returned.params();
@@ -382,7 +382,7 @@ public final class CryptoObjectGraph {
      * @return the calls, as for {@link #related(CallSite, AVal, CallChain)}
      */
     public List<Reached> related(CallSite at, AVal value, CallChain path, Alternative chosen) {
-        return related(at, value.origins(), value.params(), path, chosen);
+        return related(at, value.createdSites(), value.params(), path, chosen);
     }
 
     /** method -> the calls to it in the graph's methods, also where it isn't one of them, e.g. a setter */
@@ -417,7 +417,7 @@ public final class CryptoObjectGraph {
     /** Whether a method's returned value is one object, followed without a choice. */
     private static boolean single(AVal returned) {
         // not also a parameter another method stored into a field, e.g. a setter's
-        return Long.bitCount(returned.params()) + returned.origins().size() == 1 && returned.stored().isEmpty();
+        return Long.bitCount(returned.params()) + returned.createdSites().size() == 1 && returned.stored().isEmpty();
     }
 
     /**
@@ -517,13 +517,13 @@ public final class CryptoObjectGraph {
                         continue;
                     }
                     for (int k = 0; k < cs.args().length; k++) {
-                        if (cs.args()[k].origins().contains(o)) {
+                        if (cs.args()[k].createdAt(o)) {
                             parameter(callee, k, path.enter(cs), hops + 1);
                         }
                     }
                 }
                 // returned to callers
-                if (m.returned().origins().contains(o)) {
+                if (m.returned().createdAt(o)) {
                     returnedBy(method, path, hops + 1);
                 }
                 // the result of a callee: the object it returns, e.g. a key a helper creates
@@ -534,7 +534,7 @@ public final class CryptoObjectGraph {
                     if (chosen != null && chosen.call() == call) {
                         enter(chosen, path, hops + 1);
                     } else if (single(returned)) {
-                        object(callee, returned.origins(), returned.params(), path.enter(call), hops + 1);
+                        object(callee, returned.createdSites(), returned.params(), path.enter(call), hops + 1);
                     }
                 }
             }
@@ -556,7 +556,7 @@ public final class CryptoObjectGraph {
             } else if (a instanceof Stored st) {
                 // what the storing call passes, as seen in its method: no chain leads there
                 final AVal arg = st.storing().args()[st.param()];
-                object(methodOf(st.storing()), arg.origins(), arg.params(), CallChain.ROOT, hops);
+                object(methodOf(st.storing()), arg.createdSites(), arg.params(), CallChain.ROOT, hops);
             }
         }
 
@@ -620,7 +620,7 @@ public final class CryptoObjectGraph {
             }
             final CallSite x = path.top();
             if (p < x.args().length) {
-                object(methodOf(x), x.args()[p].origins(), x.args()[p].params(), path.leave(), hops);
+                object(methodOf(x), x.args()[p].createdSites(), x.args()[p].params(), path.leave(), hops);
             }
         }
 

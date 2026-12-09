@@ -38,8 +38,10 @@ final class ObjectCalls {
                             byObject.computeIfAbsent(cs.created(), k -> new ArrayList<>()).add(new On(m, cs));
                         }
                     } else {
-                        for (int o : cs.receiver().origins()) {
-                            byObject.computeIfAbsent(o, k -> new ArrayList<>()).add(new On(m, cs));
+                        for (AVal.Ref o : cs.receiver().objects()) {
+                            if (o instanceof AVal.Created c) {
+                                byObject.computeIfAbsent(c.site(), k -> new ArrayList<>()).add(new On(m, cs));
+                            }
                         }
                     }
                 }
@@ -102,7 +104,7 @@ final class ObjectCalls {
         }
         final List<AVal[]> result = new ArrayList<>();
         for (CallSite inner : callee.calls()) {
-            if (!inner.receiver().self() || !inner.receiver().origins().isEmpty() || inner.receiver().params() != 0) {
+            if (!inner.receiver().mayBeThis() || inner.receiver().hasCreated() || inner.receiver().params() != 0) {
                 continue;
             }
             final AVal[] outer = new AVal[inner.args().length];
@@ -120,7 +122,7 @@ final class ObjectCalls {
      * for any object or objects without such calls here, through all callers of that method.
      */
     void resolve(AVal.StoredParam p, CallResolver callers, ArtifactCoordinates artifact, String prefix,
-            Set<String> visited, List<Callers.Hit> hits) {
+            Set<AVal.StoredParam> visited, List<Callers.Hit> hits) {
         final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
         expand(p, artifact, prefix, visited, hits, rest);
         for (AVal.StoredParam r : rest) {
@@ -138,13 +140,16 @@ final class ObjectCalls {
      * @param hits the constants found
      * @param rest the stored parameters left to resolve through all callers of their methods
      */
-    void expand(AVal.StoredParam p, ArtifactCoordinates artifact, String prefix, Set<String> visited,
+    void expand(AVal.StoredParam p, ArtifactCoordinates artifact, String prefix, Set<AVal.StoredParam> visited,
             List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
-        if (!visited.add(p.toString())) {
+        if (!visited.add(p)) {
             return;
         }
-        boolean anyObject = p.objects().isEmpty();
+        boolean anyObject = p.anyObject();
         for (AVal.Ref ref : p.objects()) {
+            if (ref == AVal.ANY_OBJECT) {
+                continue;
+            }
             if (ref instanceof AVal.PendingKey) {
                 // a lookup keyed by a parameter of the method, which no call here resolved: nothing
                 continue;
@@ -167,7 +172,7 @@ final class ObjectCalls {
                     final Callers.Site at = arg.consts().isEmpty() ? null : Callers.site(on.method(), cs, artifact, prefix);
                     if (at != null) {
                         for (Object c : arg.consts()) {
-                            hits.add(new Callers.Hit(c, at));
+                            hits.add(new Callers.Hit(c, at, null, arg.completeness() != AVal.Completeness.EXACT));
                         }
                     }
                     for (AVal.StoredParam sp : arg.stored()) {
@@ -177,13 +182,13 @@ final class ObjectCalls {
                     // parameters are that call's arguments, chosen there
                     final On via = alloc.via() < 0 || arg.params() == 0 ? null : call(alloc.via());
                     if (via != null && signature(via.call()).equals(on.method().method())) {
-                        final AVal outer = new AVal(Set.of(), false, arg.params(), Set.of(), Set.of(), false)
+                        final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, arg.params(), Set.of(), Set.of())
                                 .inCaller(via.call().args());
                         final Callers.Site viaAt = outer.consts().isEmpty() ? null
                                 : Callers.site(via.method(), via.call(), artifact, prefix);
                         if (viaAt != null) {
                             for (Object c : outer.consts()) {
-                                hits.add(new Callers.Hit(c, viaAt));
+                                hits.add(new Callers.Hit(c, viaAt, null, outer.completeness() != AVal.Completeness.EXACT));
                             }
                         }
                         params(outer.params(), via.call().method(), rest);
