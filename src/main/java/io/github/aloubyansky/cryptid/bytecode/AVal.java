@@ -41,14 +41,25 @@ import java.util.Set;
  *     {@value #MAX_STORED}
  * @param objects the objects it may refer to: created at a site ({@link Created}), or the
  *     enclosing method's receiver ({@link #RECEIVER})
+ * @param selectors bit {@code p} set = the enclosing method's parameter {@code p} chooses the
+ *     value, other than by being it: constants differing between the sides of a branch on it,
+ *     what an exact method returns as selected by the argument passed for it, an element at an
+ *     index computed from it; for a value without constants, e.g. a condition, the parameters it's
+ *     computed from
  */
-public record AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects) {
+public record AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects,
+        long selectors) {
 
     /** Normalizes the sets to {@link OrderedSet}s, so every value iterates in the same order. */
     public AVal {
         consts = OrderedSet.copyOf(consts, ORDER);
         stored = OrderedSet.copyOf(stored, STORED_ORDER);
         objects = OrderedSet.copyOf(objects, REF_ORDER);
+    }
+
+    /** A value no parameter selects. */
+    public AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects) {
+        this(consts, completeness, params, stored, objects, 0);
     }
 
     /**
@@ -275,8 +286,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param params the method's parameters it may be passed through from
      * @param stored parameters of other methods it may be passed through from, by way of a field,
      *     each read on {@link #RECEIVER} or {@link #ANY_OBJECT}
+     * @param selectors the method's parameters choosing it, see {@link AVal#selectors()}
      */
-    public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored) {
+    public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors) {
 
         /** Checks that no object of an analysis is left. */
         public Passed {
@@ -402,13 +414,50 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return the value, without objects: a callee's objects aren't the caller's
      */
     AVal inCaller(AVal[] args) {
-        AVal result = new AVal(consts, completeness, 0, stored, Set.of());
-        for (int p = 0; p < AVal.MAX_PARAMS && p < args.length; p++) {
+        // a parameter selecting the value: what the caller's argument depends on selects it
+        long s = 0;
+        for (int p = 0; p < AVal.MAX_PARAMS && p < args.length && selectors >>> p != 0; p++) {
+            if ((selectors & (1L << p)) != 0) {
+                s |= args[p].dependsOn();
+            }
+        }
+        AVal result = new AVal(consts, completeness, 0, stored, Set.of(), s);
+        for (int p = 0; p < AVal.MAX_PARAMS && p < args.length && params >>> p != 0; p++) {
             if ((params & (1L << p)) != 0) {
-                result = result.merge(new AVal(args[p].consts, args[p].completeness, args[p].params, args[p].stored, Set.of()));
+                result = result.merge(new AVal(args[p].consts, args[p].completeness, args[p].params, args[p].stored, Set.of(),
+                        args[p].selectors));
             }
         }
         return result;
+    }
+
+    /**
+     * The parameters the value depends on: those it may be, and those selecting it.
+     *
+     * @return the mask
+     */
+    public long dependsOn() {
+        return params | selectors;
+    }
+
+    /**
+     * The value, also selected by parameters.
+     *
+     * @param mask the parameters
+     * @return {@code this} if they select it already
+     */
+    AVal selectedBy(long mask) {
+        return (mask & ~selectors) == 0 ? this : new AVal(consts, completeness, params, stored, objects, selectors | mask);
+    }
+
+    /**
+     * A value nothing is known about, computed from parameters, e.g. a condition on one.
+     *
+     * @param mask the parameters
+     * @return the value
+     */
+    static AVal computedFrom(long mask) {
+        return mask == 0 ? UNKNOWN : new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), mask);
     }
 
     /**
@@ -429,7 +478,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                 break;
             }
         }
-        return new Passed(consts, completeness, params, s);
+        return new Passed(consts, completeness, params, s, selectors);
     }
 
     /**
@@ -441,7 +490,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      */
     AVal withObject(Ref ref) {
         return objects.contains(ref) ? this
-                : new AVal(consts, completeness, params, stored, OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE));
+                : new AVal(consts, completeness, params, stored, OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE),
+                        selectors);
     }
 
     /**
@@ -550,7 +600,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         final boolean sameParams = (params | o.params) == params;
         final boolean sameStored = stored.containsAll(o.stored) || stored.size() >= MAX_STORED && completeness != Completeness.EXACT;
         final boolean sameCompleteness = completeness.compareTo(o.completeness) >= 0;
-        if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness) {
+        final boolean sameSelectors = (selectors | o.selectors) == selectors;
+        if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness && sameSelectors) {
             return this;
         }
         Completeness k = completeness.max(o.completeness);
@@ -569,7 +620,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             // stored parameters left out: the value may be what they'd give
             k = k.max(Completeness.OPEN);
         }
-        return new AVal(c, k, params | o.params, s, OrderedSet.union(objects, o.objects, REF_ORDER, Integer.MAX_VALUE));
+        return new AVal(c, k, params | o.params, s, OrderedSet.union(objects, o.objects, REF_ORDER, Integer.MAX_VALUE),
+                selectors | o.selectors);
     }
 
     /**

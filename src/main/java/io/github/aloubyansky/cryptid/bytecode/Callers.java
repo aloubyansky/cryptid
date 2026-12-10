@@ -290,7 +290,7 @@ public final class Callers {
             for (AVal.StoredParam sp : a.stored()) {
                 objects.expand(sp, artifact, prefix, visited, chosen, rest);
             }
-            args[p] = new Arg(new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest)), List.copyOf(chosen));
+            args[p] = new Arg(new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors()), List.copyOf(chosen));
         }
         return args == null ? null
                 : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name, args);

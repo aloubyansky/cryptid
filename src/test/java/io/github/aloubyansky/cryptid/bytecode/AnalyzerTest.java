@@ -254,6 +254,80 @@ class AnalyzerTest {
         assertEquals(AVal.Completeness.EXACT, protocols.completeness());
     }
 
+    private static final String SELECTION = """
+            package org.acme;
+
+            import java.security.KeyFactory;
+            import java.security.Signature;
+
+            public class Select {
+                private static final String[] TABLE = {"RSA", "EC"};
+
+                private static String map(String jws) {
+                    switch (jws) {
+                        case "RS256":
+                            return "SHA256withRSA";
+                        case "RS384":
+                            return "SHA384withRSA";
+                        default:
+                            throw new IllegalArgumentException(jws);
+                    }
+                }
+
+                void viaHelper(String jws) throws Exception {
+                    Signature.getInstance(map(jws));
+                }
+
+                void viaConstant() throws Exception {
+                    Signature.getInstance(map("RS256"));
+                }
+
+                void inline(boolean pss) throws Exception {
+                    Signature.getInstance(pss ? "RSASSA-PSS" : "SHA256withRSA");
+                }
+
+                Signature guarded(Object key) throws Exception {
+                    if (key == null) {
+                        return null;
+                    }
+                    return Signature.getInstance("SHA256withRSA");
+                }
+
+                void checked(String provider) throws Exception {
+                    if (provider == null) {
+                        throw new IllegalArgumentException();
+                    }
+                    Signature.getInstance("SHA256withRSA", provider);
+                }
+
+                void lookup(int i) throws Exception {
+                    KeyFactory.getInstance(TABLE[i]);
+                }
+            }
+            """;
+
+    /**
+     * A parameter selects constants that differ between the sides of a branch on it, what a helper
+     * returns as selected by the argument passed for it, and an element at an index computed from
+     * it; a check deciding only whether code runs selects nothing.
+     */
+    @Test
+    void parametersSelectConstants() throws Exception {
+        final List<Analyzer.MethodResult> methods = analyze("org/acme/Select.java", SELECTION);
+        assertSelected(methods, "viaHelper", Set.of("SHA256withRSA", "SHA384withRSA"), 1);
+        assertSelected(methods, "viaConstant", Set.of("SHA256withRSA", "SHA384withRSA"), 0);
+        assertSelected(methods, "inline", Set.of("RSASSA-PSS", "SHA256withRSA"), 1);
+        assertSelected(methods, "guarded", Set.of("SHA256withRSA"), 0);
+        assertSelected(methods, "checked", Set.of("SHA256withRSA"), 0);
+        assertSelected(methods, "lookup", Set.of("RSA", "EC"), 1);
+    }
+
+    private static void assertSelected(List<Analyzer.MethodResult> methods, String caller, Set<Object> consts, long selectors) {
+        final AVal v = call(methods, caller, "getInstance").args()[0];
+        assertEquals(consts, v.consts(), caller);
+        assertEquals(selectors, v.selectors(), caller + " " + v);
+    }
+
     private static void assertElement(List<Analyzer.MethodResult> methods, String caller, Set<Object> consts,
             AVal.Completeness completeness) {
         final AVal v = call(methods, caller, "getInstance").args()[0];

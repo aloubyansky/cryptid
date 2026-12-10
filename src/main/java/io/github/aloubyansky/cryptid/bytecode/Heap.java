@@ -465,7 +465,7 @@ final class Heap {
         final Set<AVal.StoredParam> kept = AVal.union(Set.of(), stored);
         return new AVal(returned.consts(),
                 kept.size() < stored.size() ? returned.completeness().max(AVal.Completeness.OPEN) : returned.completeness(),
-                returned.params(), kept, returned.objects());
+                returned.params(), kept, returned.objects(), returned.selectors());
     }
 
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */

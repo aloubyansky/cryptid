@@ -746,7 +746,14 @@ public final class Analyzer {
             return s;
         }
 
-        boolean merge(State o) {
+        /**
+         * Merges another path's state.
+         *
+         * @param sel where branches on parameters meet
+         * @param at the element the paths meet at
+         * @return whether anything changed
+         */
+        boolean merge(State o, Selection sel, int at) {
             boolean changed = false;
             if (o.locals.length > locals.length) {
                 final int old = locals.length;
@@ -755,12 +762,12 @@ public final class Analyzer {
                 changed = true;
             }
             for (int i = 0; i < o.locals.length; i++) {
-                final AVal m = locals[i].merge(o.locals[i]);
+                final AVal m = sel.meet(locals[i], o.locals[i], at);
                 changed |= m != locals[i];
                 locals[i] = m;
             }
             for (int i = 0; i < Math.min(stack.size(), o.stack.size()); i++) {
-                final AVal m = stack.get(i).merge(o.stack.get(i));
+                final AVal m = sel.meet(stack.get(i), o.stack.get(i), at);
                 changed |= m != stack.get(i);
                 stack.set(i, m);
                 if (o.wide.get(i) && !wide.get(i)) {
@@ -852,129 +859,140 @@ public final class Analyzer {
             slot += size;
         }
 
-        final State[] states = new State[elements.size()];
-        states[0] = entry;
-        final Deque<Integer> work = new ArrayDeque<>();
-        work.add(0);
-        final Map<Integer, CallSite> calls = new LinkedHashMap<>();
-        // merged into by every return, from nothing yet
-        AVal returned = AVal.NONE;
-        final Map<Integer, Integer> newSites = new HashMap<>();
+        // where the sides of branches on parameters meet; once they're known, a pass that merged
+        // before is repeated, at most twice
+        final Selection sel = new Selection(elements, labels);
+        Map<Integer, CallSite> calls;
+        AVal returned;
+        for (int pass = 0;; pass++) {
+            final State[] states = new State[elements.size()];
+            states[0] = entry;
+            sel.start(states);
+            final Deque<Integer> work = new ArrayDeque<>();
+            work.add(0);
+            calls = new LinkedHashMap<>();
+            // merged into by every return, from nothing yet
+            returned = AVal.NONE;
+            final Map<Integer, Integer> newSites = new HashMap<>();
 
-        while (!work.isEmpty()) {
-            final int start = work.poll();
-            final State s = states[start].copy();
-            for (int i = start; i < elements.size(); i++) {
-                final CodeElement el = elements.get(i);
-                if (i != start && el instanceof LabelTarget) {
-                    flow(states, work, i, s);
-                    break;
-                }
-                for (int[] h : handlers) {
-                    if (i >= h[0] && i < h[1]) {
-                        final State hs = new State(0);
-                        hs.locals = s.locals.clone();
-                        hs.left = s.left;
-                        hs.push(AVal.UNKNOWN);
-                        flow(states, work, h[2], hs);
+            while (!work.isEmpty()) {
+                final int start = work.poll();
+                final State s = states[start].copy();
+                for (int i = start; i < elements.size(); i++) {
+                    final CodeElement el = elements.get(i);
+                    if (i != start && el instanceof LabelTarget) {
+                        flow(sel, states, work, i, s);
+                        break;
                     }
-                }
-                if (el instanceof LoadInstruction li) {
-                    s.push(s.load(li.slot()), li.typeKind().slotSize());
-                } else if (el instanceof StoreInstruction si) {
-                    s.store(si.slot(), s.pop());
-                } else if (el instanceof ConstantInstruction ci) {
-                    s.push(constant(ci), ci.typeKind().slotSize());
-                } else if (el instanceof OperatorInstruction oi) {
-                    operator(s, oi);
-                } else if (el instanceof ConvertInstruction ci) {
-                    s.pop();
-                    s.push(AVal.UNKNOWN, ci.toType().slotSize());
-                } else if (el instanceof StackInstruction si) {
-                    stack(s, si.opcode());
-                } else if (el instanceof FieldInstruction fi) {
-                    field(s, fi, method, i);
-                } else if (el instanceof InvokeInstruction ii) {
-                    invoke(s, ii, method, source, i, lines[i], calls, newSites);
-                    final String name = className(previousInstruction(elements, i), ii);
-                    if (name != null) {
-                        s.pop();
-                        s.push(AVal.constant(name));
+                    for (int[] h : handlers) {
+                        if (i >= h[0] && i < h[1]) {
+                            final State hs = new State(0);
+                            hs.locals = s.locals.clone();
+                            hs.left = s.left;
+                            hs.push(AVal.UNKNOWN);
+                            flow(sel, states, work, h[2], hs);
+                        }
                     }
-                } else if (el instanceof InvokeDynamicInstruction id) {
-                    invokeDynamic(s, id, method, source, i, lines[i], calls);
-                } else if (el instanceof NewObjectInstruction n) {
-                    final int id = siteId(method, i);
-                    newSites.put(id, i);
-                    heap.allocation(id, n.className().asInternalName());
-                    s.push(AVal.allocated(id));
-                } else if (el instanceof NewPrimitiveArrayInstruction n) {
-                    s.pop();
-                    s.push(newArray(method, i, "[" + n.typeKind().upperBound().descriptorString(), 1));
-                } else if (el instanceof NewReferenceArrayInstruction n) {
-                    s.pop();
-                    s.push(newArray(method, i, "[" + n.componentType().asSymbol().descriptorString(), 1));
-                } else if (el instanceof NewMultiArrayInstruction n) {
-                    for (int d = 0; d < n.dimensions(); d++) {
-                        s.pop();
-                    }
-                    s.push(newArray(method, i, n.arrayType().asSymbol().descriptorString(), n.dimensions()));
-                } else if (el instanceof ArrayLoadInstruction al) {
-                    s.pop();
-                    // what the array's elements were given, any index, e.g. the algorithm in
-                    // for (String alg : new String[] {"RSA", "EC"})
-                    s.push(heap.element(s.pop(), method, s.left), al.typeKind().slotSize());
-                } else if (el instanceof ArrayStoreInstruction as) {
-                    final AVal value = s.pop();
-                    s.pop();
-                    heap.arrayStore(s.pop(), asStored(value, method), method);
-                    s.left = heap.leave(value, false, s.left);
-                } else if (el instanceof TypeCheckInstruction tc) {
-                    final AVal v = s.pop();
-                    s.push(tc.opcode() == Opcode.CHECKCAST ? v : AVal.UNKNOWN);
-                } else if (el instanceof MonitorInstruction m) {
-                    s.pop();
-                } else if (el instanceof BranchInstruction bi) {
-                    switch (bi.opcode()) {
-                        case GOTO, GOTO_W -> {}
-                        case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE, IF_ACMPEQ, IF_ACMPNE -> {
+                    if (el instanceof LoadInstruction li) {
+                        s.push(s.load(li.slot()), li.typeKind().slotSize());
+                    } else if (el instanceof StoreInstruction si) {
+                        s.store(si.slot(), s.pop());
+                    } else if (el instanceof ConstantInstruction ci) {
+                        s.push(constant(ci), ci.typeKind().slotSize());
+                    } else if (el instanceof OperatorInstruction oi) {
+                        operator(s, oi);
+                    } else if (el instanceof ConvertInstruction ci) {
+                        s.push(AVal.computedFrom(s.pop().dependsOn()), ci.toType().slotSize());
+                    } else if (el instanceof StackInstruction si) {
+                        stack(s, si.opcode());
+                    } else if (el instanceof FieldInstruction fi) {
+                        field(s, fi, method, i);
+                    } else if (el instanceof InvokeInstruction ii) {
+                        invoke(s, ii, method, source, i, lines[i], calls, newSites);
+                        final String name = className(previousInstruction(elements, i), ii);
+                        if (name != null) {
                             s.pop();
+                            s.push(AVal.constant(name));
+                        }
+                    } else if (el instanceof InvokeDynamicInstruction id) {
+                        invokeDynamic(s, id, method, source, i, lines[i], calls);
+                    } else if (el instanceof NewObjectInstruction n) {
+                        final int id = siteId(method, i);
+                        newSites.put(id, i);
+                        heap.allocation(id, n.className().asInternalName());
+                        s.push(AVal.allocated(id));
+                    } else if (el instanceof NewPrimitiveArrayInstruction n) {
+                        s.pop();
+                        s.push(newArray(method, i, "[" + n.typeKind().upperBound().descriptorString(), 1));
+                    } else if (el instanceof NewReferenceArrayInstruction n) {
+                        s.pop();
+                        s.push(newArray(method, i, "[" + n.componentType().asSymbol().descriptorString(), 1));
+                    } else if (el instanceof NewMultiArrayInstruction n) {
+                        for (int d = 0; d < n.dimensions(); d++) {
                             s.pop();
                         }
-                        default -> s.pop();
-                    }
-                    flow(states, work, labels.get(bi.target()), s);
-                    if (bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W) {
+                        s.push(newArray(method, i, n.arrayType().asSymbol().descriptorString(), n.dimensions()));
+                    } else if (el instanceof ArrayLoadInstruction al) {
+                        final long index = s.pop().dependsOn();
+                        // what the array's elements were given, any index, e.g. the algorithm in
+                        // for (String alg : new String[] {"RSA", "EC"}); an index computed from
+                        // parameters selects the element
+                        s.push(heap.element(s.pop(), method, s.left).selectedBy(index), al.typeKind().slotSize());
+                    } else if (el instanceof ArrayStoreInstruction as) {
+                        final AVal value = s.pop();
+                        s.pop();
+                        heap.arrayStore(s.pop(), asStored(value, method), method);
+                        s.left = heap.leave(value, false, s.left);
+                    } else if (el instanceof TypeCheckInstruction tc) {
+                        final AVal v = s.pop();
+                        s.push(tc.opcode() == Opcode.CHECKCAST ? v : AVal.computedFrom(v.dependsOn()));
+                    } else if (el instanceof MonitorInstruction m) {
+                        s.pop();
+                    } else if (el instanceof BranchInstruction bi) {
+                        switch (bi.opcode()) {
+                            case GOTO, GOTO_W -> {}
+                            case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE, IF_ACMPEQ, IF_ACMPNE ->
+                                sel.branch(i, s.pop().dependsOn() | s.pop().dependsOn());
+                            default -> sel.branch(i, s.pop().dependsOn());
+                        }
+                        flow(sel, states, work, labels.get(bi.target()), s);
+                        if (bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W) {
+                            i = elements.size();
+                        }
+                    } else if (el instanceof LookupSwitchInstruction ls) {
+                        sel.branch(i, s.pop().dependsOn());
+                        flow(sel, states, work, labels.get(ls.defaultTarget()), s);
+                        for (SwitchCase c : ls.cases()) {
+                            flow(sel, states, work, labels.get(c.target()), s);
+                        }
+                        i = elements.size();
+                    } else if (el instanceof TableSwitchInstruction ts) {
+                        sel.branch(i, s.pop().dependsOn());
+                        flow(sel, states, work, labels.get(ts.defaultTarget()), s);
+                        for (SwitchCase c : ts.cases()) {
+                            flow(sel, states, work, labels.get(c.target()), s);
+                        }
+                        i = elements.size();
+                    } else if (el instanceof ReturnInstruction r) {
+                        final AVal top = s.stack.isEmpty() ? AVal.UNKNOWN : s.stack.get(s.stack.size() - 1);
+                        if (r.opcode() == Opcode.ARETURN && !s.stack.isEmpty()) {
+                            // returns on the sides of a branch on parameters meet at the exit
+                            returned = sel.returned(returned, top);
+                            heap.leave(top, false, s.left);
+                        } else if (r.opcode() != Opcode.RETURN) {
+                            // a primitive's value isn't summarized, the parameters it's computed from are
+                            returned = returned.merge(AVal.computedFrom(top.dependsOn()));
+                        }
+                        i = elements.size();
+                    } else if (el instanceof ThrowInstruction t) {
+                        i = elements.size();
+                    } else if (el instanceof DiscontinuedInstruction d) {
                         i = elements.size();
                     }
-                } else if (el instanceof LookupSwitchInstruction ls) {
-                    s.pop();
-                    flow(states, work, labels.get(ls.defaultTarget()), s);
-                    for (SwitchCase c : ls.cases()) {
-                        flow(states, work, labels.get(c.target()), s);
-                    }
-                    i = elements.size();
-                } else if (el instanceof TableSwitchInstruction ts) {
-                    s.pop();
-                    flow(states, work, labels.get(ts.defaultTarget()), s);
-                    for (SwitchCase c : ts.cases()) {
-                        flow(states, work, labels.get(c.target()), s);
-                    }
-                    i = elements.size();
-                } else if (el instanceof ReturnInstruction r) {
-                    if (r.opcode() == Opcode.ARETURN && !s.stack.isEmpty()) {
-                        returned = returned.merge(s.stack.get(s.stack.size() - 1));
-                        heap.leave(s.stack.get(s.stack.size() - 1), false, s.left);
-                    } else if (r.opcode() != Opcode.RETURN) {
-                        // a primitive's value isn't summarized
-                        returned = returned.merge(AVal.UNKNOWN);
-                    }
-                    i = elements.size();
-                } else if (el instanceof ThrowInstruction t) {
-                    i = elements.size();
-                } else if (el instanceof DiscontinuedInstruction d) {
-                    i = elements.size();
                 }
+            }
+            if (!sel.takeGrewLate() || pass == 2) {
+                break;
             }
         }
         if (orderOf != null) {
@@ -1186,15 +1204,133 @@ public final class Analyzer {
         return result;
     }
 
-    private static void flow(State[] states, Deque<Integer> work, Integer target, State s) {
+    private static void flow(Selection sel, State[] states, Deque<Integer> work, Integer target, State s) {
         if (target == null) {
             return;
         }
         if (states[target] == null) {
             states[target] = s.copy();
             work.add(target);
-        } else if (states[target].merge(s)) {
+        } else if (states[target].merge(s, sel, target)) {
             work.add(target);
+        }
+    }
+
+    /**
+     * Where the sides of a method's branches on parameters meet, and which parameters the branches
+     * meeting at each point depend on: constants that differ between the sides are selected by
+     * those parameters there, e.g. {@code switch (jws) { case "RS256": return "SHA256withRSA"; ...
+     * }}, while a check deciding only whether code runs selects nothing.
+     */
+    private static final class Selection {
+        private final List<CodeElement> elements;
+        private final Map<Label, Integer> labels;
+        /** Branch -> the parameters its condition depends on, as interpreted so far. */
+        private Map<Integer, Long> branches;
+        /**
+         * Computed when values with different constants first meet, which is rare: until then, no
+         * meeting point matters.
+         */
+        private int[] ipdom;
+        /** Meeting point, {@code elements.size()} for the exit -> the parameters of its branches. */
+        private Map<Integer, Long> meeting;
+        private State[] states;
+        private boolean returnsSeen;
+        private boolean grewLate;
+        /** Whether different constants met before any branch on parameters was seen, e.g. in a loop. */
+        private boolean metBeforeBranches;
+
+        Selection(List<CodeElement> elements, Map<Label, Integer> labels) {
+            this.elements = elements;
+            this.labels = labels;
+        }
+
+        /** Starts a pass over the method. */
+        void start(State[] states) {
+            this.states = states;
+            returnsSeen = false;
+        }
+
+        /** Records a branch's condition: the parameters it depends on, merged where its sides meet. */
+        void branch(int index, long dependsOn) {
+            if (dependsOn == 0) {
+                return;
+            }
+            if (branches == null) {
+                branches = new HashMap<>();
+            }
+            final long prev = branches.getOrDefault(index, 0L);
+            if ((prev | dependsOn) != prev) {
+                branches.put(index, prev | dependsOn);
+                if (ipdom != null) {
+                    meetAt(index, dependsOn);
+                }
+            }
+        }
+
+        private void meetAt(int branch, long dependsOn) {
+            final int join = ipdom[branch];
+            if (join == PostDominators.NONE) {
+                return;
+            }
+            final long prev = meeting.getOrDefault(join, 0L);
+            if ((prev | dependsOn) != prev) {
+                meeting.put(join, prev | dependsOn);
+                // values met there before without it
+                grewLate |= join == elements.size() ? returnsSeen : states[join] != null;
+            }
+        }
+
+        /** The parameters of the branches meeting at an element. */
+        long at(int index) {
+            if (branches == null) {
+                return 0;
+            }
+            if (ipdom == null) {
+                ipdom = PostDominators.immediate(elements, labels);
+                meeting = new HashMap<>();
+                branches.forEach(this::meetAt);
+                // only merges of different constants miss a selection
+                grewLate = metBeforeBranches && grewLate;
+            }
+            return meeting.getOrDefault(index, 0L);
+        }
+
+        boolean takeGrewLate() {
+            final boolean g = grewLate;
+            grewLate = false;
+            return g;
+        }
+
+        /**
+         * Merges a value arriving where paths meet: constants differing from those met before are
+         * selected by the parameters of the branches whose sides meet there.
+         *
+         * @param met what met there so far
+         * @param arriving the value arriving
+         * @param at the meeting element, {@code elements.size()} for the exit
+         * @return the merged value
+         */
+        AVal meet(AVal met, AVal arriving, int at) {
+            final AVal merged = met.merge(arriving);
+            if (met.consts().isEmpty() || arriving.consts().isEmpty() || met.consts().equals(arriving.consts())) {
+                return merged;
+            }
+            if (branches == null) {
+                metBeforeBranches = true;
+                return merged;
+            }
+            if (at == elements.size()) {
+                returnsSeen = true;
+            }
+            return merged.selectedBy(at(at));
+        }
+
+        /** Merges a returned value: returns on the sides of branches on parameters meet at the exit. */
+        AVal returned(AVal met, AVal arriving) {
+            final AVal merged = meet(met, arriving, elements.size());
+            returnsSeen = true;
+            return merged;
         }
     }
 
@@ -1241,14 +1377,16 @@ public final class Analyzer {
     }
 
     private static void operator(State s, OperatorInstruction oi) {
-        s.pop();
+        long from = s.pop().dependsOn();
         switch (oi.opcode()) {
             case INEG, LNEG, FNEG, DNEG, ARRAYLENGTH -> {}
-            default -> s.pop();
+            default -> from |= s.pop().dependsOn();
         }
+        // computed from its operands' parameters
+        final AVal result = AVal.computedFrom(from);
         switch (oi.opcode()) {
-            case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> s.push(AVal.UNKNOWN);
-            default -> s.push(AVal.UNKNOWN, oi.typeKind().slotSize());
+            case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> s.push(result);
+            default -> s.push(result, oi.typeKind().slotSize());
         }
     }
 
@@ -1405,11 +1543,11 @@ public final class Analyzer {
     private AVal passedArray(AVal arg, String method, Set<Integer> left) {
         AVal v = arg.hasCreated() ? heap.element(arg.createdObjects(), method, left) : AVal.NONE;
         if (arg.params() != 0 || !arg.stored().isEmpty() || !arg.consts().isEmpty()) {
-            v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of()));
+            v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of(), arg.selectors()));
         } else if (!arg.hasCreated()) {
             v = AVal.UNKNOWN;
         }
-        return v.objects().isEmpty() ? v : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of());
+        return v.objects().isEmpty() ? v : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of(), v.selectors());
     }
 
     /**
@@ -1442,7 +1580,8 @@ public final class Analyzer {
     /** Records what a method returns: its constants and parameters, not its own objects. */
     private void putReturn(String method, AVal returned) {
         heap.returned(method, returned);
-        final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of());
+        final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of(),
+                returned.selectors());
         final AVal prev = returns.get(method);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
@@ -1568,6 +1707,13 @@ public final class Analyzer {
             } else if (target != null) {
                 // what the method returns, as complete as its summary, and the object the call returns
                 result = returnedBy(target, args, receiver, method, method + "#" + index).withObject(new AVal.Result(id));
+            } else {
+                // computed from the receiver and the arguments, e.g. a condition alg.equals("RS256")
+                long from = receiver.dependsOn();
+                for (AVal a : args) {
+                    from |= a.dependsOn();
+                }
+                result = result.selectedBy(from);
             }
         }
         if (!t.returnType().descriptorString().equals("V")) {

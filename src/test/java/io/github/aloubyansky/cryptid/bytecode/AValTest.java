@@ -106,7 +106,7 @@ class AValTest {
         assertEquals(2, p.params());
         assertEquals(Set.of(new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0)), p.stored());
         assertEquals(Set.of(onThis), new AVal(Set.of(), Completeness.EXACT, 0, Set.of(onThis), Set.of()).passed().stored());
-        assertThrows(IllegalArgumentException.class, () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject)));
+        assertThrows(IllegalArgumentException.class, () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject), 0));
     }
 
     /** Any object is said, not left to an empty list. */
