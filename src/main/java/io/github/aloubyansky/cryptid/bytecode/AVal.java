@@ -364,18 +364,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * An element of an array: one of the constants the array was built with. As for any value, the
-     * constants are those known: an element given a value that isn't constant adds none, so the
-     * element may be something else.
-     *
-     * @param array the array's value
-     * @return the element's value
-     */
-    static AVal elementOf(AVal array) {
-        return new AVal(array.consts, Completeness.OPEN, 0, Set.of(), Set.of());
-    }
-
-    /**
      * The object a {@code new} creates.
      *
      * @param site the id of the {@code new}

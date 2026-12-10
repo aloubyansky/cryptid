@@ -10,6 +10,7 @@ import io.smallrye.classfile.Instruction;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.CodeModel;
 import io.smallrye.classfile.Label;
+import io.smallrye.classfile.FieldModel;
 import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.Opcode;
 import io.smallrye.classfile.TypeKind;
@@ -142,6 +143,10 @@ public final class Analyzer {
     private final Map<String, Set<String>> methodsCalled = new HashMap<>();
     /** field, {@code owner.name} as referenced -> the methods storing into it */
     private final Map<String, List<String>> fieldWriters = new HashMap<>();
+    /** Private fields of array types, {@code owner.name}: only their class's code reads them. */
+    private final Set<String> privateArrayFields = new HashSet<>();
+    /** field of an array type, {@code owner.name} as referenced -> the methods reading it */
+    private final Map<String, List<String>> arrayFieldReaders = new HashMap<>();
     /** Rounds of the last {@link #analyze}, and whether it reached its fixpoint within them. */
     private int rounds;
     private boolean converged;
@@ -391,6 +396,11 @@ public final class Analyzer {
         classes.add(cm);
         final String className = cm.thisClass().asInternalName();
         analyzedClasses.add(className);
+        for (FieldModel fm : cm.fields()) {
+            if (fm.flags().has(AccessFlag.PRIVATE) && fm.fieldType().stringValue().startsWith("[")) {
+                privateArrayFields.add(className + "." + fm.fieldName().stringValue());
+            }
+        }
         classModels.putIfAbsent(className, cm);
         final boolean finalClass = cm.flags().has(AccessFlag.FINAL);
         for (MethodModel mm : cm.methods()) {
@@ -421,6 +431,9 @@ public final class Analyzer {
                         case GETSTATIC, GETFIELD -> {
                             reads.add(key);
                             final String type = fi.typeSymbol().descriptorString();
+                            if (type.startsWith("[")) {
+                                arrayFieldReaders.computeIfAbsent(key, k -> new ArrayList<>()).add(method);
+                            }
                             if (type.startsWith("L") && MAPS.owners().contains(type.substring(1, type.length() - 1))) {
                                 mapFields.add(key);
                             }
@@ -463,6 +476,14 @@ public final class Analyzer {
                 for (String writer : fieldWriters.getOrDefault(field, List.of())) {
                     if (result.add(writer)) {
                         todo.add(writer);
+                    }
+                }
+                // an array in a private field is followed if none of its readers lets it leave
+                if (privateArrayFields.contains(field)) {
+                    for (String reader : arrayFieldReaders.getOrDefault(field, List.of())) {
+                        if (result.add(reader)) {
+                            todo.add(reader);
+                        }
                     }
                 }
                 // a map in the field gets its entries from the methods putting into it
@@ -708,6 +729,8 @@ public final class Analyzer {
         final ArrayList<AVal> stack = new ArrayList<>();
         /** Per stack entry, whether it takes two slots. */
         final ArrayList<Boolean> wide = new ArrayList<>();
+        /** Arrays created by the method that left it on the paths here, see {@link Heap#leave}; shared, replaced on change. */
+        Set<Integer> left = Set.of();
 
         State(int locals) {
             this.locals = new AVal[Math.max(locals, 1)];
@@ -719,6 +742,7 @@ public final class Analyzer {
             s.locals = locals.clone();
             s.stack.addAll(stack);
             s.wide.addAll(wide);
+            s.left = left;
             return s;
         }
 
@@ -743,6 +767,12 @@ public final class Analyzer {
                     wide.set(i, Boolean.TRUE);
                     changed = true;
                 }
+            }
+            if (!left.containsAll(o.left)) {
+                final Set<Integer> union = new HashSet<>(left);
+                union.addAll(o.left);
+                left = union;
+                changed = true;
             }
             return changed;
         }
@@ -844,6 +874,7 @@ public final class Analyzer {
                     if (i >= h[0] && i < h[1]) {
                         final State hs = new State(0);
                         hs.locals = s.locals.clone();
+                        hs.left = s.left;
                         hs.push(AVal.UNKNOWN);
                         flow(states, work, h[2], hs);
                     }
@@ -879,32 +910,25 @@ public final class Analyzer {
                     s.push(AVal.allocated(id));
                 } else if (el instanceof NewPrimitiveArrayInstruction n) {
                     s.pop();
-                    s.push(AVal.UNKNOWN);
+                    s.push(newArray(method, i, "[" + n.typeKind().upperBound().descriptorString(), 1));
                 } else if (el instanceof NewReferenceArrayInstruction n) {
                     s.pop();
-                    s.push(AVal.UNKNOWN);
+                    s.push(newArray(method, i, "[" + n.componentType().asSymbol().descriptorString(), 1));
                 } else if (el instanceof NewMultiArrayInstruction n) {
                     for (int d = 0; d < n.dimensions(); d++) {
                         s.pop();
                     }
-                    s.push(AVal.UNKNOWN);
+                    s.push(newArray(method, i, n.arrayType().asSymbol().descriptorString(), n.dimensions()));
                 } else if (el instanceof ArrayLoadInstruction al) {
                     s.pop();
-                    final AVal array = s.pop();
-                    // an element of an array built with constants is one of them, e.g. the
-                    // algorithm in for (String alg : new String[] {"RSA", "EC"})
-                    s.push(array.consts().isEmpty() || array.anyConst() ? AVal.UNKNOWN : AVal.elementOf(array),
-                            al.typeKind().slotSize());
+                    // what the array's elements were given, any index, e.g. the algorithm in
+                    // for (String alg : new String[] {"RSA", "EC"})
+                    s.push(heap.element(s.pop(), method, s.left), al.typeKind().slotSize());
                 } else if (el instanceof ArrayStoreInstruction as) {
                     final AVal value = s.pop();
                     s.pop();
-                    s.pop();
-                    // array initializer idiom (new array, dup, index, value, store): the array
-                    // left on the stack collects its elements' constants
-                    if (!s.stack.isEmpty() && !value.consts().isEmpty() && !value.anyConst()) {
-                        final int top = s.stack.size() - 1;
-                        s.stack.set(top, s.stack.get(top).merge(AVal.constants(value.consts())));
-                    }
+                    heap.arrayStore(s.pop(), asStored(value, method), method);
+                    s.left = heap.leave(value, false, s.left);
                 } else if (el instanceof TypeCheckInstruction tc) {
                     final AVal v = s.pop();
                     s.push(tc.opcode() == Opcode.CHECKCAST ? v : AVal.UNKNOWN);
@@ -940,6 +964,7 @@ public final class Analyzer {
                 } else if (el instanceof ReturnInstruction r) {
                     if (r.opcode() == Opcode.ARETURN && !s.stack.isEmpty()) {
                         returned = returned.merge(s.stack.get(s.stack.size() - 1));
+                        heap.leave(s.stack.get(s.stack.size() - 1), false, s.left);
                     } else if (r.opcode() != Opcode.RETURN) {
                         // a primitive's value isn't summarized
                         returned = returned.merge(AVal.UNKNOWN);
@@ -1248,9 +1273,15 @@ public final class Analyzer {
                 final AVal receiver = s.pop();
                 s.push(heap.read(fields.getOrDefault(key, AVal.UNKNOWN), receiver, method, method + "#" + index), size);
             }
-            case PUTSTATIC -> putField(key, s.pop(), method);
+            case PUTSTATIC -> {
+                final AVal v = s.pop();
+                s.left = heap.leave(v, privateArrayFields.contains(key), s.left);
+                putField(key, v, method);
+            }
             default -> {
-                putField(key, s.pop(), method);
+                final AVal v = s.pop();
+                s.left = heap.leave(v, privateArrayFields.contains(key), s.left);
+                putField(key, v, method);
                 s.pop();
             }
         }
@@ -1341,6 +1372,55 @@ public final class Analyzer {
      * AVal.StoredParam}s: a method reading the field has parameters of its own.
      */
     private void putField(String key, AVal stored, String method) {
+        final AVal v = asStored(stored, method);
+        final AVal prev = fields.get(key);
+        final AVal merged = prev == null ? v : prev.merge(v);
+        if (prev == null || merged != prev) {
+            fields.put(key, merged);
+            changed = true;
+        }
+    }
+
+    private static boolean onlyCreated(AVal v) {
+        for (AVal.Ref r : v.objects()) {
+            if (!(r instanceof AVal.Created)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** An array created at a site, an object whose elements the heap keeps. */
+    private AVal newArray(String method, int index, String type, int dimensions) {
+        final int id = siteId(method, index);
+        heap.arrayAllocation(id, type, dimensions, method);
+        return AVal.allocated(id);
+    }
+
+    /**
+     * What an array passed to a call is as an argument: its elements' value, as for an API taking
+     * protocol names in a {@code String[]}; a parameter passed on stays the parameter, whose callers
+     * pass the elements in turn. The array's own objects aren't kept.
+     */
+    private AVal passedArray(AVal arg, String method, Set<Integer> left) {
+        AVal v = arg.hasCreated() ? heap.element(arg.createdObjects(), method, left) : AVal.NONE;
+        if (arg.params() != 0 || !arg.stored().isEmpty() || !arg.consts().isEmpty()) {
+            v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of()));
+        } else if (!arg.hasCreated()) {
+            v = AVal.UNKNOWN;
+        }
+        return v.objects().isEmpty() ? v : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of());
+    }
+
+    /**
+     * A value as stored into the heap, where methods other than the storing one read it: the
+     * storing method's parameters become its stored parameters, and the storing method's receiver
+     * isn't kept, only objects created at sites.
+     */
+    private static AVal asStored(AVal stored, String method) {
+        if (stored.params() == 0 && stored.stored().isEmpty() && onlyCreated(stored)) {
+            return stored;
+        }
         final Set<AVal.StoredParam> params = new HashSet<>();
         for (int p = 0; p < AVal.MAX_PARAMS; p++) {
             if ((stored.params() & (1L << p)) != 0) {
@@ -1354,15 +1434,9 @@ public final class Analyzer {
         }
         final Set<AVal.StoredParam> all = AVal.union(AVal.ordered(kept), params);
         // the storing method's receiver isn't the reader's: only objects created at sites
-        final AVal v = new AVal(stored.consts(),
+        return new AVal(stored.consts(),
                 all.size() < kept.size() + params.size() ? stored.completeness().max(AVal.Completeness.OPEN) : stored.completeness(),
                 0, all, stored.createdObjects().objects());
-        final AVal prev = fields.get(key);
-        final AVal merged = prev == null ? v : prev.merge(v);
-        if (prev == null || merged != prev) {
-            fields.put(key, merged);
-            changed = true;
-        }
     }
 
     /** Records what a method returns: its constants and parameters, not its own objects. */
@@ -1456,7 +1530,10 @@ public final class Analyzer {
         });
         cs.receiver = cs.receiver.merge(receiver);
         for (int p = 0; p < args.length; p++) {
-            cs.args[p] = cs.args[p].merge(args[p]);
+            cs.args[p] = cs.args[p].merge(t.parameterType(p).isArray() ? passedArray(args[p], method, s.left) : args[p]);
+        }
+        for (AVal arg : args) {
+            s.left = heap.leave(arg, false, s.left);
         }
 
         AVal result = AVal.result(id);
@@ -1540,6 +1617,8 @@ public final class Analyzer {
         final AVal[] args = new AVal[t.parameterCount()];
         for (int p = args.length - 1; p >= 0; p--) {
             args[p] = s.pop();
+            // captured by a lambda, or passed to a bootstrap's target
+            s.left = heap.leave(args[p], false, s.left);
         }
         if (t.returnType().descriptorString().equals("V")) {
             return;

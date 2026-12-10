@@ -183,6 +183,84 @@ class AnalyzerTest {
         assertEquals(Set.of(), arg(methods, "unknown", "getInstance"));
     }
 
+    private static final String ARRAYS = """
+            package org.acme;
+
+            import java.security.KeyFactory;
+            import java.util.Arrays;
+            import javax.net.ssl.SSLParameters;
+
+            public class Tables {
+                private static final String[] PRIVATE_TABLE = {"RSA", "EC"};
+                public static final String[] PUBLIC_TABLE = {"DSA"};
+                private static final String[] LEAKED_TABLE = {"XDH"};
+
+                void local() throws Exception {
+                    for (String alg : new String[] {"RSA", "EC"}) {
+                        KeyFactory.getInstance(alg);
+                    }
+                }
+
+                void passedBefore() throws Exception {
+                    final String[] algs = {"RSA"};
+                    Arrays.sort(algs);
+                    KeyFactory.getInstance(algs[0]);
+                }
+
+                void passedAfter() throws Exception {
+                    final String[] algs = {"RSA"};
+                    KeyFactory.getInstance(algs[0]);
+                    Arrays.sort(algs);
+                }
+
+                void privateTable() throws Exception {
+                    KeyFactory.getInstance(PRIVATE_TABLE[0]);
+                }
+
+                void publicTable() throws Exception {
+                    KeyFactory.getInstance(PUBLIC_TABLE[0]);
+                }
+
+                void leakedTable() throws Exception {
+                    KeyFactory.getInstance(LEAKED_TABLE[0]);
+                }
+
+                String[] leak() {
+                    return LEAKED_TABLE;
+                }
+
+                void protocols(SSLParameters p) {
+                    p.setProtocols(new String[] {"TLSv1.3"});
+                }
+            }
+            """;
+
+    /**
+     * An array's elements are what its creating method stores into them: exact where that method
+     * reads them before the array leaves it, or other methods read them through a private field no
+     * method lets leave; open elsewhere. An array passed to a call is its elements' value there.
+     */
+    @Test
+    void arrayElementsAreFollowedWhereNoOtherCodeWritesThem() throws Exception {
+        final List<Analyzer.MethodResult> methods = analyze("org/acme/Tables.java", ARRAYS);
+        assertElement(methods, "local", Set.of("RSA", "EC"), AVal.Completeness.EXACT);
+        assertElement(methods, "passedBefore", Set.of("RSA"), AVal.Completeness.OPEN);
+        assertElement(methods, "passedAfter", Set.of("RSA"), AVal.Completeness.EXACT);
+        assertElement(methods, "privateTable", Set.of("RSA", "EC"), AVal.Completeness.EXACT);
+        assertElement(methods, "publicTable", Set.of("DSA"), AVal.Completeness.OPEN);
+        assertElement(methods, "leakedTable", Set.of("XDH"), AVal.Completeness.OPEN);
+        final AVal protocols = call(methods, "protocols", "setProtocols").args()[0];
+        assertEquals(Set.of("TLSv1.3"), protocols.consts());
+        assertEquals(AVal.Completeness.EXACT, protocols.completeness());
+    }
+
+    private static void assertElement(List<Analyzer.MethodResult> methods, String caller, Set<Object> consts,
+            AVal.Completeness completeness) {
+        final AVal v = call(methods, caller, "getInstance").args()[0];
+        assertEquals(consts, v.consts(), caller);
+        assertEquals(completeness, v.completeness(), caller);
+    }
+
     private static Set<Object> arg(List<Analyzer.MethodResult> methods, String caller, String callee) {
         return call(methods, caller, callee).args()[0].consts();
     }

@@ -67,6 +67,15 @@ final class Heap {
     private final Map<Integer, Lookup> lookups = new HashMap<>();
     private final Map<Pending, Integer> pendingIds = new HashMap<>();
     private final Map<Integer, Pending> pendings = new HashMap<>();
+    /** Array allocation site -> what its creating method stored into its elements, any index, parameters as stored. */
+    private final Map<Integer, AVal> elements = new HashMap<>();
+    /** Array allocation site -> the method creating it. */
+    private final Map<Integer, String> arrayCreators = new HashMap<>();
+    /**
+     * Array allocation sites other code than the creating method may write: they left a method
+     * other than into a private field, or a method other than the creating one wrote them.
+     */
+    private final Set<Integer> leaked = new HashSet<>();
     /** Field reads on objects of unknown origin in the current round, {@code method#index}. */
     private final Set<String> unknownOriginReads = new HashSet<>();
     private boolean changed;
@@ -114,6 +123,124 @@ final class Heap {
     void allocation(int site, String type) {
         allocations.add(site);
         allocated.put(site, type);
+    }
+
+    /**
+     * Records an array creation: an object whose elements are one field, any index. A
+     * multi-dimensional array's inner arrays aren't followed, so its elements are open.
+     *
+     * @param site its id
+     * @param type the array's descriptor
+     * @param dimensions how many dimensions it creates
+     * @param method the method creating it
+     */
+    void arrayAllocation(int site, String type, int dimensions, String method) {
+        allocation(site, type);
+        arrayCreators.put(site, method);
+        if (dimensions > 1) {
+            changed |= merge(elements, site, AVal.UNKNOWN);
+        }
+    }
+
+    /**
+     * Records a store into the arrays a value may be. What the creating method stores is their
+     * elements' value; a store by another method makes them leaked, see {@link #element}.
+     *
+     * @param array the array
+     * @param element what is stored, parameters as stored
+     * @param method the storing method
+     */
+    void arrayStore(AVal array, AVal element, String method) {
+        final Set<Integer> sites = new HashSet<>();
+        arraySites(array, sites);
+        for (int a : sites) {
+            if (method.equals(arrayCreators.get(a))) {
+                changed |= merge(elements, a, element);
+            } else {
+                changed |= leaked.add(a);
+            }
+        }
+    }
+
+    /**
+     * Records the arrays a value may be as leaving a method on a path: passed to a call, which may
+     * write their elements, e.g. {@code System.arraycopy}, returned, or stored where other code
+     * reads them. Stored into a private field, the methods reading the field, all in the same
+     * analysis, decide whether they leak; otherwise they're leaked.
+     *
+     * @param value the value leaving
+     * @param intoPrivateField whether it's stored into a private field
+     * @param left the arrays that left the method so far on the path
+     * @return {@code left} with these arrays added
+     */
+    Set<Integer> leave(AVal value, boolean intoPrivateField, Set<Integer> left) {
+        if (!value.hasCreated()) {
+            return left;
+        }
+        Set<Integer> result = left;
+        for (int a : allocationsOf(value)) {
+            if (!arrayCreators.containsKey(a)) {
+                continue;
+            }
+            if (!intoPrivateField) {
+                changed |= leaked.add(a);
+            }
+            if (!result.contains(a)) {
+                result = new HashSet<>(result);
+                result.add(a);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * What an element of the arrays a value may be holds: what the creating methods stored into
+     * those created at known sites. Exact where it's read in the method creating the arrays before
+     * they leave it on the path to the read, or elsewhere, reached through private fields, if no
+     * other method writes them or lets them leave; otherwise open, as for an array of unknown
+     * origin.
+     *
+     * @param array the array
+     * @param method the reading method
+     * @param left the arrays that left the reading method on the path to the read
+     * @return the element's value
+     */
+    AVal element(AVal array, String method, Set<Integer> left) {
+        final Set<Integer> sites = new HashSet<>();
+        boolean open = !arraySites(array, sites);
+        AVal v = AVal.NONE;
+        for (int a : sites) {
+            v = v.merge(elements.getOrDefault(a, AVal.NONE));
+            open |= method.equals(arrayCreators.get(a)) ? left.contains(a) : leaked.contains(a);
+        }
+        return open ? v.merge(AVal.UNKNOWN) : v;
+    }
+
+    /**
+     * Collects the array allocation sites a value may be.
+     *
+     * @param sites the sites found
+     * @return {@code false} if the value may also be an array not created at a known site
+     */
+    private boolean arraySites(AVal array, Set<Integer> sites) {
+        boolean known = !array.mayBeThis() && array.params() == 0 && array.stored().isEmpty() && array.consts().isEmpty()
+                && array.hasCreated();
+        for (Ref o : array.objects()) {
+            // each object on its own: one that an opaque call returns gives none
+            final Set<Ref> found = new HashSet<>();
+            if (!(o instanceof AVal.Created c) || !objects(c.site(), found, new HashSet<>(), null, v -> v, -2)
+                    || found.isEmpty()) {
+                known = false;
+            }
+            for (Ref f : found) {
+                if (f instanceof Alloc a && arrayCreators.containsKey(a.site())) {
+                    sites.add(a.site());
+                } else {
+                    known = false;
+                }
+            }
+        }
+        return known;
     }
 
     /**
@@ -405,19 +532,15 @@ final class Heap {
             return false;
         }
         final AVal r = returns == null ? null : returns.apply(callee);
-        if (r != null && r.params() != 0) {
-            // returns what it's given: those objects aren't followed
-            return false;
-        }
+        // returns what it's given: those objects aren't followed, its own are
+        boolean known = r == null || r.params() == 0;
         final AVal[] args = exactCallArgs.get(origin);
         final UnaryOperator<AVal> inCaller = args == null ? toIn : v -> toIn.apply(v.inCaller(args));
         // none yet in this round: later rounds add them
         for (int o : new ArrayList<>(returnedObjects.getOrDefault(callee, Set.of()))) {
-            if (!objects(o, found, visited, in, inCaller, via == -1 ? origin : -2)) {
-                return false;
-            }
+            known &= objects(o, found, visited, in, inCaller, via == -1 ? origin : -2);
         }
-        return true;
+        return known;
     }
 
     /**
