@@ -182,6 +182,11 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
+    public List<Hit> resolve(String method, long params, Flow.Gaps gaps) {
+        return Callers.resolve(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, params, gaps);
+    }
+
+    @Override
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
         return Callers.resolveOnReceiver(hierarchy, source -> callsByDeclaring.getOrDefault(source, List.of()), this, method,
                 stored);

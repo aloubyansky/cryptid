@@ -372,59 +372,122 @@ public final class Callers {
     /**
      * Resolves the values of a method's parameters from its callers, collecting why the answer may
      * be incomplete: a caller passing an open or unknown value, or too many constants, and a method
-     * the values are passed into that nothing analyzed calls.
+     * the values are passed into that nothing analyzed calls, each located.
      *
-     * @param gaps receives each gap with the methods where it is, or {@code null} not to collect them
+     * @param gaps receives each gap; {@code null} not to collect them
      * @return the constants passed by callers, each with the call site passing it
      */
     static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
-            long params, Map<Flow.Gap, Set<String>> gaps) {
-        final List<Hit> hits = new ArrayList<>();
-        resolve(hierarchy, sitesOf, method, params, new HashSet<>(), hits, gaps);
-        return hits;
+            long params, Flow.Gaps gaps) {
+        final Walk walk = new Walk(hierarchy, sitesOf, Walk.VALUES, gaps);
+        walk.up(method, params, null);
+        return walk.hits;
     }
 
-    private static void resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
-            long params, Set<String> visited, List<Hit> hits, Map<Flow.Gap, Set<String>> gaps) {
-        // as far up the callers as values are passed on: each method and parameter set once
-        if (!visited.add(method + "#" + params)) {
-            return;
+    /**
+     * A walk up the callers of a method, from the parameters followed: each call site reaching a
+     * method, through supertypes too, and the arguments it passes for them, which a {@link Step}
+     * reads, saying which of the caller's own parameters to follow further. Each method and set of
+     * parameters is visited once. A method nothing analyzed calls is a gap, located at the site
+     * passing the parameters into it.
+     */
+    static final class Walk {
+
+        /** What a walk does at a caller's argument for a parameter followed. */
+        @FunctionalInterface
+        interface Step {
+            /**
+             * Reads an argument.
+             *
+             * @param walk the walk, collecting hits and gaps, and walking further up
+             * @param site the call site
+             * @param arg its argument for a parameter followed
+             * @return the caller's parameters to follow further, one bit per parameter index
+             */
+            long at(Walk walk, Site site, Arg arg);
         }
-        final List<Site> sites = new ArrayList<>();
-        for (String source : dispatchSources(hierarchy, method)) {
-            sites.addAll(sitesOf.apply(source));
+
+        /**
+         * Values passed through: the constants a caller passes, chosen at its site, its own
+         * parameters followed further, and the callers of the method storing a field it passes.
+         */
+        static final Step VALUES = (walk, site, a) -> {
+            final Flow.Kind gap = a.value().isEmpty() && a.chosen().isEmpty() ? Flow.Kind.CALLER_UNKNOWN
+                    : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Kind.TOO_MANY
+                    : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.CALLER_OPEN : null;
+            if (gap != null) {
+                walk.gap(gap, site.callerMethod(), site);
+            }
+            final boolean open = a.value().completeness() != AVal.Completeness.EXACT;
+            for (Object c : a.value().consts()) {
+                walk.hits.add(new Hit(c, site, null, open));
+            }
+            walk.hits.addAll(a.chosen());
+            // a field the caller passes on: from the callers of the method that stored it
+            for (AVal.StoredParam sp : a.value().stored()) {
+                walk.up(sp.method(), 1L << sp.index(), site);
+            }
+            return a.value().params();
+        };
+
+        private final Hierarchy hierarchy;
+        private final Function<String, List<Site>> sitesOf;
+        private final Step step;
+        private final Flow.Gaps gaps;
+        private final Set<String> visited = new HashSet<>();
+        /** What the walk found, in the order found. */
+        final List<Hit> hits = new ArrayList<>();
+
+        /**
+         * @param sitesOf the call sites reaching a method, by its declaring key, in {@link #SITE_ORDER}
+         * @param gaps receives the gaps, or {@code null}
+         */
+        Walk(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, Step step, Flow.Gaps gaps) {
+            this.hierarchy = hierarchy;
+            this.sitesOf = sitesOf;
+            this.step = step;
+            this.gaps = gaps;
         }
-        if (sites.isEmpty() && gaps != null) {
-            gaps.computeIfAbsent(Flow.Gap.NO_CALLERS, k -> new TreeSet<>()).add(method);
+
+        /** Adds a gap, if collected. */
+        void gap(Flow.Kind kind, String method, Site at) {
+            if (gaps != null) {
+                gaps.add(kind, method, at);
+            }
         }
-        for (Site site : sites) {
-            long callerParams = 0;
-            for (int p = 0; p < site.args().length && p < AVal.MAX_PARAMS; p++) {
-                final Arg a = site.args()[p];
-                if (a == null || (params & (1L << p)) == 0) {
-                    continue;
-                }
-                if (gaps != null) {
-                    final Flow.Gap gap = a.value().isEmpty() && a.chosen().isEmpty() ? Flow.Gap.CALLER_UNKNOWN
-                            : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Gap.TOO_MANY
-                            : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Gap.CALLER_OPEN : null;
-                    if (gap != null) {
-                        gaps.computeIfAbsent(gap, k -> new TreeSet<>()).add(site.callerMethod());
+
+        /**
+         * Walks up from a method's parameters.
+         *
+         * @param method the method, {@code owner.name+descriptor}
+         * @param params the parameters followed, one bit per parameter index
+         * @param via the site in {@code method} passing the values on, {@code null} for the call
+         *     asked about
+         */
+        void up(String method, long params, Site via) {
+            // as far up the callers as values are passed on: each method and parameter set once
+            if (!visited.add(method + "#" + params)) {
+                return;
+            }
+            final List<Site> sites = new ArrayList<>();
+            for (String source : dispatchSources(hierarchy, method)) {
+                sites.addAll(sitesOf.apply(source));
+            }
+            if (sites.isEmpty()) {
+                // called from outside the analyzed code: chosen there
+                gap(Flow.Kind.NO_CALLERS, method, via);
+            }
+            for (Site site : sites) {
+                long callerParams = 0;
+                for (int p = 0; p < site.args().length && p < AVal.MAX_PARAMS; p++) {
+                    final Arg a = site.args()[p];
+                    if (a != null && (params & (1L << p)) != 0) {
+                        callerParams |= step.at(this, site, a);
                     }
                 }
-                final boolean open = a.value().completeness() != AVal.Completeness.EXACT;
-                for (Object c : a.value().consts()) {
-                    hits.add(new Hit(c, site, null, open));
+                if (callerParams != 0) {
+                    up(site.callerMethod(), callerParams, site);
                 }
-                hits.addAll(a.chosen());
-                callerParams |= a.value().params();
-                // a field the caller passes on: from the callers of the method that stored it
-                for (AVal.StoredParam sp : a.value().stored()) {
-                    resolve(hierarchy, sitesOf, sp.method(), 1L << sp.index(), visited, hits, gaps);
-                }
-            }
-            if (callerParams != 0) {
-                resolve(hierarchy, sitesOf, site.callerMethod(), callerParams, visited, hits, gaps);
             }
         }
     }

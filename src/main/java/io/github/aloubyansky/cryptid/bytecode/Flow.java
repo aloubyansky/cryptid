@@ -2,12 +2,11 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 
 /**
  * The values an argument of a call may be: the question detection asks of the engine, in place of
@@ -15,14 +14,13 @@ import java.util.TreeSet;
  *
  * <p>An answer keeps apart where a value is chosen: constants in the method of the call are
  * chosen at the call, and values passed in by callers, as parameters or as fields stored from
- * parameters, are chosen at the caller passing them, where they're reported.
+ * parameters, are chosen at the caller passing them, where they're reported. Where the answer may
+ * be incomplete is located the same way.
  */
 public interface Flow {
 
-    /**
-     * Why an answer may be incomplete: the value may be something other than the constants found.
-     */
-    enum Gap {
+    /** Why an answer may be incomplete: the value may be something other than the constants found. */
+    enum Kind {
         /** The value at the call, or one a caller passes, may be more constants than are tracked. */
         TOO_MANY,
         /**
@@ -30,6 +28,8 @@ public interface Flow {
          * runtime, {@code null}, an object, or what a limit left out.
          */
         OPEN,
+        /** Nothing is known about the value at the call: no constants, nothing to ask callers. */
+        UNKNOWN,
         /** A caller passes a value that may be other than its constants and sources. */
         CALLER_OPEN,
         /** A caller passes a value nothing is known about, e.g. one computed at runtime. */
@@ -42,16 +42,82 @@ public interface Flow {
     }
 
     /**
+     * Where an answer may be incomplete.
+     *
+     * @param kind why
+     * @param method the method where it is: the call's method, a caller passing an open or unknown
+     *     value, a method without callers
+     * @param at the site the value is reported at there: {@code null} for the call itself, the
+     *     caller's site passing the value, or, for a method without callers, the site in it passing
+     *     the value on, {@code null} if it's the call's method
+     */
+    record Gap(Kind kind, String method, Callers.Site at) {
+
+        /** The order gaps are listed in, independent of the order they were found in. */
+        static final Comparator<Gap> ORDER = Comparator.comparing(Gap::kind)
+                .thenComparing(Gap::method)
+                .thenComparing(Gap::at, Comparator.nullsFirst(Callers.SITE_ORDER));
+
+        /**
+         * Whether nothing is known there about the value: chosen entirely at runtime as far as the
+         * analyzed code shows, or by code outside it.
+         *
+         * @return {@code true} for {@link Kind#UNKNOWN}, {@link Kind#CALLER_UNKNOWN} and {@link
+         *     Kind#NO_CALLERS}
+         */
+        public boolean unresolved() {
+            return kind == Kind.UNKNOWN || kind == Kind.CALLER_UNKNOWN || kind == Kind.NO_CALLERS;
+        }
+    }
+
+    /**
      * The values of an argument.
      *
      * @param local the constants chosen in the call's method
      * @param fromCallers the constants passed in by callers, each with the call site passing it, in
      *     a stable order
-     * @param gaps why the answer may be incomplete, each with the methods where it is: the call's
-     *     method, a caller passing an open or unknown value, a method without callers; empty if
-     *     the constants found are all the value may be, as far as followed
+     * @param gaps where the answer may be incomplete, in {@link Gap#ORDER}; empty if the constants
+     *     found are all the value may be, as far as followed
      */
-    record Values(Set<Object> local, List<Callers.Hit> fromCallers, Map<Gap, Set<String>> gaps) {}
+    record Values(Set<Object> local, List<Callers.Hit> fromCallers, List<Gap> gaps) {
+
+        /**
+         * Whether the answer has a gap of a kind.
+         *
+         * @param kind the kind
+         * @return {@code true} if it has
+         */
+        public boolean has(Kind kind) {
+            for (Gap g : gaps) {
+                if (g.kind() == kind) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** Collects the gaps of an answer, each once. */
+    final class Gaps {
+        private final Set<Gap> found = new LinkedHashSet<>();
+
+        /**
+         * Adds a gap.
+         *
+         * @param kind why
+         * @param method the method where it is
+         * @param at the site the value is reported at there, {@code null} for the call itself
+         */
+        void add(Kind kind, String method, Callers.Site at) {
+            found.add(new Gap(kind, method, at));
+        }
+
+        List<Gap> list() {
+            final List<Gap> gaps = new ArrayList<>(found);
+            gaps.sort(Gap.ORDER);
+            return List.copyOf(gaps);
+        }
+    }
 
     /**
      * The values an argument of a call may be.
@@ -89,12 +155,15 @@ public interface Flow {
         final ObjectCalls objects = new ObjectCalls(methods);
         return (site, index) -> {
             final AVal value = site.args()[index];
-            final Map<Gap, Set<String>> gaps = new EnumMap<>(Gap.class);
-            if (value.completeness() != AVal.Completeness.EXACT) {
-                gaps.computeIfAbsent(value.anyConst() ? Gap.TOO_MANY : Gap.OPEN, k -> new TreeSet<>()).add(site.method());
+            final Gaps gaps = new Gaps();
+            if (value.consts().isEmpty() && value.params() == 0 && value.stored().isEmpty() && !value.anyConst()) {
+                // nothing known here, and nothing to ask callers
+                gaps.add(Kind.UNKNOWN, site.method(), null);
+            } else if (value.completeness() != AVal.Completeness.EXACT) {
+                gaps.add(value.anyConst() ? Kind.TOO_MANY : Kind.OPEN, site.method(), null);
             }
             if (callers == null) {
-                return new Values(value.consts(), List.of(), gaps);
+                return new Values(value.consts(), List.of(), gaps.list());
             }
             final List<Callers.Hit> hits = new ArrayList<>();
             if (value.params() != 0) {
@@ -114,7 +183,7 @@ public interface Flow {
                 }
                 objects.resolve(p, callers, artifact, prefix, new HashSet<>(), hits);
             }
-            return new Values(value.consts(), hits, gaps);
+            return new Values(value.consts(), hits, gaps.list());
         };
     }
 }

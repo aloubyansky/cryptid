@@ -354,7 +354,7 @@ public final class CryptoEventDetector {
                 }
                 if (arg.value() != null) {
                     final Flow.Values values = flow.values(cs, k);
-                    if (!values.local().isEmpty() && values.gaps().containsKey(Flow.Gap.OPEN)) {
+                    if (!values.local().isEmpty() && values.has(Flow.Kind.OPEN)) {
                         // the constants chosen here may be others too, e.g. a runtime value on some path
                         openValues.add(loc.code());
                     }

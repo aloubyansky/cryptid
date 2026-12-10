@@ -1,8 +1,6 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Resolves the values of a method's parameters from its callers, possibly in other artifacts. */
 public interface CallResolver {
@@ -25,10 +23,10 @@ public interface CallResolver {
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param params the parameters to resolve, one bit per parameter index
-     * @param gaps receives each gap found, with the methods where it is
+     * @param gaps receives each gap found, located
      * @return the constants passed by callers, each with the call site passing it
      */
-    default List<Callers.Hit> resolve(String method, long params, Map<Flow.Gap, Set<String>> gaps) {
+    default List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
         return resolve(method, params);
     }
 

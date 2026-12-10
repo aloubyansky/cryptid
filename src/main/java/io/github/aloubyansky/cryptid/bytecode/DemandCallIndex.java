@@ -95,7 +95,7 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public List<Callers.Hit> resolve(String method, long params, Map<Flow.Gap, Set<String>> gaps) {
+    public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
         return Callers.resolve(hierarchy, this::sitesOf, method, params, gaps);
     }
 
