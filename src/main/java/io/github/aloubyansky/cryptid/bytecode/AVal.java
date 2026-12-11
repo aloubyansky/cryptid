@@ -461,6 +461,26 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
+     * A value that left another analysis, e.g. what a method of another artifact returns: stored
+     * parameters read on that method's receiver become any object's, its receiver not being an
+     * object of this analysis.
+     *
+     * @param passed the value
+     * @return it, without objects
+     */
+    static AVal of(Passed passed) {
+        Set<StoredParam> s = passed.stored();
+        if (!s.isEmpty()) {
+            final List<StoredParam> mapped = new ArrayList<>(s.size());
+            for (StoredParam p : s) {
+                mapped.add(p.anyObject() ? p : p.ofAnyObject());
+            }
+            s = OrderedSet.copyOf(mapped, STORED_ORDER);
+        }
+        return new AVal(passed.consts(), passed.completeness(), passed.params(), s, Set.of(), passed.selectors());
+    }
+
+    /**
      * What of the value may leave its analysis: stored parameters read on objects of the analysis
      * become any object's, as the callers of the storing method see them.
      *

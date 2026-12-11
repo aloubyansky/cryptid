@@ -81,4 +81,14 @@ public interface CallResolver {
     default Hierarchy.View view(String artifact) {
         throw new UnsupportedOperationException("no class table");
     }
+
+    /**
+     * What methods of other analyzed artifacts return, for interpreting an artifact's methods.
+     *
+     * @param artifact the artifact, by path
+     * @return the summaries; none by default
+     */
+    default ExternalReturns returns(String artifact) {
+        return ExternalReturns.NONE;
+    }
 }

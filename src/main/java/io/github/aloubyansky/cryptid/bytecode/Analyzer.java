@@ -124,6 +124,8 @@ public final class Analyzer {
     private Predicate<CallSite> orderOf;
     /** Whether the guards of calls are recorded, {@link CallSite#guards}. */
     private boolean guards;
+    /** What methods of other artifacts return. */
+    private ExternalReturns externalReturns = ExternalReturns.NONE;
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
     // a lambda, not this.returns::get: a method reference would read the field now, before it's assigned below
@@ -187,6 +189,49 @@ public final class Analyzer {
     }
 
     /**
+     * Has calls to methods of other artifacts that a call runs exactly return what their summaries
+     * there say, instead of nothing known. The summaries of the calls an {@link #analyze} makes
+     * must be {@linkplain ExternalReturns#prepare prepared} before it, from {@link #externalCalls}.
+     *
+     * @param returns the summaries
+     */
+    public void externalReturns(ExternalReturns returns) {
+        this.externalReturns = returns;
+    }
+
+    /**
+     * The calls some methods make to methods of classes this analyzer hasn't read that return a
+     * value, from the instructions alone: what {@link ExternalReturns#prepare} is given before
+     * interpreting the methods.
+     *
+     * @param methods methods, {@code owner.name+descriptor}, e.g. a {@link #closure}
+     * @return the called methods, {@code owner.name+descriptor} as referenced
+     */
+    public Set<String> externalCalls(Collection<String> methods) {
+        final Set<String> result = new HashSet<>();
+        for (String m : methods) {
+            for (String callee : methodsCalled.getOrDefault(m, Set.of())) {
+                if (!callee.endsWith(")V") && !analyzedClasses.contains(callee.substring(0, callee.indexOf('.')))) {
+                    result.add(callee);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * What a method a call runs exactly returns, as its interpretation by {@link #analyze} left
+     * it, for callers in other artifacts.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return its summary, or {@code null} if no call runs it exactly or it wasn't interpreted
+     */
+    public AVal.Passed returnSummary(String method) {
+        final AVal returned = exactMethods.contains(method) ? returns.get(method) : null;
+        return returned == null ? null : returned.passed();
+    }
+
+    /**
      * Reads one class file.
      *
      * @param bytes the class file's bytes; one that can't be parsed is skipped
@@ -216,14 +261,20 @@ public final class Analyzer {
     public Map<String, ClassInfo> classInfos() {
         final Map<String, ClassInfo> result = new HashMap<>();
         for (ClassModel cm : classes) {
+            final String className = cm.thisClass().asInternalName();
             final Set<String> methods = new HashSet<>();
+            final Set<String> exact = new HashSet<>();
             for (MethodModel mm : cm.methods()) {
-                methods.add(mm.methodName().stringValue() + mm.methodType().stringValue());
+                final String member = mm.methodName().stringValue() + mm.methodType().stringValue();
+                methods.add(member);
+                if (exactMethods.contains(className + "." + member)) {
+                    exact.add(member);
+                }
             }
-            result.put(cm.thisClass().asInternalName(), new ClassInfo(
+            result.put(className, new ClassInfo(
                     cm.superclass().map(ClassEntry::asInternalName).orElse(null),
                     cm.interfaces().stream().map(ClassEntry::asInternalName).toList(),
-                    Set.copyOf(methods)));
+                    Set.copyOf(methods), Set.copyOf(exact)));
         }
         return result;
     }
@@ -1689,6 +1740,9 @@ public final class Analyzer {
             final MapContracts.Method contract = MAPS.match(ii.owner().asInternalName(), name, ii.type().stringValue());
             // a call runs one method exactly, or does by the class its receiver's objects are
             final String target = exactMethods.contains(callee) ? callee : dispatch(ii, receiver);
+            // a method of another artifact the call runs exactly: what its summary there says
+            final AVal.Passed external = target == null && !analyzedClasses.contains(ii.owner().asInternalName())
+                    ? externalReturns.returned(callee) : null;
             heap.callResult(id, target == null ? callee : target, target != null, cs.args);
             // a call to a method returning its receiver, as the class referenced implements it
             final String implemented = target != null ? target
@@ -1706,19 +1760,36 @@ public final class Analyzer {
                 result = target == null ? folded : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index));
             } else if (target != null) {
                 // what the method returns, as complete as its summary, and the object the call returns
+                final AVal summary = returns.get(target);
                 result = returnedBy(target, args, receiver, method, method + "#" + index).withObject(new AVal.Result(id));
+                if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
+                    result = result.selectedBy(argumentDependence(receiver, args));
+                }
+            } else if (external != null) {
+                result = AVal.of(external).inCaller(args).withObject(new AVal.Result(id));
+                if (external.completeness() != AVal.Completeness.EXACT) {
+                    result = result.selectedBy(argumentDependence(receiver, args));
+                }
             } else {
                 // computed from the receiver and the arguments, e.g. a condition alg.equals("RS256")
-                long from = receiver.dependsOn();
-                for (AVal a : args) {
-                    from |= a.dependsOn();
-                }
-                result = result.selectedBy(from);
+                result = result.selectedBy(argumentDependence(receiver, args));
             }
         }
         if (!t.returnType().descriptorString().equals("V")) {
             s.push(result, TypeKind.from(t.returnType()).slotSize());
         }
+    }
+
+    /**
+     * The parameters a call's receiver and arguments depend on: what a result the callee's summary
+     * doesn't know, e.g. an object it computes, or that of an opaque call, may be computed from.
+     */
+    private static long argumentDependence(AVal receiver, AVal[] args) {
+        long from = receiver.dependsOn();
+        for (AVal a : args) {
+            from |= a.dependsOn();
+        }
+        return from;
     }
 
     /**

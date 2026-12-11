@@ -2,10 +2,15 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -49,6 +54,14 @@ public final class DemandCallIndex implements CallResolver {
     private final Map<String, Map<String, Analyzer.MethodResult>> interpreted = new ConcurrentHashMap<>();
     /** artifact path -> its classes, read once and kept for further closures */
     private final Map<String, Analyzer> analyzers = new ConcurrentHashMap<>();
+    /** method of an artifact -> what it returns, empty if not known; made once, fixed */
+    private final Map<Node, Optional<AVal.Passed>> summaries = new ConcurrentHashMap<>();
+    /** method of an artifact -> the methods of other artifacts its summary depends on */
+    private final Map<Node, List<Node>> dependencies = new ConcurrentHashMap<>();
+    /** artifact path -> its view of the classes */
+    private final Map<String, Hierarchy.View> viewsByArtifact = new ConcurrentHashMap<>();
+    private final AtomicLong summarized = new AtomicLong();
+    private final AtomicLong inCycles = new AtomicLong();
     private final AtomicLong methodsInterpreted = new AtomicLong();
     private final AtomicLong artifactsRead = new AtomicLong();
     private final AtomicLong nanos = new AtomicLong();
@@ -255,10 +268,17 @@ public final class DemandCallIndex implements CallResolver {
         if (missing.isEmpty()) {
             return done;
         }
-        final Source src = artifacts.get(artifact);
-        if (src == null) {
+        final Analyzer analyzer = analyzer(artifact);
+        if (analyzer == null) {
             return done;
         }
+        // what methods of other artifacts called return, made before taking the locks, since
+        // making it may interpret in other artifacts
+        final Set<String> external;
+        synchronized (analyzer) {
+            external = analyzer.externalCalls(analyzer.closure(missing));
+        }
+        prepare(artifact, external);
         synchronized (done) {
             final List<String> still = missing.stream().filter(m -> !done.containsKey(m)).toList();
             if (still.isEmpty()) {
@@ -267,12 +287,6 @@ public final class DemandCallIndex implements CallResolver {
             final long t0 = System.nanoTime();
             // a later closure in the same analyzer gets the same values: those of an earlier one
             // are already the whole artifact's, so they don't change
-            final Analyzer analyzer = analyzers.computeIfAbsent(artifact, k -> {
-                final Analyzer a = new Analyzer();
-                a.addJar(src.jar(), jarCache);
-                artifactsRead.incrementAndGet();
-                return a;
-            });
             final Map<String, Analyzer.MethodResult> results = new HashMap<>();
             // under the analyzer's lock too, which questions about receivers take to read its heap
             synchronized (analyzer) {
@@ -289,6 +303,192 @@ public final class DemandCallIndex implements CallResolver {
             nanos.addAndGet(System.nanoTime() - t0);
         }
         return done;
+    }
+
+    /** An artifact's classes, read once, with the summaries of other artifacts' methods; {@code null} if it isn't analyzed. */
+    private Analyzer analyzer(String artifact) {
+        final Source src = artifacts.get(artifact);
+        if (src == null) {
+            return null;
+        }
+        return analyzers.computeIfAbsent(artifact, k -> {
+            final long t0 = System.nanoTime();
+            final Analyzer a = new Analyzer();
+            a.addJar(src.jar(), jarCache);
+            a.externalReturns(returns(artifact));
+            artifactsRead.incrementAndGet();
+            nanos.addAndGet(System.nanoTime() - t0);
+            return a;
+        });
+    }
+
+    /**
+     * What methods of other analyzed artifacts return, for interpreting an artifact: a method a
+     * call runs exactly, as the artifact sees the classes, summarized by interpreting it in its
+     * own artifact, with what the methods of other artifacts it calls return, and so on. Methods
+     * whose summaries depend on each other across artifacts, a cycle of such calls, have none,
+     * whichever is asked about first, so that answers don't depend on the order of questions.
+     *
+     * @param artifact the artifact interpreted, by path
+     * @return the summaries
+     */
+    @Override
+    public ExternalReturns returns(String artifact) {
+        return new ExternalReturns() {
+            @Override
+            public void prepare(Collection<String> calls) {
+                DemandCallIndex.this.prepare(artifact, calls);
+            }
+
+            @Override
+            public AVal.Passed returned(String call) {
+                final Node n = node(artifact, call);
+                final Optional<AVal.Passed> s = n == null ? null : summaries.get(n);
+                return s == null ? null : s.orElse(null);
+            }
+        };
+    }
+
+    /**
+     * The number of methods of other artifacts summarized for their callers, for logging.
+     *
+     * @return the methods
+     */
+    public long methodsSummarized() {
+        return summarized.get();
+    }
+
+    /**
+     * The number of methods without a summary for being in a cycle of calls across artifacts, for
+     * logging.
+     *
+     * @return the methods
+     */
+    public long methodsInCycles() {
+        return inCycles.get();
+    }
+
+    /** A method of an artifact, {@code owner.name+descriptor} as referenced. */
+    private record Node(String artifact, String method) {}
+
+    /** The method of another analyzed artifact a call from an artifact runs exactly, or {@code null}. */
+    private Node node(String from, String call) {
+        final int dot = call.indexOf('.');
+        final String owner = call.substring(0, dot);
+        if (!analyzedClasses.contains(owner)) {
+            return null;
+        }
+        final Hierarchy.View view = viewsByArtifact.computeIfAbsent(from, views);
+        final String artifact = view.artifactOf(owner);
+        if (artifact == null || artifact.equals(from) || !artifacts.containsKey(artifact)) {
+            return null;
+        }
+        final ClassInfo info = view.get(owner);
+        return info != null && info.exact().contains(call.substring(dot + 1)) ? new Node(artifact, call) : null;
+    }
+
+    /** Makes the summaries of the methods of other artifacts that calls from an artifact run exactly. */
+    private void prepare(String from, Collection<String> calls) {
+        Cycles cycles = null;
+        for (String call : calls) {
+            final Node n = node(from, call);
+            if (n != null && !summaries.containsKey(n)) {
+                if (cycles == null) {
+                    cycles = new Cycles();
+                }
+                cycles.visit(n);
+            }
+        }
+    }
+
+    /** The methods of other artifacts a method's summary depends on: those its closure calls exactly. */
+    private List<Node> dependencies(Node n) {
+        final List<Node> known = dependencies.get(n);
+        if (known != null) {
+            return known;
+        }
+        final Analyzer analyzer = analyzer(n.artifact());
+        final List<Node> found = new ArrayList<>();
+        if (analyzer != null) {
+            final Set<String> calls;
+            synchronized (analyzer) {
+                calls = analyzer.externalCalls(analyzer.closure(List.of(n.method())));
+            }
+            for (String call : new TreeSet<>(calls)) {
+                final Node d = node(n.artifact(), call);
+                if (d != null) {
+                    found.add(d);
+                }
+            }
+        }
+        final List<Node> raced = dependencies.putIfAbsent(n, List.copyOf(found));
+        return raced == null ? List.copyOf(found) : raced;
+    }
+
+    /**
+     * Summarizes methods after those they depend on, finding the cycles among them as strongly
+     * connected components (Tarjan), over all methods reached, summarized or not, so that whether a
+     * method is in a cycle doesn't depend on what another thread summarized first.
+     */
+    private final class Cycles {
+        private final Map<Node, Integer> index = new HashMap<>();
+        private final Map<Node, Integer> low = new HashMap<>();
+        private final Deque<Node> stack = new ArrayDeque<>();
+        private final Set<Node> onStack = new HashSet<>();
+
+        void visit(Node v) {
+            if (index.containsKey(v)) {
+                return;
+            }
+            final int i = index.size();
+            index.put(v, i);
+            low.put(v, i);
+            stack.push(v);
+            onStack.add(v);
+            boolean selfLoop = false;
+            for (Node w : dependencies(v)) {
+                selfLoop |= w.equals(v);
+                if (!index.containsKey(w)) {
+                    visit(w);
+                    low.put(v, Math.min(low.get(v), low.get(w)));
+                } else if (onStack.contains(w)) {
+                    low.put(v, Math.min(low.get(v), index.get(w)));
+                }
+            }
+            if (low.get(v) == i) {
+                final List<Node> component = new ArrayList<>();
+                Node w;
+                do {
+                    w = stack.pop();
+                    onStack.remove(w);
+                    component.add(w);
+                } while (!w.equals(v));
+                if (component.size() > 1 || selfLoop) {
+                    for (Node c : component) {
+                        if (summaries.putIfAbsent(c, Optional.empty()) == null) {
+                            inCycles.incrementAndGet();
+                        }
+                    }
+                } else if (!summaries.containsKey(v)) {
+                    final AVal.Passed s = summarize(v);
+                    if (summaries.putIfAbsent(v, Optional.ofNullable(s)) == null) {
+                        summarized.incrementAndGet();
+                    }
+                }
+            }
+        }
+    }
+
+    /** Interprets a method in its artifact, the summaries it depends on made, for what it returns. */
+    private AVal.Passed summarize(Node n) {
+        interpret(n.artifact(), List.of(n.method()));
+        final Analyzer analyzer = analyzers.get(n.artifact());
+        if (analyzer == null) {
+            return null;
+        }
+        synchronized (analyzer) {
+            return analyzer.returnSummary(n.method());
+        }
     }
 
     private static final Analyzer.MethodResult EMPTY = new Analyzer.MethodResult("", "", "", List.of(), AVal.UNKNOWN);

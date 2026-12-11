@@ -288,7 +288,7 @@ That replaces today's key over the whole SBOM: changing one JAR re-detects that 
 | --- | --- |
 | an argument passed into a parameter, e.g. `lib.digest("SHA-256")` called from the app | followed, up to 6 calls away |
 | a field of a class in another JAR, e.g. lib reading a field that the app's code sets | not followed: unknown |
-| a constant returned by an exact method of another JAR, e.g. a lib's static mapping method | not followed: unknown |
+| a constant returned by an exact method of another JAR, e.g. a lib's static mapping method | followed since 2026-12-11: the method's return summary, made in its own JAR on demand (value model review, task 5) |
 | a static field of a class outside the analysis, e.g. of the JDK or bc-fips | the field's name, which the mappers recognize |
 | a compile-time constant, `static final String X = "AES"` | nothing to follow: javac copies the value into the using class |
 

@@ -11,6 +11,7 @@ import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
 import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
+import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
@@ -197,15 +198,32 @@ public final class BytecodeScanner {
      * @return the candidate methods, interpreted
      */
     public CandidateMethods prepare(Path jar, Types types, JarCache jarCache) {
+        return prepare(jar, types, jarCache, ExternalReturns.NONE);
+    }
+
+    /**
+     * Finds a JAR's candidate methods as {@link #prepare(Path, Types, JarCache)} does, with what
+     * methods of other analyzed artifacts called exactly return.
+     *
+     * @param jar the JAR
+     * @param types the class hierarchy as the JAR sees it, for matching specs
+     * @param jarCache the shared JAR cache
+     * @param returns what methods of other artifacts return, e.g. {@link CallResolver#returns}
+     * @return the candidate methods, interpreted
+     */
+    public CandidateMethods prepare(Path jar, Types types, JarCache jarCache, ExternalReturns returns) {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
+        analyzer.externalReturns(returns);
         final CryptoEventDetector screen = new CryptoEventDetector(matcher, types, null, Flow.of(null));
         analyzer.recordOrderOf(screen::mayDetect);
         // one walk over the instructions for the candidates and the provider installs
         final Map<Calls, Set<String>> calling = analyzer.methodsCalling(Map.of(Calls.SPECIFIED, screen::mayDetect,
                 Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT, ProviderInstall::isInsert));
         final Set<String> found = calling.getOrDefault(Calls.SPECIFIED, Set.of());
-        final List<Analyzer.MethodResult> closure = analyzer.analyze(analyzer.closure(found));
+        final Set<String> interpreted = analyzer.closure(found);
+        returns.prepare(analyzer.externalCalls(interpreted));
+        final List<Analyzer.MethodResult> closure = analyzer.analyze(interpreted);
         final List<Analyzer.MethodResult> methods = closure.stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
@@ -311,7 +329,9 @@ public final class BytecodeScanner {
      */
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
             CandidateMethods candidates, RegistryNames registries) {
-        final CandidateMethods c = candidates != null ? candidates : prepare(jar, types, jarCache);
+        final CandidateMethods c = candidates != null ? candidates
+                : prepare(jar, types, jarCache, callIndex == null || artifact == null ? ExternalReturns.NONE
+                        : callIndex.returns(ArtifactPaths.of(artifact)));
         return detect(jar, artifact, types, jarCache, callIndex, c, registries);
     }
 

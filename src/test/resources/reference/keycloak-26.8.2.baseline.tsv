@@ -106,16 +106,16 @@ org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerC
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	RSA-PSS uses SHA-256+MGF1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	RSA-PSS uses SHA-384+MGF1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	RSA-PSS uses SHA-512+MGF1	found
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-256 uses SHA-256	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-384 uses SHA-384	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-512 uses SHA-512	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	Ed25519 uses SHA-512	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PKCS1-1.5-SHA-256 uses SHA-256	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PKCS1-1.5-SHA-384 uses SHA-384	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PKCS1-1.5-SHA-512 uses SHA-512	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PSS uses SHA-256+MGF1	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PSS uses SHA-384+MGF1	missed
-org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PSS uses SHA-512+MGF1	missed
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-256 uses SHA-256	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-384 uses SHA-384	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-512 uses SHA-512	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	Ed25519 uses SHA-512	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PKCS1-1.5-SHA-384 uses SHA-384	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PKCS1-1.5-SHA-512 uses SHA-512	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PSS uses SHA-256+MGF1	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PSS uses SHA-384+MGF1	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	RSA-PSS uses SHA-512+MGF1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|getSignature()Ljava/security/Signature;|60	ECDSA-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|getSignature()Ljava/security/Signature;|60	ECDSA-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|getSignature()Ljava/security/Signature;|60	ECDSA-SHA-512 uses SHA-512	found
@@ -300,8 +300,8 @@ org.keycloak:keycloak-services:26.8.2|org.keycloak.credential.OTPCredentialProvi
 org.keycloak:keycloak-services:26.8.2|org.keycloak.crypto.ClientMacSignatureVerifierContext|getKey(Lorg/keycloak/models/KeycloakSession;Lorg/keycloak/models/ClientModel;Ljava/lang/String;)Lorg/keycloak/crypto/KeyWrapper;|37	secret-key (secret-key for HMAC-SHA-256|HMAC-SHA-384|HMAC-SHA-512)	missed
 org.keycloak:keycloak-services:26.8.2|org.keycloak.forms.login.freemarker.model.AuthenticationSessionBean|39	SHA-384	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedEcKeyProviderFactory|getCurveFromPublicKey(Ljava/lang/String;)Ljava/lang/String;|117	public-key (public-key for EC)	found
-org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedSecretKeyProvider|55	secret-key (secret-key for AES)	missed
-org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedSecretKeyProvider|55	secret-key (secret-key for HMAC-SHA-256|HMAC-SHA-384|HMAC-SHA-512)	missed
+org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedSecretKeyProvider|55	secret-key (secret-key for AES)	found
+org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedSecretKeyProvider|55	secret-key (secret-key for HMAC-SHA-256|HMAC-SHA-384|HMAC-SHA-512)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdhKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|58	private-key (private-key for EC)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdhKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|58	public-key (public-key for EC)	missed
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdsaKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|58	private-key (private-key for EC)	found

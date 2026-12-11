@@ -217,9 +217,10 @@ public final class AnalysisRun {
             servedClasses = resolveProviders(scans, jarsByPath, registrations);
             if (callers != null) {
                 log.infof("Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
-                                + " in %d ms over all threads",
+                                + " in %d ms over all threads; %d methods summarized for callers in other artifacts, %d in cycles"
+                                + " across artifacts left without",
                         System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
-                        callers.artifactsRead(), callers.millis());
+                        callers.artifactsRead(), callers.millis(), callers.methodsSummarized(), callers.methodsInCycles());
             }
         }
 

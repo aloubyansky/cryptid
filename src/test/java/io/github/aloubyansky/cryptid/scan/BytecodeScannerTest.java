@@ -1190,6 +1190,112 @@ class BytecodeScannerTest {
         assertTrue(names.stream().anyMatch(n -> n.startsWith("AES-192")), names.toString());
     }
 
+    private static final String NAMES = """
+            package org.acme.names;
+
+            public final class Names {
+                public static String javaName(String alg) {
+                    switch (alg) {
+                        case "RS256": return "SHA256withRSA";
+                        case "ES256": return "SHA256withECDSA";
+                        default: throw new IllegalArgumentException(alg);
+                    }
+                }
+            }
+            """;
+
+    private static final String NAMES_CALLER = """
+            package org.acme.verify;
+
+            import java.security.Signature;
+            import org.acme.names.Names;
+
+            public class Verifier {
+                Signature signature(String alg) throws Exception {
+                    return Signature.getInstance(Names.javaName(alg));
+                }
+
+                public void run() throws Exception {
+                    signature("RS256");
+                }
+            }
+            """;
+
+    /**
+     * A mapping in another JAR, a static method switching on its parameter, returns its constants
+     * to a caller there, selected by the caller's parameter, so reported where that's chosen.
+     */
+    @Test
+    void followsReturnedValuesIntoOtherJars() throws Exception {
+        final Path names = compile("names", "org/acme/names/Names.java", NAMES, null);
+        final Path verifier = compile("verify", "org/acme/verify/Verifier.java", NAMES_CALLER, names);
+        final Bom bom;
+        final DemandCallIndex callers;
+        try (JarCache jars = new JarCache()) {
+            final ArtifactCoordinates verify = coords("org.acme/verify/1.0");
+            final Analysis a = read(jars, Map.of(coords("org.acme/names/1.0"), names, verify, verifier));
+            callers = a.callers();
+            bom = bom(a.scan(new BytecodeScanner(), verifier, verify, jars));
+        }
+        final List<String> found = names(bom);
+        final String run = "org.acme/verify/1.0/org/acme/verify/Verifier.java:12";
+        assertTrue(found.stream().anyMatch(n -> n.contains("RSA") && n.endsWith(run)), found.toString());
+        assertTrue(found.stream().noneMatch(n -> n.endsWith("Verifier.java:8")), found.toString());
+        assertEquals(1, callers.methodsSummarized());
+        assertEquals(0, callers.methodsInCycles());
+    }
+
+    private static final String CYCLE_STUB = """
+            package org.acme.app;
+
+            public final class B {
+                public static String g(String s) { return s; }
+            }
+            """;
+
+    private static final String CYCLE_LIB = """
+            package org.acme.lib;
+
+            import org.acme.app.B;
+
+            public final class A {
+                public static String f(String s) { return B.g(s.substring(1)); }
+            }
+            """;
+
+    private static final String CYCLE_APP = """
+            package org.acme.app;
+
+            import java.security.MessageDigest;
+            import org.acme.lib.A;
+
+            public final class B {
+                public static String g(String s) { return s.isEmpty() ? "SHA-256" : A.f(s); }
+
+                public void run() throws Exception {
+                    MessageDigest.getInstance(A.f("xy"));
+                }
+            }
+            """;
+
+    /**
+     * Methods whose summaries depend on each other across JARs have none, whichever is asked
+     * about first, and asking ends.
+     */
+    @Test
+    void returnedValuesInCyclesAcrossJarsAreNotSummarized() throws Exception {
+        final Path stub = compile("stub", "org/acme/app/B.java", CYCLE_STUB, null);
+        final Path lib = compile("cyclelib", "org/acme/lib/A.java", CYCLE_LIB, stub);
+        final Path app = compile("cycleapp", "org/acme/app/B.java", CYCLE_APP, lib);
+        try (JarCache jars = new JarCache()) {
+            final ArtifactCoordinates c = coords("org.acme/cycleapp/1.0");
+            final Analysis a = read(jars, Map.of(coords("org.acme/cyclelib/1.0"), lib, c, app));
+            a.scan(new BytecodeScanner(), app, c, jars);
+            assertEquals(0, a.callers().methodsSummarized());
+            assertEquals(2, a.callers().methodsInCycles());
+        }
+    }
+
     private static final String SERVICE = """
             package org.acme.spi;
 
