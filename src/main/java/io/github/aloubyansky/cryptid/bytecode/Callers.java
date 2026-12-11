@@ -385,6 +385,75 @@ public final class Callers {
     }
 
     /**
+     * Where constants selected by parameters of a method are chosen: up its callers as far as the
+     * arguments passed for those parameters depend on the callers' own parameters.
+     *
+     * @param atCallers the constants, each at a caller's site choosing it: one passing a constant,
+     *     or a value computed at runtime, for the parameters; the constants are the same at each
+     * @param atCall whether they're also chosen outside the analyzed code, reported at the call
+     *     itself: the parameters come into a method nothing analyzed calls
+     */
+    public record Selected(List<Hit> atCallers, boolean atCall) {}
+
+    /**
+     * Resolves where constants selected by a method's parameters are chosen (see {@link Selected}).
+     *
+     * @param hierarchy the class table, for the methods a call may dispatch to
+     * @param sitesOf the call sites reaching a method, by its declaring key, in {@link #SITE_ORDER}
+     * @param method the method, {@code owner.name+descriptor}
+     * @param selectors the parameters selecting the constants, one bit per parameter index
+     * @param consts the constants
+     * @param open whether the value may also be other than the constants
+     * @return where they're chosen
+     */
+    static Selected select(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method, long selectors,
+            Set<Object> consts, boolean open) {
+        final long naming = naming(hierarchy, method, selectors);
+        if (naming == 0) {
+            // selected by objects' state, e.g. a message's: chosen where the mapping is
+            return new Selected(List.of(), true);
+        }
+        final boolean[] atCall = new boolean[1];
+        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall), null);
+        walk.up(method, naming, null);
+        return new Selected(walk.hits, atCall[0]);
+    }
+
+    /**
+     * The parameters among some whose value can name a choice: of types a caller can pass a
+     * constant of, {@code String}, {@code int} and enums. A choice by an object's state, e.g. a
+     * message's, isn't made where the object is passed.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param params parameters, one bit per index
+     * @return those naming a choice
+     */
+    static long naming(Hierarchy hierarchy, String method, long params) {
+        if (params == 0) {
+            return 0;
+        }
+        final List<ClassDesc> types = MethodTypeDesc.ofDescriptor(method.substring(method.indexOf('('))).parameterList();
+        long result = 0;
+        for (int p = 0; p < types.size() && p < AVal.MAX_PARAMS; p++) {
+            if ((params & (1L << p)) != 0 && namesChoice(hierarchy, types.get(p).descriptorString())) {
+                result |= 1L << p;
+            }
+        }
+        return result;
+    }
+
+    private static boolean namesChoice(Hierarchy hierarchy, String descriptor) {
+        if (descriptor.equals("I") || descriptor.equals("Ljava/lang/String;")) {
+            return true;
+        }
+        if (!descriptor.startsWith("L")) {
+            return false;
+        }
+        final ClassInfo info = hierarchy.get(descriptor.substring(1, descriptor.length() - 1));
+        return info != null && "java/lang/Enum".equals(info.superclass());
+    }
+
+    /**
      * A walk up the callers of a method, from the parameters followed: each call site reaching a
      * method, through supertypes too, and the arguments it passes for them, which a {@link Step}
      * reads, saying which of the caller's own parameters to follow further. Each method and set of
@@ -394,7 +463,6 @@ public final class Callers {
     static final class Walk {
 
         /** What a walk does at a caller's argument for a parameter followed. */
-        @FunctionalInterface
         interface Step {
             /**
              * Reads an argument.
@@ -405,6 +473,62 @@ public final class Callers {
              * @return the caller's parameters to follow further, one bit per parameter index
              */
             long at(Walk walk, Site site, Arg arg);
+
+            /**
+             * A method the walk reaches that nothing analyzed calls: a gap at the site passing the
+             * parameters into it.
+             *
+             * @param walk the walk
+             * @param method the method
+             * @param via the site in it passing the parameters on, {@code null} for the call asked about
+             */
+            default void noCallers(Walk walk, String method, Site via) {
+                walk.gap(Flow.Kind.NO_CALLERS, method, via);
+            }
+        }
+
+        /**
+         * Constants selected by the parameters followed: chosen at a caller passing a constant or a
+         * value computed at runtime for them, followed further where the argument depends on the
+         * caller's own parameters, both for an argument that's both; at the call itself where they
+         * come into a method nothing analyzed calls.
+         *
+         * @param atCall set when they're chosen at the call itself
+         */
+        static Step selecting(Set<Object> consts, boolean open, boolean[] atCall) {
+            return new Step() {
+                @Override
+                public long at(Walk walk, Site site, Arg a) {
+                    final AVal.Passed v = a.value();
+                    final long all = v.params() | v.selectors();
+                    // further up only through parameters naming the choice
+                    final long dependsOn = naming(walk.hierarchy, site.callerMethod(), all);
+                    if (!v.consts().isEmpty() || v.completeness() != AVal.Completeness.EXACT || dependsOn != all
+                            || dependsOn == 0 && v.stored().isEmpty()) {
+                        chosenAt(walk, site);
+                    }
+                    // chosen where the field the caller passes was stored from a parameter
+                    for (AVal.StoredParam sp : v.stored()) {
+                        walk.up(sp.method(), 1L << sp.index(), site);
+                    }
+                    return dependsOn;
+                }
+
+                @Override
+                public void noCallers(Walk walk, String method, Site via) {
+                    // chosen outside the analyzed code: where the constants are
+                    atCall[0] = true;
+                }
+
+                private void chosenAt(Walk walk, Site site) {
+                    for (Object c : consts) {
+                        final Hit h = new Hit(c, site, null, open);
+                        if (!walk.hits.contains(h)) {
+                            walk.hits.add(h);
+                        }
+                    }
+                }
+            };
         }
 
         /**
@@ -471,11 +595,17 @@ public final class Callers {
             }
             final List<Site> sites = new ArrayList<>();
             for (String source : dispatchSources(hierarchy, method)) {
-                sites.addAll(sitesOf.apply(source));
+                for (Site s : sitesOf.apply(source)) {
+                    // the method calling a supertype's declaration of itself, super.m(...), reaches
+                    // that declaration, not the method
+                    if (source.equals(method) || !s.callerMethod().equals(method)) {
+                        sites.add(s);
+                    }
+                }
             }
             if (sites.isEmpty()) {
                 // called from outside the analyzed code: chosen there
-                gap(Flow.Kind.NO_CALLERS, method, via);
+                step.noCallers(this, method, via);
             }
             for (Site site : sites) {
                 long callerParams = 0;

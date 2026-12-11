@@ -13,8 +13,10 @@ import java.util.Set;
  * reading {@link AVal}s and resolving callers itself (see {@code docs/heap-abstraction.md}).
  *
  * <p>An answer keeps apart where a value is chosen: constants in the method of the call are
- * chosen at the call, and values passed in by callers, as parameters or as fields stored from
- * parameters, are chosen at the caller passing them, where they're reported. Where the answer may
+ * chosen at the call, values passed in by callers, as parameters or as fields stored from
+ * parameters, are chosen at the caller passing them, and constants the method's parameters select,
+ * e.g. by a {@code switch} on a name, at the callers choosing those parameters, where they're
+ * reported. Where the answer may
  * be incomplete is located the same way.
  */
 public interface Flow {
@@ -166,6 +168,16 @@ public interface Flow {
                 return new Values(value.consts(), List.of(), gaps.list());
             }
             final List<Callers.Hit> hits = new ArrayList<>();
+            Set<Object> local = value.consts();
+            if (value.selectors() != 0 && !local.isEmpty()) {
+                // constants selected by the method's parameters: chosen where the callers choose those
+                final Callers.Selected selected = callers.select(site.method(), value.selectors(), local,
+                        value.completeness() != AVal.Completeness.EXACT);
+                hits.addAll(selected.atCallers());
+                if (!selected.atCall()) {
+                    local = Set.of();
+                }
+            }
             if (value.params() != 0) {
                 hits.addAll(callers.resolve(site.method(), value.params(), gaps));
             }
@@ -183,7 +195,7 @@ public interface Flow {
                 }
                 objects.resolve(p, callers, artifact, prefix, new HashSet<>(), hits);
             }
-            return new Values(value.consts(), hits, gaps.list());
+            return new Values(local, hits, gaps.list());
         };
     }
 }

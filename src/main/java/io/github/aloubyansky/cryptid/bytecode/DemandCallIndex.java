@@ -100,6 +100,11 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
+    public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
+        return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open);
+    }
+
+    @Override
     public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
         return Callers.resolveOnReceiver(hierarchy, this::callsTo, this, method, stored);
     }

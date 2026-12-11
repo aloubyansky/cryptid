@@ -60,7 +60,7 @@ One per call site that chooses or performs cryptography, in YAML (`src/test/reso
 
 ### Values chosen by callers
 
-Decided 2026-12-04. A helper whose algorithm a caller passes in, e.g. `HashUtils.hash(name, data)` calling `MessageDigest.getInstance(name)`, has one entry, at its API call, listing under `chosen-at` each caller's site with the assets it chooses there. cryptid reports such a value at the caller's line, which is what the score checks. Callers are found while reviewing the entry, in Keycloak's source, so that the candidates stay found by bytecode alone:
+Decided 2026-12-04. A helper whose algorithm a caller passes in, e.g. `HashUtils.hash(name, data)` calling `MessageDigest.getInstance(name)`, has one entry, at its API call, listing under `chosen-at` each caller's site with the assets it chooses there. cryptid reports such a value at the caller's line, which is what the score checks. Callers are found while reviewing the entry, in Keycloak's source, so that the candidates stay found by bytecode alone. Since 2026-12-10, the same holds for constants a parameter selects, e.g. `HMACProvider.getMAC(Algorithm)` mapping the caller's `Algorithm` to a JCA name: the entry's assets are at the callers choosing the parameter, each with what it chooses (`JWSBuilder.hmac256`'s HS256), and a caller reading it at runtime, e.g. from a token header, with every possibility. `HMACProvider:53`, `RSAProvider:57` and `JWTClientSecretCredentialsProvider:103` moved accordingly; `AsymmetricSignatureVerifierContext:63` already was so:
 
 ```yaml
 - at: {class: org.keycloak.jose.jws.crypto.HashUtils, method: ..., line: 59}

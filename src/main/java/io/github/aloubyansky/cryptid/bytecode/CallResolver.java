@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.List;
+import java.util.Set;
 
 /** Resolves the values of a method's parameters from its callers, possibly in other artifacts. */
 public interface CallResolver {
@@ -28,6 +29,20 @@ public interface CallResolver {
      */
     default List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
         return resolve(method, params);
+    }
+
+    /**
+     * Resolves where constants selected by a method's parameters are chosen: up its callers as far
+     * as the arguments passed for those parameters depend on the callers' own parameters.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param selectors the parameters selecting the constants, one bit per parameter index
+     * @param consts the constants
+     * @param open whether the value may also be other than the constants
+     * @return where they're chosen; at the call where the resolver doesn't know callers
+     */
+    default Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
+        return new Callers.Selected(List.of(), true);
     }
 
     /**

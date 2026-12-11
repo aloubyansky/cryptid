@@ -88,6 +88,11 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
+        public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
+            return delegate.select(method, selectors, consts, open);
+        }
+
+        @Override
         public List<Callers.Call> callsReaching(String method) {
             return delegate.callsReaching(method);
         }

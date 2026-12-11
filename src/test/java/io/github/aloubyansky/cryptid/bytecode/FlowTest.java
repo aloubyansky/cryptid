@@ -83,6 +83,78 @@ class FlowTest {
                 unknown.gaps());
     }
 
+    private static final String SELECTED = """
+            package org.acme;
+
+            import java.security.Signature;
+
+            public class Signatures {
+                static Signature sign(String jws) throws Exception {
+                    return Signature.getInstance("RS256".equals(jws) ? "SHA256withRSA" : "SHA384withRSA");
+                }
+
+                static Signature forward(String jws) throws Exception {
+                    return sign(jws);
+                }
+
+                void direct() throws Exception {
+                    sign("RS256");
+                }
+
+                void indirect() throws Exception {
+                    forward("RS384");
+                }
+
+                static Signature unused(boolean pss) throws Exception {
+                    return Signature.getInstance(pss ? "RSASSA-PSS" : "SHA256withRSA");
+                }
+            }
+            """;
+
+    /**
+     * Constants a parameter selects are reported at the callers choosing it, through callers
+     * passing it on; for a method nothing calls, at the call.
+     */
+    @Test
+    void selectedConstantsAreChosenByCallers() throws Exception {
+        final List<Analyzer.MethodResult> methods = analyze("org/acme/Signatures.java", SELECTED);
+        final Flow flow = flow(methods);
+
+        final Flow.Values sign = flow.values(getInstance(methods, "sign"), 0);
+        assertEquals(Set.of(), sign.local());
+        assertEquals(List.of("direct:SHA256withRSA", "direct:SHA384withRSA", "indirect:SHA256withRSA", "indirect:SHA384withRSA"),
+                sign.fromCallers().stream()
+                        .map(h -> h.site().callerMethod().replaceAll(".*\\.(\\w+)\\(.*", "$1") + ":" + h.value())
+                        .sorted().toList());
+
+        final Flow.Values unused = flow.values(getInstance(methods, "unused"), 0);
+        assertEquals(Set.of("RSASSA-PSS", "SHA256withRSA"), unused.local());
+        assertEquals(List.of(), unused.fromCallers());
+    }
+
+    private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {
+        final Path src = tmp.resolve("src-sel").resolve(path);
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, source);
+        final Path classes = Files.createDirectories(tmp.resolve("classes-sel"));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(classes);
+        methodsAnalyzer = analyzer;
+        return analyzer.analyze();
+    }
+
+    private Analyzer methodsAnalyzer;
+
+    private Flow flow(List<Analyzer.MethodResult> methods) {
+        final Map<String, ClassInfo> infos = methodsAnalyzer.classInfos();
+        final CallIndex index = new CallIndex(infos.keySet());
+        index.addClasses(infos);
+        index.addCalls(methods, "");
+        index.finish();
+        return Flow.of(index);
+    }
+
     private static CallSite getInstance(List<Analyzer.MethodResult> methods, String method) {
         return methods.stream().filter(m -> m.method().contains("." + method + "(")).findFirst().orElseThrow().calls().stream()
                 .filter(c -> c.name().equals("getInstance")).findFirst().orElseThrow();

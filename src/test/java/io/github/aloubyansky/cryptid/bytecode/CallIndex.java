@@ -187,6 +187,11 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
+    public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
+        return Callers.select(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts, open);
+    }
+
+    @Override
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
         return Callers.resolveOnReceiver(hierarchy, source -> callsByDeclaring.getOrDefault(source, List.of()), this, method,
                 stored);

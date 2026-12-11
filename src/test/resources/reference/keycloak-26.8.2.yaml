@@ -1324,20 +1324,81 @@ entries:
       method: "getMAC(Lorg/keycloak/jose/jws/Algorithm;)Ljavax/crypto/Mac;"
       line: 53
     apis: ["javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;"]
-    assets:
-      - name: "HMAC-SHA-256"
-        primitive: "mac"
-        functions: ["tag"]
-        uses: ["SHA-256"]
-      - name: "HMAC-SHA-384"
-        primitive: "mac"
-        functions: ["tag"]
-        uses: ["SHA-384"]
-      - name: "HMAC-SHA-512"
-        primitive: "mac"
-        functions: ["tag"]
-        uses: ["SHA-512"]
-    why: "HMACProvider.getJavaAlgorithm: HS256..HS512"
+    assets: []
+    chosen-at:
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 224}
+        assets:
+          - name: "HMAC-SHA-256"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-256"]
+        why: "hmac256(byte[]) passes Algorithm.HS256"
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 233}
+        assets:
+          - name: "HMAC-SHA-384"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-384"]
+        why: "hmac384(byte[]) passes Algorithm.HS384"
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 242}
+        assets:
+          - name: "HMAC-SHA-512"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-512"]
+        why: "hmac512(byte[]) passes Algorithm.HS512"
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 251}
+        assets:
+          - name: "HMAC-SHA-256"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-256"]
+        why: "hmac256(SecretKey) passes Algorithm.HS256"
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 260}
+        assets:
+          - name: "HMAC-SHA-384"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-384"]
+        why: "hmac384(SecretKey) passes Algorithm.HS384"
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 269}
+        assets:
+          - name: "HMAC-SHA-512"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-512"]
+        why: "hmac512(SecretKey) passes Algorithm.HS512"
+      - at: {"class": "org.keycloak.jose.jws.crypto.HMACProvider", "line": 85}
+        assets:
+          - name: "HMAC-SHA-256"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-256"]
+          - name: "HMAC-SHA-384"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-384"]
+          - name: "HMAC-SHA-512"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-512"]
+        why: "verify(JWSInput, SecretKey): the token header's algorithm, chosen at runtime"
+      - at: {"class": "org.keycloak.jose.jws.crypto.HMACProvider", "line": 95}
+        assets:
+          - name: "HMAC-SHA-256"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-256"]
+          - name: "HMAC-SHA-384"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-384"]
+          - name: "HMAC-SHA-512"
+            primitive: "mac"
+            functions: ["tag"]
+            uses: ["SHA-512"]
+        why: "verify(JWSInput, byte[]): the token header's algorithm, chosen at runtime"
+    why: "HMACProvider.getJavaAlgorithm maps the caller's Algorithm, HS256..HS512: chosen where the Algorithm is (decided 2026-12-10, a value selected by a parameter is reported where the parameter is chosen)"
     reached: unknown
     status: reviewed
   - at:
@@ -1457,26 +1518,48 @@ entries:
       method: "getSignature(Lorg/keycloak/jose/jws/Algorithm;)Ljava/security/Signature;"
       line: 57
     apis: ["java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;"]
-    assets:
-      - name: "RSA-PKCS1-1.5-SHA-256"
-        primitive: "signature"
-        uses: ["SHA-256"]
-      - name: "RSA-PKCS1-1.5-SHA-384"
-        primitive: "signature"
-        uses: ["SHA-384"]
-      - name: "RSA-PKCS1-1.5-SHA-512"
-        primitive: "signature"
-        uses: ["SHA-512"]
-      - name: "RSA-PSS"
-        primitive: "signature"
-        uses: ["SHA-256", "MGF1"]
-      - name: "RSA-PSS"
-        primitive: "signature"
-        uses: ["SHA-384", "MGF1"]
-      - name: "RSA-PSS"
-        primitive: "signature"
-        uses: ["SHA-512", "MGF1"]
-    why: "RSAProvider.getJavaAlgorithm: RS256..RS512, PS256..PS512; sign at line 66 and verify at line 87 use the object"
+    assets: []
+    chosen-at:
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 206}
+        assets:
+          - name: "RSA-PKCS1-1.5-SHA-256"
+            primitive: "signature"
+            uses: ["SHA-256"]
+        why: "rsa256(PrivateKey) passes Algorithm.RS256 through sign(Algorithm, PrivateKey)"
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 211}
+        assets:
+          - name: "RSA-PKCS1-1.5-SHA-384"
+            primitive: "signature"
+            uses: ["SHA-384"]
+        why: "rsa384(PrivateKey) passes Algorithm.RS384 through sign(Algorithm, PrivateKey)"
+      - at: {"class": "org.keycloak.jose.jws.JWSBuilder$EncodingBuilder", "line": 216}
+        assets:
+          - name: "RSA-PKCS1-1.5-SHA-512"
+            primitive: "signature"
+            uses: ["SHA-512"]
+        why: "rsa512(PrivateKey) passes Algorithm.RS512 through sign(Algorithm, PrivateKey)"
+      - at: {"class": "org.keycloak.jose.jws.crypto.RSAProvider", "line": 86}
+        assets:
+          - name: "RSA-PKCS1-1.5-SHA-256"
+            primitive: "signature"
+            uses: ["SHA-256"]
+          - name: "RSA-PKCS1-1.5-SHA-384"
+            primitive: "signature"
+            uses: ["SHA-384"]
+          - name: "RSA-PKCS1-1.5-SHA-512"
+            primitive: "signature"
+            uses: ["SHA-512"]
+          - name: "RSA-PSS"
+            primitive: "signature"
+            uses: ["SHA-256", "MGF1"]
+          - name: "RSA-PSS"
+            primitive: "signature"
+            uses: ["SHA-384", "MGF1"]
+          - name: "RSA-PSS"
+            primitive: "signature"
+            uses: ["SHA-512", "MGF1"]
+        why: "verify(JWSInput, PublicKey): the token header's algorithm, chosen at runtime"
+    why: "RSAProvider.getJavaAlgorithm maps the caller's Algorithm, RS256..RS512, PS256..PS512: chosen where the Algorithm is (decided 2026-12-10); sign at line 66 and verify at line 87 use the object"
     reached: unknown
     status: reviewed
   - at:
@@ -1522,13 +1605,24 @@ entries:
       method: "setClientSecret(Ljava/lang/String;Ljava/lang/String;)V"
       line: 103
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    assets:
-      - name: "secret-key"
-        type: "related-crypto-material"
-        material-type: "secret-key"
-        for: ["HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512"]
-        parameters: {"algorithm": {"configured": "the client's secret JWT algorithm", "default": "HS256"}}
-    why: "the client secret as an HMAC key (OIDC client_secret_jwt); HS256 by default (line 99), else the configured algorithm (line 72). JavaAlgorithm would map other names too, which a MAC wouldn't take: the AES and SHA*withRSAandMGF1 keys reported are extra"
+    assets: []
+    chosen-at:
+      - at: {"class": "org.keycloak.protocol.oidc.client.authentication.JWTClientSecretCredentialsProvider", "line": 99}
+        assets:
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: ["HMAC-SHA-256"]
+        why: "setClientSecret(secret): HS256, the default"
+      - at: {"class": "org.keycloak.protocol.oidc.client.authentication.JWTClientSecretCredentialsProvider", "line": 72}
+        assets:
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: ["HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512"]
+            parameters: {"algorithm": {"configured": "the client's secret JWT algorithm", "possibilities": ["HS256", "HS384", "HS512"]}}
+        why: "init: the configured algorithm, checked to be HS256, HS384 or HS512 (isValidClientSecretJwtAlg)"
+    why: "the client secret as an HMAC key (OIDC client_secret_jwt), its algorithm the caller's (decided 2026-12-10, chosen where the parameter is). JavaAlgorithm would map other names too, which a MAC wouldn't take: AES and SHA*withRSAandMGF1 keys reported are extra"
     reached: unknown
     status: reviewed
   - at:
