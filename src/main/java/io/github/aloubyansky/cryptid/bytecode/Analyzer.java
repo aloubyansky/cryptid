@@ -221,6 +221,16 @@ public final class Analyzer {
     }
 
     /**
+     * The calls all methods make to methods of classes this analyzer hasn't read that return a
+     * value: what {@link ExternalReturns#prepare} is given before {@link #analyze()}.
+     *
+     * @return the called methods, {@code owner.name+descriptor} as referenced
+     */
+    public Set<String> externalCalls() {
+        return externalCalls(methodsCalled.keySet());
+    }
+
+    /**
      * The calls some methods make to methods of classes this analyzer hasn't read that return a
      * value, from the instructions alone: what {@link ExternalReturns#prepare} is given before
      * interpreting the methods.
@@ -477,6 +487,8 @@ public final class Analyzer {
             }
         }
         classModels.putIfAbsent(className, cm);
+        subtypes = null;
+        overrides.clear();
         final boolean finalClass = cm.flags().has(AccessFlag.FINAL);
         for (MethodModel mm : cm.methods()) {
             final String name = mm.methodName().stringValue();
@@ -499,7 +511,9 @@ public final class Analyzer {
             final Set<String> invoked = new HashSet<>();
             final Set<String> mapFields = new HashSet<>();
             boolean puts = false;
+            boolean dynamic = false;
             for (CodeElement el : mm.code().get()) {
+                dynamic |= el instanceof InvokeDynamicInstruction;
                 if (el instanceof FieldInstruction fi) {
                     final String key = fi.owner().asInternalName() + "." + fi.name().stringValue();
                     switch (fi.opcode()) {
@@ -524,6 +538,9 @@ public final class Analyzer {
             }
             fieldsRead.put(method, reads);
             methodsCalled.put(method, invoked);
+            if (reads.isEmpty() && invoked.isEmpty() && !dynamic) {
+                leaves.add(method);
+            }
             if (puts) {
                 for (String field : mapFields) {
                     mapPutters.computeIfAbsent(field, k -> new ArrayList<>()).add(method);
@@ -572,6 +589,15 @@ public final class Analyzer {
                 // exact methods, and those a virtual call may dispatch to by its receiver's class
                 if ((exactMethods.contains(callee) || dispatchable.contains(callee)) && result.add(callee)) {
                     todo.add(callee);
+                }
+                // and the overrides a virtual call may run, whose results it merges
+                final Overrides o = exactMethods.contains(callee) ? null : overrides(callee);
+                if (o != null) {
+                    for (String override : o.methods()) {
+                        if (result.add(override)) {
+                            todo.add(override);
+                        }
+                    }
                 }
             }
         }
@@ -701,6 +727,24 @@ public final class Analyzer {
     private final Set<String> dispatchable = new HashSet<>();
     /** Methods returning their receiver, as interpreted, e.g. a builder's setters. */
     private final Set<String> returnsReceiver = new HashSet<>();
+    /**
+     * Methods whose code reads no field and calls nothing, so that what they return depends on
+     * their parameters only: the overrides a virtual call's result is merged from.
+     */
+    private final Set<String> leaves = new HashSet<>();
+    /** class -> the analyzed classes extending or implementing it directly; built on first use, {@code null} until then */
+    private Map<String, List<String>> subtypes;
+    /** method as referenced, {@code owner.name+descriptor} -> what a virtual call to it may run, see {@link #overrides} */
+    private final Map<String, Overrides> overrides = new HashMap<>();
+
+    /**
+     * The methods a virtual call may run among the analyzed classes.
+     *
+     * @param methods the methods, each {@linkplain #leaves reading no field and calling nothing}
+     * @param complete whether each class the call may run on resolves to one of them, so that
+     *     nothing else runs among the analyzed classes
+     */
+    private record Overrides(List<String> methods, boolean complete) {}
 
     /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
     public int failedMethods;
@@ -1749,6 +1793,106 @@ public final class Analyzer {
         return null;
     }
 
+    /**
+     * The methods a virtual call to a method returning a {@code String} or an {@code int} may run
+     * among the analyzed classes: the implementation each class may run, for the class the call
+     * names and the classes extending or implementing it. Classes outside the analyzed ones aren't
+     * assumed, as callers outside them aren't.
+     *
+     * @param callee the method as referenced, {@code owner.name+descriptor}
+     * @return the methods, or {@code null} if the class referenced isn't analyzed, the method
+     *     returns another type, or no analyzed class implements it
+     */
+    private Overrides overrides(String callee) {
+        if (!callee.endsWith(")Ljava/lang/String;") && !callee.endsWith(")I")) {
+            return null;
+        }
+        if (overrides.containsKey(callee)) {
+            return overrides.get(callee);
+        }
+        final int dot = callee.lastIndexOf('.', callee.indexOf('('));
+        final String owner = callee.substring(0, dot);
+        final String member = callee.substring(dot + 1);
+        Overrides result = null;
+        if (classModels.containsKey(owner)) {
+            final Set<String> methods = new TreeSet<>();
+            boolean complete = true;
+            final Deque<String> todo = new ArrayDeque<>(List.of(owner));
+            final Set<String> seen = new HashSet<>();
+            while (!todo.isEmpty()) {
+                final String type = todo.pop();
+                if (!seen.add(type)) {
+                    continue;
+                }
+                todo.addAll(subtypes().getOrDefault(type, List.of()));
+                final ClassModel cm = classModels.get(type);
+                if (cm.flags().has(AccessFlag.ABSTRACT) || cm.flags().has(AccessFlag.INTERFACE)) {
+                    continue;
+                }
+                final String m = implementation(type, member);
+                if (m != null && leaves.contains(m)) {
+                    methods.add(m);
+                } else {
+                    // one that reads fields or calls methods, whose interpretation would bring in
+                    // theirs, a superclass outside the analyzed classes, or an interface's default method
+                    complete = false;
+                }
+            }
+            result = methods.isEmpty() ? null : new Overrides(List.copyOf(methods), complete);
+        }
+        overrides.put(callee, result);
+        return result;
+    }
+
+    /** The analyzed classes extending or implementing each class directly. */
+    private Map<String, List<String>> subtypes() {
+        if (subtypes == null) {
+            final Map<String, List<String>> result = new HashMap<>();
+            for (ClassModel cm : classModels.values()) {
+                final String name = cm.thisClass().asInternalName();
+                cm.superclass().ifPresent(sc -> result.computeIfAbsent(sc.asInternalName(), k -> new ArrayList<>()).add(name));
+                for (ClassEntry i : cm.interfaces()) {
+                    result.computeIfAbsent(i.asInternalName(), k -> new ArrayList<>()).add(name);
+                }
+            }
+            subtypes = result;
+        }
+        return subtypes;
+    }
+
+    /**
+     * What a virtual call may run, where no one method is known: the implementations of the
+     * classes its receiver's objects are, if all are known, otherwise the analyzed overrides.
+     *
+     * @return the methods, or {@code null} if none is known to run
+     */
+    private Overrides union(InvokeInstruction ii, AVal receiver, String callee) {
+        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
+            return null;
+        }
+        final Overrides all = overrides(callee);
+        if (all == null) {
+            return null;
+        }
+        final Set<String> types = heap.allocatedTypes(receiver);
+        if (types == null) {
+            return all;
+        }
+        final String member = callee.substring(callee.lastIndexOf('.', callee.indexOf('(')) + 1);
+        final Set<String> methods = new TreeSet<>();
+        boolean complete = true;
+        for (String type : types) {
+            final String m = implementation(type, member);
+            if (m != null && leaves.contains(m)) {
+                methods.add(m);
+            } else {
+                complete = false;
+            }
+        }
+        // the receiver's classes run none of the overrides merged: not the others' either
+        return methods.isEmpty() ? null : new Overrides(List.copyOf(methods), complete);
+    }
+
     private void invoke(State s, InvokeInstruction ii, String method, String source, int index, int line,
             Map<Integer, CallSite> calls, Map<Integer, Integer> newSites) {
         final MethodTypeDesc t = ii.typeSymbol();
@@ -1813,6 +1957,7 @@ public final class Analyzer {
             if (folded == null && specializing > 0) {
                 folded = constantTest(cs, receiver, args);
             }
+            final Overrides union = folded == null && target == null && external == null ? union(ii, receiver, callee) : null;
             if (folded != null) {
                 result = target == null ? folded : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index));
             } else if (target != null) {
@@ -1832,6 +1977,20 @@ public final class Analyzer {
                         ? evaluatedExternalReturn(callee, external.selectors(), args) : null;
                 result = (evaluated == null ? AVal.of(external) : evaluated).inCaller(args).withObject(new AVal.Result(id));
                 if (external.completeness() != AVal.Completeness.EXACT) {
+                    result = result.selectedBy(argumentDependence(receiver, args));
+                }
+            } else if (union != null) {
+                // a call that can run several methods: what they return, merged, open if a class
+                // may run something else
+                AVal merged = union.complete() ? AVal.NONE : AVal.UNKNOWN;
+                boolean exact = union.complete();
+                for (String m : union.methods()) {
+                    final AVal summary = returns.get(m);
+                    exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
+                    merged = merged.merge(returnedBy(m, args, receiver, method, method + "#" + index));
+                }
+                result = merged.withObject(new AVal.Result(id));
+                if (!exact) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else {

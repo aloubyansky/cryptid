@@ -20,47 +20,52 @@ final class ObjectCalls {
     private record On(Analyzer.MethodResult method, CallSite call) {}
 
     private final List<Analyzer.MethodResult> methods;
-    private Map<Integer, List<On>> byObject;
-    private Map<String, Analyzer.MethodResult> bySignature;
-    private Map<Integer, On> byId;
+    // built on first use, each complete before it's published: threads asking about callers share them
+    private volatile Map<Integer, List<On>> byObject;
+    private volatile Map<String, Analyzer.MethodResult> bySignature;
+    private volatile Map<Integer, On> byId;
 
     ObjectCalls(List<Analyzer.MethodResult> methods) {
         this.methods = methods;
     }
 
     private List<On> on(int object) {
-        if (byObject == null) {
-            byObject = new HashMap<>();
+        Map<Integer, List<On>> index = byObject;
+        if (index == null) {
+            index = new HashMap<>();
             for (Analyzer.MethodResult m : methods) {
                 for (CallSite cs : m.calls()) {
                     if (cs.name().equals("<init>")) {
                         if (cs.created() >= 0) {
-                            byObject.computeIfAbsent(cs.created(), k -> new ArrayList<>()).add(new On(m, cs));
+                            index.computeIfAbsent(cs.created(), k -> new ArrayList<>()).add(new On(m, cs));
                         }
                     } else {
                         for (AVal.Ref o : cs.receiver().objects()) {
                             if (o instanceof AVal.Created c) {
-                                byObject.computeIfAbsent(c.site(), k -> new ArrayList<>()).add(new On(m, cs));
+                                index.computeIfAbsent(c.site(), k -> new ArrayList<>()).add(new On(m, cs));
                             }
                         }
                     }
                 }
             }
+            byObject = index;
         }
-        return byObject.getOrDefault(object, List.of());
+        return index.getOrDefault(object, List.of());
     }
 
     /** A call site by its id, with its method. */
     private On call(int id) {
-        if (byId == null) {
-            byId = new HashMap<>();
+        Map<Integer, On> index = byId;
+        if (index == null) {
+            index = new HashMap<>();
             for (Analyzer.MethodResult m : methods) {
                 for (CallSite cs : m.calls()) {
-                    byId.put(cs.id(), new On(m, cs));
+                    index.put(cs.id(), new On(m, cs));
                 }
             }
+            byId = index;
         }
-        return byId.get(id);
+        return index.get(id);
     }
 
     /** The parameters of a method a value is passed through from, to resolve through its callers. */
@@ -77,13 +82,15 @@ final class ObjectCalls {
     }
 
     private Analyzer.MethodResult method(String signature) {
-        if (bySignature == null) {
-            bySignature = new HashMap<>();
+        Map<String, Analyzer.MethodResult> index = bySignature;
+        if (index == null) {
+            index = new HashMap<>();
             for (Analyzer.MethodResult m : methods) {
-                bySignature.putIfAbsent(m.method(), m);
+                index.putIfAbsent(m.method(), m);
             }
+            bySignature = index;
         }
-        return bySignature.get(signature);
+        return index.get(signature);
     }
 
     /**

@@ -820,6 +820,57 @@ class BytecodeScannerTest {
         }
     }
 
+    private static final String OVERRIDES = """
+            package org.acme.disp;
+
+            import java.security.MessageDigest;
+
+            public class Dispatch {
+                abstract static class Hashes {
+                    abstract String algorithm();
+                    byte[] hash(byte[] in) throws Exception {
+                        return MessageDigest.getInstance(algorithm()).digest(in);
+                    }
+                }
+                static final class Sha256 extends Hashes { String algorithm() { return "SHA-256"; } }
+                static final class Sha384 extends Hashes { String algorithm() { return "SHA-384"; } }
+
+                abstract static class Named {
+                    abstract String algorithm();
+                    byte[] hash(byte[] in) throws Exception {
+                        return MessageDigest.getInstance(algorithm()).digest(in);
+                    }
+                }
+                static final class Sha512 extends Named { String algorithm() { return "SHA-512"; } }
+                static final class Configured extends Named {
+                    String algorithm() { return System.getProperty("digest"); }
+                }
+            }
+            """;
+
+    /**
+     * A call that can run several methods returns what its analyzed overrides return: the
+     * constants all of them return at line 9, and at line 18 a constant and a value chosen at
+     * runtime, so the value there is open.
+     */
+    @Test
+    void aCallRunningSeveralMethodsReturnsWhatTheirOverridesReturn() throws Exception {
+        final Path jar = compile("overrides", "org/acme/disp/Dispatch.java", OVERRIDES, null);
+        try (JarCache jars = new JarCache()) {
+            final Analysis a = read(jars, Map.of(coords("org.acme/disp/1.0"), jar));
+            final Bom bom = bom(a.scan(new BytecodeScanner(), jar, coords("org.acme/disp/1.0"), jars));
+            final Map<String, Boolean> open = new TreeMap<>();
+            for (Component c : bom.getComponents() == null ? List.<Component>of() : bom.getComponents()) {
+                final Set<String> refs = c.getProperties() == null ? Set.of() : c.getProperties().stream()
+                        .filter(pr -> pr.getName().equals("cryptid:open-values")).map(Property::getValue).collect(Collectors.toSet());
+                for (Occurrence o : c.getEvidence().getOccurrences()) {
+                    open.put(c.getName() + ":" + o.getLine(), refs.contains(o.getBomRef()));
+                }
+            }
+            assertEquals(Map.of("SHA-256:9", false, "SHA-384:9", false, "SHA-512:18", true), open);
+        }
+    }
+
     private static final String ARGON2 = """
             package org.acme.hash;
 

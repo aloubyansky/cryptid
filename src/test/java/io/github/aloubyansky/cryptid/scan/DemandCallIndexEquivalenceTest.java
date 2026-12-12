@@ -13,6 +13,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
+import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
@@ -126,7 +127,11 @@ class DemandCallIndexEquivalenceTest {
             final CallGraph graph = new CallGraph(classes, hierarchy);
             readable.forEach((c, jar) -> scanner.read(jar, c, cache, hierarchy, graph));
             graph.finish();
-            // the reference: every method of every JAR interpreted, its calls indexed
+            final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
+            readable.forEach((c, jar) -> sources.put(ArtifactPaths.of(c), new DemandCallIndex.Source(c, jar)));
+            final DemandCallIndex demand = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
+            // the reference: every method of every JAR interpreted, its calls indexed, with what
+            // the methods of other JARs it calls exactly return, as the demand index has them
             final CallIndex index = new CallIndex(classes, hierarchy);
             final CryptoApiMatcher matcher = new CryptoApiMatcher(CryptoApiSpecs.load());
             final Map<ArtifactCoordinates, BytecodeScanner.CandidateMethods> candidates = new HashMap<>();
@@ -134,6 +139,9 @@ class DemandCallIndexEquivalenceTest {
                 final ArtifactCoordinates c = e.getKey();
                 final Analyzer analyzer = new Analyzer();
                 analyzer.addJar(e.getValue(), cache);
+                final ExternalReturns returns = demand.returns(ArtifactPaths.of(c));
+                analyzer.externalReturns(returns);
+                returns.prepare(analyzer.externalCalls());
                 final List<Analyzer.MethodResult> all = analyzer.analyze();
                 index.addCalls(all, c, ArtifactPaths.of(c), analyzer);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
@@ -146,9 +154,6 @@ class DemandCallIndexEquivalenceTest {
                 candidates.put(c, prepared);
             }
             index.finish();
-            final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
-            readable.forEach((c, jar) -> sources.put(ArtifactPaths.of(c), new DemandCallIndex.Source(c, jar)));
-            final DemandCallIndex demand = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
 
             final Set<String> questions = ConcurrentHashMap.newKeySet();
             long hits = 0;

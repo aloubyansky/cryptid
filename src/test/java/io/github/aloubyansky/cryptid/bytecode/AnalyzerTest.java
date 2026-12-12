@@ -47,7 +47,7 @@ class AnalyzerTest {
                     return Cipher.getInstance(same("AES/GCM/NoPadding"));
                 }
 
-                // overridable: a subclass may return something else, so it isn't resolved
+                // overridable: what the analyzed overrides return, this one only
                 protected String digestName() {
                     return "SHA-1";
                 }
@@ -128,7 +128,7 @@ class AnalyzerTest {
         final List<Analyzer.MethodResult> methods = analyze("org/acme/Returns.java", RETURNS);
         assertEquals(Set.of("SHA256withRSA", "SHA384withRSA", "SHA256withRSAandMGF1"), arg(methods, "signature", "getInstance"));
         assertEquals(Set.of("AES/GCM/NoPadding"), arg(methods, "cipher", "getInstance"));
-        assertEquals(Set.of(), arg(methods, "digest", "getInstance"));
+        assertEquals(Set.of("SHA-1"), arg(methods, "digest", "getInstance"));
         assertEquals(Set.of("SHA-512"), arg(methods, "finalDigest", "getInstance"));
     }
 
