@@ -4,12 +4,15 @@ import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
 import io.github.aloubyansky.cryptid.bytecode.AVal.PendingKey;
 import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -30,7 +33,8 @@ import java.util.function.UnaryOperator;
  * </ul>
  *
  * <p>What it learns grows over the fixpoint's rounds, from nothing, as field values and returned
- * constants do; {@link #takeChanged()} says whether a round added to it. Its ids, of sites and
+ * constants do; its {@link Tracker} hears what each interpretation reads of it and what changes
+ * in it, so that only the methods a change reaches are interpreted again. Its ids, of sites and
  * pending keys, are the analysis's own, and mean nothing in another.
  */
 final class Heap {
@@ -76,9 +80,8 @@ final class Heap {
      * other than into a private field, or a method other than the creating one wrote them.
      */
     private final Set<Integer> leaked = new HashSet<>();
-    /** Field reads on objects of unknown origin in the current round, {@code method#index}. */
+    /** Field reads on objects of unknown origin, as each method's latest interpretation finds them, {@code method#index}. */
     private final Set<String> unknownOriginReads = new HashSet<>();
-    private boolean changed;
 
     /**
      * Creates the heap of an analysis.
@@ -91,28 +94,78 @@ final class Heap {
      */
     int frozen;
 
-    Heap(Function<String, AVal> returns) {
+    Heap(Function<String, AVal> returns, Tracker tracker) {
         this.returns = returns;
-    }
-
-    /** Starts a round of the fixpoint: reads of unknown origin are counted anew. */
-    void startRound() {
-        unknownOriginReads.clear();
+        this.tracker = tracker;
     }
 
     /**
-     * Whether anything was added since the last call.
-     *
-     * @return {@code true} if the round added an entry or a returned object
+     * Forgets a method's reads of unknown origin, before it's interpreted again: they're counted
+     * as its latest interpretation finds them.
      */
-    boolean takeChanged() {
-        final boolean c = changed;
-        changed = false;
-        return c;
+    void forget(String method) {
+        final String prefix = method + "#";
+        unknownOriginReads.removeIf(r -> r.startsWith(prefix));
     }
 
     /**
-     * The field reads on objects of unknown origin in the last round.
+     * What interpretations read of the heap, and what changes in it: the analysis re-interprets a
+     * method only when something it read changed.
+     */
+    interface Tracker {
+        /** Something of a kind, by id, was read. */
+        void read(int kind, int id);
+
+        /** Something of a kind, by name, was read. */
+        void read(int kind, String name);
+
+        /** Something of a kind, by id, changed. */
+        void changed(int kind, int id);
+
+        /** Something of a kind, by name, changed. */
+        void changed(int kind, String name);
+    }
+
+    /** What's recorded about an origin, by its site id: an allocation, a call's result, a lookup. */
+    static final int ORIGIN = 4;
+    /** A map's entries, by its allocation site. */
+    static final int MAP = 5;
+    /** An array's elements and whether it leaked, by its allocation site. */
+    static final int ARRAY = 6;
+    /** The objects an exact method returns, by the method. */
+    static final int OBJECTS = 7;
+
+    private final Tracker tracker;
+    /** Origins recorded by the interpretation under way, compared with {@link #committed} at its end. */
+    private final Set<Integer> recorded = new HashSet<>();
+    /** Origin -> what was recorded about it as of the latest interpretation of its method. */
+    private final Map<Integer, Object> committed = new HashMap<>();
+
+    /**
+     * Ends an interpretation: what it recorded about calls, receivers and lookups, whose values
+     * are merged over the interpretation's paths, is compared with what the previous one did, and
+     * reported changed where different.
+     */
+    void commit() {
+        for (int id : recorded) {
+            final Object now = recordOf(id);
+            if (!Objects.equals(now, committed.get(id))) {
+                committed.put(id, now);
+                tracker.changed(ORIGIN, id);
+            }
+        }
+        recorded.clear();
+    }
+
+    /** What's recorded about an origin, as a value to compare. */
+    private Object recordOf(int id) {
+        final AVal[] args = exactCallArgs.get(id);
+        return List.of(String.valueOf(exactResults.get(id)), args == null ? List.of() : Arrays.asList(args), opaqueResults.contains(id),
+                Optional.ofNullable(receiverResults.get(id)), Optional.ofNullable(lookups.get(id)));
+    }
+
+    /**
+     * The field reads on objects of unknown origin, as each method's latest interpretation finds them.
      *
      * @return {@code method#index} of each
      */
@@ -130,8 +183,9 @@ final class Heap {
         if (frozen > 0) {
             return;
         }
-        allocations.add(site);
-        allocated.put(site, type);
+        if (allocations.add(site) | !type.equals(allocated.put(site, type))) {
+            tracker.changed(ORIGIN, site);
+        }
     }
 
     /**
@@ -149,8 +203,8 @@ final class Heap {
         }
         allocation(site, type);
         arrayCreators.put(site, method);
-        if (dimensions > 1) {
-            changed |= merge(elements, site, AVal.UNKNOWN);
+        if (dimensions > 1 && merge(elements, site, AVal.UNKNOWN)) {
+            tracker.changed(ARRAY, site);
         }
     }
 
@@ -169,10 +223,8 @@ final class Heap {
         final Set<Integer> sites = new HashSet<>();
         arraySites(array, sites);
         for (int a : sites) {
-            if (method.equals(arrayCreators.get(a))) {
-                changed |= merge(elements, a, element);
-            } else {
-                changed |= leaked.add(a);
+            if (method.equals(arrayCreators.get(a)) ? merge(elements, a, element) : leaked.add(a)) {
+                tracker.changed(ARRAY, a);
             }
         }
     }
@@ -197,8 +249,8 @@ final class Heap {
             if (!arrayCreators.containsKey(a)) {
                 continue;
             }
-            if (!intoPrivateField && frozen == 0) {
-                changed |= leaked.add(a);
+            if (!intoPrivateField && frozen == 0 && leaked.add(a)) {
+                tracker.changed(ARRAY, a);
             }
             if (!result.contains(a)) {
                 result = new HashSet<>(result);
@@ -225,6 +277,7 @@ final class Heap {
         boolean open = !arraySites(array, sites);
         AVal v = AVal.NONE;
         for (int a : sites) {
+            tracker.read(ARRAY, a);
             v = v.merge(elements.getOrDefault(a, AVal.NONE));
             open |= method.equals(arrayCreators.get(a)) ? left.contains(a) : leaked.contains(a);
         }
@@ -304,6 +357,7 @@ final class Heap {
         } else {
             opaqueResults.add(id);
         }
+        recorded.add(id);
     }
 
     /**
@@ -318,6 +372,7 @@ final class Heap {
             return;
         }
         receiverResults.put(id, receiver);
+        recorded.add(id);
     }
 
     /** Records a map lookup: a call to a map's get, by contract. */
@@ -326,6 +381,7 @@ final class Heap {
             return;
         }
         lookups.put(id, new Lookup(method, map, key));
+        recorded.add(id);
     }
 
     /**
@@ -341,13 +397,17 @@ final class Heap {
         }
         final AVal stored = value.createdObjects();
         for (int map : allocationsOf(receiver)) {
+            boolean changed = false;
             if (key.consts().isEmpty() || key.anyConst()) {
-                changed |= merge(mapAnyKey, map, stored);
+                changed = merge(mapAnyKey, map, stored);
             } else {
                 final Map<Object, AVal> entries = mapEntries.computeIfAbsent(map, k -> new HashMap<>());
                 for (Object k : key.consts()) {
                     changed |= merge(entries, k, stored);
                 }
+            }
+            if (changed) {
+                tracker.changed(MAP, map);
             }
         }
     }
@@ -363,7 +423,7 @@ final class Heap {
         final Set<Integer> objects = returnedObjects.computeIfAbsent(method, k -> new HashSet<>());
         for (Ref o : returned.objects()) {
             if (o instanceof AVal.Created c && objects.add(c.site())) {
-                changed = true;
+                tracker.changed(OBJECTS, method);
             }
         }
     }
@@ -399,6 +459,7 @@ final class Heap {
      * @return key -> the objects stored under it
      */
     Map<Object, AVal> entries(int map) {
+        tracker.read(MAP, map);
         return mapEntries.getOrDefault(map, Map.of());
     }
 
@@ -535,6 +596,7 @@ final class Heap {
         if (!visited.add(origin)) {
             return true;
         }
+        tracker.read(ORIGIN, origin);
         if (allocations.contains(origin)) {
             found.add(new Alloc(origin, via >= 0 ? via : -1));
             return true;
@@ -571,6 +633,7 @@ final class Heap {
         final AVal[] args = exactCallArgs.get(origin);
         final UnaryOperator<AVal> inCaller = args == null ? toIn : v -> toIn.apply(v.inCaller(args));
         // none yet in this round: later rounds add them
+        tracker.read(OBJECTS, callee);
         for (int o : new ArrayList<>(returnedObjects.getOrDefault(callee, Set.of()))) {
             known &= objects(o, found, visited, in, inCaller, via == -1 ? origin : -2);
         }
@@ -602,7 +665,7 @@ final class Heap {
                     values.add(v);
                 }
             }
-            final AVal any = mapAnyKey.get(map);
+            final AVal any = mapAnyKey.get(map); // read with its entries, above
             if (any != null) {
                 values.add(any);
             }

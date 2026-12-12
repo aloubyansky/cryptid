@@ -409,12 +409,16 @@ public final class DemandCallIndex implements CallResolver {
             // are already the whole artifact's, so they don't change
             final Map<String, Analyzer.MethodResult> results = new HashMap<>();
             // under the analyzer's lock too, which questions about receivers take to read its heap
+            final long before;
+            final long after;
             synchronized (analyzer) {
+                before = analyzer.interpretations;
                 for (Analyzer.MethodResult m : analyzer.analyze(analyzer.closure(still))) {
                     results.put(m.method(), m);
                 }
+                after = analyzer.interpretations;
             }
-            methodsInterpreted.addAndGet(results.size());
+            methodsInterpreted.addAndGet(after - before);
             // a method the JAR doesn't have, e.g. of a copy the class table didn't keep, has no result
             for (String m : still) {
                 done.put(m, results.getOrDefault(m, EMPTY));

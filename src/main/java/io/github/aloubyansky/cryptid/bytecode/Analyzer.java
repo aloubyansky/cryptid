@@ -150,13 +150,60 @@ public final class Analyzer {
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
     // a lambda, not this.returns::get: a method reference would read the field now, before it's assigned below
-    private final Heap heap = new Heap(m -> this.returns.get(m));
+    private final Heap heap = new Heap(m -> returnOf(m), new Heap.Tracker() {
+        @Override
+        public void read(int kind, int id) {
+            Analyzer.this.read(key(kind, id));
+        }
+
+        @Override
+        public void read(int kind, String name) {
+            Analyzer.this.read(key(kind, name));
+        }
+
+        @Override
+        public void changed(int kind, int id) {
+            Analyzer.this.changed(key(kind, id));
+        }
+
+        @Override
+        public void changed(int kind, String name) {
+            Analyzer.this.changed(key(kind, name));
+        }
+    });
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
     /** Methods a call runs exactly: static, private, final, or of a final class. */
     private final Set<String> exactMethods = new HashSet<>();
-    /** Whether a field value or a returned value changed in the current round. */
-    private boolean changed;
+    /**
+     * Per method, its latest interpretation by {@link #analyze}, kept while nothing it read has
+     * changed since: interpreting it again would give the same.
+     */
+    private final Map<String, Memo> memos = new HashMap<>();
+    /**
+     * What the interpretation under way reads, by {@link #key}: the {@link #version} each had
+     * changed at when first read; {@code null} if none is recorded.
+     */
+    private Map<Long, Long> reading;
+    /** Counts changes to what interpretations read. */
+    private long version;
+    /** What interpretations read, by {@link #key} -> the {@link #version} it last changed at. */
+    private final Map<Long, Long> changedAt = new HashMap<>();
+    /** Names of fields and methods, numbered for {@link #key}. */
+    private final Map<String, Integer> names = new HashMap<>();
+    /** Kinds of what interpretations read, besides the heap's ({@link Heap#ORIGIN} and on). */
+    private static final int FIELD = 1;
+    private static final int RETURN = 2;
+    private static final int RETURNS_RECEIVER = 3;
+
+    /**
+     * A method's latest interpretation.
+     *
+     * @param reads what it read, by {@link #key}, and the {@link #version} each had changed at when
+     *     first read, in pairs
+     * @param result its call sites and returned value
+     */
+    private record Memo(long[] reads, MethodResult result) {}
     private int nextId;
     /** Stable ids for allocation and call sites, by method and element index. */
     private final Map<String, Integer> siteIds = new HashMap<>();
@@ -573,7 +620,7 @@ public final class Analyzer {
                 // an array in a private field is followed if none of its readers lets it leave
                 if (privateArrayFields.contains(field)) {
                     for (String reader : arrayFieldReaders.getOrDefault(field, List.of())) {
-                        if (result.add(reader)) {
+                            if (result.add(reader)) {
                             todo.add(reader);
                         }
                     }
@@ -749,6 +796,9 @@ public final class Analyzer {
     /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
     public int failedMethods;
 
+    /** Interpretations of methods by {@link #analyze}, each round's counted. */
+    public long interpretations;
+
     /**
      * Interprets all methods until field values reach a fixpoint.
      *
@@ -766,50 +816,140 @@ public final class Analyzer {
      * @return the call sites of the methods interpreted, in class then method order
      */
     public List<MethodResult> analyze(Set<String> methods) {
-        List<MethodResult> results = List.of();
         converged = false;
         rounds = 0;
-        for (int round = 0; round < 10; round++) {
-            rounds++;
-            changed = false;
-            heap.startRound();
-            results = new ArrayList<>();
-            for (ClassModel cm : classes) {
-                final String className = cm.thisClass().asInternalName();
-                final String source = sourceFile(cm, className);
-                for (MethodModel mm : cm.methods()) {
-                    final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
-                    if (methods != null && !methods.contains(method)) {
-                        continue;
-                    }
-                    final List<CallSite> calls = new ArrayList<>();
-                    AVal returned = AVal.UNKNOWN;
-                    if (mm.code().isPresent()) {
-                        try {
-                            final Interpretation in = interpret(method, source, mm, mm.code().get());
-                            calls.addAll(in.calls());
-                            returned = in.returned();
-                        } catch (RuntimeException e) {
-                            failedMethods++;
-                        }
-                    }
-                    if (exactMethods.contains(method) || dispatchable.contains(method)) {
-                        putReturn(method, returned);
-                    }
-                    if (returned.mayBeThis() && returnsReceiver.add(method)) {
-                        changed = true;
-                    }
-                    results.add(new MethodResult(className, method, source, calls, returned));
+        // the methods, in class then method order
+        final List<ClassModel> owners = new ArrayList<>();
+        final List<MethodModel> models = new ArrayList<>();
+        final List<String> keys = new ArrayList<>();
+        for (ClassModel cm : classes) {
+            final String className = cm.thisClass().asInternalName();
+            for (MethodModel mm : cm.methods()) {
+                final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
+                if (methods == null || methods.contains(method)) {
+                    owners.add(cm);
+                    models.add(mm);
+                    keys.add(method);
                 }
             }
-            // the heap grows as fields and returned constants do
-            changed |= heap.takeChanged();
-            if (!changed) {
+        }
+        // each round interprets the methods something they read changed for since their latest
+        // interpretation, in an earlier analysis too: the others would give the same again
+        for (int round = 0; round < 10; round++) {
+            boolean dirty = false;
+            for (String method : keys) {
+                dirty |= stale(method);
+            }
+            if (!dirty) {
                 converged = true;
                 break;
             }
+            rounds++;
+            for (int i = 0; i < keys.size(); i++) {
+                if (stale(keys.get(i))) {
+                    interpret(owners.get(i), models.get(i), keys.get(i));
+                }
+            }
+        }
+        final List<MethodResult> results = new ArrayList<>(keys.size());
+        for (String method : keys) {
+            results.add(memos.get(method).result());
         }
         return results;
+    }
+
+    /** Whether a method has no interpretation, or something its latest read has changed since. */
+    private boolean stale(String method) {
+        final Memo m = memos.get(method);
+        if (m == null) {
+            return true;
+        }
+        final long[] reads = m.reads();
+        for (int i = 0; i < reads.length; i += 2) {
+            if (changedAt.getOrDefault(reads[i], 0L) > reads[i + 1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Interprets a method of the fixpoint, recording what it read. */
+    private void interpret(ClassModel cm, MethodModel mm, String method) {
+        final String className = cm.thisClass().asInternalName();
+        final String source = sourceFile(cm, className);
+        final Map<Long, Long> outer = reading;
+        reading = new HashMap<>();
+        heap.forget(method);
+        final List<CallSite> calls = new ArrayList<>();
+        AVal returned = AVal.UNKNOWN;
+        interpretations++;
+        try {
+            if (mm.code().isPresent()) {
+                try {
+                    final Interpretation in = interpret(method, source, mm, mm.code().get());
+                    calls.addAll(in.calls());
+                    returned = in.returned();
+                } catch (RuntimeException e) {
+                    failedMethods++;
+                }
+            }
+            heap.commit();
+            final long[] reads = new long[reading.size() * 2];
+            int i = 0;
+            for (Map.Entry<Long, Long> e : reading.entrySet()) {
+                reads[i++] = e.getKey();
+                reads[i++] = e.getValue();
+            }
+            memos.put(method, new Memo(reads, new MethodResult(className, method, source, calls, returned)));
+        } finally {
+            reading = outer;
+        }
+        if (exactMethods.contains(method) || dispatchable.contains(method)) {
+            putReturn(method, returned);
+        }
+        if (returned.mayBeThis() && returnsReceiver.add(method)) {
+            changed(key(RETURNS_RECEIVER, method));
+        }
+    }
+
+    /** What interpretations read: a kind and an id. */
+    private static long key(int kind, int id) {
+        return (long) kind << 40 | (id & 0xFFFFFFFFL);
+    }
+
+    /** What interpretations read: a kind and a field's or a method's name. */
+    private long key(int kind, String name) {
+        return key(kind, names.computeIfAbsent(name, k -> names.size()));
+    }
+
+    /** Records that something interpretations read changed. */
+    private void changed(long key) {
+        changedAt.put(key, ++version);
+    }
+
+    /** Records that the interpretation under way read something, as it is now. */
+    private void read(long key) {
+        if (reading != null && !reading.containsKey(key)) {
+            reading.put(key, changedAt.getOrDefault(key, 0L));
+        }
+    }
+
+    /** A field's value so far, recorded as read; {@code null} if none. */
+    private AVal fieldValue(String key) {
+        read(key(FIELD, key));
+        return fields.get(key);
+    }
+
+    /** What a method returns so far, recorded as read; {@code null} if not known. */
+    private AVal returnOf(String method) {
+        read(key(RETURN, method));
+        return returns.get(method);
+    }
+
+    /** Whether a method may return its receiver, recorded as read. */
+    private boolean returnsReceiverRead(String method) {
+        read(key(RETURNS_RECEIVER, method));
+        return returnsReceiver.contains(method);
     }
 
     /**
@@ -1525,7 +1665,7 @@ public final class Analyzer {
         final int size = TypeKind.from(fi.typeSymbol()).slotSize();
         switch (fi.opcode()) {
             case GETSTATIC -> {
-                final AVal v = fields.get(key);
+                final AVal v = fieldValue(key);
                 if (specializing > 0 && fi.name().stringValue().startsWith("$SwitchMap$") && fi.typeSymbol().descriptorString().equals("[I")) {
                     s.push(AVal.constant(new SwitchMap(fi.owner().asInternalName(), fi.name().stringValue())));
                 } else if (specializing > 0 && enumConstantFields.contains(key)) {
@@ -1544,7 +1684,8 @@ public final class Analyzer {
             }
             case GETFIELD -> {
                 final AVal receiver = s.pop();
-                final AVal read = heap.read(fields.getOrDefault(key, AVal.UNKNOWN), receiver, method, method + "#" + index);
+                final AVal field = fieldValue(key);
+                final AVal read = heap.read(field == null ? AVal.UNKNOWN : field, receiver, method, method + "#" + index);
                 s.push(specializing > 0 ? bindStored(read) : read, size);
             }
             case PUTSTATIC -> {
@@ -1663,7 +1804,7 @@ public final class Analyzer {
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
             fields.put(key, merged);
-            changed = true;
+            changed(key(FIELD, key));
         }
     }
 
@@ -1734,7 +1875,7 @@ public final class Analyzer {
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
             returns.put(method, merged);
-            changed = true;
+            changed(key(RETURN, method));
         }
     }
 
@@ -1743,7 +1884,7 @@ public final class Analyzer {
      * arguments it returns unchanged, with their constants and the caller's parameters.
      */
     private AVal returnedBy(String key, AVal[] args, AVal receiver, String method, String at) {
-        final AVal returned = returns.get(key);
+        final AVal returned = returnOf(key);
         if (returned == null) {
             return AVal.UNKNOWN;
         }
@@ -1945,7 +2086,7 @@ public final class Analyzer {
             // a call to a method returning its receiver, as the class referenced implements it
             final String implemented = target != null ? target
                     : isStatic ? null : implementation(ii.owner().asInternalName(), name + ii.type().stringValue());
-            if (implemented != null && returnsReceiver.contains(implemented)) {
+            if (implemented != null && returnsReceiverRead(implemented)) {
                 heap.receiverResult(id, cs.receiver);
             }
             if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
@@ -1962,7 +2103,7 @@ public final class Analyzer {
                 result = target == null ? folded : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index));
             } else if (target != null) {
                 // what the method returns, as complete as its summary, and the object the call returns
-                final AVal summary = returns.get(target);
+                final AVal summary = returnOf(target);
                 // specialized, constants passed for the parameters selecting what it returns evaluate it
                 final AVal evaluated = specializing > 0 && summary != null && summary.selectors() != 0
                         ? evaluatedReturn(target, summary.selectors(), args) : null;
@@ -1985,7 +2126,7 @@ public final class Analyzer {
                 AVal merged = union.complete() ? AVal.NONE : AVal.UNKNOWN;
                 boolean exact = union.complete();
                 for (String m : union.methods()) {
-                    final AVal summary = returns.get(m);
+                    final AVal summary = returnOf(m);
                     exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
                     merged = merged.merge(returnedBy(m, args, receiver, method, method + "#" + index));
                 }
@@ -2039,7 +2180,7 @@ public final class Analyzer {
      */
     private AVal enumConstant(StaticField f) {
         final String key = f.owner() + "." + f.name();
-        final AVal v = enumConstantFields.contains(key) ? fields.get(key) : null;
+        final AVal v = enumConstantFields.contains(key) ? fieldValue(key) : null;
         return new AVal(Set.of(f), AVal.Completeness.EXACT, 0, Set.of(), v == null ? Set.of() : v.objects(), 0);
     }
 
