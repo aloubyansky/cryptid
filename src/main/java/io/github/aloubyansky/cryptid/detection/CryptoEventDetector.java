@@ -354,6 +354,7 @@ public final class CryptoEventDetector {
                 }
                 if (arg.value() != null) {
                     final Flow.Values values = flow.values(cs, k);
+                    RuntimeDump.write(loc, cs, k, arg.value().factory(), values);
                     if (!values.local().isEmpty() && values.has(Flow.Kind.OPEN)) {
                         // the constants chosen here may be others too, e.g. a runtime value on some path
                         openValues.add(loc.code());
