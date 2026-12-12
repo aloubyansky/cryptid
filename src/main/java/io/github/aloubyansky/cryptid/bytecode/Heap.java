@@ -85,6 +85,12 @@ final class Heap {
      *
      * @param returns what an exact method returns so far, or {@code null}
      */
+    /**
+     * While above 0, the heap is read only: an interpretation specialized on constants reads what
+     * the analysis found, without adding what holds only for those constants.
+     */
+    int frozen;
+
     Heap(Function<String, AVal> returns) {
         this.returns = returns;
     }
@@ -121,6 +127,9 @@ final class Heap {
      * @param type the class it allocates, internal name
      */
     void allocation(int site, String type) {
+        if (frozen > 0) {
+            return;
+        }
         allocations.add(site);
         allocated.put(site, type);
     }
@@ -135,6 +144,9 @@ final class Heap {
      * @param method the method creating it
      */
     void arrayAllocation(int site, String type, int dimensions, String method) {
+        if (frozen > 0) {
+            return;
+        }
         allocation(site, type);
         arrayCreators.put(site, method);
         if (dimensions > 1) {
@@ -151,6 +163,9 @@ final class Heap {
      * @param method the storing method
      */
     void arrayStore(AVal array, AVal element, String method) {
+        if (frozen > 0) {
+            return;
+        }
         final Set<Integer> sites = new HashSet<>();
         arraySites(array, sites);
         for (int a : sites) {
@@ -182,7 +197,7 @@ final class Heap {
             if (!arrayCreators.containsKey(a)) {
                 continue;
             }
-            if (!intoPrivateField) {
+            if (!intoPrivateField && frozen == 0) {
                 changed |= leaked.add(a);
             }
             if (!result.contains(a)) {
@@ -280,6 +295,9 @@ final class Heap {
      * @param args the call's arguments, as merged over its interpretations
      */
     void callResult(int id, String callee, boolean exact, AVal[] args) {
+        if (frozen > 0) {
+            return;
+        }
         if (exact) {
             exactResults.put(id, callee);
             exactCallArgs.put(id, args);
@@ -296,11 +314,17 @@ final class Heap {
      * @param receiver the call's receiver, as merged over its interpretations
      */
     void receiverResult(int id, AVal receiver) {
+        if (frozen > 0) {
+            return;
+        }
         receiverResults.put(id, receiver);
     }
 
     /** Records a map lookup: a call to a map's get, by contract. */
     void lookup(int id, String method, AVal map, AVal key) {
+        if (frozen > 0) {
+            return;
+        }
         lookups.put(id, new Lookup(method, map, key));
     }
 
@@ -309,6 +333,9 @@ final class Heap {
      * the key, or under any key if the key isn't known.
      */
     void put(AVal receiver, AVal key, AVal value) {
+        if (frozen > 0) {
+            return;
+        }
         if (!value.hasCreated()) {
             return;
         }
@@ -327,6 +354,9 @@ final class Heap {
 
     /** Records the objects an exact method returns. */
     void returned(String method, AVal returned) {
+        if (frozen > 0) {
+            return;
+        }
         if (!returned.hasCreated()) {
             return;
         }
@@ -398,7 +428,9 @@ final class Heap {
             }
         }
         if (found.isEmpty()) {
-            unknownOriginReads.add(at);
+            if (frozen == 0) {
+                unknownOriginReads.add(at);
+            }
             return AVal.UNKNOWN;
         }
         return tag(value, sorted(found));
@@ -457,7 +489,9 @@ final class Heap {
             if (anyObject) {
                 stored.add(p.ofAnyObject());
             } else if (objects.isEmpty()) {
-                unknownOriginReads.add(at);
+                if (frozen == 0) {
+                    unknownOriginReads.add(at);
+                }
             } else {
                 stored.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
             }

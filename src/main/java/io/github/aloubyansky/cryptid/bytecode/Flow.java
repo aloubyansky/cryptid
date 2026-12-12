@@ -172,7 +172,8 @@ public interface Flow {
             if (value.selectors() != 0 && !local.isEmpty()) {
                 // constants selected by the method's parameters: chosen where the callers choose those
                 final Callers.Selected selected = callers.select(site.method(), value.selectors(), local,
-                        value.completeness() != AVal.Completeness.EXACT);
+                        value.completeness() != AVal.Completeness.EXACT, site, index,
+                        prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1));
                 hits.addAll(selected.atCallers());
                 if (!selected.atCall()) {
                     local = Set.of();

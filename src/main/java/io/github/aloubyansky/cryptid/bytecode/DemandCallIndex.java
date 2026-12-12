@@ -7,7 +7,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +63,8 @@ public final class DemandCallIndex implements CallResolver {
     /** artifact path -> its view of the classes */
     private final Map<String, Hierarchy.View> viewsByArtifact = new ConcurrentHashMap<>();
     private final AtomicLong summarized = new AtomicLong();
+    /** Held by one evaluation of selected constants at a time, see {@link #evaluate}. */
+    private final Object evaluations = new Object();
     private final AtomicLong inCycles = new AtomicLong();
     private final AtomicLong methodsInterpreted = new AtomicLong();
     private final AtomicLong artifactsRead = new AtomicLong();
@@ -115,6 +119,122 @@ public final class DemandCallIndex implements CallResolver {
     @Override
     public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
         return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open);
+    }
+
+    @Override
+    public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+            String artifact) {
+        if (call.index < 0) {
+            return select(method, selectors, consts, open);
+        }
+        return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open,
+                (top, params, below) -> evaluate(top, params, below, artifact, method, call.index, arg));
+    }
+
+    /**
+     * What a caller's constants give the argument of a call: the methods from the one the caller
+     * calls down to the call's interpreted with the constants each is passed, one evaluation at a
+     * time, since an evaluation interprets in several artifacts, holding their locks.
+     *
+     * @return the constants, or {@code null} if not evaluated: a caller or a call on the way passes
+     *     more than constants, a method can't be interpreted, or there are too many combinations
+     */
+    private Callers.Evaluated evaluate(Callers.Site top, long params, List<Callers.Link> below, String artifact, String method,
+            int index, int arg) {
+        synchronized (evaluations) {
+            // the constants the caller passes, enum constants named by their fields
+            final String topArtifact = pathOf(top);
+            if (topArtifact == null || top.index() < 0) {
+                return null;
+            }
+            final Analyzer.MethodResult caller = interpret(topArtifact, List.of(top.callerMethod())).get(top.callerMethod());
+            final Analyzer topAnalyzer = analyzers.get(topArtifact);
+            final CallSite topCall = caller == null ? null
+                    : caller.calls().stream().filter(c -> c.index == top.index()).findFirst().orElse(null);
+            if (topAnalyzer == null || topCall == null) {
+                return null;
+            }
+            List<Object[]> bounds;
+            synchronized (topAnalyzer) {
+                bounds = topAnalyzer.combinations(topCall.args, params);
+            }
+            if (bounds == null) {
+                return null;
+            }
+            return evaluate(bounds, below, artifact, method, index, arg);
+        }
+    }
+
+    private Callers.Evaluated evaluate(List<Object[]> bounds, List<Callers.Link> below, String artifact, String method,
+            int index, int arg) {
+        for (int k = 0;; k++) {
+            final boolean last = k == below.size();
+            final String in = last ? method : below.get(k).via().callerMethod();
+            final String inArtifact = last ? artifact : pathOf(below.get(k).via());
+            final int at = last ? index : below.get(k).via().index();
+            if (inArtifact == null || at < 0) {
+                return null;
+            }
+            interpret(inArtifact, List.of(in));
+            final Analyzer analyzer = analyzers.get(inArtifact);
+            if (analyzer == null) {
+                return null;
+            }
+            final Set<List<Object>> next = new LinkedHashSet<>();
+            final Set<Object> consts = new LinkedHashSet<>();
+            boolean open = false;
+            boolean reached = false;
+            for (Object[] bound : bounds) {
+                final List<CallSite> calls;
+                synchronized (analyzer) {
+                    calls = analyzer.specializedCalls(in, bound, last ? null : below.get(k).storedIn());
+                }
+                if (calls == null) {
+                    return null;
+                }
+                final CallSite cs = calls.stream().filter(c -> c.index == at).findFirst().orElse(null);
+                if (cs == null) {
+                    // not reached with these constants
+                    continue;
+                }
+                if (last) {
+                    final AVal v = cs.args[arg];
+                    reached = true;
+                    consts.addAll(v.consts());
+                    open |= v.completeness() != AVal.Completeness.EXACT || v.params() != 0 || !v.stored().isEmpty();
+                } else {
+                    final List<Object[]> c;
+                    synchronized (analyzer) {
+                        c = analyzer.combinations(cs.args, below.get(k).params());
+                    }
+                    if (c == null) {
+                        return null;
+                    }
+                    c.forEach(b -> next.add(Arrays.asList(b)));
+                    if (next.size() > Analyzer.MAX_COMBINATIONS) {
+                        return null;
+                    }
+                }
+            }
+            if (last) {
+                // not evaluated to constants: what the analysis found stands
+                return reached && consts.isEmpty() && open ? null : new Callers.Evaluated(consts, open);
+            }
+            bounds = next.stream().map(List::toArray).toList();
+        }
+    }
+
+    /** The path of a site's artifact, or {@code null} if it isn't analyzed. */
+    private String pathOf(Callers.Site site) {
+        if (site.artifact() == null) {
+            return null;
+        }
+        for (Map.Entry<String, Source> e : artifacts.entrySet()) {
+            if (site.artifact().equals(e.getValue().coordinates())) {
+                return e.getKey();
+            }
+        }
+        return null;
     }
 
     @Override
@@ -338,6 +458,23 @@ public final class DemandCallIndex implements CallResolver {
             @Override
             public void prepare(Collection<String> calls) {
                 DemandCallIndex.this.prepare(artifact, calls);
+            }
+
+            @Override
+            public AVal.Passed evaluated(String call, Object[] bound) {
+                final Node n = node(artifact, call);
+                final Optional<AVal.Passed> s = n == null ? null : summaries.get(n);
+                if (s == null || s.isEmpty()) {
+                    return null;
+                }
+                interpret(n.artifact(), List.of(n.method()));
+                final Analyzer analyzer = analyzers.get(n.artifact());
+                if (analyzer == null) {
+                    return null;
+                }
+                synchronized (analyzer) {
+                    return analyzer.specializedReturn(n.method(), bound);
+                }
             }
 
             @Override

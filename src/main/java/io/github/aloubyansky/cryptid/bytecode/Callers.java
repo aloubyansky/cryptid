@@ -67,8 +67,11 @@ public final class Callers {
      * @param signature the invoked method in sonar-java's format
      * @param name the invoked method's name
      * @param args per parameter position: the argument, or {@code null} if not tracked
+     * @param index the call's element index in the caller's code, for finding it in another
+     *     interpretation of the caller; -1 if not known
      */
-    public record Site(String callerMethod, ArtifactCoordinates artifact, String sourceFile, String file, int line, String signature, String name, Arg[] args) {}
+    public record Site(String callerMethod, ArtifactCoordinates artifact, String sourceFile, String file, int line, String signature, String name, Arg[] args,
+            int index) {}
 
     /**
      * A value resolved from a caller.
@@ -293,7 +296,8 @@ public final class Callers {
             args[p] = new Arg(new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors()), List.copyOf(chosen));
         }
         return args == null ? null
-                : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name, args);
+                : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name, args,
+                        cs.index);
     }
 
     /**
@@ -396,6 +400,39 @@ public final class Callers {
     public record Selected(List<Hit> atCallers, boolean atCall) {}
 
     /**
+     * A call on the way from a caller choosing a value down to the call asked about.
+     *
+     * @param via the call site
+     * @param params the parameters of the method it calls that the value goes into
+     * @param storedIn {@code null} if the value comes into the method of {@code via} as its
+     *     parameters; otherwise read from fields there, stored from the parameters of this method,
+     *     e.g. a constructor
+     */
+    public record Link(Site via, long params, String storedIn) {}
+
+    /**
+     * Constants a caller's choice gives the call asked about.
+     *
+     * @param consts the constants
+     * @param open whether the value may also be other than them
+     */
+    public record Evaluated(Set<Object> consts, boolean open) {}
+
+    /** Evaluates selected constants on what a caller passes, see {@link Analyzer#specializedCalls}. */
+    public interface Evaluator {
+        /**
+         * Evaluates the value of the call asked about for what a caller passes.
+         *
+         * @param top the caller's call site
+         * @param params the parameters of the method it calls that select the value
+         * @param below the calls from that method down to the method of the call asked about, in
+         *     order; empty if it calls that method
+         * @return the constants, or {@code null} if not evaluated
+         */
+        Evaluated at(Site top, long params, List<Link> below);
+    }
+
+    /**
      * Resolves where constants selected by a method's parameters are chosen (see {@link Selected}).
      *
      * @param hierarchy the class table, for the methods a call may dispatch to
@@ -408,13 +445,26 @@ public final class Callers {
      */
     static Selected select(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method, long selectors,
             Set<Object> consts, boolean open) {
+        return select(hierarchy, sitesOf, method, selectors, consts, open, null);
+    }
+
+    /**
+     * Resolves where constants selected by a method's parameters are chosen, as {@link
+     * #select(Hierarchy, Function, String, long, Set, boolean)} does, each caller passing
+     * constants given what they evaluate to.
+     *
+     * @param evaluator evaluates the constants on a caller's, or {@code null} for all at each
+     * @return where they're chosen
+     */
+    static Selected select(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method, long selectors,
+            Set<Object> consts, boolean open, Evaluator evaluator) {
         final long naming = naming(hierarchy, method, selectors);
         if (naming == 0) {
             // selected by objects' state, e.g. a message's: chosen where the mapping is
             return new Selected(List.of(), true);
         }
         final boolean[] atCall = new boolean[1];
-        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall), null);
+        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall, evaluator), null);
         walk.up(method, naming, null);
         return new Selected(walk.hits, atCall[0]);
     }
@@ -495,7 +545,7 @@ public final class Callers {
          *
          * @param atCall set when they're chosen at the call itself
          */
-        static Step selecting(Set<Object> consts, boolean open, boolean[] atCall) {
+        static Step selecting(Set<Object> consts, boolean open, boolean[] atCall, Evaluator evaluator) {
             return new Step() {
                 @Override
                 public long at(Walk walk, Site site, Arg a) {
@@ -509,7 +559,7 @@ public final class Callers {
                     }
                     // chosen where the field the caller passes was stored from a parameter
                     for (AVal.StoredParam sp : v.stored()) {
-                        walk.up(sp.method(), 1L << sp.index(), site);
+                        walk.upStored(sp.method(), 1L << sp.index(), site);
                     }
                     return dependsOn;
                 }
@@ -521,8 +571,10 @@ public final class Callers {
                 }
 
                 private void chosenAt(Walk walk, Site site) {
-                    for (Object c : consts) {
-                        final Hit h = new Hit(c, site, null, open);
+                    // what the caller passes, through the calls down to the call, evaluates to
+                    final Evaluated e = evaluator == null ? null : walk.evaluate(evaluator, site);
+                    for (Object c : e == null ? consts : e.consts()) {
+                        final Hit h = new Hit(c, site, null, e == null ? open : e.open());
                         if (!walk.hits.contains(h)) {
                             walk.hits.add(h);
                         }
@@ -559,6 +611,23 @@ public final class Callers {
         private final Step step;
         private final Flow.Gaps gaps;
         private final Set<String> visited = new HashSet<>();
+        /** The method and parameters whose callers are being read, for {@link #evaluate}. */
+        private Frame current;
+
+        /**
+         * A method and parameters the walk reached.
+         *
+         * @param params the parameters followed
+         * @param via the site passing them on, in the method or, for {@code stored}, in the method
+         *     reading the fields; {@code null} for the call asked about
+         * @param below the frame of the method {@code via} calls
+         * @param passed whether the values come down to the call asked about as arguments, or
+         *     through fields stored from a method's parameters
+         * @param method the method
+         * @param stored whether the values come from the method's parameters through fields read in
+         *     the method of {@code via}
+         */
+        private record Frame(long params, Site via, Frame below, boolean passed, String method, boolean stored) {}
         /** What the walk found, in the order found. */
         final List<Hit> hits = new ArrayList<>();
 
@@ -589,10 +658,42 @@ public final class Callers {
          *     asked about
          */
         void up(String method, long params, Site via) {
+            up(method, params, via, null, via == null, false);
+        }
+
+        /**
+         * Walks up from the parameters of a method storing a field the site reads and passes on,
+         * where the walk is.
+         *
+         * @param method the storing method, e.g. a constructor
+         * @param params its parameters stored
+         * @param via the site passing the field's value on
+         */
+        void upStored(String method, long params, Site via) {
+            up(method, params, via, current, current != null && current.passed(), true);
+        }
+
+        /**
+         * Evaluates the constants a caller's site gives the call asked about, through the calls
+         * from the method it calls down to it, as the walk first reached them.
+         */
+        Evaluated evaluate(Evaluator evaluator, Site top) {
+            if (current == null || !current.passed()) {
+                return null;
+            }
+            final List<Link> below = new ArrayList<>();
+            for (Frame f = current; f.via() != null; f = f.below()) {
+                below.add(new Link(f.via(), f.below().params(), f.stored() ? f.method() : null));
+            }
+            return evaluator.at(top, current.params(), below);
+        }
+
+        private void up(String method, long params, Site via, Frame below, boolean passed, boolean stored) {
             // as far up the callers as values are passed on: each method and parameter set once
             if (!visited.add(method + "#" + params)) {
                 return;
             }
+            final Frame frame = new Frame(params, via, below, passed, method, stored);
             final List<Site> sites = new ArrayList<>();
             for (String source : dispatchSources(hierarchy, method)) {
                 for (Site s : sitesOf.apply(source)) {
@@ -612,11 +713,12 @@ public final class Callers {
                 for (int p = 0; p < site.args().length && p < AVal.MAX_PARAMS; p++) {
                     final Arg a = site.args()[p];
                     if (a != null && (params & (1L << p)) != 0) {
+                        current = frame;
                         callerParams |= step.at(this, site, a);
                     }
                 }
                 if (callerParams != 0) {
-                    up(site.callerMethod(), callerParams, site);
+                    up(site.callerMethod(), callerParams, site, frame, passed, false);
                 }
             }
         }

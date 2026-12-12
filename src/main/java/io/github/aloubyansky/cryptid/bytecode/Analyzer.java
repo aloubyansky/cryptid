@@ -126,6 +126,27 @@ public final class Analyzer {
     private boolean guards;
     /** What methods of other artifacts return. */
     private ExternalReturns externalReturns = ExternalReturns.NONE;
+    /** While above 0, interpretations are specialized on constants: see {@link #specializedCalls}. */
+    private int specializing;
+    /** method and constants bound -> its interpretation specialized on them, {@code null} if it can't be */
+    private final Map<String, Interpretation> specialized = new HashMap<>();
+    /** The specializations being made, for recursion. */
+    private final Set<String> specializingNow = new HashSet<>();
+    /** In a specialization, the method whose parameters' stored fields are given constants, or {@code null}. */
+    private String storedIn;
+    /** The constants of {@link #storedIn}'s parameters, by index. */
+    private Object[] storedBound;
+    /** Enum constants' fields, {@code owner.name}. */
+    private final Set<String> enumConstantFields = new HashSet<>();
+    /** allocation site -> the enum constant its object is, stored into its field by the enum's static initializer */
+    private final Map<Integer, StaticField> enumObjects = new HashMap<>();
+    /** enum class -> its constants' ordinals, by name, read from its static initializer */
+    private final Map<String, Map<String, Integer>> ordinals = new HashMap<>();
+    /** switch map field, {@code owner.name} -> per ordinal of the enum it maps, the case */
+    private final Map<String, Map<Integer, Integer>> switchMaps = new HashMap<>();
+
+    /** A synthetic {@code $SwitchMap$} array an enum's {@code switch} looks its case up in, read only in specializations. */
+    private record SwitchMap(String owner, String name) {}
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
     // a lambda, not this.returns::get: a method reference would read the field now, before it's assigned below
@@ -448,6 +469,9 @@ public final class Analyzer {
         final String className = cm.thisClass().asInternalName();
         analyzedClasses.add(className);
         for (FieldModel fm : cm.fields()) {
+            if (fm.flags().has(AccessFlag.ENUM)) {
+                enumConstantFields.add(className + "." + fm.fieldName().stringValue());
+            }
             if (fm.flags().has(AccessFlag.PRIVATE) && fm.fieldType().stringValue().startsWith("[")) {
                 privateArrayFields.add(className + "." + fm.fieldName().stringValue());
             }
@@ -878,6 +902,14 @@ public final class Analyzer {
     }
 
     private Interpretation interpret(String method, String source, MethodModel mm, CodeModel code) {
+        return interpret(method, source, mm, code, null);
+    }
+
+    /**
+     * Interprets a method, its parameters as given or, where {@code bound} has a constant, that
+     * constant.
+     */
+    private Interpretation interpret(String method, String source, MethodModel mm, CodeModel code, Object[] bound) {
         final List<CodeElement> elements = code.elementList();
         final Map<Label, Integer> labels = new HashMap<>();
         final List<int[]> handlers = new ArrayList<>();
@@ -906,7 +938,7 @@ public final class Analyzer {
         }
         for (int p = 0; p < type.parameterCount(); p++) {
             final int size = TypeKind.from(type.parameterType(p)).slotSize();
-            entry.store(slot, AVal.param(p));
+            entry.store(slot, bound != null && p < bound.length && bound[p] != null ? boundValue(bound[p]) : AVal.param(p));
             slot += size;
         }
 
@@ -984,6 +1016,13 @@ public final class Analyzer {
                         }
                         s.push(newArray(method, i, n.arrayType().asSymbol().descriptorString(), n.dimensions()));
                     } else if (el instanceof ArrayLoadInstruction al) {
+                        final AVal switched = specializing > 0 ? switchCase(s) : null;
+                        if (switched != null) {
+                            s.pop();
+                            s.pop();
+                            s.push(switched);
+                            continue;
+                        }
                         final long index = s.pop().dependsOn();
                         // what the array's elements were given, any index, e.g. the algorithm in
                         // for (String alg : new String[] {"RSA", "EC"}); an index computed from
@@ -1000,29 +1039,25 @@ public final class Analyzer {
                     } else if (el instanceof MonitorInstruction m) {
                         s.pop();
                     } else if (el instanceof BranchInstruction bi) {
+                        // specialized on constants, a condition on them decides the side taken
+                        final Boolean taken = specializing > 0 ? decided(bi.opcode(), s) : null;
                         switch (bi.opcode()) {
                             case GOTO, GOTO_W -> {}
                             case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE, IF_ACMPEQ, IF_ACMPNE ->
                                 sel.branch(i, s.pop().dependsOn() | s.pop().dependsOn());
                             default -> sel.branch(i, s.pop().dependsOn());
                         }
-                        flow(sel, states, work, labels.get(bi.target()), s);
-                        if (bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W) {
+                        if (taken == null || taken) {
+                            flow(sel, states, work, labels.get(bi.target()), s);
+                        }
+                        if (bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W || Boolean.TRUE.equals(taken)) {
                             i = elements.size();
                         }
                     } else if (el instanceof LookupSwitchInstruction ls) {
-                        sel.branch(i, s.pop().dependsOn());
-                        flow(sel, states, work, labels.get(ls.defaultTarget()), s);
-                        for (SwitchCase c : ls.cases()) {
-                            flow(sel, states, work, labels.get(c.target()), s);
-                        }
+                        switchOn(s, i, ls.defaultTarget(), ls.cases(), sel, states, work, labels);
                         i = elements.size();
                     } else if (el instanceof TableSwitchInstruction ts) {
-                        sel.branch(i, s.pop().dependsOn());
-                        flow(sel, states, work, labels.get(ts.defaultTarget()), s);
-                        for (SwitchCase c : ts.cases()) {
-                            flow(sel, states, work, labels.get(c.target()), s);
-                        }
+                        switchOn(s, i, ts.defaultTarget(), ts.cases(), sel, states, work, labels);
                         i = elements.size();
                     } else if (el instanceof ReturnInstruction r) {
                         final AVal top = s.stack.isEmpty() ? AVal.UNKNOWN : s.stack.get(s.stack.size() - 1);
@@ -1447,7 +1482,12 @@ public final class Analyzer {
         switch (fi.opcode()) {
             case GETSTATIC -> {
                 final AVal v = fields.get(key);
-                if (v != null) {
+                if (specializing > 0 && fi.name().stringValue().startsWith("$SwitchMap$") && fi.typeSymbol().descriptorString().equals("[I")) {
+                    s.push(AVal.constant(new SwitchMap(fi.owner().asInternalName(), fi.name().stringValue())));
+                } else if (specializing > 0 && enumConstantFields.contains(key)) {
+                    // the enum constant, named by its field, as a library's is, and its object
+                    s.push(enumConstant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue())), size);
+                } else if (v != null) {
                     s.push(v, size);
                 } else if (!analyzedClasses.contains(fi.owner().asInternalName())) {
                     // a library constant without a known value, e.g. MLKEMParameters.ml_kem_1024:
@@ -1460,7 +1500,8 @@ public final class Analyzer {
             }
             case GETFIELD -> {
                 final AVal receiver = s.pop();
-                s.push(heap.read(fields.getOrDefault(key, AVal.UNKNOWN), receiver, method, method + "#" + index), size);
+                final AVal read = heap.read(fields.getOrDefault(key, AVal.UNKNOWN), receiver, method, method + "#" + index);
+                s.push(specializing > 0 ? bindStored(read) : read, size);
             }
             case PUTSTATIC -> {
                 final AVal v = s.pop();
@@ -1561,6 +1602,18 @@ public final class Analyzer {
      * AVal.StoredParam}s: a method reading the field has parameters of its own.
      */
     private void putField(String key, AVal stored, String method) {
+        if (specializing > 0) {
+            // what holds only for some constants isn't a field's value
+            return;
+        }
+        if (enumConstantFields.contains(key) && method.equals(key.substring(0, key.indexOf('.')) + ".<clinit>()V")) {
+            final StaticField constant = new StaticField(key.substring(0, key.indexOf('.')), key.substring(key.indexOf('.') + 1));
+            for (AVal.Ref o : stored.objects()) {
+                if (o instanceof AVal.Alloc a) {
+                    enumObjects.put(a.site(), constant);
+                }
+            }
+        }
         final AVal v = asStored(stored, method);
         final AVal prev = fields.get(key);
         final AVal merged = prev == null ? v : prev.merge(v);
@@ -1711,6 +1764,7 @@ public final class Analyzer {
         final CallSite cs = calls.computeIfAbsent(index, k -> {
             final CallSite c = new CallSite(id, method, source, ii.owner().asInternalName(), name, ii.type().stringValue(),
                     isStatic, line, args.length);
+            c.index = index;
             // merged into on every path reaching the call, from nothing yet
             Arrays.fill(c.args, AVal.NONE);
             if (!isStatic) {
@@ -1755,18 +1809,28 @@ public final class Analyzer {
             } else if (contract != null && contract.value() != null && contract.value() < args.length) {
                 heap.put(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]);
             }
-            final AVal folded = stringResult(cs, receiver, args);
+            AVal folded = stringResult(cs, receiver, args);
+            if (folded == null && specializing > 0) {
+                folded = constantTest(cs, receiver, args);
+            }
             if (folded != null) {
                 result = target == null ? folded : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index));
             } else if (target != null) {
                 // what the method returns, as complete as its summary, and the object the call returns
                 final AVal summary = returns.get(target);
-                result = returnedBy(target, args, receiver, method, method + "#" + index).withObject(new AVal.Result(id));
+                // specialized, constants passed for the parameters selecting what it returns evaluate it
+                final AVal evaluated = specializing > 0 && summary != null && summary.selectors() != 0
+                        ? evaluatedReturn(target, summary.selectors(), args) : null;
+                result = (evaluated == null ? returnedBy(target, args, receiver, method, method + "#" + index)
+                        : heap.onCall(evaluated, receiver, args, target, method, method + "#" + index).inCaller(args))
+                        .withObject(new AVal.Result(id));
                 if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else if (external != null) {
-                result = AVal.of(external).inCaller(args).withObject(new AVal.Result(id));
+                final AVal evaluated = specializing > 0 && external.selectors() != 0
+                        ? evaluatedExternalReturn(callee, external.selectors(), args) : null;
+                result = (evaluated == null ? AVal.of(external) : evaluated).inCaller(args).withObject(new AVal.Result(id));
                 if (external.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
@@ -1776,8 +1840,446 @@ public final class Analyzer {
             }
         }
         if (!t.returnType().descriptorString().equals("V")) {
-            s.push(result, TypeKind.from(t.returnType()).slotSize());
+            s.push(specializing > 0 ? bindStored(result) : result, TypeKind.from(t.returnType()).slotSize());
         }
+    }
+
+    /**
+     * The constants a value is, if only those: its constants, or the enum constants its objects
+     * are, named by their fields; {@code null} otherwise.
+     *
+     * @param v the value
+     * @return the constants, or {@code null}
+     */
+    public Set<Object> constantsOf(AVal v) {
+        final Set<Object> c = exactConsts(v);
+        // an enum constant's field is final, set by the enum's initializer only: its object is
+        // all it is, though a field's value is open
+        if (c != null || v.params() != 0 || !v.stored().isEmpty() || !v.consts().isEmpty() || v.objects().isEmpty()) {
+            return c;
+        }
+        final Set<Object> named = new HashSet<>();
+        for (AVal.Ref o : v.objects()) {
+            final StaticField f = o instanceof AVal.Alloc a ? enumObjects.get(a.site()) : null;
+            if (f == null) {
+                return null;
+            }
+            named.add(f);
+        }
+        return named;
+    }
+
+    /** What a parameter bound to a constant is: an enum constant also its object, as its field holds it. */
+    private AVal boundValue(Object constant) {
+        return constant instanceof StaticField f ? enumConstant(f) : AVal.constant(constant);
+    }
+
+    /**
+     * An enum constant, named by its field, with the objects its field holds: exactly that, its
+     * field being final and set by the enum's initializer only.
+     */
+    private AVal enumConstant(StaticField f) {
+        final String key = f.owner() + "." + f.name();
+        final AVal v = enumConstantFields.contains(key) ? fields.get(key) : null;
+        return new AVal(Set.of(f), AVal.Completeness.EXACT, 0, Set.of(), v == null ? Set.of() : v.objects(), 0);
+    }
+
+    /** An enum's constants' ordinals, read from its static initializer: {@code new E("NAME", ordinal, ...)}. */
+    private Map<String, Integer> ordinals(String owner) {
+        return ordinals.computeIfAbsent(owner, k -> {
+            final Map<String, Integer> result = new HashMap<>();
+            final List<CodeElement> code = staticInitializer(owner);
+            String name = null;
+            boolean afterNew = false;
+            for (CodeElement el : code) {
+                if (el instanceof NewObjectInstruction n) {
+                    afterNew = n.className().asInternalName().equals(owner) || subclassOf(n.className().asInternalName(), owner);
+                    name = null;
+                } else if (afterNew && el instanceof ConstantInstruction ci) {
+                    if (name == null && ci.constantValue() instanceof String str) {
+                        name = str;
+                    } else if (name != null && ci.constantValue() instanceof Integer i) {
+                        result.putIfAbsent(name, i);
+                        afterNew = false;
+                    }
+                }
+            }
+            return result;
+        });
+    }
+
+    /** Whether a class's superclass is another, e.g. an enum constant with a body. */
+    private boolean subclassOf(String type, String superclass) {
+        final ClassModel cm = classModels.get(type);
+        return cm != null && cm.superclass().map(ClassEntry::asInternalName).orElse("").equals(superclass);
+    }
+
+    /** A class's static initializer's code, empty if it has none or isn't read. */
+    private List<CodeElement> staticInitializer(String owner) {
+        final ClassModel cm = classModels.get(owner);
+        if (cm != null) {
+            for (MethodModel mm : cm.methods()) {
+                if (mm.methodName().stringValue().equals("<clinit>") && mm.code().isPresent()) {
+                    return mm.code().get().elementList();
+                }
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * The case an enum's {@code switch} looks up for a constant ordinal in its synthetic {@code
+     * $SwitchMap$} array, read from the static initializer setting it: {@code
+     * $SwitchMap$E[E.X.ordinal()] = case}. {@code null} if the top of the stack isn't such a lookup.
+     */
+    private AVal switchCase(State s) {
+        final int n = s.stack.size();
+        if (n < 2) {
+            return null;
+        }
+        final Set<Object> array = exactConsts(s.stack.get(n - 2));
+        final Integer ordinal = intConst(s.stack.get(n - 1));
+        if (array == null || array.size() != 1 || !(array.iterator().next() instanceof SwitchMap map) || ordinal == null) {
+            return null;
+        }
+        final Integer c = switchMaps.computeIfAbsent(map.owner() + "." + map.name(), k -> {
+            final Map<Integer, Integer> cases = new HashMap<>();
+            final List<CodeElement> code = staticInitializer(map.owner());
+            for (int i = 0; i + 4 < code.size(); i++) {
+                if (code.get(i) instanceof FieldInstruction m && m.opcode() == Opcode.GETSTATIC && m.name().stringValue().equals(map.name())
+                        && code.get(i + 1) instanceof FieldInstruction e && e.opcode() == Opcode.GETSTATIC
+                        && code.get(i + 2) instanceof InvokeInstruction o && o.name().stringValue().equals("ordinal")
+                        && code.get(i + 3) instanceof ConstantInstruction ci && ci.constantValue() instanceof Integer value
+                        && code.get(i + 4) instanceof ArrayStoreInstruction) {
+                    final Integer of = ordinals(e.owner().asInternalName()).get(e.name().stringValue());
+                    if (of != null) {
+                        cases.putIfAbsent(of, value);
+                    }
+                }
+            }
+            return cases;
+        }).get(ordinal);
+        // an ordinal the map doesn't list is the switch's default, 0
+        return AVal.constant(c == null ? 0 : c);
+    }
+
+    /**
+     * The call sites of a method interpreted with constants for some of its parameters, as if a
+     * caller passed them: a condition on constants takes one side only ({@code String.equals},
+     * {@code hashCode} and comparisons of {@code int}s folded, a {@code switch} on a constant goes
+     * to its case), and an exact method called with constants for the parameters selecting what
+     * it returns is interpreted with them the same way, in another artifact through {@link
+     * ExternalReturns#evaluated}. Nothing found is kept: fields, the heap and summaries stay what
+     * the analysis found, which the method's {@link #analyze} must have made.
+     *
+     * <p>What isn't evaluated keeps its value over all paths: a condition on anything but a
+     * constant {@code int} or {@code String}, e.g. an enum's {@code switch}, which is a lookup by
+     * {@code ordinal()} in a synthetic array; a value computed by an operator; a method a virtual
+     * call may dispatch to; a callee in a cycle of specializations.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param bound per parameter index, the constant it's given, or {@code null} to leave it a
+     *     parameter
+     * @return its call sites, each with its {@link CallSite#index}, or {@code null} if it can't be
+     *     interpreted
+     */
+    public List<CallSite> specializedCalls(String method, Object[] bound) {
+        final Interpretation in = specialized(method, bound);
+        return in == null ? null : in.calls();
+    }
+
+    /**
+     * The call sites of a method interpreted as {@link #specializedCalls(String, Object[])} does,
+     * the constants given to fields instead: those stored from the parameters of another method,
+     * e.g. a constructor, wherever the method reads them, directly or as what a call returns.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param bound per parameter index of {@code storedIn}, the constant it's given, or {@code null}
+     * @param storedIn the method storing the fields from its parameters
+     * @return its call sites, or {@code null} if it can't be interpreted
+     */
+    public List<CallSite> specializedCalls(String method, Object[] bound, String storedIn) {
+        if (storedIn == null) {
+            return specializedCalls(method, bound);
+        }
+        final String previousIn = this.storedIn;
+        final Object[] previous = this.storedBound;
+        this.storedIn = storedIn;
+        this.storedBound = bound;
+        try {
+            final Interpretation in = specialized(method, null);
+            return in == null ? null : in.calls();
+        } finally {
+            this.storedIn = previousIn;
+            this.storedBound = previous;
+        }
+    }
+
+    /** A value read from a field, or returned, with the stored parameters bound given their constants. */
+    private AVal bindStored(AVal v) {
+        if (storedIn == null || v.stored().isEmpty()) {
+            return v;
+        }
+        Set<Object> consts = null;
+        final List<AVal.StoredParam> rest = new ArrayList<>();
+        for (AVal.StoredParam sp : v.stored()) {
+            final Object c = sp.method().equals(storedIn) && sp.index() < storedBound.length ? storedBound[sp.index()] : null;
+            if (c == null) {
+                rest.add(sp);
+            } else {
+                if (consts == null) {
+                    consts = new HashSet<>(v.consts());
+                }
+                consts.add(c);
+            }
+        }
+        return consts == null ? v
+                : new AVal(OrderedSet.copyOf(consts, AVal.ORDER), v.completeness(), v.params(), AVal.ordered(rest), v.objects(), v.selectors());
+    }
+
+    /**
+     * What a method returns interpreted with constants for some of its parameters, as {@link
+     * #specializedCalls} interprets it.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param bound per parameter index, the constant it's given, or {@code null}
+     * @return what it returns, or {@code null} if it can't be interpreted
+     */
+    public AVal.Passed specializedReturn(String method, Object[] bound) {
+        final Interpretation in = specialized(method, bound);
+        return in == null ? null : in.returned().passed();
+    }
+
+    private Interpretation specialized(String method, Object[] bound) {
+        final String key = method + Arrays.toString(bound) + (storedIn == null ? "" : storedIn + Arrays.toString(storedBound));
+        if (specialized.containsKey(key)) {
+            return specialized.get(key);
+        }
+        if (!specializingNow.add(key)) {
+            // a cycle: its value over all paths
+            return null;
+        }
+        Interpretation in = null;
+        final String owner = method.substring(0, method.indexOf('.'));
+        final String member = method.substring(owner.length() + 1);
+        final ClassModel cm = classModels.get(owner);
+        if (cm != null) {
+            for (MethodModel mm : cm.methods()) {
+                if (mm.code().isPresent() && (mm.methodName().stringValue() + mm.methodType().stringValue()).equals(member)) {
+                    specializing++;
+                    heap.frozen++;
+                    try {
+                        in = interpret(method, sourceFile(cm, owner), mm, mm.code().get(), bound);
+                    } catch (RuntimeException e) {
+                        in = null;
+                    } finally {
+                        specializing--;
+                        heap.frozen--;
+                    }
+                    break;
+                }
+            }
+        }
+        specializingNow.remove(key);
+        specialized.put(key, in);
+        return in;
+    }
+
+    /** What an exact method returns for the constants passed for the parameters selecting it, or {@code null}. */
+    private AVal evaluatedReturn(String target, long selectors, AVal[] args) {
+        final List<Object[]> combinations = combinations(args, selectors);
+        if (combinations == null) {
+            return null;
+        }
+        AVal result = AVal.NONE;
+        for (Object[] bound : combinations) {
+            final Interpretation in = specialized(target, bound);
+            if (in == null) {
+                return null;
+            }
+            result = result.merge(in.returned());
+        }
+        return result;
+    }
+
+    /** What a method of another artifact returns for the constants passed for the parameters selecting it, or {@code null}. */
+    private AVal evaluatedExternalReturn(String callee, long selectors, AVal[] args) {
+        final List<Object[]> combinations = combinations(args, selectors);
+        if (combinations == null) {
+            return null;
+        }
+        AVal result = AVal.NONE;
+        for (Object[] bound : combinations) {
+            final AVal.Passed p = externalReturns.evaluated(callee, bound);
+            if (p == null) {
+                return null;
+            }
+            result = result.merge(AVal.of(p));
+        }
+        return result;
+    }
+
+    /** Specializations evaluated for one call at most. */
+    static final int MAX_COMBINATIONS = 16;
+
+    /**
+     * The constants arguments give the parameters of a mask, each combination once, as {@link
+     * #specializedCalls} binds them; a parameter whose argument isn't only constants is left
+     * unbound, e.g. a {@code null} passed. {@code null} if none is bound, or there are more than
+     * {@link #MAX_COMBINATIONS}.
+     *
+     * @param args the arguments, by parameter index
+     * @param mask the parameters to bind
+     * @return the combinations, or {@code null}
+     */
+    public List<Object[]> combinations(AVal[] args, long mask) {
+        List<Object[]> result = new ArrayList<>();
+        result.add(new Object[args.length]);
+        boolean any = false;
+        for (int p = 0; p < args.length && p < AVal.MAX_PARAMS; p++) {
+            if ((mask & (1L << p)) == 0) {
+                continue;
+            }
+            final Set<Object> consts = constantsOf(args[p]);
+            if (consts == null) {
+                continue;
+            }
+            any = true;
+            if (result.size() * consts.size() > MAX_COMBINATIONS) {
+                return null;
+            }
+            final List<Object[]> next = new ArrayList<>(result.size() * consts.size());
+            for (Object[] r : result) {
+                for (Object c : consts) {
+                    final Object[] b = r.clone();
+                    b[p] = c;
+                    next.add(b);
+                }
+            }
+            result = next;
+        }
+        return any ? result : null;
+    }
+
+    /** A value's constants if it's only those, else {@code null}. */
+    static Set<Object> exactConsts(AVal v) {
+        return v.completeness() == AVal.Completeness.EXACT && v.params() == 0 && v.stored().isEmpty() && !v.consts().isEmpty()
+                ? v.consts() : null;
+    }
+
+    /** A value's {@code int} if it's only that, else {@code null}. */
+    private static Integer intConst(AVal v) {
+        final Set<Object> c = exactConsts(v);
+        return c != null && c.size() == 1 && c.iterator().next() instanceof Integer i ? i : null;
+    }
+
+    /** Whether a conditional branch is taken, decided by constants on the stack, or {@code null}. */
+    private static Boolean decided(Opcode op, State s) {
+        final int n = s.stack.size();
+        switch (op) {
+            case IFEQ, IFNE, IFLT, IFGE, IFGT, IFLE -> {
+                final Integer v = n < 1 ? null : intConst(s.stack.get(n - 1));
+                if (v == null) {
+                    return null;
+                }
+                return switch (op) {
+                    case IFEQ -> v == 0;
+                    case IFNE -> v != 0;
+                    case IFLT -> v < 0;
+                    case IFGE -> v >= 0;
+                    case IFGT -> v > 0;
+                    default -> v <= 0;
+                };
+            }
+            case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE -> {
+                final Integer a = n < 2 ? null : intConst(s.stack.get(n - 2));
+                final Integer b = n < 2 ? null : intConst(s.stack.get(n - 1));
+                if (a == null || b == null) {
+                    return null;
+                }
+                return switch (op) {
+                    case IF_ICMPEQ -> a.intValue() == b.intValue();
+                    case IF_ICMPNE -> a.intValue() != b.intValue();
+                    case IF_ICMPLT -> a < b;
+                    case IF_ICMPGE -> a >= b;
+                    case IF_ICMPGT -> a > b;
+                    default -> a <= b;
+                };
+            }
+            case IF_ACMPEQ, IF_ACMPNE -> {
+                // e.g. alg == Algorithm.HS256, enum constants named by their fields
+                final Set<Object> a = n < 2 ? null : exactConsts(s.stack.get(n - 2));
+                final Set<Object> b = n < 2 ? null : exactConsts(s.stack.get(n - 1));
+                if (a == null || b == null || a.size() != 1 || b.size() != 1) {
+                    return null;
+                }
+                return a.equals(b) == (op == Opcode.IF_ACMPEQ);
+            }
+            case IFNULL, IFNONNULL -> {
+                // a constant isn't null; a value that may be null isn't only constants
+                return n < 1 || exactConsts(s.stack.get(n - 1)) == null ? null : op == Opcode.IFNONNULL;
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    /** A {@code switch}: to every case, or, specialized on a constant key, to its case only. */
+    private void switchOn(State s, int i, Label defaultTarget, List<SwitchCase> cases, Selection sel, State[] states,
+            Deque<Integer> work, Map<Label, Integer> labels) {
+        final Integer key = specializing > 0 && !s.stack.isEmpty() ? intConst(s.stack.get(s.stack.size() - 1)) : null;
+        sel.branch(i, s.pop().dependsOn());
+        if (key != null) {
+            Label target = defaultTarget;
+            for (SwitchCase c : cases) {
+                if (c.caseValue() == key) {
+                    target = c.target();
+                    break;
+                }
+            }
+            flow(sel, states, work, labels.get(target), s);
+            return;
+        }
+        flow(sel, states, work, labels.get(defaultTarget), s);
+        for (SwitchCase c : cases) {
+            flow(sel, states, work, labels.get(c.target()), s);
+        }
+    }
+
+    /**
+     * Folds a test on a constant {@code String} or enum constant, for an interpretation
+     * specialized on constants, or {@code null}.
+     */
+    private AVal constantTest(CallSite cs, AVal receiver, AVal[] args) {
+        if (!cs.isStatic && receiver != null) {
+            final Set<Object> e = exactConsts(receiver);
+            if (e != null && e.size() == 1 && e.iterator().next() instanceof StaticField f && args.length == 0) {
+                if (cs.name.equals("ordinal") && cs.descriptor.equals("()I")) {
+                    final Integer ordinal = ordinals(f.owner()).get(f.name());
+                    return ordinal == null ? null : AVal.constant(ordinal);
+                }
+                if (cs.name.equals("name") && cs.descriptor.equals("()Ljava/lang/String;") && enumConstantFields.contains(f.owner() + "." + f.name())) {
+                    return AVal.constant(f.name());
+                }
+            }
+        }
+        if (!cs.owner.equals("java/lang/String")) {
+            return null;
+        }
+        final Set<Object> r = exactConsts(receiver);
+        if (r == null || r.size() != 1 || !(r.iterator().next() instanceof String str)) {
+            return null;
+        }
+        final Set<Object> a = args.length == 1 ? exactConsts(args[0]) : null;
+        final Object arg = a != null && a.size() == 1 ? a.iterator().next() : null;
+        return switch (cs.name) {
+            case "hashCode" -> args.length == 0 ? AVal.constant(str.hashCode()) : null;
+            case "isEmpty" -> args.length == 0 ? AVal.constant(str.isEmpty() ? 1 : 0) : null;
+            case "equals" -> arg != null ? AVal.constant(str.equals(arg) ? 1 : 0) : null;
+            case "equalsIgnoreCase" -> arg instanceof String o ? AVal.constant(str.equalsIgnoreCase(o) ? 1 : 0) : null;
+            default -> null;
+        };
     }
 
     /**

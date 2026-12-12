@@ -1223,7 +1223,8 @@ class BytecodeScannerTest {
 
     /**
      * A mapping in another JAR, a static method switching on its parameter, returns its constants
-     * to a caller there, selected by the caller's parameter, so reported where that's chosen.
+     * to a caller there, selected by the caller's parameter, so reported where that's chosen, as
+     * what the constant chosen there maps to.
      */
     @Test
     void followsReturnedValuesIntoOtherJars() throws Exception {
@@ -1241,8 +1242,108 @@ class BytecodeScannerTest {
         final String run = "org.acme/verify/1.0/org/acme/verify/Verifier.java:12";
         assertTrue(found.stream().anyMatch(n -> n.contains("RSA") && n.endsWith(run)), found.toString());
         assertTrue(found.stream().noneMatch(n -> n.endsWith("Verifier.java:8")), found.toString());
+        // evaluated on the caller's "RS256": not the other algorithm the mapping may return
+        assertTrue(found.stream().noneMatch(n -> n.contains("ECDSA")), found.toString());
         assertEquals(1, callers.methodsSummarized());
         assertEquals(0, callers.methodsInCycles());
+    }
+
+    private static final String ENUM_MAPPING = """
+            package org.acme.jws;
+
+            import javax.crypto.Mac;
+
+            public class Signer {
+                public enum Alg { HS256, HS384, HS512 }
+
+                static String javaName(Alg alg) {
+                    switch (alg) {
+                        case HS256: return "HmacSHA256";
+                        case HS384: return "HmacSHA384";
+                        case HS512: return "HmacSHA512";
+                        default: throw new IllegalArgumentException();
+                    }
+                }
+
+                public static byte[] sign(byte[] data, Alg alg) throws Exception {
+                    Mac mac = Mac.getInstance(javaName(alg));
+                    return mac.doFinal(data);
+                }
+
+                public byte[] hs384(byte[] data) throws Exception {
+                    return sign(data, Alg.HS384);
+                }
+            }
+            """;
+
+    /**
+     * An enum's {@code switch} mapping the constant a caller passes is evaluated on it: the
+     * caller gets only what its constant maps to.
+     */
+    @Test
+    void evaluatesEnumSwitchesOnCallersConstants() throws Exception {
+        final Path jar = compile("jws", "org/acme/jws/Signer.java", ENUM_MAPPING, null);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            final ArtifactCoordinates c = coords("org.acme/jws/1.0");
+            final Analysis a = read(jars, Map.of(c, jar));
+            bom = bom(a.scan(new BytecodeScanner(), jar, c, jars));
+        }
+        final List<String> found = names(bom);
+        assertTrue(found.stream().anyMatch(n -> n.contains("384") && n.endsWith("Signer.java:23")), found.toString());
+        assertTrue(found.stream().noneMatch(n -> n.contains("256") || n.contains("512")), found.toString());
+    }
+
+    private static final String FIELD_MAPPING = """
+            package org.acme.mac;
+
+            import javax.crypto.Mac;
+
+            public class MacVerifier {
+                private final String alg;
+
+                public MacVerifier(String alg) {
+                    this.alg = alg;
+                }
+
+                static String javaName(String alg) {
+                    switch (alg) {
+                        case "HS256": return "HmacSHA256";
+                        case "HS384": return "HmacSHA384";
+                        default: throw new IllegalArgumentException(alg);
+                    }
+                }
+
+                static byte[] mac(byte[] data, String alg) throws Exception {
+                    return Mac.getInstance(javaName(alg)).doFinal(data);
+                }
+
+                public byte[] sign(byte[] data) throws Exception {
+                    return mac(data, alg);
+                }
+
+                public static MacVerifier hs384() {
+                    return new MacVerifier("HS384");
+                }
+            }
+            """;
+
+    /**
+     * A name stored by a constructor and passed on by another method is evaluated on what the
+     * constructor's caller passes.
+     */
+    @Test
+    void evaluatesMappingsOfFieldsOnConstructorsConstants() throws Exception {
+        final Path jar = compile("mac", "org/acme/mac/MacVerifier.java", FIELD_MAPPING, null);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            final ArtifactCoordinates c = coords("org.acme/mac/1.0");
+            final Analysis a = read(jars, Map.of(c, jar));
+            bom = bom(a.scan(new BytecodeScanner(), jar, c, jars));
+        }
+        final List<String> found = names(bom);
+        assertTrue(found.stream().anyMatch(n -> n.contains("384") && n.endsWith("MacVerifier.java:29")), found.toString());
+        assertTrue(found.stream().noneMatch(n -> n.contains("256")), found.toString());
     }
 
     private static final String CYCLE_STUB = """

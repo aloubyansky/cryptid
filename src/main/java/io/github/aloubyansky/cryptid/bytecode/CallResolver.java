@@ -46,6 +46,25 @@ public interface CallResolver {
     }
 
     /**
+     * Resolves where constants selected by a method's parameters are chosen, as {@link
+     * #select(String, long, Set, boolean)} does, each caller passing constants given those the
+     * call evaluates to with them (see {@link Analyzer#specializedCalls}).
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param selectors the parameters selecting the constants, one bit per parameter index
+     * @param consts the constants
+     * @param open whether the value may also be other than the constants
+     * @param call the call whose argument it is, in {@code method}
+     * @param arg the argument's index
+     * @param artifact the artifact of {@code method}, by path
+     * @return where they're chosen
+     */
+    default Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+            String artifact) {
+        return select(method, selectors, consts, open);
+    }
+
+    /**
      * Resolves a field read on the receiver of a method, {@code this.f}, from its callers: through
      * the objects each call's receiver is, in the caller's analysis, as far up as receivers are
      * passed on. A method nothing calls gives nothing. If the calls' objects give no value, e.g.

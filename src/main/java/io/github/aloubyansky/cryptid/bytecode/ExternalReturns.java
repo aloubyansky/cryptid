@@ -38,4 +38,16 @@ public interface ExternalReturns {
      *     analyzed artifact, or what it returns isn't known
      */
     AVal.Passed returned(String call);
+
+    /**
+     * What a call returns for constants passed for some of its parameters, the called method
+     * interpreted with them in its artifact ({@link Analyzer#specializedReturn}).
+     *
+     * @param call the called method, {@code owner.name+descriptor} as referenced
+     * @param bound per parameter index, the constant passed, or {@code null}
+     * @return what it returns, or {@code null} if it isn't evaluated
+     */
+    default AVal.Passed evaluated(String call, Object[] bound) {
+        return null;
+    }
 }

@@ -31,6 +31,8 @@ public final class CallSite {
     AVal[] args;
     /** Id of the object this call creates: the {@code new} for constructors, the call itself for methods returning objects; -1 otherwise. */
     int created = -1;
+    /** The call's element index in its method's code, the same in every interpretation of it; -1 for a method reference. */
+    int index = -1;
     /** Ids of the calls with the same signature in the same method that may run after this one. */
     Set<Integer> followedBy = Set.of();
     /** Ids of the {@code String.equals} tests this call is reached through with one result only -> that result. */
