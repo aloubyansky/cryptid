@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.detection;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import org.sonar.plugins.java.api.tree.Tree;
 
@@ -17,8 +18,39 @@ import org.sonar.plugins.java.api.tree.Tree;
  * @param signature the called method in sonar-java's format
  * @param methodName the called method's name
  * @param code the call in the result model, or {@code null} where there is none, e.g. in tests
+ * @param marks what the value at it says beyond its constants, for the occurrences of the assets
+ *     the value gives
  */
-public record Loc(String file, int line, String signature, String methodName, CodeLocation code) implements Tree {
+public record Loc(String file, int line, String signature, String methodName, CodeLocation code, OccurrenceMarks marks)
+        implements Tree {
+
+    /** No marks for none. */
+    public Loc {
+        marks = marks == null ? OccurrenceMarks.NONE : marks;
+    }
+
+    /**
+     * A location without marks.
+     *
+     * @param file the source file path
+     * @param line the line number
+     * @param signature the called method in sonar-java's format
+     * @param methodName the called method's name
+     * @param code the call in the result model, or {@code null}
+     */
+    public Loc(String file, int line, String signature, String methodName, CodeLocation code) {
+        this(file, line, signature, methodName, code, OccurrenceMarks.NONE);
+    }
+
+    /**
+     * This location for a value with marks.
+     *
+     * @param m the marks, or {@code null} for none
+     * @return the location with them
+     */
+    public Loc withMarks(OccurrenceMarks m) {
+        return m == null || m.equals(marks) ? this : new Loc(file, line, signature, methodName, code, m);
+    }
 
     /**
      * A location without a code location, e.g. for probing factories.
@@ -29,7 +61,7 @@ public record Loc(String file, int line, String signature, String methodName, Co
      * @param methodName the called method's name
      */
     public Loc(String file, int line, String signature, String methodName) {
-        this(file, line, signature, methodName, null);
+        this(file, line, signature, methodName, null, OccurrenceMarks.NONE);
     }
 
     /**

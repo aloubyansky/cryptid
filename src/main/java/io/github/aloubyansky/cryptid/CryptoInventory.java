@@ -88,8 +88,6 @@ public final class CryptoInventory {
         private final List<EntryPoint> entryPoints = new ArrayList<>();
         private Function<CodeLocation, AssetOccurrence.Reach> reachability;
         private Function<CodeLocation, List<String>> availability;
-        private Predicate<CodeLocation> openValues;
-        private Function<CodeLocation, List<String>> unresolved;
         private String providerJdk;
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
@@ -132,7 +130,22 @@ public final class CryptoInventory {
          * @return this builder
          */
         public Builder occurrence(CryptoAsset asset, CodeLocation location, AssetOccurrence.Role role) {
-            own(asset).addOccurrence(new AssetOccurrence(location, role));
+            return occurrence(asset, location, role, OccurrenceMarks.NONE);
+        }
+
+        /**
+         * Records an occurrence of an asset with its role and what its values say beyond their
+         * constants; for one already recorded at the location, only the marks are added.
+         *
+         * @param asset an asset of this builder
+         * @param location where it occurs
+         * @param role what the code there does with it
+         * @param marks whether its values there are open, and why they're unknown
+         * @return this builder
+         */
+        public Builder occurrence(CryptoAsset asset, CodeLocation location, AssetOccurrence.Role role, OccurrenceMarks marks) {
+            own(asset).addOccurrence(new AssetOccurrence(location, role, AssetOccurrence.Reach.UNKNOWN, List.of(), marks.open(),
+                    marks.causes()));
             return this;
         }
 
@@ -186,32 +199,6 @@ public final class CryptoInventory {
         public Builder availability(Function<CodeLocation, List<String>> missing) {
             check();
             this.availability = missing;
-            return this;
-        }
-
-        /**
-         * Sets where values are chosen that may be other than those found, applied to every
-         * occurrence when the inventory is built. Without it, no occurrence's values are open.
-         *
-         * @param open whether a value chosen at a location may be other than those found
-         * @return this builder
-         */
-        public Builder openValues(Predicate<CodeLocation> open) {
-            check();
-            this.openValues = open;
-            return this;
-        }
-
-        /**
-         * Sets why values chosen at locations are unknown, see {@link AssetOccurrence#unresolved()},
-         * applied to every occurrence when the inventory is built.
-         *
-         * @param causes the causes at a location, {@code null} or empty if none
-         * @return this builder
-         */
-        public Builder unresolved(Function<CodeLocation, List<String>> causes) {
-            check();
-            this.unresolved = causes;
             return this;
         }
 
@@ -330,15 +317,6 @@ public final class CryptoInventory {
         public CryptoInventory build() {
             check();
             built = true;
-            if (openValues != null) {
-                assets.values().forEach(a -> a.replaceOccurrences(o -> openValues.test(o.location()) ? o.withOpenValues() : o));
-            }
-            if (unresolved != null) {
-                assets.values().forEach(a -> a.replaceOccurrences(o -> {
-                    final List<String> causes = unresolved.apply(o.location());
-                    return causes == null || causes.isEmpty() ? o : o.withUnresolved(causes);
-                }));
-            }
             if (availability != null) {
                 assets.values().forEach(a -> a.replaceOccurrences(o -> {
                     final List<String> missing = availability.apply(o.location());

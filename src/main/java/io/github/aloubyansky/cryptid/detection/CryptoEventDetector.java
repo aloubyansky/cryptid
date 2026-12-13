@@ -7,6 +7,7 @@ import com.ibm.engine.model.factory.IActionFactory;
 import com.ibm.engine.model.factory.IValueFactory;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
@@ -77,12 +78,8 @@ public final class CryptoEventDetector {
 
     private List<Finding> resolved = new ArrayList<>();
     private final List<JcaUse> uses = new ArrayList<>();
-    /** Where values are chosen that may be other than the constants found. */
     /** The value factory of arguments naming an algorithm. */
     private static final String ALGORITHM = "AlgorithmFactory";
-    private final Set<CodeLocation> openValues = new HashSet<>();
-    /** Why values chosen at locations are unknown, rendered, see {@link #unresolved()}. */
-    private final Map<CodeLocation, Set<String>> unresolved = new HashMap<>();
     private Map<Point, List<Object>> multiValued;
     private Map<Point, Object> chosen = Map.of();
 
@@ -205,47 +202,32 @@ public final class CryptoEventDetector {
     }
 
     /**
-     * The locations where values are chosen that may be other than the constants found: the call
-     * whose own value is open, e.g. a runtime value on some path, and each caller passing such a
-     * value. The occurrences there are reported with their values open.
+     * Records an argument's marks where its values are chosen, for the occurrences of the assets
+     * they give, and returns where nothing is known about an algorithm: at the call, if its value is
+     * nothing known and no constant is chosen there, and at each caller passing such a value or
+     * method nothing calls, which take {@link CryptoEvent#UNKNOWN_ALGORITHM} as their value. The
+     * call's values are open if its own value is, e.g. a runtime value on some path; an
+     * algorithm's causes are recorded at each gap, another argument's, e.g. a key's bytes, only
+     * where its constants are marked open.
      *
-     * @return the locations found by the {@link #detect} calls so far
-     */
-    public Set<CodeLocation> openValues() {
-        return Set.copyOf(openValues);
-    }
-
-    /**
-     * Why values chosen at locations may be something nothing is known about, see {@link
-     * io.github.aloubyansky.cryptid.AssetOccurrence#unresolved()}.
-     *
-     * @return the causes by location, each list sorted
-     */
-    public Map<CodeLocation, List<String>> unresolved() {
-        final Map<CodeLocation, List<String>> copy = new HashMap<>();
-        unresolved.forEach((l, c) -> copy.put(l, List.copyOf(c)));
-        return copy;
-    }
-
-    /**
-     * Records the causes of an answer's gaps where they're reported, and returns where nothing is
-     * known about an algorithm: at the call, if its value is nothing known and no constant is
-     * chosen there, and at each caller passing such a value or method nothing calls, which take
-     * {@link CryptoEvent#UNKNOWN_ALGORITHM} as their value. An algorithm's causes are recorded at
-     * each gap; another argument's, e.g. a key's bytes, only where its constants are marked open.
-     *
+     * @param marks filled with the argument's marks by location
      * @return the caller sites with nothing known, as hits; the call itself is {@code atCall}
      */
-    private List<Callers.Hit> unresolved(Flow.Values values, Loc loc, boolean algorithm, boolean[] atCall) {
+    private List<Callers.Hit> unresolved(Flow.Values values, Loc loc, boolean algorithm, boolean[] atCall,
+            Map<CodeLocation, OccurrenceMarks> marks) {
+        if (!values.local().isEmpty() && values.openAtCall()) {
+            marks.merge(loc.code(), new OccurrenceMarks(true, List.of()), OccurrenceMarks::merge);
+        }
         List<Callers.Hit> sites = List.of();
         for (Flow.Gap g : values.gaps()) {
             final CodeLocation where = g.at() == null ? loc.code() : CodeLocations.of(g.at());
             final boolean marked = algorithm || g.kind() == Flow.Kind.OPEN && (g.at() != null || !values.local().isEmpty());
             if (where != null && marked && !g.causes().isEmpty()) {
-                final Set<String> causes = unresolved.computeIfAbsent(where, k -> new TreeSet<>());
+                final TreeSet<String> causes = new TreeSet<>();
                 for (AVal.Unknown u : g.causes()) {
                     causes.add(render(u));
                 }
+                marks.merge(where, new OccurrenceMarks(false, List.copyOf(causes)), OccurrenceMarks::merge);
             }
             if (!algorithm || !g.unresolved()) {
                 continue;
@@ -418,13 +400,11 @@ public final class CryptoEventDetector {
                 }
                 if (arg.value() != null) {
                     final Flow.Values values = flow.values(cs, k);
-                    if (!values.local().isEmpty() && values.openAtCall()) {
-                        // the constants chosen here may be others too, e.g. a runtime value on some path
-                        openValues.add(loc.code());
-                    }
                     // an algorithm nothing is known about: an unknown one of the API's kind, where it's chosen
                     final boolean[] unknownHere = new boolean[1];
-                    final List<Callers.Hit> unknownAtCallers = unresolved(values, loc, ALGORITHM.equals(arg.value().factory()), unknownHere);
+                    final Map<CodeLocation, OccurrenceMarks> marks = new HashMap<>();
+                    final List<Callers.Hit> unknownAtCallers = unresolved(values, loc, ALGORITHM.equals(arg.value().factory()), unknownHere, marks);
+                    final Loc here = loc.withMarks(marks.get(loc.code()));
                     final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
                     Collection<Object> constants = values(cs, k, values.local());
                     if (constants.isEmpty() && unknownHere[0]) {
@@ -436,7 +416,7 @@ public final class CryptoEventDetector {
                         if (c == null) {
                             continue;
                         }
-                        factory.apply(new ResolvedValue<>(c, loc)).ifPresent(v -> {
+                        factory.apply(new ResolvedValue<>(c, here)).ifPresent(v -> {
                             if (arg.movedUnder() != null) {
                                 final CryptoEvent sub = CryptoEvent.of(spec, context, file);
                                 sub.addValue(arg.movedUnder(), v);
@@ -446,8 +426,8 @@ public final class CryptoEventDetector {
                             }
                         });
                     }
-                    fromCallers(spec, context, arg, factory, cs, values.fromCallers(), graph, chain);
-                    fromCallers(spec, context, arg, factory, cs, unknownAtCallers, graph, chain);
+                    fromCallers(spec, context, arg, factory, cs, values.fromCallers(), graph, chain, marks);
+                    fromCallers(spec, context, arg, factory, cs, unknownAtCallers, graph, chain, marks);
                 }
                 if (arg.link()) {
                     follow(store, k, linked(cs, k, cs.args()[k], path, graph), arg.roles(), context, graph, chain);
@@ -678,17 +658,21 @@ public final class CryptoEventDetector {
 
     @SuppressWarnings("unchecked")
     private void fromCallers(ApiSpec spec, Context context, Arg arg, IValueFactory<Loc> factory, CallSite cs,
-            List<Callers.Hit> hits, CryptoObjectGraph graph, Set<CallSite> chain) {
+            List<Callers.Hit> hits, CryptoObjectGraph graph, Set<CallSite> chain, Map<CodeLocation, OccurrenceMarks> marks) {
         final int index = arg.movedUnder() != null ? arg.movedUnder() : arg.index();
+        // the values a caller passes are open if any it passes may be something else
+        for (Callers.Hit hit : hits) {
+            if (hit.open()) {
+                marks.merge(CodeLocations.of(hit.site()), new OccurrenceMarks(true, List.of()), OccurrenceMarks::merge);
+            }
+        }
         for (Callers.Hit hit : hits) {
             final Callers.Site site = hit.site();
             if (reportedAtCaller(site)) {
                 continue;
             }
-            final Loc at = new Loc(site.file(), site.line(), site.signature(), site.name(), CodeLocations.of(site));
-            if (hit.open()) {
-                openValues.add(at.code());
-            }
+            final CodeLocation code = CodeLocations.of(site);
+            final Loc at = new Loc(site.file(), site.line(), site.signature(), site.name(), code, marks.get(code));
             final Object c = hit.value() == CryptoEvent.UNKNOWN_ALGORITHM ? hit.value()
                     : registered(spec, context, arg, factory, matcher.name(arg.value(), hit.value(), registries), at);
             if (c == null) {

@@ -1063,6 +1063,12 @@ class BytecodeScannerTest {
                 public void configured() throws Exception {
                     digest(System.getProperty("digest"));
                 }
+
+                public void pss(boolean b) throws Exception {
+                    java.security.Signature s = java.security.Signature.getInstance("RSASSA-PSS");
+                    s.setParameter(new java.security.spec.PSSParameterSpec(b ? "SHA-256" : System.getenv("D"), "MGF1",
+                            java.security.spec.MGF1ParameterSpec.SHA256, 32, 1));
+                }
             }
             """;
 
@@ -1091,6 +1097,35 @@ class BytecodeScannerTest {
         // the constant a caller passes is reported as before
         assertTrue(names(bom).contains("SHA-256 @ org.acme/hash/1.0/org/acme/hash/Runtime.java:24"), names(bom).toString());
         assertTrue(names(bom).contains("initialization-vector@unknown @ org.acme/hash/1.0/org/acme/hash/Runtime.java:12"), names(bom).toString());
+        // an argument's marks go to the assets it gives: the digest's, open, not the constant MGF's
+        assertEquals(List.of("open-values", "unresolved call java/lang/System.getenv"), marksAt(bom, "SHA-256", 33));
+        assertEquals(List.of(), marksAt(bom, "MGF1", 33));
+    }
+
+    /** The marks of an asset's occurrence at a line of the fixture: open, then each cause's kind and detail. */
+    private static List<String> marksAt(Bom bom, String name, int line) {
+        final List<String> marks = new ArrayList<>();
+        for (Component c : bom.getComponents()) {
+            if (!c.getName().equals(name) || c.getEvidence() == null) {
+                continue;
+            }
+            final List<Occurrence> occ = c.getEvidence().getOccurrences();
+            for (int i = 0; i < occ.size(); i++) {
+                if (occ.get(i).getLine() == null || occ.get(i).getLine() != line) {
+                    continue;
+                }
+                final String ref = c.getBomRef() + "/occurrence/" + i;
+                for (Property p : c.getProperties() == null ? List.<Property>of() : c.getProperties()) {
+                    if (p.getName().equals("cryptid:open-values") && List.of(p.getValue().split(" ")).contains(ref)) {
+                        marks.add("open-values");
+                    } else if (p.getName().equals("cryptid:unresolved") && p.getValue().startsWith(ref + " ")) {
+                        final String[] parts = p.getValue().split(" ");
+                        marks.add("unresolved " + parts[1] + " " + parts[2]);
+                    }
+                }
+            }
+        }
+        return marks;
     }
 
     private static final String WRAPPER = """

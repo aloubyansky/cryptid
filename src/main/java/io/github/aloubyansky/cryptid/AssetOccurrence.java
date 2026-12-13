@@ -174,19 +174,23 @@ public final class AssetOccurrence {
         return new AssetOccurrence(location, role, r, unavailable, openValues, unresolved);
     }
 
-    /** This occurrence with its values open. */
-    AssetOccurrence withOpenValues() {
-        return openValues ? this : new AssetOccurrence(location, role, reach, unavailable, true, unresolved);
+    /**
+     * This occurrence with others' marks too, e.g. of another argument giving the asset at the
+     * same location.
+     *
+     * @param open whether the other's values are open
+     * @param causes the other's causes
+     * @return the occurrence, open if either is, with the causes of both, sorted
+     */
+    AssetOccurrence withMarks(boolean open, List<String> causes) {
+        final OccurrenceMarks m = new OccurrenceMarks(openValues, unresolved).merge(new OccurrenceMarks(open, causes));
+        return m.open() == openValues && m.causes().equals(unresolved) ? this
+                : new AssetOccurrence(location, role, reach, unavailable, m.open(), m.causes());
     }
 
     /** This occurrence with the missing classes it can't run without. */
     AssetOccurrence withUnavailable(List<String> missing) {
         return new AssetOccurrence(location, role, reach, missing, openValues, unresolved);
-    }
-
-    /** This occurrence with why values chosen at it are unknown. */
-    AssetOccurrence withUnresolved(List<String> causes) {
-        return new AssetOccurrence(location, role, reach, unavailable, openValues, causes);
     }
 
     /**

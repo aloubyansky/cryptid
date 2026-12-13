@@ -10,6 +10,7 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import io.github.aloubyansky.cryptid.scan.ProviderInstall;
@@ -21,7 +22,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -115,25 +115,16 @@ final class InventoryJson {
         for (int i = 0; i < assets.length; i++) {
             asset(i, doc.assets(), assets, builder);
         }
-        final Set<CodeLocation> open = new HashSet<>();
-        final Map<CodeLocation, List<String>> unresolved = new HashMap<>();
         for (int i = 0; i < assets.length; i++) {
             final Asset a = doc.assets().get(i);
             for (Occurrence o : a.occurrences()) {
-                builder.occurrence(assets[i], o.location(), o.role());
-                if (Boolean.TRUE.equals(o.openValues())) {
-                    open.add(o.location());
-                }
-                if (o.unresolved() != null) {
-                    unresolved.put(o.location(), o.unresolved());
-                }
+                builder.occurrence(assets[i], o.location(), o.role(), new OccurrenceMarks(Boolean.TRUE.equals(o.openValues()),
+                        o.unresolved() == null ? List.of() : o.unresolved()));
             }
             for (int d : a.dependsOn()) {
                 builder.dependency(assets[i], assets[d]);
             }
         }
-        builder.openValues(open::contains);
-        builder.unresolved(unresolved::get);
         final Map<CodeLocation, String> served = new HashMap<>();
         if (doc.served() != null) {
             doc.served().forEach(x -> served.put(x.location(), x.servedClass()));

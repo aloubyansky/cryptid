@@ -17,6 +17,7 @@ import com.ibm.mapper.model.mode.CBC;
 import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** A finding's nodes as parts, the way sonar-cryptography's output made components of them. */
@@ -31,7 +32,7 @@ class FindingPartsTest {
         final AES first = new AES(at(10));
         first.put(new Encrypt(at(10)));
         final AES second = new AES(at(20));
-        final FindingParts parts = FindingParts.of(List.of(first, second));
+        final FindingParts parts = FindingParts.of(List.of(first, second), Map.of());
         assertEquals(1, parts.parts.size());
         final FindingParts.Part aes = parts.parts.get(0);
         // the first's properties, both occurrences
@@ -45,7 +46,7 @@ class FindingPartsTest {
         final SecretKey key = new SecretKey(aes);
         key.put(new Encrypt(at(10)));
         key.put(new KeyLength(256, at(10)));
-        final FindingParts parts = FindingParts.of(List.<INode>of(key));
+        final FindingParts parts = FindingParts.of(List.<INode>of(key), Map.of());
         final FindingParts.Part material = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).findFirst().orElseThrow();
         assertEquals("secret-key", material.name);
         assertEquals(CryptoAssetProperties.MaterialType.SECRET_KEY, material.materialType);
@@ -69,7 +70,7 @@ class FindingPartsTest {
         final RSA rsa = new RSA(PublicKeyEncryption.class, at(10));
         final Key key = new Key(rsa);
         key.put(new KeyLength(2048, at(10)));
-        final FindingParts parts = FindingParts.of(List.of(new PublicKey(key), new PrivateKey(key)));
+        final FindingParts parts = FindingParts.of(List.of(new PublicKey(key), new PrivateKey(key)), Map.of());
         final List<FindingParts.Part> keys = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).toList();
         assertEquals(List.of(CryptoAssetProperties.MaterialType.PUBLIC_KEY, CryptoAssetProperties.MaterialType.PRIVATE_KEY),
                 keys.stream().map(p -> p.materialType).toList());

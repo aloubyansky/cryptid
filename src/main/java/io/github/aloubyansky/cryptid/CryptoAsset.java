@@ -2,8 +2,10 @@ package io.github.aloubyansky.cryptid;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
@@ -22,7 +24,8 @@ public final class CryptoAsset {
     private final CryptoAssetProperties properties;
     private final List<AssetOccurrence> occurrences = new ArrayList<>();
     private final List<CryptoAsset> dependsOn = new ArrayList<>();
-    private final Set<AssetOccurrence> occurrenceSet = new HashSet<>();
+    /** The occurrences' positions by location. */
+    private final Map<CodeLocation, Integer> occurrenceIndex = new HashMap<>();
     private final Set<CryptoAsset> dependsOnSet = new HashSet<>();
 
     CryptoAsset(String name, CryptoAssetProperties properties) {
@@ -66,10 +69,13 @@ public final class CryptoAsset {
         return Collections.unmodifiableList(dependsOn);
     }
 
-    /** Adds an occurrence unless the asset has it already. */
+    /** Adds an occurrence, or the marks of one the asset has at the location to it. */
     void addOccurrence(AssetOccurrence occurrence) {
-        if (occurrenceSet.add(occurrence)) {
+        final Integer at = occurrenceIndex.putIfAbsent(occurrence.location(), occurrences.size());
+        if (at == null) {
             occurrences.add(occurrence);
+        } else {
+            occurrences.set(at, occurrences.get(at).withMarks(occurrence.openValues(), occurrence.unresolved()));
         }
     }
 

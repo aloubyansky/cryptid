@@ -70,12 +70,14 @@ import com.ibm.mapper.model.protocol.IPSec;
 import com.ibm.mapper.model.protocol.TLS;
 import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.model.OwnModels;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * A finding's model nodes as the parts of an inventory: algorithms, related material and protocols,
@@ -113,8 +115,16 @@ final class FindingParts {
      * @param line the line, or {@code null}
      * @param offset the offset, or {@code null}
      * @param context the API called, the first of the detection's keywords, or {@code null}
+     * @param marks what the values the part was made of there say beyond their constants
      */
-    record Site(String location, Integer line, Integer offset, String context) {}
+    record Site(String location, Integer line, Integer offset, String context, OccurrenceMarks marks) {
+
+        /** Whether it's the same place as another. */
+        boolean at(Site o) {
+            return location.equals(o.location) && Objects.equals(line, o.line) && Objects.equals(offset, o.offset)
+                    && Objects.equals(context, o.context);
+        }
+    }
 
     /**
      * A cipher suite of a protocol.
@@ -152,11 +162,19 @@ final class FindingParts {
             this.name = name;
         }
 
-        /** Adds an occurrence, unless it has one at the same place. */
+        /** Adds an occurrence, or the marks of one at the same place to it. */
         void occurs(Site site) {
-            if (!sites.contains(site)) {
-                sites.add(site);
+            for (int i = 0; i < sites.size(); i++) {
+                final Site s = sites.get(i);
+                if (s.at(site)) {
+                    final OccurrenceMarks m = s.marks().merge(site.marks());
+                    if (m != s.marks()) {
+                        sites.set(i, new Site(s.location(), s.line(), s.offset(), s.context(), m));
+                    }
+                    return;
+                }
             }
+            sites.add(site);
         }
 
         /** Adds a dependency, unless it has it. */
@@ -176,18 +194,24 @@ final class FindingParts {
     final List<Part> parts = new ArrayList<>();
     /** Algorithms and protocols by name, which identifies them within a finding. */
     private final Map<String, Part> byName = new HashMap<>();
+    /** The marks of the values nodes were made of, by their detection location, the object. */
+    private final Map<DetectionLocation, OccurrenceMarks> marks;
 
-    private FindingParts() {}
+    private FindingParts(Map<DetectionLocation, OccurrenceMarks> marks) {
+        this.marks = marks;
+    }
 
     /**
      * Makes a finding's parts. Mutates keys' subtrees, as {@code CBOMOutputFile} did: their
      * functions and length move under their algorithm.
      *
      * @param nodes the finding's model nodes
+     * @param marks the marks of the values the nodes were made of, by their detection location,
+     *     the object
      * @return the parts
      */
-    static FindingParts of(List<INode> nodes) {
-        final FindingParts p = new FindingParts();
+    static FindingParts of(List<INode> nodes, Map<DetectionLocation, OccurrenceMarks> marks) {
+        final FindingParts p = new FindingParts(marks);
         p.add(null, nodes);
         return p;
     }
@@ -357,8 +381,9 @@ final class FindingParts {
         return children;
     }
 
-    private static Site site(DetectionLocation l) {
-        return new Site(l.filePath(), l.lineNumber(), l.offSet(), l.keywords().isEmpty() ? null : l.keywords().get(0));
+    private Site site(DetectionLocation l) {
+        return new Site(l.filePath(), l.lineNumber(), l.offSet(), l.keywords().isEmpty() ? null : l.keywords().get(0),
+                marks.getOrDefault(l, OccurrenceMarks.NONE));
     }
 
     /** As {@code Utils.pushNodesDownToFirstMatch}: moves, or copies, a key's nodes of some kinds under its first primitive. */

@@ -37,6 +37,7 @@ import com.ibm.mapper.reorganizer.IReorganizerRule;
 import com.ibm.mapper.reorganizer.Reorganizer;
 import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.Loc;
 import java.lang.reflect.Field;
@@ -67,6 +68,8 @@ public final class CryptoAssetModeler {
     private final List<IReorganizerRule> reorganizerRules;
     /** Code locations by {@link #locationKey}, while {@link #process} runs. */
     private Map<String, CodeLocation> locations;
+    /** Marks by detection location, the object, while {@link #process} runs. */
+    private Map<DetectionLocation, OccurrenceMarks> marks;
 
     /**
      * Loads sonar-cryptography's Java context translators and reorganizer rules. A modeler isn't
@@ -105,7 +108,7 @@ public final class CryptoAssetModeler {
      * @return its crypto model nodes
      */
     public List<INode> process(CryptoEvent root) {
-        return process(root, new HashMap<>());
+        return process(root, new HashMap<>(), null);
     }
 
     /**
@@ -115,16 +118,21 @@ public final class CryptoAssetModeler {
      *
      * @param root the root event
      * @param locations filled with code locations by {@link #locationKey}
+     * @param marks filled with the marks of the values the nodes were made of, by their detection
+     *     location, the object each node made of a value carries; {@code null} to record none
      * @return its crypto model nodes
      */
-    public List<INode> process(CryptoEvent root, Map<String, CodeLocation> locations) {
+    public List<INode> process(CryptoEvent root, Map<String, CodeLocation> locations,
+            Map<DetectionLocation, OccurrenceMarks> marks) {
         this.locations = locations;
+        this.marks = marks;
         try {
             // keys are typed last, from the finished key: the reorganizer's and enricher's rules are
             // written for the untyped key the translators make
             return AssetAssembler.withKeys(finish(new AssetAssembler(this::translate, this::locate).build(root)), root.keys());
         } finally {
             this.locations = null;
+            this.marks = null;
         }
     }
 
@@ -362,12 +370,16 @@ public final class CryptoAssetModeler {
                 .isPresent();
     }
 
-    /** A detection location, recording its code location. */
+    /** A detection location, recording its code location and its value's marks. */
     private DetectionLocation locate(IBundle library, Loc loc, String file) {
         if (locations != null && loc.code() != null) {
             locations.putIfAbsent(locationKey(file, loc.line(), loc.signature()), loc.code());
         }
-        return location(library, loc, file);
+        final DetectionLocation l = location(library, loc, file);
+        if (marks != null && !loc.marks().isEmpty()) {
+            marks.put(l, loc.marks());
+        }
+        return l;
     }
 
     /**

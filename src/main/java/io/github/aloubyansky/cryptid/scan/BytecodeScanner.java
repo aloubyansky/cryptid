@@ -1,12 +1,14 @@
 package io.github.aloubyansky.cryptid.scan;
 
 import com.ibm.mapper.model.INode;
+import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
 import io.github.aloubyansky.cryptid.bytecode.CallGraph;
@@ -33,6 +35,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -376,10 +379,11 @@ public final class BytecodeScanner {
                 : MethodSource.of(methods, types);
         for (Finding f : detector.detect(source)) {
             final Map<String, CodeLocation> locations = new HashMap<>();
-            final List<INode> nodes = modeler.process(f.event(), locations);
+            final Map<DetectionLocation, OccurrenceMarks> marks = new IdentityHashMap<>();
+            final List<INode> nodes = modeler.process(f.event(), locations, marks);
             // a variant whose value the API wouldn't take, e.g. a MAC name for a signature
             if (!nodes.isEmpty() && (!f.variant() || CryptoAssetModeler.fitsApi(f.event(), nodes))) {
-                output.add(nodes, locations, roles);
+                output.add(nodes, locations, marks, roles);
                 findings++;
                 // a value only the JDK's callback on a registered class reads: reported where a
                 // reached use resolves to that class
@@ -393,9 +397,6 @@ public final class BytecodeScanner {
             }
         }
         served.keySet().removeAll(unconditional);
-        final Set<CodeLocation> open = detector.openValues();
-        inventory.openValues(open::contains);
-        inventory.unresolved(detector.unresolved()::get);
         final List<ProviderInstall> installs = new ArrayList<>();
         candidates.installs().forEach((m, inserts) -> installs.add(new ProviderInstall(inserts, new CodeLocation(artifact, "",
                 ProviderInstall.method(m), 0, ProviderInstall.method(ProviderInstall.SECURITY + "."

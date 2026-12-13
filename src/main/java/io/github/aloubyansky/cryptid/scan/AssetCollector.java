@@ -2,12 +2,14 @@ package io.github.aloubyansky.cryptid.scan;
 
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyWrap;
+import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CipherSuite;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.cyclonedx.CryptographyDefs;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import java.util.ArrayList;
@@ -63,7 +65,7 @@ public final class AssetCollector {
      *     occurrence without a code location
      */
     public void add(List<INode> nodes, Map<String, CodeLocation> locations) {
-        add(nodes, locations, l -> AssetOccurrence.Role.USE);
+        add(nodes, locations, Map.of(), l -> AssetOccurrence.Role.USE);
     }
 
     /**
@@ -72,12 +74,15 @@ public final class AssetCollector {
      * @param nodes the finding's model nodes
      * @param locations the code locations of the nodes' detection locations, by {@link
      *     CryptoAssetModeler#locationKey}
+     * @param marks the marks of the values the nodes were made of, by their detection location,
+     *     the object, see {@link CryptoAssetModeler#process}
      * @param roles what the code at a location does with the asset
      * @throws IllegalStateException if the output has a property the model doesn't carry, or an
      *     occurrence without a code location
      */
-    public void add(List<INode> nodes, Map<String, CodeLocation> locations, Function<CodeLocation, AssetOccurrence.Role> roles) {
-        final FindingParts parts = FindingParts.of(nodes);
+    public void add(List<INode> nodes, Map<String, CodeLocation> locations, Map<DetectionLocation, OccurrenceMarks> marks,
+            Function<CodeLocation, AssetOccurrence.Role> roles) {
+        final FindingParts parts = FindingParts.of(nodes, marks);
         keyWraps = keyWraps(nodes, null);
         final Converted converted = new Converted(parts.parts);
         boolean linked = false;
@@ -90,7 +95,7 @@ public final class AssetCollector {
                     throw new IllegalStateException("No code location for occurrence " + key + " of " + assets);
                 }
                 for (CryptoAsset asset : assets) {
-                    inventory.occurrence(asset, location, roles.apply(location));
+                    inventory.occurrence(asset, location, roles.apply(location), o.marks());
                 }
             }
             linked |= !c.dependsOn.isEmpty();
