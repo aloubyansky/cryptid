@@ -1,21 +1,15 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.io.IOException;
-import java.lang.constant.ClassDesc;
-import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -24,43 +18,18 @@ import java.util.function.Predicate;
 
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
-import io.smallrye.classfile.CodeModel;
-import io.smallrye.classfile.Label;
 import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.Opcode;
-import io.smallrye.classfile.TypeKind;
-import io.smallrye.classfile.extras.reflect.AccessFlag;
-import io.smallrye.classfile.instruction.ArrayLoadInstruction;
 import io.smallrye.classfile.instruction.ArrayStoreInstruction;
-import io.smallrye.classfile.instruction.BranchInstruction;
 import io.smallrye.classfile.instruction.ConstantInstruction;
-import io.smallrye.classfile.instruction.ConvertInstruction;
-import io.smallrye.classfile.instruction.DiscontinuedInstruction;
-import io.smallrye.classfile.instruction.ExceptionCatch;
 import io.smallrye.classfile.instruction.FieldInstruction;
-import io.smallrye.classfile.instruction.InvokeDynamicInstruction;
 import io.smallrye.classfile.instruction.InvokeInstruction;
-import io.smallrye.classfile.instruction.LabelTarget;
-import io.smallrye.classfile.instruction.LineNumber;
-import io.smallrye.classfile.instruction.LoadInstruction;
-import io.smallrye.classfile.instruction.LookupSwitchInstruction;
-import io.smallrye.classfile.instruction.MonitorInstruction;
-import io.smallrye.classfile.instruction.NewMultiArrayInstruction;
 import io.smallrye.classfile.instruction.NewObjectInstruction;
-import io.smallrye.classfile.instruction.NewPrimitiveArrayInstruction;
-import io.smallrye.classfile.instruction.NewReferenceArrayInstruction;
-import io.smallrye.classfile.instruction.OperatorInstruction;
-import io.smallrye.classfile.instruction.ReturnInstruction;
-import io.smallrye.classfile.instruction.StackInstruction;
-import io.smallrye.classfile.instruction.StoreInstruction;
-import io.smallrye.classfile.instruction.SwitchCase;
-import io.smallrye.classfile.instruction.TableSwitchInstruction;
-import io.smallrye.classfile.instruction.ThrowInstruction;
-import io.smallrye.classfile.instruction.TypeCheckInstruction;
 
 /**
- * Interprets the bytecode of all methods of a set of classes with {@link AVal}s, recording every
- * call site with the possible values of its receiver and arguments.
+ * Coordinates fixpoint bytecode analysis of a set of classes over {@link AVal}s, delegating
+ * intraprocedural interpretation to {@link MethodInterpreter} through {@link MethodEnv} and
+ * classfile storage/indexing to {@link JarModels}.
  *
  * <p>
  * Field values are analyzed flow-insensitively: a field's value is the union of all values
@@ -78,9 +47,7 @@ import io.smallrye.classfile.instruction.TypeCheckInstruction;
  * <p>
  * Constants a method returns reach its call sites the same way, in the same fixpoint, where the
  * call can only run that method: static, private and final methods, and methods of final classes.
- * A method returning its parameter returns the caller's argument. That resolves mapping methods,
- * e.g. {@code Signature.getInstance(javaName(alg))} with {@code javaName} a {@code switch}
- * returning algorithm names.
+ * A method returning its parameter returns the caller's argument.
  */
 public final class Analyzer {
 
@@ -97,9 +64,8 @@ public final class Analyzer {
     public record MethodResult(String className, String method, String sourceFile, List<CallSite> calls, AVal returned) {
     }
 
-    /** A method's call sites and its returned value, from one interpretation. */
-    private record Interpretation(List<CallSite> calls, AVal returned) {
-    }
+    /** Specializations evaluated for one call at most. */
+    static final int MAX_COMBINATIONS = 16;
 
     private final JarModels models;
     private final Map<String, AVal> fields = new HashMap<>();
@@ -109,49 +75,16 @@ public final class Analyzer {
     private boolean guards;
     /** What methods of other artifacts return. */
     private ExternalReturns externalReturns = ExternalReturns.NONE;
-    /** While above 0, interpretations are specialized on constants: see {@link #specializedCalls}. */
-    private int specializing;
     /** method and constants bound -> its interpretation specialized on them, {@code null} if it can't be */
-    private final Map<String, Interpretation> specialized = new HashMap<>();
+    private final Map<String, MethodInterpreter.Interpretation> specialized = new HashMap<>();
     /** The specializations being made, for recursion. */
     private final Set<String> specializingNow = new HashSet<>();
-    /** In a specialization, the method whose parameters' stored fields are given constants, or {@code null}. */
-    private String storedIn;
-    /** The constants of {@link #storedIn}'s parameters, by index. */
-    private Object[] storedBound;
     /** allocation site -> the enum constant its object is, stored into its field by the enum's static initializer */
     private final Map<Integer, StaticField> enumObjects = new HashMap<>();
     /** enum class -> its constants' ordinals, by name, read from its static initializer */
     private final Map<String, Map<String, Integer>> ordinals = new HashMap<>();
     /** switch map field, {@code owner.name} -> per ordinal of the enum it maps, the case */
     private final Map<String, Map<Integer, Integer>> switchMaps = new HashMap<>();
-
-    /** A synthetic {@code $SwitchMap$} array an enum's {@code switch} looks its case up in, read only in specializations. */
-    private record SwitchMap(String owner, String name) {
-    }
-
-    /** Creates an analyzer with an empty {@link JarModels}. */
-    public Analyzer() {
-        this(new JarModels());
-    }
-
-    /**
-     * Creates an analyzer over already-parsed class models.
-     *
-     * @param models the parsed class models
-     */
-    public Analyzer(JarModels models) {
-        this.models = models;
-    }
-
-    /**
-     * Returns the parsed class models backing this analyzer.
-     *
-     * @return the models
-     */
-    public JarModels models() {
-        return models;
-    }
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
     // a lambda, not this.returns::get: a method reference would read the field now, before it's assigned below
@@ -178,6 +111,8 @@ public final class Analyzer {
     });
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
+    /** Methods returning their receiver, as interpreted, e.g. a builder's setters. */
+    private final Set<String> returnsReceiver = new HashSet<>();
     /**
      * Per method, its latest interpretation by {@link #analyze}, kept while nothing it read has
      * changed since: interpreting it again would give the same.
@@ -215,6 +150,37 @@ public final class Analyzer {
     /** Rounds of the last {@link #analyze}, and whether it reached its fixpoint within them. */
     private int rounds;
     private boolean converged;
+    /** Reusable environment for fixpoint rounds (avoids per-method allocation). */
+    private final MethodEnv fixpointEnv = new FixpointEnv();
+
+    /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
+    public int failedMethods;
+
+    /** Interpretations of methods by {@link #analyze}, each round's counted. */
+    public long interpretations;
+
+    /** Creates an analyzer with an empty {@link JarModels}. */
+    public Analyzer() {
+        this(new JarModels());
+    }
+
+    /**
+     * Creates an analyzer over already-parsed class models.
+     *
+     * @param models the parsed class models
+     */
+    public Analyzer(JarModels models) {
+        this.models = models;
+    }
+
+    /**
+     * Returns the parsed class models backing this analyzer.
+     *
+     * @return the models
+     */
+    public JarModels models() {
+        return models;
+    }
 
     /**
      * Reads all class files under a directory.
@@ -359,9 +325,7 @@ public final class Analyzer {
     /**
      * Returns the methods whose interpretation the values of some methods depend on: the methods
      * themselves, the methods storing into the fields they read, and the exact methods (static,
-     * private, final, or of a final class) they call, transitively. Interpreting these to a
-     * fixpoint gives the methods the values interpreting all methods gives them, since field
-     * values and returned constants are the only values passed between methods.
+     * private, final, or of a final class) they call, transitively.
      *
      * @param roots methods, {@code owner.name+descriptor}
      * @return the closure, including the roots
@@ -371,9 +335,7 @@ public final class Analyzer {
     }
 
     /**
-     * Returns methods with the methods calling them, transitively, from the instructions alone. A
-     * call counts by the called method's name and descriptor, whatever class it names, as a
-     * virtual call may run an override, or an interface's implementation.
+     * Returns methods with the methods calling them, transitively, from the instructions alone.
      *
      * @param methods methods, {@code owner.name+descriptor}
      * @return the methods and their callers
@@ -384,9 +346,7 @@ public final class Analyzer {
 
     /**
      * Finds the methods with a call, or a method reference, that a test accepts, from the
-     * instructions alone, without interpreting anything. The calls tested have unknown receivers
-     * and arguments, so only what they call can be tested. A method found may still have no such
-     * call once interpreted, if the call is in code that can't run.
+     * instructions alone, without interpreting anything.
      *
      * @param test tests a call
      * @return the methods, {@code owner.name+descriptor}
@@ -397,7 +357,7 @@ public final class Analyzer {
 
     /**
      * Finds the methods with a call, or a method reference, that each of several tests accepts, in
-     * one walk over the instructions, as {@link #methodsCalling(Predicate)} does for one.
+     * one walk over the instructions.
      *
      * @param <K> the tests' keys
      * @param tests tests of a call, by key
@@ -427,15 +387,6 @@ public final class Analyzer {
         return converged;
     }
 
-    /** Methods returning their receiver, as interpreted, e.g. a builder's setters. */
-    private final Set<String> returnsReceiver = new HashSet<>();
-
-    /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
-    public int failedMethods;
-
-    /** Interpretations of methods by {@link #analyze}, each round's counted. */
-    public long interpretations;
-
     /**
      * Interprets all methods until field values reach a fixpoint.
      *
@@ -456,7 +407,6 @@ public final class Analyzer {
         models.ensureIndexed();
         converged = false;
         rounds = 0;
-        // the methods, in class then method order
         final List<ClassModel> owners = new ArrayList<>();
         final List<MethodModel> methodModels = new ArrayList<>();
         final List<String> keys = new ArrayList<>();
@@ -525,7 +475,8 @@ public final class Analyzer {
         try {
             if (mm.code().isPresent()) {
                 try {
-                    final Interpretation in = interpret(method, source, mm, mm.code().get());
+                    final MethodInterpreter.Interpretation in = MethodInterpreter.interpret(
+                            fixpointEnv, method, source, mm, mm.code().get(), null);
                     calls.addAll(in.calls());
                     returned = in.returned();
                 } catch (RuntimeException e) {
@@ -552,631 +503,9 @@ public final class Analyzer {
         }
     }
 
-    /** What interpretations read: a kind and an id. */
-    private static long key(int kind, int id) {
-        return (long) kind << 40 | (id & 0xFFFFFFFFL);
-    }
-
-    /** What interpretations read: a kind and a field's or a method's name. */
-    private long key(int kind, String name) {
-        return key(kind, names.computeIfAbsent(name, k -> names.size()));
-    }
-
-    /** Records that something interpretations read changed. */
-    private void changed(long key) {
-        changedAt.put(key, ++version);
-    }
-
-    /** Records that the interpretation under way read something, as it is now. */
-    private void read(long key) {
-        if (reading != null && !reading.containsKey(key)) {
-            reading.put(key, changedAt.getOrDefault(key, 0L));
-        }
-    }
-
-    /** A field's value so far, recorded as read; {@code null} if none. */
-    private AVal fieldValue(String key) {
-        read(key(FIELD, key));
-        return fields.get(key);
-    }
-
-    /** What a method returns so far, recorded as read; {@code null} if not known. */
-    private AVal returnOf(String method) {
-        read(key(RETURN, method));
-        return returns.get(method);
-    }
-
-    /** Whether a method may return its receiver, recorded as read. */
-    private boolean returnsReceiverRead(String method) {
-        read(key(RETURNS_RECEIVER, method));
-        return returnsReceiver.contains(method);
-    }
-
-    /**
-     * Where allocation and call sites are, for comparing interpretations, whose ids depend on the
-     * order methods are interpreted in.
-     *
-     * @return {@code method#element index} by site id, e.g. of an origin of an {@link AVal}
-     */
-    Map<Integer, String> siteKeys() {
-        final Map<Integer, String> result = new HashMap<>();
-        siteIds.forEach((key, id) -> result.put(id, key));
-        return result;
-    }
-
-    private int siteId(String method, int index) {
-        return siteIds.computeIfAbsent(method + "#" + index, k -> nextId++);
-    }
-
-    // ---- interpretation ----
-
-    /**
-     * The interpreter's frame: the locals and the operand stack. The stack keeps which entries take
-     * two slots ({@code long}, {@code double}), for the instructions that move slots rather than
-     * values, e.g. {@code dup2}: a property of the slot, not of the value.
-     */
-    private static final class State {
-        AVal[] locals;
-        final ArrayList<AVal> stack = new ArrayList<>();
-        /** Per stack entry, whether it takes two slots. */
-        final ArrayList<Boolean> wide = new ArrayList<>();
-        /** Arrays created by the method that left it on the paths here, see {@link Heap#leave}; shared, replaced on change. */
-        Set<Integer> left = Set.of();
-
-        State(int locals) {
-            this.locals = new AVal[Math.max(locals, 1)];
-            Arrays.fill(this.locals, AVal.UNKNOWN);
-        }
-
-        State copy() {
-            final State s = new State(0);
-            s.locals = locals.clone();
-            s.stack.addAll(stack);
-            s.wide.addAll(wide);
-            s.left = left;
-            return s;
-        }
-
-        /**
-         * Merges another path's state.
-         *
-         * @param sel where branches on parameters meet
-         * @param at the element the paths meet at
-         * @return whether anything changed
-         */
-        boolean merge(State o, Selection sel, int at) {
-            boolean changed = false;
-            if (o.locals.length > locals.length) {
-                final int old = locals.length;
-                locals = Arrays.copyOf(locals, o.locals.length);
-                Arrays.fill(locals, old, locals.length, AVal.UNKNOWN);
-                changed = true;
-            }
-            for (int i = 0; i < o.locals.length; i++) {
-                final AVal m = sel.meet(locals[i], o.locals[i], at);
-                changed |= m != locals[i];
-                locals[i] = m;
-            }
-            for (int i = 0; i < Math.min(stack.size(), o.stack.size()); i++) {
-                final AVal m = sel.meet(stack.get(i), o.stack.get(i), at);
-                changed |= m != stack.get(i);
-                stack.set(i, m);
-                if (o.wide.get(i) && !wide.get(i)) {
-                    wide.set(i, Boolean.TRUE);
-                    changed = true;
-                }
-            }
-            if (!left.containsAll(o.left)) {
-                final Set<Integer> union = new HashSet<>(left);
-                union.addAll(o.left);
-                left = union;
-                changed = true;
-            }
-            return changed;
-        }
-
-        /** Pushes a value taking one slot. */
-        void push(AVal v) {
-            push(v, false);
-        }
-
-        /** Pushes a value taking {@code size} slots. */
-        void push(AVal v, int size) {
-            push(v, size == 2);
-        }
-
-        void push(AVal v, boolean twoSlots) {
-            stack.add(v);
-            wide.add(twoSlots);
-        }
-
-        AVal pop() {
-            if (stack.isEmpty()) {
-                return AVal.UNKNOWN;
-            }
-            wide.remove(wide.size() - 1);
-            return stack.remove(stack.size() - 1);
-        }
-
-        /** Whether the top entry takes two slots. */
-        boolean topWide() {
-            return !wide.isEmpty() && wide.get(wide.size() - 1);
-        }
-
-        AVal load(int slot) {
-            return slot < locals.length ? locals[slot] : AVal.UNKNOWN;
-        }
-
-        void store(int slot, AVal v) {
-            if (slot >= locals.length) {
-                final int old = locals.length;
-                locals = Arrays.copyOf(locals, slot + 1);
-                Arrays.fill(locals, old, locals.length, AVal.UNKNOWN);
-            }
-            locals[slot] = v;
-        }
-    }
-
-    private Interpretation interpret(String method, String source, MethodModel mm, CodeModel code) {
-        return interpret(method, source, mm, code, null);
-    }
-
-    /**
-     * Interprets a method, its parameters as given or, where {@code bound} has a constant, that
-     * constant.
-     */
-    private Interpretation interpret(String method, String source, MethodModel mm, CodeModel code, Object[] bound) {
-        final List<CodeElement> elements = code.elementList();
-        // an enum's initializer creates its constants: objects that are all they are
-        final String enumClass = method.startsWith("<clinit>", method.indexOf('.') + 1)
-                && mm.parent().map(c -> c.flags().has(AccessFlag.ENUM)).orElse(false) ? method.substring(0, method.indexOf('.'))
-                        : null;
-        final Map<Label, Integer> labels = new HashMap<>();
-        final List<int[]> handlers = new ArrayList<>();
-        final int[] lines = new int[elements.size()];
-        int line = 0;
-        for (int i = 0; i < elements.size(); i++) {
-            final CodeElement el = elements.get(i);
-            if (el instanceof LabelTarget lt) {
-                labels.put(lt.label(), i);
-            } else if (el instanceof LineNumber ln) {
-                line = ln.line();
-            }
-            lines[i] = line;
-        }
-        for (CodeElement el : elements) {
-            if (el instanceof ExceptionCatch ec) {
-                handlers.add(new int[] { labels.get(ec.tryStart()), labels.get(ec.tryEnd()), labels.get(ec.handler()) });
-            }
-        }
-
-        final State entry = new State(8);
-        final MethodTypeDesc type = mm.methodTypeSymbol();
-        int slot = mm.flags().has(AccessFlag.STATIC) ? 0 : 1;
-        if (slot == 1) {
-            entry.store(0, AVal.SELF);
-        }
-        for (int p = 0; p < type.parameterCount(); p++) {
-            final int size = TypeKind.from(type.parameterType(p)).slotSize();
-            entry.store(slot, bound != null && p < bound.length && bound[p] != null ? boundValue(bound[p]) : AVal.param(p));
-            slot += size;
-        }
-
-        // where the sides of branches on parameters meet; once they're known, a pass that merged
-        // before is repeated, at most twice
-        final Selection sel = new Selection(elements, labels);
-        Map<Integer, CallSite> calls;
-        AVal returned;
-        for (int pass = 0;; pass++) {
-            final State[] states = new State[elements.size()];
-            states[0] = entry;
-            sel.start(states);
-            final Deque<Integer> work = new ArrayDeque<>();
-            work.add(0);
-            calls = new LinkedHashMap<>();
-            // merged into by every return, from nothing yet
-            returned = AVal.NONE;
-            final Map<Integer, Integer> newSites = new HashMap<>();
-
-            while (!work.isEmpty()) {
-                final int start = work.poll();
-                final State s = states[start].copy();
-                for (int i = start; i < elements.size(); i++) {
-                    final CodeElement el = elements.get(i);
-                    if (i != start && el instanceof LabelTarget) {
-                        flow(sel, states, work, i, s);
-                        break;
-                    }
-                    for (int[] h : handlers) {
-                        if (i >= h[0] && i < h[1]) {
-                            final State hs = new State(0);
-                            hs.locals = s.locals.clone();
-                            hs.left = s.left;
-                            hs.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "exception", method, lines[i])));
-                            flow(sel, states, work, h[2], hs);
-                        }
-                    }
-                    if (el instanceof LoadInstruction li) {
-                        s.push(s.load(li.slot()), li.typeKind().slotSize());
-                    } else if (el instanceof StoreInstruction si) {
-                        s.store(si.slot(), s.pop());
-                    } else if (el instanceof ConstantInstruction ci) {
-                        final AVal c = constant(ci);
-                        s.push(c == AVal.UNKNOWN ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
-                                ci.opcode() == Opcode.ACONST_NULL ? "null" : "constant", method, lines[i])) : c,
-                                ci.typeKind().slotSize());
-                    } else if (el instanceof OperatorInstruction oi) {
-                        operator(s, oi, method, lines[i]);
-                    } else if (el instanceof ConvertInstruction ci) {
-                        s.push(AVal.computed(List.of(s.pop()),
-                                AVal.Unknown.of(AVal.Cause.COMPUTED, "conversion", method, lines[i])), ci.toType().slotSize());
-                    } else if (el instanceof StackInstruction si) {
-                        stack(s, si.opcode());
-                    } else if (el instanceof FieldInstruction fi) {
-                        field(s, fi, method, i, lines[i]);
-                    } else if (el instanceof InvokeInstruction ii) {
-                        invoke(s, ii, method, source, i, lines[i], calls, newSites);
-                        final String name = className(previousInstruction(elements, i), ii);
-                        if (name != null) {
-                            s.pop();
-                            s.push(AVal.constant(name));
-                        }
-                    } else if (el instanceof InvokeDynamicInstruction id) {
-                        invokeDynamic(s, id, method, source, i, lines[i], calls);
-                    } else if (el instanceof NewObjectInstruction n) {
-                        final int id = siteId(method, i);
-                        newSites.put(id, i);
-                        heap.allocation(id, n.className().asInternalName());
-                        s.push(AVal.allocated(id, n.className().asInternalName().equals(enumClass) ? null
-                                : AVal.Unknown.of(AVal.Cause.OBJECT, "new " + n.className().asInternalName(), method,
-                                        lines[i])));
-                    } else if (el instanceof NewPrimitiveArrayInstruction n) {
-                        s.pop();
-                        s.push(newArray(method, i, lines[i], "[" + n.typeKind().upperBound().descriptorString(), 1));
-                    } else if (el instanceof NewReferenceArrayInstruction n) {
-                        s.pop();
-                        s.push(newArray(method, i, lines[i], "[" + n.componentType().asSymbol().descriptorString(), 1));
-                    } else if (el instanceof NewMultiArrayInstruction n) {
-                        for (int d = 0; d < n.dimensions(); d++) {
-                            s.pop();
-                        }
-                        s.push(newArray(method, i, lines[i], n.arrayType().asSymbol().descriptorString(), n.dimensions()));
-                    } else if (el instanceof ArrayLoadInstruction al) {
-                        final AVal switched = specializing > 0 ? switchCase(s) : null;
-                        if (switched != null) {
-                            s.pop();
-                            s.pop();
-                            s.push(switched);
-                            continue;
-                        }
-                        final long index = s.pop().dependsOn();
-                        // what the array's elements were given, any index, e.g. the algorithm in
-                        // for (String alg : new String[] {"RSA", "EC"}); an index computed from
-                        // parameters selects the element
-                        s.push(heap.element(s.pop(), method, s.left,
-                                AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, lines[i])).selectedBy(index),
-                                al.typeKind().slotSize());
-                    } else if (el instanceof ArrayStoreInstruction as) {
-                        final AVal value = s.pop();
-                        s.pop();
-                        heap.arrayStore(s.pop(), asStored(value, method), method);
-                        s.left = heap.leave(value, false, s.left);
-                    } else if (el instanceof TypeCheckInstruction tc) {
-                        final AVal v = s.pop();
-                        s.push(tc.opcode() == Opcode.CHECKCAST ? v
-                                : AVal.computed(List.of(v),
-                                        AVal.Unknown.of(AVal.Cause.COMPUTED, "instanceof", method, lines[i])));
-                    } else if (el instanceof MonitorInstruction m) {
-                        s.pop();
-                    } else if (el instanceof BranchInstruction bi) {
-                        // specialized on constants, a condition on them decides the side taken
-                        final Boolean taken = specializing > 0 ? decided(bi.opcode(), s) : null;
-                        switch (bi.opcode()) {
-                            case GOTO, GOTO_W -> {
-                            }
-                            case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE, IF_ACMPEQ, IF_ACMPNE ->
-                                sel.branch(i, s.pop().dependsOn() | s.pop().dependsOn());
-                            default -> sel.branch(i, s.pop().dependsOn());
-                        }
-                        if (taken == null || taken) {
-                            flow(sel, states, work, labels.get(bi.target()), s);
-                        }
-                        if (bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W || Boolean.TRUE.equals(taken)) {
-                            i = elements.size();
-                        }
-                    } else if (el instanceof LookupSwitchInstruction ls) {
-                        switchOn(s, i, ls.defaultTarget(), ls.cases(), sel, states, work, labels);
-                        i = elements.size();
-                    } else if (el instanceof TableSwitchInstruction ts) {
-                        switchOn(s, i, ts.defaultTarget(), ts.cases(), sel, states, work, labels);
-                        i = elements.size();
-                    } else if (el instanceof ReturnInstruction r) {
-                        final AVal top = s.stack.isEmpty() ? AVal.UNKNOWN : s.stack.get(s.stack.size() - 1);
-                        if (r.opcode() == Opcode.ARETURN && !s.stack.isEmpty()) {
-                            // returns on the sides of a branch on parameters meet at the exit
-                            returned = sel.returned(returned, top);
-                            heap.leave(top, false, s.left);
-                        } else if (r.opcode() != Opcode.RETURN) {
-                            // a primitive's value isn't summarized, the parameters it's computed from are
-                            returned = returned.merge(AVal.computed(List.of(top),
-                                    AVal.Unknown.of(AVal.Cause.LIMIT, "primitive", method, lines[i])));
-                        }
-                        i = elements.size();
-                    } else if (el instanceof ThrowInstruction t) {
-                        i = elements.size();
-                    } else if (el instanceof DiscontinuedInstruction d) {
-                        i = elements.size();
-                    }
-                }
-            }
-            if (!sel.takeGrewLate() || pass == 2) {
-                break;
-            }
-        }
-        if (orderOf != null) {
-            MethodCfg.followedBy(elements, labels, handlers, calls, orderOf);
-        }
-        if (guards) {
-            MethodCfg.guards(elements, labels, handlers, calls);
-        }
-        return new Interpretation(new ArrayList<>(calls.values()), returned);
-    }
-
-    private static void flow(Selection sel, State[] states, Deque<Integer> work, Integer target, State s) {
-        if (target == null) {
-            return;
-        }
-        if (states[target] == null) {
-            states[target] = s.copy();
-            work.add(target);
-        } else if (states[target].merge(s, sel, target)) {
-            work.add(target);
-        }
-    }
-
-    /**
-     * Where the sides of a method's branches on parameters meet, and which parameters the branches
-     * meeting at each point depend on: constants that differ between the sides are selected by
-     * those parameters there, e.g. {@code switch (jws) { case "RS256": return "SHA256withRSA"; ...
-     * }}, while a check deciding only whether code runs selects nothing.
-     */
-    private static final class Selection {
-        private final List<CodeElement> elements;
-        private final Map<Label, Integer> labels;
-        /** Branch -> the parameters its condition depends on, as interpreted so far. */
-        private Map<Integer, Long> branches;
-        /**
-         * Computed when values with different constants first meet, which is rare: until then, no
-         * meeting point matters.
-         */
-        private int[] ipdom;
-        /** Meeting point, {@code elements.size()} for the exit -> the parameters of its branches. */
-        private Map<Integer, Long> meeting;
-        private State[] states;
-        private boolean returnsSeen;
-        private boolean grewLate;
-        /** Whether different constants met before any branch on parameters was seen, e.g. in a loop. */
-        private boolean metBeforeBranches;
-
-        Selection(List<CodeElement> elements, Map<Label, Integer> labels) {
-            this.elements = elements;
-            this.labels = labels;
-        }
-
-        /** Starts a pass over the method. */
-        void start(State[] states) {
-            this.states = states;
-            returnsSeen = false;
-        }
-
-        /** Records a branch's condition: the parameters it depends on, merged where its sides meet. */
-        void branch(int index, long dependsOn) {
-            if (dependsOn == 0) {
-                return;
-            }
-            if (branches == null) {
-                branches = new HashMap<>();
-            }
-            final long prev = branches.getOrDefault(index, 0L);
-            if ((prev | dependsOn) != prev) {
-                branches.put(index, prev | dependsOn);
-                if (ipdom != null) {
-                    meetAt(index, dependsOn);
-                }
-            }
-        }
-
-        private void meetAt(int branch, long dependsOn) {
-            final int join = ipdom[branch];
-            if (join == PostDominators.NONE) {
-                return;
-            }
-            final long prev = meeting.getOrDefault(join, 0L);
-            if ((prev | dependsOn) != prev) {
-                meeting.put(join, prev | dependsOn);
-                // values met there before without it
-                grewLate |= join == elements.size() ? returnsSeen : states[join] != null;
-            }
-        }
-
-        /** The parameters of the branches meeting at an element. */
-        long at(int index) {
-            if (branches == null) {
-                return 0;
-            }
-            if (ipdom == null) {
-                ipdom = PostDominators.immediate(elements, labels);
-                meeting = new HashMap<>();
-                branches.forEach(this::meetAt);
-                // only merges of different constants miss a selection
-                grewLate = metBeforeBranches && grewLate;
-            }
-            return meeting.getOrDefault(index, 0L);
-        }
-
-        boolean takeGrewLate() {
-            final boolean g = grewLate;
-            grewLate = false;
-            return g;
-        }
-
-        /**
-         * Merges a value arriving where paths meet: constants differing from those met before are
-         * selected by the parameters of the branches whose sides meet there.
-         *
-         * @param met what met there so far
-         * @param arriving the value arriving
-         * @param at the meeting element, {@code elements.size()} for the exit
-         * @return the merged value
-         */
-        AVal meet(AVal met, AVal arriving, int at) {
-            final AVal merged = met.merge(arriving);
-            if (met.consts().isEmpty() || arriving.consts().isEmpty() || met.consts().equals(arriving.consts())) {
-                return merged;
-            }
-            if (branches == null) {
-                metBeforeBranches = true;
-                return merged;
-            }
-            if (at == elements.size()) {
-                returnsSeen = true;
-            }
-            return merged.selectedBy(at(at));
-        }
-
-        /** Merges a returned value: returns on the sides of branches on parameters meet at the exit. */
-        AVal returned(AVal met, AVal arriving) {
-            final AVal merged = meet(met, arriving, elements.size());
-            returnsSeen = true;
-            return merged;
-        }
-    }
-
-    /** The instruction before an element, skipping labels and line numbers; {@code null} if none. */
-    private static CodeElement previousInstruction(List<CodeElement> elements, int i) {
-        final int j = MethodCfg.previousInstructionIndex(elements, i);
-        return j < 0 ? null : elements.get(j);
-    }
-
-    /**
-     * Folds {@code X.class.getName()} and {@code getSimpleName()}: the call right after the class
-     * literal is loaded, as in {@code PREFIX = Blowfish.class.getName()}. The class literal itself
-     * stays an unknown value, so only the name becomes a constant.
-     *
-     * @return the name, or {@code null} if the call isn't one of these on a class literal
-     */
-    private static String className(CodeElement previous, InvokeInstruction ii) {
-        if (!(previous instanceof ConstantInstruction ci) || !(ci.constantValue() instanceof ClassDesc cd) || cd.isArray()
-                || cd.isPrimitive() || ii.opcode() != Opcode.INVOKEVIRTUAL
-                || !ii.owner().asInternalName().equals("java/lang/Class")
-                || !ii.type().stringValue().equals("()Ljava/lang/String;")) {
-            return null;
-        }
-        final String desc = cd.descriptorString();
-        final String binary = desc.substring(1, desc.length() - 1).replace('/', '.');
-        return switch (ii.name().stringValue()) {
-            case "getName" -> binary;
-            case "getSimpleName" -> {
-                final String simple = binary.substring(Math.max(binary.lastIndexOf('.'), binary.lastIndexOf('$')) + 1);
-                yield simple.isEmpty() || Character.isDigit(simple.charAt(0)) ? null : simple;
-            }
-            default -> null;
-        };
-    }
-
-    private static AVal constant(ConstantInstruction ci) {
-        if (ci.opcode() == Opcode.ACONST_NULL) {
-            return AVal.UNKNOWN;
-        }
-        final Object v = ci.constantValue();
-        if (v instanceof String || v instanceof Integer || v instanceof Long || v instanceof Float || v instanceof Double) {
-            return AVal.constant(v);
-        }
-        return AVal.UNKNOWN;
-    }
-
-    private static void operator(State s, OperatorInstruction oi, String method, int line) {
-        final List<AVal> operands = new ArrayList<>(2);
-        operands.add(s.pop());
-        switch (oi.opcode()) {
-            case INEG, LNEG, FNEG, DNEG, ARRAYLENGTH -> {
-            }
-            default -> operands.add(s.pop());
-        }
-        // computed from its operands: their parameters select it, their causes are its own
-        final AVal result = AVal.computed(operands,
-                AVal.Unknown.of(AVal.Cause.COMPUTED, oi.opcode().name().toLowerCase(Locale.ROOT), method, line));
-        switch (oi.opcode()) {
-            case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> s.push(result);
-            default -> s.push(result, oi.typeKind().slotSize());
-        }
-    }
-
-    /**
-     * Whether a static field this artifact doesn't have stands for itself, as a constant named by
-     * its owner and name: a library's, or an object of another analyzed artifact, e.g. an enum
-     * constant, which its name identifies there. A string or a primitive of another analyzed
-     * artifact is set in code (javac inlines constants), and its name says nothing of its value.
-     */
-    private boolean namedByField(FieldInstruction fi) {
-        final String owner = fi.owner().asInternalName();
-        if (models.hasClass(owner)) {
-            return false;
-        }
-        final ClassDesc type = fi.typeSymbol();
-        final boolean text = type.isPrimitive() || type.descriptorString().equals("Ljava/lang/String;");
-        return !text || !externalReturns.inOtherArtifact(owner);
-    }
-
-    private void field(State s, FieldInstruction fi, String method, int index, int line) {
-        final String key = fi.owner().asInternalName() + "." + fi.name().stringValue();
-        final int size = TypeKind.from(fi.typeSymbol()).slotSize();
-        switch (fi.opcode()) {
-            case GETSTATIC -> {
-                final AVal v = fieldValue(key);
-                if (specializing > 0 && fi.name().stringValue().startsWith("$SwitchMap$")
-                        && fi.typeSymbol().descriptorString().equals("[I")) {
-                    s.push(AVal.constant(new SwitchMap(fi.owner().asInternalName(), fi.name().stringValue())));
-                } else if (specializing > 0 && models.isEnumConstantField(key)) {
-                    // the enum constant, named by its field, as a library's is, and its object
-                    s.push(enumConstant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue())), size);
-                } else if (v != null) {
-                    s.push(v, size);
-                } else if (namedByField(fi)) {
-                    // a library constant without a known value, e.g. MLKEMParameters.ml_kem_1024:
-                    // sonar-cryptography's mappers recognize such constants by their name, which
-                    // is its text; names tables can name it by owner, e.g. FipsAES.KW
-                    s.push(AVal.constant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue())), size);
-                } else {
-                    s.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
-                }
-            }
-            case GETFIELD -> {
-                final AVal receiver = s.pop();
-                final AVal field = fieldValue(key);
-                final AVal unknown = AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line));
-                final AVal read = heap.read(field == null ? unknown : field, receiver, method, method + "#" + index, unknown);
-                s.push(specializing > 0 ? bindStored(read) : read, size);
-            }
-            case PUTSTATIC -> {
-                final AVal v = s.pop();
-                s.left = heap.leave(v, models.isPrivateArrayField(key), s.left);
-                putField(key, v, method);
-            }
-            default -> {
-                final AVal v = s.pop();
-                s.left = heap.leave(v, models.isPrivateArrayField(key), s.left);
-                putField(key, v, method);
-                s.pop();
-            }
-        }
-    }
-
     /**
      * Reads a registry: a map held in a static field, and the fields of the objects stored in it,
-     * by key. Interprets the methods putting into the map and those storing into the fields, and
-     * reads each object's fields through the calls that created it, e.g. xmlsec's {@code new
-     * Algorithm("AES", "AES/CBC/ISO10126Padding", 128)} under {@code XMLCipher.AES_128}.
+     * by key.
      *
      * @param mapField the map's field, {@code internal/Owner.field}
      * @param valueFields the fields of the stored objects, {@code internal/Owner.field}
@@ -1188,7 +517,6 @@ public final class Analyzer {
         roots.addAll(models.fieldWriters(mapField));
         for (String f : valueFields) {
             roots.addAll(models.fieldWriters(f));
-            // and the constructors delegating to those writers, e.g. this(requiredKey, jceName, 0)
             final String owner = f.substring(0, f.lastIndexOf('.'));
             final ClassModel cm = models.classModel(owner);
             if (cm != null) {
@@ -1218,8 +546,7 @@ public final class Analyzer {
                         for (int o : stored) {
                             final List<Callers.Hit> hits = new ArrayList<>();
                             calls.expand(new AVal.StoredParam(p.method(), p.index(), List.of(new AVal.Alloc(o))), null, "",
-                                    new HashSet<>(), hits,
-                                    new LinkedHashSet<>());
+                                    new HashSet<>(), hits, new LinkedHashSet<>());
                             hits.forEach(h -> consts.add(h.value()));
                         }
                     }
@@ -1231,8 +558,7 @@ public final class Analyzer {
 
     /**
      * A field read on the receiver of a method, as one of this analysis's calls to the method sees
-     * it: tagged with the call's receiver objects, the receiver of the calling method again, any
-     * object's if they aren't known, or nothing for objects only opaque calls return.
+     * it.
      *
      * @param stored the stored parameter, tagged with the receiver
      * @param call the call to the method
@@ -1254,325 +580,6 @@ public final class Analyzer {
     }
 
     /**
-     * Merges a stored value into a field's. The storing method's parameters become {@link
-     * AVal.StoredParam}s: a method reading the field has parameters of its own.
-     */
-    private void putField(String key, AVal stored, String method) {
-        if (specializing > 0) {
-            // what holds only for some constants isn't a field's value
-            return;
-        }
-        if (models.isEnumConstantField(key) && method.equals(key.substring(0, key.indexOf('.')) + ".<clinit>()V")) {
-            final StaticField constant = new StaticField(key.substring(0, key.indexOf('.')),
-                    key.substring(key.indexOf('.') + 1));
-            for (AVal.Ref o : stored.objects()) {
-                if (o instanceof AVal.Alloc a) {
-                    enumObjects.put(a.site(), constant);
-                }
-            }
-        }
-        final AVal v = asStored(stored, method);
-        final AVal prev = fields.get(key);
-        final AVal merged = prev == null ? v : prev.merge(v);
-        if (prev == null || merged != prev) {
-            fields.put(key, merged);
-            changed(key(FIELD, key));
-        }
-    }
-
-    private static boolean onlyCreated(AVal v) {
-        for (AVal.Ref r : v.objects()) {
-            if (!(r instanceof AVal.Created)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** An array created at a site, an object whose elements the heap keeps. */
-    private AVal newArray(String method, int index, int line, String type, int dimensions) {
-        final int id = siteId(method, index);
-        heap.arrayAllocation(id, type, dimensions, method);
-        return AVal.allocated(id, AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, line));
-    }
-
-    /**
-     * What an array passed to a call is as an argument: its elements' value, as for an API taking
-     * protocol names in a {@code String[]}; a parameter passed on stays the parameter, whose callers
-     * pass the elements in turn. The array's own objects aren't kept.
-     */
-    private AVal passedArray(AVal arg, String method, int line, Set<Integer> left) {
-        final AVal.Unknown element = AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, line);
-        AVal v = arg.hasCreated() ? heap.element(arg.createdObjects(), method, left, element) : AVal.NONE;
-        if (arg.params() != 0 || !arg.stored().isEmpty() || !arg.consts().isEmpty()) {
-            v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of(), arg.selectors(),
-                    arg.causes()));
-        } else if (!arg.hasCreated()) {
-            v = AVal.unknown(List.of(arg), element);
-        }
-        return v.objects().isEmpty() ? v
-                : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of(), v.selectors(), v.causes());
-    }
-
-    /**
-     * A value as stored into the heap, where methods other than the storing one read it: the
-     * storing method's parameters become its stored parameters, and the storing method's receiver
-     * isn't kept, only objects created at sites.
-     */
-    private static AVal asStored(AVal stored, String method) {
-        if (stored.params() == 0 && stored.stored().isEmpty() && onlyCreated(stored)) {
-            return stored;
-        }
-        final Set<AVal.StoredParam> params = new HashSet<>();
-        for (int p = 0; p < AVal.MAX_PARAMS; p++) {
-            if ((stored.params() & (1L << p)) != 0) {
-                params.add(new AVal.StoredParam(method, p));
-            }
-        }
-        // a field read on this, stored elsewhere: its receiver is no longer this method's
-        final Set<AVal.StoredParam> kept = new HashSet<>();
-        for (AVal.StoredParam p : stored.stored()) {
-            kept.add(Heap.detached(p));
-        }
-        final Set<AVal.StoredParam> all = AVal.union(AVal.ordered(kept), params);
-        // the storing method's receiver isn't the reader's: only objects created at sites
-        final boolean dropped = all.size() < kept.size() + params.size();
-        return new AVal(stored.consts(), dropped ? stored.completeness().max(AVal.Completeness.OPEN) : stored.completeness(),
-                0, all, stored.createdObjects().objects(), 0,
-                dropped ? AVal.causes(stored.causes(), Set.of(AVal.TOO_MANY_STORED)) : stored.causes());
-    }
-
-    /** Records what a method returns: its constants and parameters, not its own objects. */
-    private void putReturn(String method, AVal returned) {
-        heap.returned(method, returned);
-        final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of(),
-                returned.selectors(), returned.causes());
-        final AVal prev = returns.get(method);
-        final AVal merged = prev == null ? v : prev.merge(v);
-        if (prev == null || merged != prev) {
-            returns.put(method, merged);
-            changed(key(RETURN, method));
-        }
-    }
-
-    /**
-     * What a call returns, as far as known from the method it runs: its constants, and the
-     * arguments it returns unchanged, with their constants and the caller's parameters.
-     */
-    private AVal returnedBy(String key, AVal[] args, AVal receiver, String method, String at, int line) {
-        final AVal returned = returnOf(key);
-        if (returned == null) {
-            // not interpreted (yet): what it returns isn't known
-            return AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "summary " + key, method, line));
-        }
-        return heap.onCall(returned, receiver, args, key, method, at).inCaller(args);
-    }
-
-    /**
-     * The method a virtual call runs where all its receiver's objects are of known classes, which
-     * resolve it to the same analyzed implementation, e.g. a getter of a class that isn't final.
-     *
-     * @return the method, {@code owner.name+descriptor}, or {@code null} if it isn't known
-     */
-    private String dispatch(InvokeInstruction ii, AVal receiver) {
-        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
-            return null;
-        }
-        final Set<String> types = heap.allocatedTypes(receiver);
-        if (types == null) {
-            return null;
-        }
-        final String member = ii.name().stringValue() + ii.type().stringValue();
-        String target = null;
-        for (String type : types) {
-            final String m = models.implementation(type, member);
-            if (m == null || (target != null && !target.equals(m))) {
-                return null;
-            }
-            target = m;
-        }
-        return target != null && (models.isDispatchable(target) || models.isExact(target)) ? target : null;
-    }
-
-    /**
-     * What a virtual call may run, where no one method is known: the implementations of the
-     * classes its receiver's objects are, if all are known, otherwise the analyzed overrides.
-     *
-     * @return the methods, or {@code null} if none is known to run
-     */
-    private JarModels.Overrides union(InvokeInstruction ii, AVal receiver, String callee) {
-        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
-            return null;
-        }
-        final JarModels.Overrides all = models.overrides(callee);
-        if (all == null) {
-            return null;
-        }
-        final Set<String> types = heap.allocatedTypes(receiver);
-        if (types == null) {
-            return all;
-        }
-        final String member = callee.substring(callee.lastIndexOf('.', callee.indexOf('(')) + 1);
-        final Set<String> methods = new TreeSet<>();
-        boolean complete = true;
-        for (String type : types) {
-            final String m = models.implementation(type, member);
-            if (m != null && models.isLeaf(m)) {
-                methods.add(m);
-            } else {
-                complete = false;
-            }
-        }
-        // the receiver's classes run none of the overrides merged: not the others' either
-        return methods.isEmpty() ? null : new JarModels.Overrides(List.copyOf(methods), complete);
-    }
-
-    private void invoke(State s, InvokeInstruction ii, String method, String source, int index, int line,
-            Map<Integer, CallSite> calls, Map<Integer, Integer> newSites) {
-        final MethodTypeDesc t = ii.typeSymbol();
-        final AVal[] args = new AVal[t.parameterCount()];
-        for (int p = args.length - 1; p >= 0; p--) {
-            args[p] = s.pop();
-        }
-        final boolean isStatic = ii.opcode() == Opcode.INVOKESTATIC;
-        final AVal receiver = isStatic ? AVal.UNKNOWN : s.pop();
-        final String name = ii.name().stringValue();
-
-        final int id = siteId(method, index);
-        final CallSite cs = calls.computeIfAbsent(index, k -> {
-            final CallSite c = new CallSite(id, method, source, ii.owner().asInternalName(), name, ii.type().stringValue(),
-                    isStatic, line, args.length);
-            c.index = index;
-            // merged into on every path reaching the call, from nothing yet
-            Arrays.fill(c.args, AVal.NONE);
-            if (!isStatic) {
-                c.receiver = AVal.NONE;
-            }
-            return c;
-        });
-        cs.receiver = cs.receiver.merge(receiver);
-        for (int p = 0; p < args.length; p++) {
-            cs.args[p] = cs.args[p].merge(t.parameterType(p).isArray() ? passedArray(args[p], method, line, s.left) : args[p]);
-        }
-        for (AVal arg : args) {
-            s.left = heap.leave(arg, false, s.left);
-        }
-
-        // every branch below sets what a call returning a value gives
-        AVal result = AVal.NONE;
-        if (name.equals("<init>")) {
-            // the constructor creates the object allocated by the matching 'new'
-            for (AVal.Ref o : receiver.objects()) {
-                if (o instanceof AVal.Alloc a && newSites.containsKey(a.site())) {
-                    cs.created = a.site();
-                }
-            }
-        } else if (!t.returnType().descriptorString().equals("V")) {
-            cs.created = id;
-            final String callee = ii.owner().asInternalName() + "." + name + ii.type().stringValue();
-            final MapContracts.Method contract = JarModels.MAPS.match(ii.owner().asInternalName(), name,
-                    ii.type().stringValue());
-            // a call runs one method exactly, or does by the class its receiver's objects are
-            final String target = models.isExact(callee) ? callee : dispatch(ii, receiver);
-            // a method of another artifact the call runs exactly: what its summary there says
-            final AVal.Passed external = target == null && !models.hasClass(ii.owner().asInternalName())
-                    ? externalReturns.returned(callee)
-                    : null;
-            heap.callResult(id, target == null ? callee : target, target != null, cs.args);
-            // a call to a method returning its receiver, as the class referenced implements it
-            final String implemented = target != null ? target
-                    : isStatic ? null : models.implementation(ii.owner().asInternalName(), name + ii.type().stringValue());
-            if (implemented != null && returnsReceiverRead(implemented)) {
-                heap.receiverResult(id, cs.receiver);
-            }
-            if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
-                heap.lookup(id, method, cs.receiver, cs.args[contract.key()]);
-            } else if (contract != null && contract.value() != null && contract.value() < args.length) {
-                heap.put(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]);
-            }
-            AVal folded = stringResult(cs, receiver, args);
-            if (folded == null && specializing > 0) {
-                folded = constantTest(cs, receiver, args);
-            }
-            final JarModels.Overrides union = folded == null && target == null && external == null
-                    ? union(ii, receiver, callee)
-                    : null;
-            if (folded != null) {
-                result = target == null ? folded
-                        : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index, line));
-            } else if (target != null) {
-                // what the method returns, as complete as its summary, and the object the call returns
-                final AVal summary = returnOf(target);
-                // specialized, constants passed for the parameters selecting what it returns evaluate it
-                final AVal evaluated = specializing > 0 && summary != null && summary.selectors() != 0
-                        ? evaluatedReturn(target, summary.selectors(), args)
-                        : null;
-                result = (evaluated == null ? returnedBy(target, args, receiver, method, method + "#" + index, line)
-                        : heap.onCall(evaluated, receiver, args, target, method, method + "#" + index).inCaller(args))
-                        .withObject(new AVal.Result(id));
-                if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
-                    result = result.selectedBy(argumentDependence(receiver, args));
-                }
-            } else if (external != null) {
-                final AVal evaluated = specializing > 0 && external.selectors() != 0
-                        ? evaluatedExternalReturn(callee, external.selectors(), args)
-                        : null;
-                result = (evaluated == null ? AVal.of(external) : evaluated).inCaller(args).withObject(new AVal.Result(id));
-                if (external.completeness() != AVal.Completeness.EXACT) {
-                    result = result.selectedBy(argumentDependence(receiver, args));
-                }
-            } else if (union != null) {
-                // a call that can run several methods: what they return, merged, open if a class
-                // may run something else
-                AVal merged = union.complete() ? AVal.NONE
-                        : AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "overrides " + callee, method, line));
-                boolean exact = union.complete();
-                for (String m : union.methods()) {
-                    final AVal summary = returnOf(m);
-                    exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
-                    merged = merged.merge(returnedBy(m, args, receiver, method, method + "#" + index, line));
-                }
-                result = merged.withObject(new AVal.Result(id));
-                if (!exact) {
-                    result = result.selectedBy(argumentDependence(receiver, args));
-                }
-            } else {
-                // computed from the receiver and the arguments, e.g. a condition alg.equals("RS256");
-                // chosen outside what's analyzed, or by an operation on strings not folded
-                result = AVal.result(id, opaqueCause(ii, contract, receiver, args, callee, method, line))
-                        .selectedBy(argumentDependence(receiver, args));
-            }
-        }
-        if (!t.returnType().descriptorString().equals("V")) {
-            s.push(specializing > 0 ? bindStored(result) : result, TypeKind.from(t.returnType()).slotSize());
-        }
-    }
-
-    /**
-     * Why what a call into code that isn't followed returns isn't known: chosen there, a lookup by a
-     * key that isn't constant, or, for an operation on strings that isn't folded, its operands'
-     * causes, or the operation's own if they have none.
-     */
-    private static Set<AVal.Unknown> opaqueCause(InvokeInstruction ii, MapContracts.Method contract, AVal receiver, AVal[] args,
-            String callee, String method, int line) {
-        final String owner = ii.owner().asInternalName();
-        final String detail = owner + "." + ii.name().stringValue();
-        if (contract != null && contract.kind() == MapContracts.Kind.get) {
-            return Set.of(AVal.Unknown.of(AVal.Cause.LOOKUP, detail, method, line));
-        }
-        if (owner.equals("java/lang/String") || owner.equals("java/lang/StringBuilder")
-                || owner.equals("java/lang/StringBuffer")) {
-            final List<AVal> operands = new ArrayList<>(args.length + 1);
-            if (ii.opcode() != Opcode.INVOKESTATIC) {
-                operands.add(receiver);
-            }
-            operands.addAll(Arrays.asList(args));
-            return AVal.computed(operands, AVal.Unknown.of(AVal.Cause.COMPUTED, detail, method, line)).causes();
-        }
-        return Set.of(AVal.Unknown.of(AVal.Cause.CALL, detail, method, line));
-    }
-
-    /**
      * The constants a value is, if only those: its constants, or the enum constants its objects
      * are, named by their fields; {@code null} otherwise.
      *
@@ -1581,8 +588,6 @@ public final class Analyzer {
      */
     public Set<Object> constantsOf(AVal v) {
         final Set<Object> c = exactConsts(v);
-        // an enum constant's field is final, set by the enum's initializer only: its object is
-        // all it is, though a field's value is open
         if (c != null || v.params() != 0 || !v.stored().isEmpty() || !v.consts().isEmpty() || v.objects().isEmpty()) {
             return c;
         }
@@ -1597,97 +602,9 @@ public final class Analyzer {
         return named;
     }
 
-    /** What a parameter bound to a constant is: an enum constant also its object, as its field holds it. */
-    private AVal boundValue(Object constant) {
-        return constant instanceof StaticField f ? enumConstant(f) : AVal.constant(constant);
-    }
-
     /**
-     * An enum constant, named by its field, with the objects its field holds: exactly that, its
-     * field being final and set by the enum's initializer only.
-     */
-    private AVal enumConstant(StaticField f) {
-        final String key = f.owner() + "." + f.name();
-        final AVal v = models.isEnumConstantField(key) ? fieldValue(key) : null;
-        return new AVal(Set.of(f), AVal.Completeness.EXACT, 0, Set.of(), v == null ? Set.of() : v.objects(), 0);
-    }
-
-    /** An enum's constants' ordinals, read from its static initializer: {@code new E("NAME", ordinal, ...)}. */
-    private Map<String, Integer> ordinals(String owner) {
-        return ordinals.computeIfAbsent(owner, k -> {
-            final Map<String, Integer> result = new HashMap<>();
-            final List<CodeElement> code = models.staticInitializer(owner);
-            String name = null;
-            boolean afterNew = false;
-            for (CodeElement el : code) {
-                if (el instanceof NewObjectInstruction n) {
-                    afterNew = n.className().asInternalName().equals(owner)
-                            || models.subclassOf(n.className().asInternalName(), owner);
-                    name = null;
-                } else if (afterNew && el instanceof ConstantInstruction ci) {
-                    if (name == null && ci.constantValue() instanceof String str) {
-                        name = str;
-                    } else if (name != null && ci.constantValue() instanceof Integer i) {
-                        result.putIfAbsent(name, i);
-                        afterNew = false;
-                    }
-                }
-            }
-            return result;
-        });
-    }
-
-    /**
-     * The case an enum's {@code switch} looks up for a constant ordinal in its synthetic {@code
-     * $SwitchMap$} array, read from the static initializer setting it: {@code
-     * $SwitchMap$E[E.X.ordinal()] = case}. {@code null} if the top of the stack isn't such a lookup.
-     */
-    private AVal switchCase(State s) {
-        final int n = s.stack.size();
-        if (n < 2) {
-            return null;
-        }
-        final Set<Object> array = exactConsts(s.stack.get(n - 2));
-        final Integer ordinal = intConst(s.stack.get(n - 1));
-        if (array == null || array.size() != 1 || !(array.iterator().next() instanceof SwitchMap map) || ordinal == null) {
-            return null;
-        }
-        final Integer c = switchMaps.computeIfAbsent(map.owner() + "." + map.name(), k -> {
-            final Map<Integer, Integer> cases = new HashMap<>();
-            final List<CodeElement> code = models.staticInitializer(map.owner());
-            for (int i = 0; i + 4 < code.size(); i++) {
-                if (code.get(i) instanceof FieldInstruction m && m.opcode() == Opcode.GETSTATIC
-                        && m.name().stringValue().equals(map.name())
-                        && code.get(i + 1) instanceof FieldInstruction e && e.opcode() == Opcode.GETSTATIC
-                        && code.get(i + 2) instanceof InvokeInstruction o && o.name().stringValue().equals("ordinal")
-                        && code.get(i + 3) instanceof ConstantInstruction ci && ci.constantValue() instanceof Integer value
-                        && code.get(i + 4) instanceof ArrayStoreInstruction) {
-                    final Integer of = ordinals(e.owner().asInternalName()).get(e.name().stringValue());
-                    if (of != null) {
-                        cases.putIfAbsent(of, value);
-                    }
-                }
-            }
-            return cases;
-        }).get(ordinal);
-        // an ordinal the map doesn't list is the switch's default, 0
-        return AVal.constant(c == null ? 0 : c);
-    }
-
-    /**
-     * The call sites of a method interpreted with constants for some of its parameters, as if a
-     * caller passed them: a condition on constants takes one side only ({@code String.equals},
-     * {@code hashCode} and comparisons of {@code int}s folded, a {@code switch} on a constant goes
-     * to its case), and an exact method called with constants for the parameters selecting what
-     * it returns is interpreted with them the same way, in another artifact through {@link
-     * ExternalReturns#evaluated}. Nothing found is kept: fields, the heap and summaries stay what
-     * the analysis found, which the method's {@link #analyze} must have made.
-     *
-     * <p>
-     * What isn't evaluated keeps its value over all paths: a condition on anything but a
-     * constant {@code int} or {@code String}, e.g. an enum's {@code switch}, which is a lookup by
-     * {@code ordinal()} in a synthetic array; a value computed by an operator; a method a virtual
-     * call may dispatch to; a callee in a cycle of specializations.
+     * The call sites of a method interpreted with constants for some of its parameters, without
+     * mutating fields, the heap, or return summaries.
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param bound per parameter index, the constant it's given, or {@code null} to leave it a
@@ -1696,14 +613,13 @@ public final class Analyzer {
      *         interpreted
      */
     public List<CallSite> specializedCalls(String method, Object[] bound) {
-        final Interpretation in = specialized(method, bound);
+        final MethodInterpreter.Interpretation in = specialized(method, bound, null, null);
         return in == null ? null : in.calls();
     }
 
     /**
-     * The call sites of a method interpreted as {@link #specializedCalls(String, Object[])} does,
-     * the constants given to fields instead: those stored from the parameters of another method,
-     * e.g. a constructor, wherever the method reads them, directly or as what a call returns.
+     * The call sites of a method interpreted with constants given to fields stored from the
+     * parameters of {@code storedIn}.
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param bound per parameter index of {@code storedIn}, the constant it's given, or {@code null}
@@ -1714,129 +630,25 @@ public final class Analyzer {
         if (storedIn == null) {
             return specializedCalls(method, bound);
         }
-        final String previousIn = this.storedIn;
-        final Object[] previous = this.storedBound;
-        this.storedIn = storedIn;
-        this.storedBound = bound;
-        try {
-            final Interpretation in = specialized(method, null);
-            return in == null ? null : in.calls();
-        } finally {
-            this.storedIn = previousIn;
-            this.storedBound = previous;
-        }
-    }
-
-    /** A value read from a field, or returned, with the stored parameters bound given their constants. */
-    private AVal bindStored(AVal v) {
-        if (storedIn == null || v.stored().isEmpty()) {
-            return v;
-        }
-        Set<Object> consts = null;
-        final List<AVal.StoredParam> rest = new ArrayList<>();
-        for (AVal.StoredParam sp : v.stored()) {
-            final Object c = sp.method().equals(storedIn) && sp.index() < storedBound.length ? storedBound[sp.index()] : null;
-            if (c == null) {
-                rest.add(sp);
-            } else {
-                if (consts == null) {
-                    consts = new HashSet<>(v.consts());
-                }
-                consts.add(c);
-            }
-        }
-        return consts == null ? v
-                : new AVal(OrderedSet.copyOf(consts, AVal.ORDER), v.completeness(), v.params(), AVal.ordered(rest), v.objects(),
-                        v.selectors(),
-                        v.causes());
+        final MethodInterpreter.Interpretation in = specialized(method, null, storedIn, bound);
+        return in == null ? null : in.calls();
     }
 
     /**
-     * What a method returns interpreted with constants for some of its parameters, as {@link
-     * #specializedCalls} interprets it.
+     * What a method returns interpreted with constants for some of its parameters.
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param bound per parameter index, the constant it's given, or {@code null}
      * @return what it returns, or {@code null} if it can't be interpreted
      */
     public AVal.Passed specializedReturn(String method, Object[] bound) {
-        final Interpretation in = specialized(method, bound);
+        final MethodInterpreter.Interpretation in = specialized(method, bound, null, null);
         return in == null ? null : in.returned().passed();
     }
 
-    private Interpretation specialized(String method, Object[] bound) {
-        final String key = method + Arrays.toString(bound) + (storedIn == null ? "" : storedIn + Arrays.toString(storedBound));
-        if (specialized.containsKey(key)) {
-            return specialized.get(key);
-        }
-        if (!specializingNow.add(key)) {
-            // a cycle: its value over all paths
-            return null;
-        }
-        Interpretation in = null;
-        final String owner = method.substring(0, method.indexOf('.'));
-        final String member = method.substring(owner.length() + 1);
-        final ClassModel cm = models.classModel(owner);
-        final MethodModel mm = models.findMethod(owner, member);
-        if (cm != null && mm != null && mm.code().isPresent()) {
-            specializing++;
-            heap.frozen++;
-            try {
-                in = interpret(method, JarModels.sourceFile(cm, owner), mm, mm.code().get(), bound);
-            } catch (RuntimeException e) {
-                in = null;
-            } finally {
-                specializing--;
-                heap.frozen--;
-            }
-        }
-        specializingNow.remove(key);
-        specialized.put(key, in);
-        return in;
-    }
-
-    /** What an exact method returns for the constants passed for the parameters selecting it, or {@code null}. */
-    private AVal evaluatedReturn(String target, long selectors, AVal[] args) {
-        final List<Object[]> combinations = combinations(args, selectors);
-        if (combinations == null) {
-            return null;
-        }
-        AVal result = AVal.NONE;
-        for (Object[] bound : combinations) {
-            final Interpretation in = specialized(target, bound);
-            if (in == null) {
-                return null;
-            }
-            result = result.merge(in.returned());
-        }
-        return result;
-    }
-
-    /** What a method of another artifact returns for the constants passed for the parameters selecting it, or {@code null}. */
-    private AVal evaluatedExternalReturn(String callee, long selectors, AVal[] args) {
-        final List<Object[]> combinations = combinations(args, selectors);
-        if (combinations == null) {
-            return null;
-        }
-        AVal result = AVal.NONE;
-        for (Object[] bound : combinations) {
-            final AVal.Passed p = externalReturns.evaluated(callee, bound);
-            if (p == null) {
-                return null;
-            }
-            result = result.merge(AVal.of(p));
-        }
-        return result;
-    }
-
-    /** Specializations evaluated for one call at most. */
-    static final int MAX_COMBINATIONS = 16;
-
     /**
-     * The constants arguments give the parameters of a mask, each combination once, as {@link
-     * #specializedCalls} binds them; a parameter whose argument isn't only constants is left
-     * unbound, e.g. a {@code null} passed. {@code null} if none is bound, or there are more than
-     * {@link #MAX_COMBINATIONS}.
+     * The constants arguments give the parameters of a mask, each combination once, or {@code null}
+     * if none is bound or there are more than {@link #MAX_COMBINATIONS}.
      *
      * @param args the arguments, by parameter index
      * @param mask the parameters to bind
@@ -1878,343 +690,395 @@ public final class Analyzer {
                 : null;
     }
 
-    /** A value's {@code int} if it's only that, else {@code null}. */
-    private static Integer intConst(AVal v) {
-        final Set<Object> c = exactConsts(v);
-        return c != null && c.size() == 1 && c.iterator().next() instanceof Integer i ? i : null;
+    /**
+     * Where allocation and call sites are, for comparing interpretations.
+     *
+     * @return {@code method#element index} by site id
+     */
+    Map<Integer, String> siteKeys() {
+        final Map<Integer, String> result = new HashMap<>();
+        siteIds.forEach((key, id) -> result.put(id, key));
+        return result;
     }
 
-    /** Whether a conditional branch is taken, decided by constants on the stack, or {@code null}. */
-    private static Boolean decided(Opcode op, State s) {
-        final int n = s.stack.size();
-        switch (op) {
-            case IFEQ, IFNE, IFLT, IFGE, IFGT, IFLE -> {
-                final Integer v = n < 1 ? null : intConst(s.stack.get(n - 1));
-                if (v == null) {
-                    return null;
+    // ---- fixpoint state and dependency tracking ----
+
+    private static long key(int kind, int id) {
+        return (long) kind << 40 | (id & 0xFFFFFFFFL);
+    }
+
+    private long key(int kind, String name) {
+        return key(kind, names.computeIfAbsent(name, k -> names.size()));
+    }
+
+    private void changed(long key) {
+        changedAt.put(key, ++version);
+    }
+
+    private void read(long key) {
+        if (reading != null && !reading.containsKey(key)) {
+            reading.put(key, changedAt.getOrDefault(key, 0L));
+        }
+    }
+
+    private AVal fieldValue(String key) {
+        read(key(FIELD, key));
+        return fields.get(key);
+    }
+
+    private AVal returnOf(String method) {
+        read(key(RETURN, method));
+        return returns.get(method);
+    }
+
+    private boolean returnsReceiverRead(String method) {
+        read(key(RETURNS_RECEIVER, method));
+        return returnsReceiver.contains(method);
+    }
+
+    private int siteId(String method, int index) {
+        return siteIds.computeIfAbsent(method + "#" + index, k -> nextId++);
+    }
+
+    private void putField(String key, AVal stored, String method) {
+        if (models.isEnumConstantField(key)) {
+            final int dot = key.indexOf('.');
+            if (method.length() == dot + ".<clinit>()V".length()
+                    && method.startsWith(".<clinit>()V", dot)
+                    && method.regionMatches(0, key, 0, dot)) {
+                final StaticField constant = new StaticField(key.substring(0, dot), key.substring(dot + 1));
+                for (AVal.Ref o : stored.objects()) {
+                    if (o instanceof AVal.Alloc a) {
+                        enumObjects.put(a.site(), constant);
+                    }
                 }
-                return switch (op) {
-                    case IFEQ -> v == 0;
-                    case IFNE -> v != 0;
-                    case IFLT -> v < 0;
-                    case IFGE -> v >= 0;
-                    case IFGT -> v > 0;
-                    default -> v <= 0;
-                };
             }
-            case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE -> {
-                final Integer a = n < 2 ? null : intConst(s.stack.get(n - 2));
-                final Integer b = n < 2 ? null : intConst(s.stack.get(n - 1));
-                if (a == null || b == null) {
-                    return null;
+        }
+        final AVal v = MethodInterpreter.asStored(stored, method);
+        final AVal prev = fields.get(key);
+        final AVal merged = prev == null ? v : prev.merge(v);
+        if (prev == null || merged != prev) {
+            fields.put(key, merged);
+            changed(key(FIELD, key));
+        }
+    }
+
+    private void putReturn(String method, AVal returned) {
+        heap.returned(method, returned);
+        final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of(),
+                returned.selectors(), returned.causes());
+        final AVal prev = returns.get(method);
+        final AVal merged = prev == null ? v : prev.merge(v);
+        if (prev == null || merged != prev) {
+            returns.put(method, merged);
+            changed(key(RETURN, method));
+        }
+    }
+
+    private Map<String, Integer> enumOrdinals(String owner) {
+        return ordinals.computeIfAbsent(owner, k -> {
+            final Map<String, Integer> result = new HashMap<>();
+            final List<CodeElement> code = models.staticInitializer(owner);
+            String name = null;
+            boolean afterNew = false;
+            for (CodeElement el : code) {
+                if (el instanceof NewObjectInstruction n) {
+                    final String alloc = n.className().asInternalName();
+                    afterNew = alloc.equals(owner) || models.subclassOf(alloc, owner);
+                    name = null;
+                } else if (afterNew && el instanceof ConstantInstruction ci) {
+                    if (name == null && ci.constantValue() instanceof String str) {
+                        name = str;
+                    } else if (name != null && ci.constantValue() instanceof Integer i) {
+                        result.putIfAbsent(name, i);
+                        afterNew = false;
+                    }
                 }
-                return switch (op) {
-                    case IF_ICMPEQ -> a.intValue() == b.intValue();
-                    case IF_ICMPNE -> a.intValue() != b.intValue();
-                    case IF_ICMPLT -> a < b;
-                    case IF_ICMPGE -> a >= b;
-                    case IF_ICMPGT -> a > b;
-                    default -> a <= b;
-                };
             }
-            case IF_ACMPEQ, IF_ACMPNE -> {
-                // e.g. alg == Algorithm.HS256, enum constants named by their fields
-                final Set<Object> a = n < 2 ? null : exactConsts(s.stack.get(n - 2));
-                final Set<Object> b = n < 2 ? null : exactConsts(s.stack.get(n - 1));
-                if (a == null || b == null || a.size() != 1 || b.size() != 1) {
-                    return null;
+            return result;
+        });
+    }
+
+    private Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
+        return switchMaps.computeIfAbsent(mapOwner + "." + mapName, k -> {
+            final Map<Integer, Integer> cases = new HashMap<>();
+            final List<CodeElement> code = models.staticInitializer(mapOwner);
+            for (int i = 0; i + 4 < code.size(); i++) {
+                if (code.get(i) instanceof FieldInstruction m && m.opcode() == Opcode.GETSTATIC
+                        && m.name().stringValue().equals(mapName)
+                        && code.get(i + 1) instanceof FieldInstruction e && e.opcode() == Opcode.GETSTATIC
+                        && code.get(i + 2) instanceof InvokeInstruction o && o.name().stringValue().equals("ordinal")
+                        && code.get(i + 3) instanceof ConstantInstruction ci && ci.constantValue() instanceof Integer value
+                        && code.get(i + 4) instanceof ArrayStoreInstruction) {
+                    final Integer of = enumOrdinals(e.owner().asInternalName()).get(e.name().stringValue());
+                    if (of != null) {
+                        cases.putIfAbsent(of, value);
+                    }
                 }
-                return a.equals(b) == (op == Opcode.IF_ACMPEQ);
             }
-            case IFNULL, IFNONNULL -> {
-                // a constant isn't null; a value that may be null isn't only constants
-                return n < 1 || exactConsts(s.stack.get(n - 1)) == null ? null : op == Opcode.IFNONNULL;
+            return cases;
+        }).get(ordinal);
+    }
+
+    private MethodInterpreter.Interpretation specialized(String method, Object[] bound, String storedIn, Object[] storedBound) {
+        final String key = method + Arrays.toString(bound)
+                + (storedIn == null ? "" : storedIn + Arrays.toString(storedBound));
+        if (specialized.containsKey(key)) {
+            return specialized.get(key);
+        }
+        if (!specializingNow.add(key)) {
+            // a cycle: its value over all paths
+            return null;
+        }
+        MethodInterpreter.Interpretation in = null;
+        final int dot = method.indexOf('.');
+        final String owner = method.substring(0, dot);
+        final String member = method.substring(dot + 1);
+        final ClassModel cm = models.classModel(owner);
+        final MethodModel mm = models.findMethod(owner, member);
+        if (cm != null && mm != null && mm.code().isPresent()) {
+            final MethodEnv env = new SpecializingEnv(storedIn, storedBound);
+            heap.frozen++;
+            try {
+                in = MethodInterpreter.interpret(env, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(), bound);
+            } catch (RuntimeException e) {
+                in = null;
+            } finally {
+                heap.frozen--;
             }
-            default -> {
+        }
+        specializingNow.remove(key);
+        specialized.put(key, in);
+        return in;
+    }
+
+    /** Mutable {@link MethodEnv} used during fixpoint rounds. */
+    private final class FixpointEnv implements MethodEnv {
+
+        @Override
+        public JarModels models() {
+            return models;
+        }
+
+        @Override
+        public Heap heap() {
+            return heap;
+        }
+
+        @Override
+        public ExternalReturns externalReturns() {
+            return externalReturns;
+        }
+
+        @Override
+        public int siteId(String method, int index) {
+            return Analyzer.this.siteId(method, index);
+        }
+
+        @Override
+        public AVal fieldValue(String fieldKey) {
+            return Analyzer.this.fieldValue(fieldKey);
+        }
+
+        @Override
+        public void putField(String fieldKey, AVal stored, String method) {
+            Analyzer.this.putField(fieldKey, stored, method);
+        }
+
+        @Override
+        public AVal returnOf(String method) {
+            return Analyzer.this.returnOf(method);
+        }
+
+        @Override
+        public boolean returnsReceiver(String method) {
+            return Analyzer.this.returnsReceiverRead(method);
+        }
+
+        @Override
+        public StaticField enumObject(int allocationSite) {
+            return enumObjects.get(allocationSite);
+        }
+
+        @Override
+        public Map<String, Integer> enumOrdinals(String enumOwner) {
+            return Analyzer.this.enumOrdinals(enumOwner);
+        }
+
+        @Override
+        public Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
+            return Analyzer.this.switchMapCase(mapOwner, mapName, ordinal);
+        }
+
+        @Override
+        public boolean isSpecializing() {
+            return false;
+        }
+
+        @Override
+        public AVal bindStored(AVal value) {
+            return value;
+        }
+
+        @Override
+        public AVal evaluatedReturn(String target, long selectors, AVal[] args) {
+            return null;
+        }
+
+        @Override
+        public AVal evaluatedExternalReturn(String callee, long selectors, AVal[] args) {
+            return null;
+        }
+
+        @Override
+        public Predicate<CallSite> orderOf() {
+            return orderOf;
+        }
+
+        @Override
+        public boolean recordGuards() {
+            return guards;
+        }
+    }
+
+    /** Read-only {@link MethodEnv} used for constant-bound specializations. */
+    private final class SpecializingEnv implements MethodEnv {
+
+        private final String storedIn;
+        private final Object[] storedBound;
+
+        SpecializingEnv(String storedIn, Object[] storedBound) {
+            this.storedIn = storedIn;
+            this.storedBound = storedBound;
+        }
+
+        @Override
+        public JarModels models() {
+            return models;
+        }
+
+        @Override
+        public Heap heap() {
+            return heap;
+        }
+
+        @Override
+        public ExternalReturns externalReturns() {
+            return externalReturns;
+        }
+
+        @Override
+        public int siteId(String method, int index) {
+            return Analyzer.this.siteId(method, index);
+        }
+
+        @Override
+        public AVal fieldValue(String fieldKey) {
+            return fields.get(fieldKey);
+        }
+
+        @Override
+        public void putField(String fieldKey, AVal stored, String method) {
+            // read-only: what holds only for some constants isn't a field's value
+        }
+
+        @Override
+        public AVal returnOf(String method) {
+            return returns.get(method);
+        }
+
+        @Override
+        public boolean returnsReceiver(String method) {
+            return returnsReceiver.contains(method);
+        }
+
+        @Override
+        public StaticField enumObject(int allocationSite) {
+            return enumObjects.get(allocationSite);
+        }
+
+        @Override
+        public Map<String, Integer> enumOrdinals(String enumOwner) {
+            return Analyzer.this.enumOrdinals(enumOwner);
+        }
+
+        @Override
+        public Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
+            return Analyzer.this.switchMapCase(mapOwner, mapName, ordinal);
+        }
+
+        @Override
+        public boolean isSpecializing() {
+            return true;
+        }
+
+        @Override
+        public AVal bindStored(AVal v) {
+            if (storedIn == null || v.stored().isEmpty()) {
+                return v;
+            }
+            Set<Object> consts = null;
+            final List<AVal.StoredParam> rest = new ArrayList<>();
+            for (AVal.StoredParam sp : v.stored()) {
+                final Object c = sp.method().equals(storedIn) && sp.index() < storedBound.length
+                        ? storedBound[sp.index()]
+                        : null;
+                if (c == null) {
+                    rest.add(sp);
+                } else {
+                    if (consts == null) {
+                        consts = new HashSet<>(v.consts());
+                    }
+                    consts.add(c);
+                }
+            }
+            return consts == null ? v
+                    : new AVal(OrderedSet.copyOf(consts, AVal.ORDER), v.completeness(), v.params(), AVal.ordered(rest),
+                            v.objects(), v.selectors(), v.causes());
+        }
+
+        @Override
+        public AVal evaluatedReturn(String target, long selectors, AVal[] args) {
+            final List<Object[]> combinations = combinations(args, selectors);
+            if (combinations == null) {
                 return null;
             }
-        }
-    }
-
-    /** A {@code switch}: to every case, or, specialized on a constant key, to its case only. */
-    private void switchOn(State s, int i, Label defaultTarget, List<SwitchCase> cases, Selection sel, State[] states,
-            Deque<Integer> work, Map<Label, Integer> labels) {
-        final Integer key = specializing > 0 && !s.stack.isEmpty() ? intConst(s.stack.get(s.stack.size() - 1)) : null;
-        sel.branch(i, s.pop().dependsOn());
-        if (key != null) {
-            Label target = defaultTarget;
-            for (SwitchCase c : cases) {
-                if (c.caseValue() == key) {
-                    target = c.target();
-                    break;
+            AVal result = AVal.NONE;
+            for (Object[] bound : combinations) {
+                final MethodInterpreter.Interpretation in = specialized(target, bound, storedIn, storedBound);
+                if (in == null) {
+                    return null;
                 }
+                result = result.merge(in.returned());
             }
-            flow(sel, states, work, labels.get(target), s);
-            return;
-        }
-        flow(sel, states, work, labels.get(defaultTarget), s);
-        for (SwitchCase c : cases) {
-            flow(sel, states, work, labels.get(c.target()), s);
-        }
-    }
-
-    /**
-     * Folds a test on a constant {@code String} or enum constant, for an interpretation
-     * specialized on constants, or {@code null}.
-     */
-    private AVal constantTest(CallSite cs, AVal receiver, AVal[] args) {
-        if (!cs.isStatic && receiver != null) {
-            final Set<Object> e = exactConsts(receiver);
-            if (e != null && e.size() == 1 && e.iterator().next() instanceof StaticField f && args.length == 0) {
-                if (cs.name.equals("ordinal") && cs.descriptor.equals("()I")) {
-                    final Integer ordinal = ordinals(f.owner()).get(f.name());
-                    return ordinal == null ? null : AVal.constant(ordinal);
-                }
-                if (cs.name.equals("name") && cs.descriptor.equals("()Ljava/lang/String;")
-                        && models.isEnumConstantField(f.owner() + "." + f.name())) {
-                    return AVal.constant(f.name());
-                }
-            }
-        }
-        if (!cs.owner.equals("java/lang/String")) {
-            return null;
-        }
-        final Set<Object> r = exactConsts(receiver);
-        if (r == null || r.size() != 1 || !(r.iterator().next() instanceof String str)) {
-            return null;
-        }
-        final Set<Object> a = args.length == 1 ? exactConsts(args[0]) : null;
-        final Object arg = a != null && a.size() == 1 ? a.iterator().next() : null;
-        return switch (cs.name) {
-            case "hashCode" -> args.length == 0 ? AVal.constant(str.hashCode()) : null;
-            case "isEmpty" -> args.length == 0 ? AVal.constant(str.isEmpty() ? 1 : 0) : null;
-            case "equals" -> arg != null ? AVal.constant(str.equals(arg) ? 1 : 0) : null;
-            case "equalsIgnoreCase" -> arg instanceof String o ? AVal.constant(str.equalsIgnoreCase(o) ? 1 : 0) : null;
-            default -> null;
-        };
-    }
-
-    /**
-     * The parameters a call's receiver and arguments depend on: what a result the callee's summary
-     * doesn't know, e.g. an object it computes, or that of an opaque call, may be computed from.
-     */
-    private static long argumentDependence(AVal receiver, AVal[] args) {
-        long from = receiver.dependsOn();
-        for (AVal a : args) {
-            from |= a.dependsOn();
-        }
-        return from;
-    }
-
-    /**
-     * Folds a few common {@code String} methods on constant receivers, e.g. {@code
-     * "AES".toUpperCase()}.
-     *
-     * @return the constant, or {@code null} if the call isn't folded
-     */
-    private static AVal stringResult(CallSite cs, AVal receiver, AVal[] args) {
-        final String str = cs.owner.equals("java/lang/String") ? AVal.text(receiver.single()) : null;
-        if (str != null) {
-            switch (cs.name) {
-                case "toUpperCase", "toLowerCase", "trim", "intern", "toString" -> {
-                    if (args.length == 0 || cs.name.startsWith("to") && args.length == 1) {
-                        final String v = switch (cs.name) {
-                            case "toUpperCase" -> str.toUpperCase(Locale.ROOT);
-                            case "toLowerCase" -> str.toLowerCase(Locale.ROOT);
-                            case "trim" -> str.trim();
-                            default -> str;
-                        };
-                        return AVal.constant(v);
-                    }
-                }
-                default -> {
-                }
-            }
-        }
-        if (cs.owner.equals("java/lang/String") && cs.name.equals("valueOf") && args.length == 1 && args[0].single() != null) {
-            return AVal.constant(String.valueOf(args[0].single()));
-        }
-        return null;
-    }
-
-    /**
-     * An {@code invokedynamic}. String concatenation compiled to {@code makeConcatWithConstants}
-     * is folded when all arguments are constants. A method reference is recorded as a call site
-     * of the referenced method, see {@link #methodReference}.
-     */
-    private void invokeDynamic(State s, InvokeDynamicInstruction id, String method, String source, int index, int line,
-            Map<Integer, CallSite> calls) {
-        methodReference(id, method, source, index, line, calls);
-        final MethodTypeDesc t = id.typeSymbol();
-        final AVal[] args = new AVal[t.parameterCount()];
-        for (int p = args.length - 1; p >= 0; p--) {
-            args[p] = s.pop();
-            // captured by a lambda, or passed to a bootstrap's target
-            s.left = heap.leave(args[p], false, s.left);
-        }
-        if (t.returnType().descriptorString().equals("V")) {
-            return;
-        }
-        // an object the instruction creates, e.g. a lambda, unless it concatenates
-        AVal result = AVal
-                .unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "invokedynamic " + id.name().stringValue(), method, line));
-        if (id.bootstrapMethod().methodName().equals("makeConcatWithConstants")
-                && !id.bootstrapArgs().isEmpty()
-                && id.bootstrapArgs().get(0) instanceof String recipe) {
-            final StringBuilder sb = new StringBuilder();
-            int arg = 0;
-            int constant = 1;
-            boolean ok = true;
-            for (char ch : recipe.toCharArray()) {
-                if (ch == '\u0001') {
-                    final Object v = arg < args.length ? args[arg++].single() : null;
-                    if (v == null) {
-                        ok = false;
-                        break;
-                    }
-                    sb.append(v);
-                } else if (ch == '\u0002') {
-                    sb.append(id.bootstrapArgs().get(constant++));
-                } else {
-                    sb.append(ch);
-                }
-            }
-            result = ok ? AVal.constant(sb.toString())
-                    : AVal.computed(Arrays.asList(args), AVal.Unknown.of(AVal.Cause.COMPUTED, "concatenation", method, line));
-        }
-        s.push(result, TypeKind.from(t.returnType()).slotSize());
-    }
-
-    /**
-     * Records a method reference ({@code SHA256Digest::new}) as a call site of the referenced
-     * method, with unknown receiver and arguments: what it is called with isn't known where the
-     * reference is created. A lambda isn't one: its body is a method of this class, with call
-     * sites of its own.
-     */
-    private void methodReference(InvokeDynamicInstruction id, String method, String source, int index, int line,
-            Map<Integer, CallSite> calls) {
-        final CallSite cs = JarModels.methodReference(id, method, source, siteId(method, index), line);
-        if (cs != null) {
-            calls.putIfAbsent(index, cs);
-        }
-    }
-
-    /** An entry of the operand stack: a value and whether it takes two slots. */
-    private record Entry(AVal value, boolean wide) {
-        static Entry pop(State s) {
-            final boolean w = s.topWide();
-            return new Entry(s.pop(), w);
+            return result;
         }
 
-        void push(State s) {
-            s.push(value, wide);
+        @Override
+        public AVal evaluatedExternalReturn(String callee, long selectors, AVal[] args) {
+            final List<Object[]> combinations = combinations(args, selectors);
+            if (combinations == null) {
+                return null;
+            }
+            AVal result = AVal.NONE;
+            for (Object[] bound : combinations) {
+                final AVal.Passed p = externalReturns.evaluated(callee, bound);
+                if (p == null) {
+                    return null;
+                }
+                result = result.merge(AVal.of(p));
+            }
+            return result;
         }
-    }
 
-    /** The instructions moving stack slots, by the JVM's rules for values taking one or two slots. */
-    private static void stack(State s, Opcode op) {
-        switch (op) {
-            case POP -> s.pop();
-            case POP2 -> {
-                if (!Entry.pop(s).wide()) {
-                    s.pop();
-                }
-            }
-            case DUP -> {
-                final Entry v = Entry.pop(s);
-                v.push(s);
-                v.push(s);
-            }
-            case DUP_X1 -> {
-                final Entry v1 = Entry.pop(s), v2 = Entry.pop(s);
-                v1.push(s);
-                v2.push(s);
-                v1.push(s);
-            }
-            case DUP_X2 -> {
-                final Entry v1 = Entry.pop(s), v2 = Entry.pop(s);
-                if (v2.wide()) {
-                    v1.push(s);
-                    v2.push(s);
-                    v1.push(s);
-                } else {
-                    final Entry v3 = Entry.pop(s);
-                    v1.push(s);
-                    v3.push(s);
-                    v2.push(s);
-                    v1.push(s);
-                }
-            }
-            case DUP2 -> {
-                final Entry v1 = Entry.pop(s);
-                if (v1.wide()) {
-                    v1.push(s);
-                    v1.push(s);
-                } else {
-                    final Entry v2 = Entry.pop(s);
-                    v2.push(s);
-                    v1.push(s);
-                    v2.push(s);
-                    v1.push(s);
-                }
-            }
-            case DUP2_X1 -> {
-                final Entry v1 = Entry.pop(s);
-                if (v1.wide()) {
-                    final Entry v2 = Entry.pop(s);
-                    v1.push(s);
-                    v2.push(s);
-                    v1.push(s);
-                } else {
-                    final Entry v2 = Entry.pop(s), v3 = Entry.pop(s);
-                    v2.push(s);
-                    v1.push(s);
-                    v3.push(s);
-                    v2.push(s);
-                    v1.push(s);
-                }
-            }
-            case DUP2_X2 -> {
-                final Entry v1 = Entry.pop(s);
-                if (v1.wide()) {
-                    final Entry v2 = Entry.pop(s);
-                    if (v2.wide()) {
-                        v1.push(s);
-                        v2.push(s);
-                        v1.push(s);
-                    } else {
-                        final Entry v3 = Entry.pop(s);
-                        v1.push(s);
-                        v3.push(s);
-                        v2.push(s);
-                        v1.push(s);
-                    }
-                } else {
-                    final Entry v2 = Entry.pop(s), v3 = Entry.pop(s);
-                    if (v3.wide()) {
-                        v2.push(s);
-                        v1.push(s);
-                        v3.push(s);
-                        v2.push(s);
-                        v1.push(s);
-                    } else {
-                        final Entry v4 = Entry.pop(s);
-                        v2.push(s);
-                        v1.push(s);
-                        v4.push(s);
-                        v3.push(s);
-                        v2.push(s);
-                        v1.push(s);
-                    }
-                }
-            }
-            case SWAP -> {
-                final Entry v1 = Entry.pop(s), v2 = Entry.pop(s);
-                v1.push(s);
-                v2.push(s);
-            }
-            default -> {
-            }
+        @Override
+        public Predicate<CallSite> orderOf() {
+            return orderOf;
+        }
+
+        @Override
+        public boolean recordGuards() {
+            return guards;
         }
     }
 }
