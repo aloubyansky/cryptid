@@ -30,6 +30,7 @@ import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
+import io.github.aloubyansky.cryptid.bytecode.JarModels;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
@@ -172,17 +173,16 @@ public final class BytecodeScanner {
     public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
             CallGraph callGraph, Set<String> annotationTypes, boolean allMethods, Predicate<String> known) {
         final String locationPrefix = artifact.path();
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addJar(jar, jarCache);
-        hierarchy.add(locationPrefix, analyzer.classInfos());
+        final JarModels models = JarModels.of(jar, jarCache);
+        hierarchy.add(locationPrefix, models.classInfos());
         if (callGraph != null) {
-            callGraph.addMethods(locationPrefix, analyzer.graphFacts());
+            callGraph.addMethods(locationPrefix, models.graphFacts());
         }
-        final Map<String, Set<String>> missing = known == null ? Map.of() : analyzer.missingReferences(known);
+        final Map<String, Set<String>> missing = known == null ? Map.of() : models.missingReferences(known);
         if (annotationTypes.isEmpty() && !allMethods) {
             return ArtifactDeclarations.NONE.withMissingReferences(missing);
         }
-        return new ArtifactDeclarations(analyzer.declarations(annotationTypes::contains, allMethods), jarCache.services(jar),
+        return new ArtifactDeclarations(models.declarations(annotationTypes::contains, allMethods), jarCache.services(jar),
                 jarCache.mainClass(jar), missing);
     }
 
