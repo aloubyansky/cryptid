@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
@@ -21,7 +20,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -37,7 +35,6 @@ import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.CodeModel;
 import io.smallrye.classfile.FieldModel;
-import io.smallrye.classfile.Instruction;
 import io.smallrye.classfile.Label;
 import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.Opcode;
@@ -1303,213 +1300,12 @@ public final class Analyzer {
             }
         }
         if (orderOf != null) {
-            followedBy(elements, labels, handlers, calls, orderOf);
+            MethodCfg.followedBy(elements, labels, handlers, calls, orderOf);
         }
         if (guards) {
-            guards(elements, labels, handlers, calls);
+            MethodCfg.guards(elements, labels, handlers, calls);
         }
         return new Interpretation(new ArrayList<>(calls.values()), returned);
-    }
-
-    /**
-     * Records which calls with the same signature may run after each other, over the method's
-     * control flow: branches, switches, fall-through and exception handlers; returns and throws end
-     * a path. Only for methods calling one signature more than once, where detection asks.
-     */
-    private static void followedBy(List<CodeElement> elements, Map<Label, Integer> labels, List<int[]> handlers,
-            Map<Integer, CallSite> calls, Predicate<CallSite> orderOf) {
-        final Map<String, List<Integer>> bySignature = new HashMap<>();
-        calls.forEach((i, cs) -> {
-            if (orderOf.test(cs)) {
-                bySignature.computeIfAbsent(cs.signature(), k -> new ArrayList<>()).add(i);
-            }
-        });
-        if (bySignature.values().stream().allMatch(l -> l.size() < 2)) {
-            return;
-        }
-        // the calls of interest, numbered: those whose signature is called more than once
-        final List<Integer> interesting = new ArrayList<>();
-        bySignature.values().stream().filter(l -> l.size() > 1).forEach(interesting::addAll);
-        final Map<Integer, Integer> bit = new HashMap<>();
-        interesting.forEach(i -> bit.put(i, bit.size()));
-        // reach[e]: the interesting calls that may run after element e, to a fixpoint, backwards
-        final int n = elements.size();
-        final List<List<Integer>> successors = new ArrayList<>(n);
-        final List<List<Integer>> predecessors = new ArrayList<>(n);
-        for (int e = 0; e < n; e++) {
-            predecessors.add(new ArrayList<>());
-        }
-        for (int e = 0; e < n; e++) {
-            final List<Integer> succ = successors(e, elements, labels, handlers);
-            successors.add(succ);
-            for (int t : succ) {
-                if (t >= 0 && t < n) {
-                    predecessors.get(t).add(e);
-                }
-            }
-        }
-        final BitSet[] reach = new BitSet[n];
-        for (int e = 0; e < n; e++) {
-            reach[e] = new BitSet(bit.size());
-        }
-        final Deque<Integer> work = new ArrayDeque<>();
-        for (int e = n - 1; e >= 0; e--) {
-            work.add(e);
-        }
-        final BitSet queued = new BitSet(n);
-        queued.set(0, n);
-        while (!work.isEmpty()) {
-            final int e = work.poll();
-            queued.clear(e);
-            final BitSet r = new BitSet(bit.size());
-            for (int t : successors.get(e)) {
-                if (t < 0 || t >= n) {
-                    continue;
-                }
-                r.or(reach[t]);
-                final Integer b = bit.get(t);
-                if (b != null) {
-                    r.set(b);
-                }
-            }
-            if (!r.equals(reach[e])) {
-                reach[e] = r;
-                for (int p : predecessors.get(e)) {
-                    if (!queued.get(p)) {
-                        queued.set(p);
-                        work.add(p);
-                    }
-                }
-            }
-        }
-        for (List<Integer> same : bySignature.values()) {
-            if (same.size() < 2) {
-                continue;
-            }
-            for (int from : same) {
-                final Set<Integer> after = new HashSet<>();
-                for (int to : same) {
-                    if (reach[from].get(bit.get(to))) {
-                        after.add(calls.get(to).id);
-                    }
-                }
-                calls.get(from).followedBy = Set.copyOf(after);
-            }
-        }
-    }
-
-    /** Methods with more tests than this get no guards: generated dispatch, not registrations. */
-    private static final int MAX_TESTS = 64;
-
-    /**
-     * Records the guards of the method's calls: for each {@code if} on the result of {@code
-     * String.equals}, the calls no path reaches without one of its outcomes, i.e. those unreachable
-     * from the method's entry once that outcome's edge is cut.
-     */
-    private static void guards(List<CodeElement> elements, Map<Label, Integer> labels, List<int[]> handlers,
-            Map<Integer, CallSite> calls) {
-        // a test: an IFEQ or IFNE on what String.equals just returned
-        final List<int[]> tests = new ArrayList<>();
-        for (int i = 0; i < elements.size(); i++) {
-            if (elements.get(i) instanceof BranchInstruction bi && (bi.opcode() == Opcode.IFEQ || bi.opcode() == Opcode.IFNE)) {
-                final CallSite test = calls.get(previousInstructionIndex(elements, i));
-                if (test != null && test.owner.equals("java/lang/String") && test.name.equals("equals")
-                        && test.descriptor.equals("(Ljava/lang/Object;)Z")) {
-                    tests.add(new int[] { i, test.id });
-                }
-            }
-        }
-        if (tests.isEmpty() || tests.size() > MAX_TESTS) {
-            return;
-        }
-        final int n = elements.size();
-        final List<List<Integer>> successors = new ArrayList<>(n);
-        for (int e = 0; e < n; e++) {
-            successors.add(successors(e, elements, labels, handlers));
-        }
-        final Map<Integer, Map<Integer, Boolean>> result = new HashMap<>();
-        for (int[] t : tests) {
-            final int at = t[0];
-            final BranchInstruction bi = (BranchInstruction) elements.get(at);
-            final int target = labels.get(bi.target());
-            // IFEQ jumps when equals gave false, IFNE when it gave true
-            final int whenTrue = bi.opcode() == Opcode.IFNE ? target : at + 1;
-            final int whenFalse = bi.opcode() == Opcode.IFNE ? at + 1 : target;
-            if (whenTrue == whenFalse) {
-                continue;
-            }
-            for (boolean outcome : new boolean[] { true, false }) {
-                // cutting this outcome's edge: what's no longer reached needs this outcome
-                final BitSet reached = reach(successors, at, outcome ? whenTrue : whenFalse);
-                for (Map.Entry<Integer, CallSite> c : calls.entrySet()) {
-                    if (!reached.get(c.getKey())) {
-                        result.computeIfAbsent(c.getKey(), k -> new HashMap<>()).put(t[1], outcome);
-                    }
-                }
-            }
-        }
-        result.forEach((i, g) -> calls.get(i).guards = Map.copyOf(g));
-    }
-
-    /** The elements reached from the entry, without the edge {@code from -> to}. */
-    private static BitSet reach(List<List<Integer>> successors, int from, int to) {
-        final int n = successors.size();
-        final BitSet reached = new BitSet(n);
-        final Deque<Integer> work = new ArrayDeque<>();
-        reached.set(0);
-        work.add(0);
-        while (!work.isEmpty()) {
-            final int e = work.poll();
-            for (int s : successors.get(e)) {
-                if (s >= 0 && s < n && !(e == from && s == to) && !reached.get(s)) {
-                    reached.set(s);
-                    work.add(s);
-                }
-            }
-        }
-        return reached;
-    }
-
-    /** The index of the instruction before an element, skipping line numbers; -1 at a label or the start. */
-    private static int previousInstructionIndex(List<CodeElement> elements, int i) {
-        for (int j = i - 1; j >= 0; j--) {
-            final CodeElement el = elements.get(j);
-            if (el instanceof LabelTarget) {
-                return -1;
-            }
-            if (el instanceof Instruction) {
-                return j;
-            }
-        }
-        return -1;
-    }
-
-    /** The elements control may pass to from an element. */
-    private static List<Integer> successors(int i, List<CodeElement> elements, Map<Label, Integer> labels,
-            List<int[]> handlers) {
-        final List<Integer> result = new ArrayList<>();
-        final CodeElement el = elements.get(i);
-        for (int[] h : handlers) {
-            if (i >= h[0] && i < h[1]) {
-                result.add(h[2]);
-            }
-        }
-        if (el instanceof BranchInstruction bi) {
-            result.add(labels.get(bi.target()));
-            if (bi.opcode() != Opcode.GOTO && bi.opcode() != Opcode.GOTO_W) {
-                result.add(i + 1);
-            }
-        } else if (el instanceof LookupSwitchInstruction ls) {
-            result.add(labels.get(ls.defaultTarget()));
-            ls.cases().forEach(c -> result.add(labels.get(c.target())));
-        } else if (el instanceof TableSwitchInstruction ts) {
-            result.add(labels.get(ts.defaultTarget()));
-            ts.cases().forEach(c -> result.add(labels.get(c.target())));
-        } else if (!(el instanceof ReturnInstruction) && !(el instanceof ThrowInstruction)) {
-            result.add(i + 1);
-        }
-        result.removeIf(Objects::isNull);
-        return result;
     }
 
     private static void flow(Selection sel, State[] states, Deque<Integer> work, Integer target, State s) {
@@ -1644,7 +1440,7 @@ public final class Analyzer {
 
     /** The instruction before an element, skipping labels and line numbers; {@code null} if none. */
     private static CodeElement previousInstruction(List<CodeElement> elements, int i) {
-        final int j = previousInstructionIndex(elements, i);
+        final int j = MethodCfg.previousInstructionIndex(elements, i);
         return j < 0 ? null : elements.get(j);
     }
 
