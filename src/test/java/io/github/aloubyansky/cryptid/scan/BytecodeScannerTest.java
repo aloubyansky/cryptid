@@ -1186,6 +1186,52 @@ class BytecodeScannerTest {
         assertEquals(7, o.getLine());
     }
 
+    private static final String SETTINGS = """
+            package org.acme.conf;
+
+            public final class Settings {
+                public static final String DIGEST = System.getProperty("digest");
+                public static final String PROVIDER = System.getProperty("provider");
+            }
+            """;
+
+    private static final String SETTINGS_USER = """
+            package org.acme.app;
+
+            import java.security.MessageDigest;
+            import org.acme.conf.Settings;
+
+            public class Hashing {
+                public void run() throws Exception {
+                    MessageDigest.getInstance(Settings.DIGEST);
+                    MessageDigest.getInstance("SHA-256", Settings.PROVIDER);
+                }
+            }
+            """;
+
+    /**
+     * A string field of a class in another analyzed JAR, set in code there: its value isn't
+     * known here, and its name isn't a value, so a digest chosen by it is an unknown one with the
+     * field as its cause, not an algorithm named {@code DIGEST}, the same as were both classes in
+     * one JAR.
+     */
+    @Test
+    void stringFieldsOfOtherAnalyzedJarsAreUnknownNotNames() throws Exception {
+        final Path conf = compile("conf", "org/acme/conf/Settings.java", SETTINGS, null);
+        final Path app = compile("hashing", "org/acme/app/Hashing.java", SETTINGS_USER, conf);
+        final Bom bom;
+        try (JarCache jars = new JarCache()) {
+            final ArtifactCoordinates hashing = coords("org.acme/hashing/1.0");
+            bom = bom(read(jars, Map.of(coords("org.acme/conf/1.0"), conf, hashing, app)).scan(new BytecodeScanner(), app, hashing, jars));
+        }
+        assertEquals(List.of("SHA-256 @ org.acme/hashing/1.0/org/acme/app/Hashing.java:9",
+                "unknown @ org.acme/hashing/1.0/org/acme/app/Hashing.java:8"), names(bom));
+        final Component unknown = bom.getComponents().stream().filter(c -> c.getName().equals("unknown")).findFirst().orElseThrow();
+        assertEquals(List.of("field org/acme/conf/Settings.DIGEST"), unknown.getProperties().stream()
+                .filter(p -> p.getName().equals("cryptid:unresolved"))
+                .map(p -> String.join(" ", List.of(p.getValue().split(" ")).subList(1, 3))).toList());
+    }
+
     private static final String FIELD_CALLER = """
             package org.acme.app;
 

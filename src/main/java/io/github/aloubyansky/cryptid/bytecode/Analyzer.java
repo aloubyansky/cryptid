@@ -1672,6 +1672,22 @@ public final class Analyzer {
         }
     }
 
+    /**
+     * Whether a static field this artifact doesn't have stands for itself, as a constant named by
+     * its owner and name: a library's, or an object of another analyzed artifact, e.g. an enum
+     * constant, which its name identifies there. A string or a primitive of another analyzed
+     * artifact is set in code (javac inlines constants), and its name says nothing of its value.
+     */
+    private boolean namedByField(FieldInstruction fi) {
+        final String owner = fi.owner().asInternalName();
+        if (analyzedClasses.contains(owner)) {
+            return false;
+        }
+        final ClassDesc type = fi.typeSymbol();
+        final boolean text = type.isPrimitive() || type.descriptorString().equals("Ljava/lang/String;");
+        return !text || !externalReturns.inOtherArtifact(owner);
+    }
+
     private void field(State s, FieldInstruction fi, String method, int index, int line) {
         final String key = fi.owner().asInternalName() + "." + fi.name().stringValue();
         final int size = TypeKind.from(fi.typeSymbol()).slotSize();
@@ -1685,7 +1701,7 @@ public final class Analyzer {
                     s.push(enumConstant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue())), size);
                 } else if (v != null) {
                     s.push(v, size);
-                } else if (!analyzedClasses.contains(fi.owner().asInternalName())) {
+                } else if (namedByField(fi)) {
                     // a library constant without a known value, e.g. MLKEMParameters.ml_kem_1024:
                     // sonar-cryptography's mappers recognize such constants by their name, which
                     // is its text; names tables can name it by owner, e.g. FipsAES.KW

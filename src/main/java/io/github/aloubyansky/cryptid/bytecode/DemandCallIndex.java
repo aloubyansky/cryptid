@@ -477,6 +477,15 @@ public final class DemandCallIndex implements CallResolver {
                 final Optional<AVal.Passed> s = n == null ? null : summaries.get(n);
                 return s == null ? null : s.orElse(null);
             }
+
+            @Override
+            public boolean inOtherArtifact(String internalName) {
+                if (!analyzedClasses.contains(internalName)) {
+                    return false;
+                }
+                final String owner = viewsByArtifact.computeIfAbsent(artifact, views).artifactOf(internalName);
+                return owner != null && !owner.equals(artifact);
+            }
         };
     }
 

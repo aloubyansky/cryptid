@@ -50,4 +50,15 @@ public interface ExternalReturns {
     default AVal.Passed evaluated(String call, Object[] bound) {
         return null;
     }
+
+    /**
+     * Whether a class is in another analyzed artifact, as the interpreted artifact sees the
+     * classes: its static fields are the analysis's, not a library's whose names say what they are.
+     *
+     * @param internalName the class
+     * @return {@code true} if another analyzed artifact has it
+     */
+    default boolean inOtherArtifact(String internalName) {
+        return false;
+    }
 }
