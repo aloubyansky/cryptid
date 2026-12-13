@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -8,6 +7,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 
 /**
  * The calls on each object among one analysis's methods: its constructor call, and the calls on it
@@ -17,7 +18,8 @@ import java.util.Set;
  */
 final class ObjectCalls {
 
-    private record On(Analyzer.MethodResult method, CallSite call) {}
+    private record On(Analyzer.MethodResult method, CallSite call) {
+    }
 
     private final List<Analyzer.MethodResult> methods;
     // built on first use, each complete before it's published: threads asking about callers share them
@@ -103,7 +105,7 @@ final class ObjectCalls {
      */
     private List<AVal[]> storingCalls(CallSite cs, AVal[] args, String storing, Set<String> visited) {
         if ((cs.owner() + "." + cs.name() + cs.descriptor()).equals(storing)) {
-            return List.<AVal[]>of(args);
+            return List.<AVal[]> of(args);
         }
         final Analyzer.MethodResult callee = method(cs.owner() + "." + cs.name() + cs.descriptor());
         if (callee == null || !visited.add(callee.method())) {
@@ -122,7 +124,6 @@ final class ObjectCalls {
         }
         return result;
     }
-
 
     /**
      * Resolves a stored parameter: through the calls of its objects to the storing method, or,

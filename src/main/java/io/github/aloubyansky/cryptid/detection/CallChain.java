@@ -1,16 +1,18 @@
 package io.github.aloubyansky.cryptid.detection;
 
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
 
 /**
  * The call sites followed into callees to reach a call, outermost first: so that a parameter used
  * in a callee resolves to the argument of the caller the object came from, and a returned object
  * goes back to that caller only.
  *
- * <p>Immutable, as a linked list from the innermost call out: entering a call shares the chain it
+ * <p>
+ * Immutable, as a linked list from the innermost call out: entering a call shares the chain it
  * extends instead of copying it. Two chains are equal if they follow the same call sites, by
  * identity; the hash is computed once.
  */

@@ -13,13 +13,15 @@ import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
+
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
 /** Compiles test sources into JARs. */
 public final class TestJars {
 
-    private TestJars() {}
+    private TestJars() {
+    }
 
     /**
      * Compiles sources with debug information into a JAR.
@@ -46,7 +48,8 @@ public final class TestJars {
      * @return the JAR
      * @throws IOException if a file can't be written
      */
-    public static Path compile(Path dir, String name, Map<String, String> sources, Path classpath, Map<String, String> resources)
+    public static Path compile(Path dir, String name, Map<String, String> sources, Path classpath,
+            Map<String, String> resources)
             throws IOException {
         final Path src = dir.resolve(name + "-src");
         final Path classes = Files.createDirectories(dir.resolve(name + "-classes"));

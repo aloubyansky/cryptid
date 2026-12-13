@@ -8,7 +8,8 @@ import java.util.Optional;
  * a scheduled method, {@code main}. An entry point through which external users interact with the
  * application, such as an HTTP endpoint, is {@linkplain Exposure#EXTERNAL external}.
  *
- * <p>The kind is a name, so that entry-point specs, which are data, can add kinds; the kinds that
+ * <p>
+ * The kind is a name, so that entry-point specs, which are data, can add kinds; the kinds that
  * ship have constants here.
  */
 public final class EntryPoint {

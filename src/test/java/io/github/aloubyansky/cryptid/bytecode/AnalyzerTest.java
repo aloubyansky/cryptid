@@ -8,7 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+
 import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -162,8 +164,10 @@ class AnalyzerTest {
         assertCauses(methods, "built", "computed java/lang/StringBuilder.append");
         assertCauses(methods, "filled", "array element");
         // an enum's constants are all they are; another object says what it is
-        assertEquals(Set.of(), methods.stream().filter(r -> r.method().startsWith("org/acme/Causes$Alg.<clinit>")).findFirst().orElseThrow().calls().stream()
-                .filter(c -> c.name().equals("<init>")).findFirst().orElseThrow().receiver().causes());
+        assertEquals(Set.of(),
+                methods.stream().filter(r -> r.method().startsWith("org/acme/Causes$Alg.<clinit>")).findFirst().orElseThrow()
+                        .calls().stream()
+                        .filter(c -> c.name().equals("<init>")).findFirst().orElseThrow().receiver().causes());
         // a method reference's arguments are whatever calls the functional interface passes
         assertEquals(List.of("call java/util/function/Function.apply"), call(methods, "reference", "digest").args()[0].causes()
                 .stream().map(u -> u.kind().label() + " " + u.detail()).toList());
@@ -175,7 +179,8 @@ class AnalyzerTest {
 
     private static void assertCauses(List<Analyzer.MethodResult> methods, String caller, String... expected) {
         final AVal v = call(methods, caller, "getInstance").args()[0];
-        assertEquals(List.of(expected), v.causes().stream().map(u -> u.kind().label() + " " + u.detail()).toList(), caller + " " + v);
+        assertEquals(List.of(expected), v.causes().stream().map(u -> u.kind().label() + " " + u.detail()).toList(),
+                caller + " " + v);
     }
 
     @Test
@@ -198,7 +203,8 @@ class AnalyzerTest {
     @Test
     void constantsReturnedByMethodsReachCallSites() throws Exception {
         final List<Analyzer.MethodResult> methods = analyze("org/acme/Returns.java", RETURNS);
-        assertEquals(Set.of("SHA256withRSA", "SHA384withRSA", "SHA256withRSAandMGF1"), arg(methods, "signature", "getInstance"));
+        assertEquals(Set.of("SHA256withRSA", "SHA384withRSA", "SHA256withRSAandMGF1"),
+                arg(methods, "signature", "getInstance"));
         assertEquals(Set.of("AES/GCM/NoPadding"), arg(methods, "cipher", "getInstance"));
         assertEquals(Set.of("SHA-1"), arg(methods, "digest", "getInstance"));
         assertEquals(Set.of("SHA-512"), arg(methods, "finalDigest", "getInstance"));
@@ -423,7 +429,8 @@ class AnalyzerTest {
         Files.writeString(src, source);
         final Path classes = tmp.resolve("classes");
         Files.createDirectories(classes);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         return analyzer.analyze();

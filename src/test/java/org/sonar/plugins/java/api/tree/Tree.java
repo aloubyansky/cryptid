@@ -7,4 +7,5 @@ package org.sonar.plugins.java.api.tree;
  * the lambdas' argument casts succeed. Spike-only: the upstream fix is to replace those lambdas
  * with a value factory, like the other rules use.
  */
-public interface Tree {}
+public interface Tree {
+}

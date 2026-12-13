@@ -10,7 +10,7 @@ import java.util.Set;
  * @param interfaces internal names of the directly implemented interfaces
  * @param methods declared methods as {@code name + descriptor}
  * @param exact the declared methods a call naming them runs exactly, {@code name + descriptor}:
- *     static, private and final ones, and all of a final class, without constructors
+ *        static, private and final ones, and all of a final class, without constructors
  */
 public record ClassInfo(String superclass, List<String> interfaces, Set<String> methods, Set<String> exact) {
 

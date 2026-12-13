@@ -3,24 +3,28 @@ package io.github.aloubyansky.cryptid.reference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
 import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 
 /**
  * Checks the hand-maintained {@code src/main/resources/crypto-api-specs.yaml}, and compares it with
  * sonar-cryptography's rules, from which it was first exported.
  *
- * <p>The file must be canonical: the header below, entries sorted by {@code api} with no duplicate,
+ * <p>
+ * The file must be canonical: the header below, entries sorted by {@code api} with no duplicate,
  * and the layout {@link RuleSpecExporter#mapper()} writes, so that it reads back unchanged.
  *
- * <p>Against the rules, an API method a rule matches must have an entry; removing one is a decision
+ * <p>
+ * Against the rules, an API method a rule matches must have an entry; removing one is a decision
  * to make here, not by accident. An entry that differs from the rules' must say why in its {@code
  * correction}, and an entry with a {@code correction} must differ, so that every deliberate
  * difference is listed and no accidental one slips in. Entries the rules don't have (our

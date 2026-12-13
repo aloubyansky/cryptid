@@ -15,7 +15,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallSite;
  * @param methodName the called method's name
  * @param code the call in the result model, or {@code null} where there is none, e.g. in tests
  * @param marks what the value at it says beyond its constants, for the occurrences of the assets
- *     the value gives
+ *        the value gives
  */
 public record Loc(String file, int line, String signature, String methodName, CodeLocation code, OccurrenceMarks marks) {
 

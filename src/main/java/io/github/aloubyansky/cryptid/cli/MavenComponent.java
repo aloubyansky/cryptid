@@ -1,15 +1,18 @@
 package io.github.aloubyansky.cryptid.cli;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.Set;
+
 import org.cyclonedx.model.Component;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.DefaultArtifact;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+
 /**
  * A Maven component found in the input SBOM.
  *
- * <p>Components are identified by their bom-ref. Components with equal coordinates, e.g. copies of
+ * <p>
+ * Components are identified by their bom-ref. Components with equal coordinates, e.g. copies of
  * an artifact at different locations of a distribution, share their binary artifact, which is
  * analyzed once; see {@link #artifactKey()}.
  *
@@ -29,8 +32,8 @@ public record MavenComponent(
         Component sbomComponent) {
 
     /** Types whose artifact file is a JAR although the type isn't {@code jar}. */
-    private static final Set<String> JAR_TYPES =
-            Set.of("jar", "test-jar", "bundle", "maven-plugin", "ejb", "ejb-client", "java-source", "javadoc");
+    private static final Set<String> JAR_TYPES = Set.of("jar", "test-jar", "bundle", "maven-plugin", "ejb", "ejb-client",
+            "java-source", "javadoc");
 
     /**
      * Normalizes the coordinates: a {@code null} classifier becomes empty, and a {@code null} or
@@ -45,7 +48,7 @@ public record MavenComponent(
      * Returns the complete coordinates of this component.
      *
      * @return {@code groupId:artifactId:classifier:type:version}, with an empty classifier if
-     *     there is none, e.g. {@code io.netty:netty-transport-native-epoll:linux-x86_64:jar:4.1.115.Final}
+     *         there is none, e.g. {@code io.netty:netty-transport-native-epoll:linux-x86_64:jar:4.1.115.Final}
      */
     public String key() {
         return groupId + ":" + artifactId + ":" + classifier + ":" + type + ":" + version;
@@ -107,7 +110,7 @@ public record MavenComponent(
      * and names the artifact's CBOM in the work directory.
      *
      * @return {@code groupId/artifactId/version}, followed by {@code /classifier} if the artifact
-     *     has one, e.g. {@code org.bouncycastle/bcprov-jdk18on/1.78.1}
+     *         has one, e.g. {@code org.bouncycastle/bcprov-jdk18on/1.78.1}
      */
     public String artifactPath() {
         final String c = artifactClassifier();

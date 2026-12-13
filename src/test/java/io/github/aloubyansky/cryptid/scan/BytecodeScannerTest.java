@@ -1,33 +1,17 @@
 package io.github.aloubyansky.cryptid.scan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.InputArtifact;
-import io.github.aloubyansky.cryptid.AnalysisOptions;
-import io.github.aloubyansky.cryptid.AnalysisInput;
-import io.github.aloubyansky.cryptid.Cryptid;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
-import io.github.aloubyansky.cryptid.bytecode.CallGraph;
-import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,18 +21,36 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
+
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Property;
-import org.cyclonedx.model.component.crypto.enums.RelatedCryptoMaterialType;
 import org.cyclonedx.model.component.crypto.RelatedCryptoMaterialProperties;
 import org.cyclonedx.model.component.crypto.enums.CryptoFunction;
 import org.cyclonedx.model.component.crypto.enums.Primitive;
+import org.cyclonedx.model.component.crypto.enums.RelatedCryptoMaterialType;
 import org.cyclonedx.model.component.evidence.Occurrence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.AnalysisInput;
+import io.github.aloubyansky.cryptid.AnalysisOptions;
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.Cryptid;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallGraph;
+import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 
 class BytecodeScannerTest {
 
@@ -109,9 +111,12 @@ class BytecodeScannerTest {
     /** Stubs of Bouncy Castle FIPS's API, compiled apart, so that its classes are outside the analysis, as in Keycloak. */
     private static final Map<String, String> FIPS_STUBS = Map.of(
             "org/bouncycastle/crypto/SymmetricKey.java", "package org.bouncycastle.crypto; public interface SymmetricKey {}",
-            "org/bouncycastle/crypto/AsymmetricPrivateKey.java", "package org.bouncycastle.crypto; public interface AsymmetricPrivateKey {}",
-            "org/bouncycastle/crypto/asymmetric/AsymmetricRSAKey.java", "package org.bouncycastle.crypto.asymmetric; public class AsymmetricRSAKey {}",
-            "org/bouncycastle/crypto/fips/FipsAES.java", """
+            "org/bouncycastle/crypto/AsymmetricPrivateKey.java",
+            "package org.bouncycastle.crypto; public interface AsymmetricPrivateKey {}",
+            "org/bouncycastle/crypto/asymmetric/AsymmetricRSAKey.java",
+            "package org.bouncycastle.crypto.asymmetric; public class AsymmetricRSAKey {}",
+            "org/bouncycastle/crypto/fips/FipsAES.java",
+            """
                     package org.bouncycastle.crypto.fips;
                     public final class FipsAES {
                         public static class WrapParameters {}
@@ -121,7 +126,8 @@ class BytecodeScannerTest {
                         }
                     }
                     """,
-            "org/bouncycastle/crypto/fips/FipsRSA.java", """
+            "org/bouncycastle/crypto/fips/FipsRSA.java",
+            """
                     package org.bouncycastle.crypto.fips;
                     public final class FipsRSA {
                         public static class WrapParameters {}
@@ -132,7 +138,8 @@ class BytecodeScannerTest {
                         }
                     }
                     """,
-            "org/bouncycastle/crypto/fips/FipsEC.java", """
+            "org/bouncycastle/crypto/fips/FipsEC.java",
+            """
                     package org.bouncycastle.crypto.fips;
                     public final class FipsEC {
                         public static class AgreementParameters {}
@@ -275,7 +282,8 @@ class BytecodeScannerTest {
             final var m = c.getCryptoProperties().getRelatedCryptoMaterialProperties();
             if (m != null && m.getType() == RelatedCryptoMaterialType.INITIALIZATION_VECTOR) {
                 assertEquals("initialization-vector@AES-GCM", c.getName());
-                c.getEvidence().getOccurrences().forEach(o -> sites.add(o.getLocation().substring(o.getLocation().lastIndexOf('/') + 1) + ":" + o.getLine()));
+                c.getEvidence().getOccurrences().forEach(
+                        o -> sites.add(o.getLocation().substring(o.getLocation().lastIndexOf('/') + 1) + ":" + o.getLine()));
             }
         }
         Collections.sort(sites);
@@ -377,7 +385,8 @@ class BytecodeScannerTest {
         assertEquals(coords("org.acme/sample/1.0"), location.artifact());
         assertEquals("org/acme/sample/Sample.java", location.sourceFile());
         assertEquals("org.acme.sample.Sample", location.method().className());
-        assertEquals(new MethodId("java.security.MessageDigest", "getInstance", "(Ljava/lang/String;)Ljava/security/MessageDigest;"),
+        assertEquals(
+                new MethodId("java.security.MessageDigest", "getInstance", "(Ljava/lang/String;)Ljava/security/MessageDigest;"),
                 location.invokedMethod());
     }
 
@@ -457,7 +466,8 @@ class BytecodeScannerTest {
         // SHA-256 only as the HMAC's digest, which isn't a key generator
         final List<Component> digests = bom.getComponents().stream().filter(c -> c.getName().equals("SHA-256")).toList();
         assertTrue(digests.stream().noneMatch(c -> c.getCryptoProperties().getAlgorithmProperties().getCryptoFunctions() != null
-                && c.getCryptoProperties().getAlgorithmProperties().getCryptoFunctions().contains(CryptoFunction.KEYGEN)), names.toString());
+                && c.getCryptoProperties().getAlgorithmProperties().getCryptoFunctions().contains(CryptoFunction.KEYGEN)),
+                names.toString());
     }
 
     /** The part of xmlsec's API the fixture uses; cryptid doesn't depend on xmlsec. */
@@ -565,7 +575,8 @@ class BytecodeScannerTest {
         final Bom bom = CbomWriter.toBom(inventory, c -> List.of(), null);
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
-        assertTrue(byName.keySet().containsAll(Set.of("AES-128-CBC-ISO 10126", "AES-256-CBC-ISO 10126", "RSA-OAEP")), byName.keySet().toString());
+        assertTrue(byName.keySet().containsAll(Set.of("AES-128-CBC-ISO 10126", "AES-256-CBC-ISO 10126", "RSA-OAEP")),
+                byName.keySet().toString());
         assertTrue(byName.keySet().stream().noneMatch(n -> n.contains("example.com")), byName.keySet().toString());
         final Component aes = byName.get("AES-128-CBC-ISO 10126");
         assertEquals(List.of(CryptoFunction.ENCRYPT), aes.getCryptoProperties().getAlgorithmProperties().getCryptoFunctions());
@@ -655,11 +666,13 @@ class BytecodeScannerTest {
      */
     @Test
     void detectsBouncyCastleContentSigners() throws Exception {
-        final Path jar = compile("cert", "org/acme/cert/Certs.java", CONTENT_SIGNER, Path.of(System.getProperty("java.class.path")));
+        final Path jar = compile("cert", "org/acme/cert/Certs.java", CONTENT_SIGNER,
+                Path.of(System.getProperty("java.class.path")));
         final Bom bom = analyzeWithProvider("cert", jar);
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
-        assertTrue(byName.keySet().containsAll(Set.of("RSA-PKCS1-1.5-SHA-256", "ECDSA-SHA-256", "RSA-PSS", "SHA-384")), byName.keySet().toString());
+        assertTrue(byName.keySet().containsAll(Set.of("RSA-PKCS1-1.5-SHA-256", "ECDSA-SHA-256", "RSA-PSS", "SHA-384")),
+                byName.keySet().toString());
         // build(key) signs, also through setProvider, which returns the builder
         assertEquals(List.of(CryptoFunction.SIGN),
                 byName.get("RSA-PKCS1-1.5-SHA-256").getCryptoProperties().getAlgorithmProperties().getCryptoFunctions());
@@ -708,8 +721,11 @@ class BytecodeScannerTest {
         final Bom bom = analyzeWithProvider("jose", jar);
         final Map<String, Component> byName = new TreeMap<>();
         bom.getComponents().forEach(c -> byName.put(c.getName(), c));
-        assertTrue(byName.keySet().containsAll(Set.of("RSA-PSS", "SHA-256", "SHA-512", "RSA-PKCS1-1.5-SHA-256")), byName.keySet().toString());
-        assertTrue(byName.keySet().stream().noneMatch(n -> n.toUpperCase().contains("MGF1") || n.toUpperCase().contains("ENCRYPTION")),
+        assertTrue(byName.keySet().containsAll(Set.of("RSA-PSS", "SHA-256", "SHA-512", "RSA-PKCS1-1.5-SHA-256")),
+                byName.keySet().toString());
+        assertTrue(
+                byName.keySet().stream()
+                        .noneMatch(n -> n.toUpperCase().contains("MGF1") || n.toUpperCase().contains("ENCRYPTION")),
                 byName.keySet().toString());
         // two assets of that name: one signing, one verifying
         final Set<CryptoFunction> functions = new HashSet<>();
@@ -758,15 +774,18 @@ class BytecodeScannerTest {
      */
     @Test
     void doesNotReportCallersOfApisTwice() throws Exception {
-        final Path lib = compile("signer-lib", "org/bouncycastle/operator/jcajce/JcaContentSignerBuilder.java", DELEGATING_API, null);
+        final Path lib = compile("signer-lib", "org/bouncycastle/operator/jcajce/JcaContentSignerBuilder.java", DELEGATING_API,
+                null);
         final Path app = compile("signer-app", "org/acme/certs/Signer.java", API_CALLER, lib);
         final BytecodeScanner scanner = new BytecodeScanner();
         try (JarCache jars = new JarCache()) {
             final Analysis a = read(jars, Map.of(coords("org.acme/lib/1.0"), lib, coords("org.acme/app/1.0"), app));
             final Bom libBom = bom(a.scan(scanner, lib, coords("org.acme/lib/1.0"), jars));
-            final List<String> inApp = libBom.getComponents() == null ? List.of() : libBom.getComponents().stream()
-                    .filter(c -> c.getEvidence().getOccurrences().stream().anyMatch(o -> o.getLocation().startsWith("org.acme/app/")))
-                    .map(Component::getName).toList();
+            final List<String> inApp = libBom.getComponents() == null ? List.of()
+                    : libBom.getComponents().stream()
+                            .filter(c -> c.getEvidence().getOccurrences().stream()
+                                    .anyMatch(o -> o.getLocation().startsWith("org.acme/app/")))
+                            .map(Component::getName).toList();
             assertEquals(List.of(), inApp);
             final Bom appBom = bom(a.scan(scanner, app, coords("org.acme/app/1.0"), jars));
             final Component rsa = appBom.getComponents().stream().filter(c -> c.getName().equals("RSA-PKCS1-1.5-SHA-256"))
@@ -809,8 +828,10 @@ class BytecodeScannerTest {
             final Bom bom = bom(a.scan(new BytecodeScanner(), jar, coords("org.acme/open/1.0"), jars));
             final Map<String, Boolean> open = new TreeMap<>();
             for (Component c : bom.getComponents()) {
-                final Set<String> refs = c.getProperties() == null ? Set.of() : c.getProperties().stream()
-                        .filter(pr -> pr.getName().equals("cryptid:open-values")).map(Property::getValue).collect(Collectors.toSet());
+                final Set<String> refs = c.getProperties() == null ? Set.of()
+                        : c.getProperties().stream()
+                                .filter(pr -> pr.getName().equals("cryptid:open-values")).map(Property::getValue)
+                                .collect(Collectors.toSet());
                 for (Occurrence o : c.getEvidence().getOccurrences()) {
                     open.put(c.getName() + ":" + o.getLine(), refs.contains(o.getBomRef()));
                 }
@@ -859,9 +880,11 @@ class BytecodeScannerTest {
             final Analysis a = read(jars, Map.of(coords("org.acme/disp/1.0"), jar));
             final Bom bom = bom(a.scan(new BytecodeScanner(), jar, coords("org.acme/disp/1.0"), jars));
             final Map<String, Boolean> open = new TreeMap<>();
-            for (Component c : bom.getComponents() == null ? List.<Component>of() : bom.getComponents()) {
-                final Set<String> refs = c.getProperties() == null ? Set.of() : c.getProperties().stream()
-                        .filter(pr -> pr.getName().equals("cryptid:open-values")).map(Property::getValue).collect(Collectors.toSet());
+            for (Component c : bom.getComponents() == null ? List.<Component> of() : bom.getComponents()) {
+                final Set<String> refs = c.getProperties() == null ? Set.of()
+                        : c.getProperties().stream()
+                                .filter(pr -> pr.getName().equals("cryptid:open-values")).map(Property::getValue)
+                                .collect(Collectors.toSet());
                 for (Occurrence o : c.getEvidence().getOccurrences()) {
                     open.put(c.getName() + ":" + o.getLine(), refs.contains(o.getBomRef()));
                 }
@@ -897,7 +920,7 @@ class BytecodeScannerTest {
         try (JarCache jars = new JarCache()) {
             bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/hash/1.0"), List.of(), jars, null));
         }
-        final Component argon2 = (bom.getComponents() == null ? List.<Component>of() : bom.getComponents()).stream()
+        final Component argon2 = (bom.getComponents() == null ? List.<Component> of() : bom.getComponents()).stream()
                 .filter(c -> c.getName().equals("Argon2")).findFirst()
                 .orElseThrow(() -> new AssertionError(bom.getComponents() == null ? "no components" : names(bom).toString()));
         assertEquals(Primitive.KDF, argon2.getCryptoProperties().getAlgorithmProperties().getPrimitive());
@@ -958,7 +981,7 @@ class BytecodeScannerTest {
         try (JarCache jars = new JarCache()) {
             bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/users/1.0"), List.of(stub), jars, null));
         }
-        final List<Component> bcrypt = (bom.getComponents() == null ? List.<Component>of() : bom.getComponents()).stream()
+        final List<Component> bcrypt = (bom.getComponents() == null ? List.<Component> of() : bom.getComponents()).stream()
                 .filter(c -> c.getName().equals("bcrypt")).toList();
         assertEquals(1, bcrypt.size(), names(bom).toString());
         assertEquals(Primitive.KDF, bcrypt.get(0).getCryptoProperties().getAlgorithmProperties().getPrimitive());
@@ -989,7 +1012,8 @@ class BytecodeScannerTest {
     /** {@code KeyParameter}'s length is in bytes, which the rule read as bits (a correction in the specs). */
     @Test
     void readsKeyLengthsInBytes() throws Exception {
-        final Path jar = compile("ssh", "org/acme/ssh/Decrypt.java", KEY_LENGTH, Path.of(System.getProperty("java.class.path")));
+        final Path jar = compile("ssh", "org/acme/ssh/Decrypt.java", KEY_LENGTH,
+                Path.of(System.getProperty("java.class.path")));
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/ssh/1.0"), List.of(), jars, null));
@@ -1021,15 +1045,19 @@ class BytecodeScannerTest {
      */
     @Test
     void keyWrapsAreKeyWraps() throws Exception {
-        final Path jar = compile("keywrap", "org/acme/wrap/KeyWrapping.java", KEY_WRAP, Path.of(System.getProperty("java.class.path")));
+        final Path jar = compile("keywrap", "org/acme/wrap/KeyWrapping.java", KEY_WRAP,
+                Path.of(System.getProperty("java.class.path")));
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/keywrap/1.0"), List.of(), jars, null));
         }
         final List<Component> aes = bom.getComponents().stream()
-                .filter(c -> c.getName().startsWith("AES") && c.getCryptoProperties().getAlgorithmProperties() != null).toList();
-        assertEquals(List.of(Primitive.KEY_WRAP), aes.stream().map(c -> c.getCryptoProperties().getAlgorithmProperties().getPrimitive())
-                .distinct().toList(), names(bom).toString());
+                .filter(c -> c.getName().startsWith("AES") && c.getCryptoProperties().getAlgorithmProperties() != null)
+                .toList();
+        assertEquals(List.of(Primitive.KEY_WRAP),
+                aes.stream().map(c -> c.getCryptoProperties().getAlgorithmProperties().getPrimitive())
+                        .distinct().toList(),
+                names(bom).toString());
     }
 
     private static final String RUNTIME = """
@@ -1095,7 +1123,8 @@ class BytecodeScannerTest {
                 "call java/lang/System.getProperty org/acme/hash/Runtime.configured()V:28"), unresolved);
         // the constant a caller passes is reported as before
         assertTrue(names(bom).contains("SHA-256 @ org.acme/hash/1.0/org/acme/hash/Runtime.java:24"), names(bom).toString());
-        assertTrue(names(bom).contains("initialization-vector@unknown @ org.acme/hash/1.0/org/acme/hash/Runtime.java:12"), names(bom).toString());
+        assertTrue(names(bom).contains("initialization-vector@unknown @ org.acme/hash/1.0/org/acme/hash/Runtime.java:12"),
+                names(bom).toString());
         // an argument's marks go to the assets it gives: the digest's, open, not the constant MGF's
         assertEquals(List.of("open-values", "unresolved call java/lang/System.getenv"), marksAt(bom, "SHA-256", 33));
         assertEquals(List.of(), marksAt(bom, "MGF1", 33));
@@ -1114,7 +1143,7 @@ class BytecodeScannerTest {
                     continue;
                 }
                 final String ref = c.getBomRef() + "/occurrence/" + i;
-                for (Property p : c.getProperties() == null ? List.<Property>of() : c.getProperties()) {
+                for (Property p : c.getProperties() == null ? List.<Property> of() : c.getProperties()) {
                     if (p.getName().equals("cryptid:open-values") && List.of(p.getValue().split(" ")).contains(ref)) {
                         marks.add("open-values");
                     } else if (p.getName().equals("cryptid:unresolved") && p.getValue().startsWith(ref + " ")) {
@@ -1221,11 +1250,13 @@ class BytecodeScannerTest {
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates hashing = coords("org.acme/hashing/1.0");
-            bom = bom(read(jars, Map.of(coords("org.acme/conf/1.0"), conf, hashing, app)).scan(new BytecodeScanner(), app, hashing, jars));
+            bom = bom(read(jars, Map.of(coords("org.acme/conf/1.0"), conf, hashing, app)).scan(new BytecodeScanner(), app,
+                    hashing, jars));
         }
         assertEquals(List.of("SHA-256 @ org.acme/hashing/1.0/org/acme/app/Hashing.java:9",
                 "unknown @ org.acme/hashing/1.0/org/acme/app/Hashing.java:8"), names(bom));
-        final Component unknown = bom.getComponents().stream().filter(c -> c.getName().equals("unknown")).findFirst().orElseThrow();
+        final Component unknown = bom.getComponents().stream().filter(c -> c.getName().equals("unknown")).findFirst()
+                .orElseThrow();
         assertEquals(List.of("field org/acme/conf/Settings.DIGEST"), unknown.getProperties().stream()
                 .filter(p -> p.getName().equals("cryptid:unresolved"))
                 .map(p -> String.join(" ", List.of(p.getValue().split(" ")).subList(1, 3))).toList());
@@ -1271,7 +1302,8 @@ class BytecodeScannerTest {
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates wrap = coords("org.acme/wrap/1.0");
-            bom = bom(read(jars, Map.of(wrap, wrapper, coords("org.acme/app/1.0"), app)).scan(new BytecodeScanner(), wrapper, wrap, jars));
+            bom = bom(read(jars, Map.of(wrap, wrapper, coords("org.acme/app/1.0"), app)).scan(new BytecodeScanner(), wrapper,
+                    wrap, jars));
         }
         assertEquals(List.of("SHA-384 @ org.acme/app/1.0/org/acme/app/Configured.java:15"), names(bom));
     }
@@ -1681,7 +1713,8 @@ class BytecodeScannerTest {
     @Test
     void detectsCryptoApisUsedAsMethodReferences() throws Exception {
         final Path classpath = Path.of(System.getProperty("java.class.path"));
-        final List<String> direct = names(scanWithCallers(compile("direct", "org/acme/hash/Digests.java", DIGEST_NEW, classpath)));
+        final List<String> direct = names(
+                scanWithCallers(compile("direct", "org/acme/hash/Digests.java", DIGEST_NEW, classpath)));
         final List<String> ref = names(scanWithCallers(compile("ref", "org/acme/hash/Digests.java", DIGEST_REF, classpath)));
         assertEquals(1, direct.size(), direct.toString());
         // the same asset at the same location, whether constructed in a lambda or referenced
@@ -1853,7 +1886,8 @@ class BytecodeScannerTest {
 
     /** Reads JARs into a class table and call graph, in the order of their coordinates. */
     private static Analysis read(JarCache jars, Map<ArtifactCoordinates, Path> artifacts) {
-        final List<ArtifactCoordinates> order = artifacts.keySet().stream().sorted(Comparator.comparing(ArtifactCoordinates::path)).toList();
+        final List<ArtifactCoordinates> order = artifacts.keySet().stream()
+                .sorted(Comparator.comparing(ArtifactCoordinates::path)).toList();
         final Hierarchy hierarchy = new Hierarchy(order.stream().map(ArtifactCoordinates::path).toList());
         final Set<String> classes = new HashSet<>();
         order.forEach(c -> classes.addAll(jars.classNames(artifacts.get(c))));
@@ -1987,9 +2021,11 @@ class BytecodeScannerTest {
                 }
                 """;
         final Bom bom = scanWithCallers(jar("sizes", Map.of("Sizes", source)));
-        final Set<String> names = bom.getComponents().stream().map(Component::getName).collect(Collectors.toCollection(TreeSet::new));
+        final Set<String> names = bom.getComponents().stream().map(Component::getName)
+                .collect(Collectors.toCollection(TreeSet::new));
         assertTrue(names.containsAll(List.of("AES-256-GCM", "AES-128-CTR", "AES-192-CFB")), names.toString());
-        assertTrue(names.containsAll(List.of("secret-key@AES-256", "secret-key@AES-128", "secret-key@AES-192")), names.toString());
+        assertTrue(names.containsAll(List.of("secret-key@AES-256", "secret-key@AES-128", "secret-key@AES-192")),
+                names.toString());
     }
 
     /**
@@ -2035,7 +2071,8 @@ class BytecodeScannerTest {
         // each at its caller's line, with its caller's key
         assertTrue(lines.containsKey("AES-128-CBC-PKCS5@14"), lines.toString());
         assertTrue(lines.containsKey("AES-256-CTR@20"), lines.toString());
-        assertTrue(lines.keySet().stream().noneMatch(n -> n.startsWith("AES-256-CBC") || n.startsWith("AES-128-CTR")), lines.toString());
+        assertTrue(lines.keySet().stream().noneMatch(n -> n.startsWith("AES-256-CBC") || n.startsWith("AES-128-CTR")),
+                lines.toString());
     }
 
     /**
@@ -2096,7 +2133,8 @@ class BytecodeScannerTest {
                 }
                 """;
         final Bom bom = scanWithCallers(jar("unsure", Map.of("Unsure", source)));
-        final Set<String> names = bom.getComponents().stream().map(Component::getName).collect(Collectors.toCollection(TreeSet::new));
+        final Set<String> names = bom.getComponents().stream().map(Component::getName)
+                .collect(Collectors.toCollection(TreeSet::new));
         // the CBC cipher's key is the first, 128 bits, the CTR cipher's the second, 256 bits
         assertTrue(names.stream().noneMatch(n -> n.startsWith("AES-256-CBC") || n.startsWith("AES-128-CTR")), names.toString());
         // the GCM cipher's key is the getter's own, 128 bits, or the setter's, 256 bits
@@ -2130,7 +2168,8 @@ class BytecodeScannerTest {
                 }
                 """;
         final Bom bom = scanWithCallers(jar("pbe", Map.of("Pbe", source)));
-        final Set<String> names = bom.getComponents().stream().map(Component::getName).collect(Collectors.toCollection(TreeSet::new));
+        final Set<String> names = bom.getComponents().stream().map(Component::getName)
+                .collect(Collectors.toCollection(TreeSet::new));
         assertTrue(names.contains("AES-256-GCM"), names.toString());
     }
 

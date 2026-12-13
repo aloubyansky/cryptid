@@ -14,47 +14,50 @@ import java.util.concurrent.ConcurrentHashMap;
  * rules where values leave a method:
  *
  * <ul>
- *   <li>what the value is: the constants it may be, and whether those, with its sources, are all
- *       it may be ({@link Completeness});
- *   <li>where it comes from: the enclosing method's parameters it is passed through from
- *       unchanged, and the parameters of other methods kept in fields ({@link StoredParam});
- *   <li>which objects it refers to ({@link Ref}): the analysis's own, meaning nothing in another.
+ * <li>what the value is: the constants it may be, and whether those, with its sources, are all
+ * it may be ({@link Completeness});
+ * <li>where it comes from: the enclosing method's parameters it is passed through from
+ * unchanged, and the parameters of other methods kept in fields ({@link StoredParam});
+ * <li>which objects it refers to ({@link Ref}): the analysis's own, meaning nothing in another.
  * </ul>
  *
  * Only the first two leave the analysis: {@link #passed()} gives them, as a {@link Passed}, which
  * is what callers in other JARs and their answers are made of. Values merge by union at control
  * flow joins.
  *
- * <p>A value that may be something nothing is known about says why: its {@link Unknown causes},
+ * <p>
+ * A value that may be something nothing is known about says why: its {@link Unknown causes},
  * where the interpreter lost what it may be. A value with causes is open (roadmap: task 2b's
  * design).
  *
- * <p>Sets iterate in a fixed order ({@link OrderedSet}), so that the order values reach detection
+ * <p>
+ * Sets iterate in a fixed order ({@link OrderedSet}), so that the order values reach detection
  * rules, and so the CBOM, is the same in every run.
  *
- * <p>The lattice is finite, so the data-flow analysis terminates: when a value may be more than
+ * <p>
+ * The lattice is finite, so the data-flow analysis terminates: when a value may be more than
  * {@value #MAX_CONSTS} constants, it is {@link Completeness#TOO_MANY}, which absorbs all further
  * constants. Every other limit marks the value {@link Completeness#OPEN}: nothing is dropped
  * without a mark.
  *
  * @param consts possible constant values: {@code String}, {@code Integer}, {@code Long}, a
- *     library's {@link StaticField}, ...; empty if {@link Completeness#TOO_MANY}
+ *        library's {@link StaticField}, ...; empty if {@link Completeness#TOO_MANY}
  * @param completeness whether the constants and sources are all the value may be
  * @param params bit {@code p} set = the value may be the enclosing method's parameter {@code p},
- *     passed through unchanged (loads, stores, casts); values computed from a parameter don't
- *     carry it, since a caller's constant wouldn't be their value
+ *        passed through unchanged (loads, stores, casts); values computed from a parameter don't
+ *        carry it, since a caller's constant wouldn't be their value
  * @param stored parameters of other methods the value may be passed through from, by way of a
- *     field they were stored into, e.g. a constructor's parameter kept in a field; at most
- *     {@value #MAX_STORED}
+ *        field they were stored into, e.g. a constructor's parameter kept in a field; at most
+ *        {@value #MAX_STORED}
  * @param objects the objects it may refer to: created at a site ({@link Created}), or the
- *     enclosing method's receiver ({@link #RECEIVER})
+ *        enclosing method's receiver ({@link #RECEIVER})
  * @param selectors bit {@code p} set = the enclosing method's parameter {@code p} chooses the
- *     value, other than by being it: constants differing between the sides of a branch on it,
- *     what an exact method returns as selected by the argument passed for it, an element at an
- *     index computed from it; for a value without constants, e.g. a condition, the parameters it's
- *     computed from
+ *        value, other than by being it: constants differing between the sides of a branch on it,
+ *        what an exact method returns as selected by the argument passed for it, an element at an
+ *        index computed from it; for a value without constants, e.g. a condition, the parameters it's
+ *        computed from
  * @param causes why it may be something nothing is known about, at most {@value #MAX_CAUSES} and
- *     {@link #TOO_MANY_CAUSES} if more were left out
+ *        {@link #TOO_MANY_CAUSES} if more were left out
  */
 public record AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects,
         long selectors, Set<Unknown> causes) {
@@ -77,7 +80,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /** A value without causes. */
-    public AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects, long selectors) {
+    public AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects,
+            long selectors) {
         this(consts, completeness, params, stored, objects, selectors, Set.of());
     }
 
@@ -89,9 +93,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param kind how it was lost
      * @param detail what it was lost to, e.g. the method called or the field read
      * @param method the method where it was lost, {@code owner.name+descriptor}; {@code null} where
-     *     the value is reported, e.g. for a limit reached merging
+     *        the value is reported, e.g. for a limit reached merging
      * @param line the source line of the instruction there, 0 if the method has no line table,
-     *     -1 if none
+     *        -1 if none
      */
     public record Unknown(Cause kind, String detail, String method, int line) implements Comparable<Unknown> {
 
@@ -236,7 +240,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *
      * @param site the id of the {@code new}
      * @param via the id of the call to the exact method returning them, e.g. a factory's, whose
-     *     arguments are the method's parameters for them; -1 for any call
+     *        arguments are the method's parameters for them; -1 for any call
      */
     public record Alloc(int site, int via) implements Created {
 
@@ -330,7 +334,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param method the storing method, as in {@link CallSite#method()}
      * @param index the parameter index, not the local variable slot
      * @param objects the objects whose field it was read from, ascending; {@link #ANY_OBJECT} alone
-     *     if any object's: then every caller of the storing method passes it
+     *        if any object's: then every caller of the storing method passes it
      */
     public record StoredParam(String method, int index, List<Ref> objects) implements Comparable<StoredParam> {
 
@@ -391,7 +395,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param completeness whether those and the sources are all it may be
      * @param params the method's parameters it may be passed through from
      * @param stored parameters of other methods it may be passed through from, by way of a field,
-     *     each read on {@link #RECEIVER} or {@link #ANY_OBJECT}
+     *        each read on {@link #RECEIVER} or {@link #ANY_OBJECT}
      * @param selectors the method's parameters choosing it, see {@link AVal#selectors()}
      * @param causes why it may be something nothing is known about, see {@link AVal#causes()}
      */
@@ -442,7 +446,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     static final Unknown TOO_MANY_STORED = Unknown.of(Cause.LIMIT, "stored", null, -1);
 
     /** Orders constants by type, then by value; consistent with {@code equals} for constant types. */
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings({ "unchecked", "rawtypes" })
     static final Comparator<Object> ORDER = (a, b) -> {
         if (a.getClass() != b.getClass()) {
             return a.getClass().getName().compareTo(b.getClass().getName());
@@ -554,7 +558,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *
      * @param site the id of the {@code new}
      * @param cause the allocation, an {@link Cause#OBJECT}; {@code null} for a constant, an enum's
-     *     own, which is all it is
+     *        own, which is all it is
      * @return the value referring to it
      */
     static AVal allocated(int site, Unknown cause) {
@@ -581,7 +585,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *
      * @param index the parameter index, not the local variable slot
      * @return the value, passed through from the parameter; a parameter beyond {@link #MAX_PARAMS}
-     *     isn't tracked, so its value is open
+     *         isn't tracked, so its value is open
      */
     static AVal param(int index) {
         return index < MAX_PARAMS ? new AVal(Set.of(), Completeness.EXACT, 1L << index, Set.of(), Set.of())
@@ -629,7 +633,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return {@code this} if they select it already
      */
     AVal selectedBy(long mask) {
-        return (mask & ~selectors) == 0 ? this : new AVal(consts, completeness, params, stored, objects, selectors | mask, causes);
+        return (mask & ~selectors) == 0 ? this
+                : new AVal(consts, completeness, params, stored, objects, selectors | mask, causes);
     }
 
     /**
@@ -666,7 +671,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             }
             s = OrderedSet.copyOf(mapped, STORED_ORDER);
         }
-        return new AVal(passed.consts(), passed.completeness(), passed.params(), s, Set.of(), passed.selectors(), passed.causes());
+        return new AVal(passed.consts(), passed.completeness(), passed.params(), s, Set.of(), passed.selectors(),
+                passed.causes());
     }
 
     /**
@@ -699,7 +705,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      */
     AVal withObject(Ref ref) {
         return objects.contains(ref) ? this
-                : new AVal(consts, completeness, params, stored, OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE),
+                : new AVal(consts, completeness, params, stored,
+                        OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE),
                         selectors, causes);
     }
 
@@ -808,7 +815,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         final boolean sameConsts = any ? anyConst() : consts.containsAll(o.consts);
         final boolean sameObjects = objects.containsAll(o.objects);
         final boolean sameParams = (params | o.params) == params;
-        final boolean sameStored = stored.containsAll(o.stored) || stored.size() >= MAX_STORED && completeness != Completeness.EXACT;
+        final boolean sameStored = stored.containsAll(o.stored)
+                || stored.size() >= MAX_STORED && completeness != Completeness.EXACT;
         final boolean sameCompleteness = completeness.compareTo(o.completeness) >= 0;
         final boolean sameSelectors = (selectors | o.selectors) == selectors;
         Set<Unknown> u = causes(causes, o.causes);

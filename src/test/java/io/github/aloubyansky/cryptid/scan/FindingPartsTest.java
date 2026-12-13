@@ -3,6 +3,11 @@ package io.github.aloubyansky.cryptid.scan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
@@ -15,10 +20,8 @@ import com.ibm.mapper.model.algorithms.RSA;
 import com.ibm.mapper.model.functionality.Encrypt;
 import com.ibm.mapper.model.mode.CBC;
 import com.ibm.mapper.utils.DetectionLocation;
+
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
-import java.util.List;
-import java.util.Map;
-import org.junit.jupiter.api.Test;
 
 /** A finding's nodes as parts, the way sonar-cryptography's output made components of them. */
 class FindingPartsTest {
@@ -46,8 +49,9 @@ class FindingPartsTest {
         final SecretKey key = new SecretKey(aes);
         key.put(new Encrypt(at(10)));
         key.put(new KeyLength(256, at(10)));
-        final FindingParts parts = FindingParts.of(List.<INode>of(key), Map.of());
-        final FindingParts.Part material = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).findFirst().orElseThrow();
+        final FindingParts parts = FindingParts.of(List.<INode> of(key), Map.of());
+        final FindingParts.Part material = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).findFirst()
+                .orElseThrow();
         assertEquals("secret-key", material.name);
         assertEquals(CryptoAssetProperties.MaterialType.SECRET_KEY, material.materialType);
         assertEquals(256, material.size);
@@ -75,7 +79,8 @@ class FindingPartsTest {
         assertEquals(List.of(CryptoAssetProperties.MaterialType.PUBLIC_KEY, CryptoAssetProperties.MaterialType.PRIVATE_KEY),
                 keys.stream().map(p -> p.materialType).toList());
         keys.forEach(k -> assertEquals(2048, k.size, k.name));
-        final List<FindingParts.Part> algorithms = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.ALGORITHM).toList();
+        final List<FindingParts.Part> algorithms = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.ALGORITHM)
+                .toList();
         assertEquals(1, algorithms.size(), algorithms.toString());
         assertEquals("2048", algorithms.get(0).parameterSet);
     }

@@ -1,20 +1,23 @@
 package io.github.aloubyansky.cryptid.cli;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
-import jakarta.enterprise.context.ApplicationScoped;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import jakarta.enterprise.context.ApplicationScoped;
+
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
 import org.jboss.logging.Logger;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 
 /**
  * Writes the crypto inventory of an SBOM's artifacts as a CBOM with {@link CbomWriter}, linking
@@ -31,10 +34,11 @@ public class CbomAssembler {
      *
      * @param bom the CBOM
      * @param componentsWithAssets the number of SBOM components linked to at least one crypto
-     *     asset
+     *        asset
      * @param findings the total number of crypto asset occurrences
      */
-    public record Result(Bom bom, int componentsWithAssets, long findings) {}
+    public record Result(Bom bom, int componentsWithAssets, long findings) {
+    }
 
     /**
      * Writes an inventory as a CBOM. Every SBOM component sharing an artifact that a crypto asset
@@ -47,7 +51,8 @@ public class CbomAssembler {
      */
     public Result assemble(Bom inputSbom, List<List<MavenComponent>> groups, CryptoInventory inventory) {
         final Component root = inputSbom.getMetadata() == null || inputSbom.getMetadata().getComponent() == null
-                ? null : shallowCopy(inputSbom.getMetadata().getComponent());
+                ? null
+                : shallowCopy(inputSbom.getMetadata().getComponent());
         // the copies of the components sharing each artifact, made once
         final Map<ArtifactCoordinates, List<Component>> byArtifact = new HashMap<>();
         for (List<MavenComponent> g : groups) {

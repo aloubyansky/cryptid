@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.cli;
 
-import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+
 import org.cliassured.CliAssured;
 import org.cliassured.CommandSpec;
 import org.cyclonedx.exception.ParseException;
@@ -21,13 +21,16 @@ import org.cyclonedx.model.Dependency;
 import org.cyclonedx.model.component.evidence.Occurrence;
 import org.cyclonedx.parsers.JsonParser;
 
+import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
+
 /**
  * Helpers for the integration tests, which run the packaged uber-jar as a separate process with
  * CLI Assured and read the CBOM it writes.
  */
 final class Cli {
 
-    private Cli() {}
+    private Cli() {
+    }
 
     /**
      * A {@code java -jar <runner jar> args...} command, with stderr merged into stdout. The JAR is
@@ -73,8 +76,9 @@ final class Cli {
         static Cbom read(Path file) throws IOException, ParseException {
             final List<ParseException> errors = new JsonParser().validate(file.toFile(), CbomWriter.CYCLONEDX_VERSION);
             if (!errors.isEmpty()) {
-                throw new AssertionError(file + " isn't valid CycloneDX " + CbomWriter.CYCLONEDX_VERSION.getVersionString() + ": "
-                        + errors.subList(0, Math.min(10, errors.size())));
+                throw new AssertionError(
+                        file + " isn't valid CycloneDX " + CbomWriter.CYCLONEDX_VERSION.getVersionString() + ": "
+                                + errors.subList(0, Math.min(10, errors.size())));
             }
             final Bom bom = new JsonParser().parse(Files.readAllBytes(file));
             final List<Component> assets = bom.getComponents().stream()

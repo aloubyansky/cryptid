@@ -1,8 +1,5 @@
 package io.github.aloubyansky.cryptid.cli;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,11 +14,16 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+
 /**
  * Scores a CBOM against a reference CBOM (docs/reference-cbom.md): for each reviewed entry, which
  * of the assets a correct CBOM reports at its site the CBOM reports, and what else it reports there.
  *
- * <p>An expected algorithm is <em>found</em> when the CBOM has an algorithm at the site with the
+ * <p>
+ * An expected algorithm is <em>found</em> when the CBOM has an algorithm at the site with the
  * same primitive and the same family, the name's first part, e.g. {@code AES} for {@code AES-KW};
  * <em>exact</em> when the name is the same too. Key material is found by its material type and the
  * algorithm it's for, a protocol by its name. The digests an expected asset {@code uses}, and the
@@ -33,7 +35,8 @@ import java.util.TreeSet;
 final class ReferenceScore {
 
     /** An asset of the CBOM at a site. */
-    record Actual(String name, String kind, String primitive, String materialType) {}
+    record Actual(String name, String kind, String primitive, String materialType) {
+    }
 
     /** An expected asset's outcome: its site, a description, and whether found and exact. */
     record Outcome(String component, String site, String asset, boolean found, boolean exact) {
@@ -64,7 +67,8 @@ final class ReferenceScore {
                 n[1] += o.found() ? 1 : 0;
                 n[2] += o.exact() ? 1 : 0;
             }
-            extras.forEach((site, names) -> byComponent.computeIfAbsent(artifact(site.substring(0, site.indexOf('|'))), k -> new int[4])[3] += names.size());
+            extras.forEach((site, names) -> byComponent.computeIfAbsent(artifact(site.substring(0, site.indexOf('|'))),
+                    k -> new int[4])[3] += names.size());
             final List<String> lines = new ArrayList<>();
             int expected = 0;
             int found = 0;
@@ -80,7 +84,8 @@ final class ReferenceScore {
                 extra += n[3];
             }
             lines.add(String.format("%-40s %8d %6d %6d %6d", "total", expected, found, exact, extra));
-            lines.add(String.format("recall %.1f%%, exact identity %.1f%% of found, precision %.1f%%", 100.0 * found / Math.max(1, expected),
+            lines.add(String.format("recall %.1f%%, exact identity %.1f%% of found, precision %.1f%%",
+                    100.0 * found / Math.max(1, expected),
                     100.0 * exact / Math.max(1, found), 100.0 * found / Math.max(1, found + extra)));
             lines.add(String.format("unknown at reviewed sites: %d, at %d sites",
                     unknowns.values().stream().mapToInt(List::size).sum(), unknowns.size()));
@@ -88,7 +93,8 @@ final class ReferenceScore {
         }
     }
 
-    private ReferenceScore() {}
+    private ReferenceScore() {
+    }
 
     /**
      * Scores a CBOM.
@@ -105,7 +111,8 @@ final class ReferenceScore {
         final JsonNode entries = new YAMLMapper().readTree(reference.toFile()).path("entries");
         final Map<String, JsonNode> byKey = new HashMap<>();
         for (JsonNode e : entries) {
-            byKey.put(e.path("at").path("component").asText() + "|" + e.path("at").path("class").asText() + "|" + e.path("at").path("line").asInt(), e);
+            byKey.put(e.path("at").path("component").asText() + "|" + e.path("at").path("class").asText() + "|"
+                    + e.path("at").path("line").asInt(), e);
         }
         final List<Outcome> outcomes = new ArrayList<>();
         final Map<String, List<String>> extras = new TreeMap<>();
@@ -120,13 +127,15 @@ final class ReferenceScore {
             JsonNode source = e;
             boolean copy = false;
             if (e.hasNonNull("copy-of")) {
-                source = byKey.get(e.path("copy-of").asText() + "|" + at.path("class").asText() + "|" + at.path("line").asInt());
+                source = byKey
+                        .get(e.path("copy-of").asText() + "|" + at.path("class").asText() + "|" + at.path("line").asInt());
                 copy = true;
                 if (source == null) {
                     throw new IllegalStateException("copy-of without its entry: " + e);
                 }
             }
-            final String site = gav + "|" + at.path("class").asText() + "|" + at.path("method").asText() + "|" + at.path("line").asInt();
+            final String site = gav + "|" + at.path("class").asText() + "|" + at.path("method").asText() + "|"
+                    + at.path("line").asInt();
             score(gav, site, source.path("assets"), bySite.getOrDefault(site, List.of()), outcomes, extras, unknowns);
             for (JsonNode c : source.path("chosen-at")) {
                 if (!c.has("assets")) {
@@ -137,7 +146,9 @@ final class ReferenceScore {
                     // a caller in another component isn't the bundled copy's
                     continue;
                 }
-                final String cgav = cat.has("component") ? gav(purl.replaceFirst("/keycloak-[^@/]+@", "/" + cat.path("component").asText() + "@")) : gav;
+                final String cgav = cat.has("component")
+                        ? gav(purl.replaceFirst("/keycloak-[^@/]+@", "/" + cat.path("component").asText() + "@"))
+                        : gav;
                 final String line = cgav + "|" + cat.path("class").asText() + "|" + cat.path("line").asInt();
                 score(cgav, line, c.path("assets"), byLine.getOrDefault(line, List.of()), outcomes, extras, unknowns);
             }
@@ -177,7 +188,9 @@ final class ReferenceScore {
                     final Actual b = best;
                     final int r = rank;
                     // keys equally good stand for it too, e.g. the same key reported twice
-                    actual.stream().filter(a -> matches(x, a) && (forMatches(x, a, false) ? 3 : forMatches(x, a, true) ? 2 : 1) == r).forEach(used::add);
+                    actual.stream()
+                            .filter(a -> matches(x, a) && (forMatches(x, a, false) ? 3 : forMatches(x, a, true) ? 2 : 1) == r)
+                            .forEach(used::add);
                     used.add(b);
                 }
             } else {
@@ -211,7 +224,8 @@ final class ReferenceScore {
         final String n = name.toUpperCase(Locale.ROOT);
         for (String p : parts) {
             final String u = p.toUpperCase(Locale.ROOT);
-            if (u.equals(n) || u.contains(n) || family(p).equalsIgnoreCase(family(name)) || u.replace("-", "").equals(n.replace("-", ""))
+            if (u.equals(n) || u.contains(n) || family(p).equalsIgnoreCase(family(name))
+                    || u.replace("-", "").equals(n.replace("-", ""))
                     || GENERIC.getOrDefault(family(p), "").equalsIgnoreCase(family(name))) {
                 return true;
             }
@@ -234,7 +248,8 @@ final class ReferenceScore {
             return false;
         }
         final String name = x.path("name").asText();
-        return "unknown".equals(name) || a.name().equalsIgnoreCase(name) || family(alias(name)).equalsIgnoreCase(family(a.name()));
+        return "unknown".equals(name) || a.name().equalsIgnoreCase(name)
+                || family(alias(name)).equalsIgnoreCase(family(a.name()));
     }
 
     /**
@@ -289,7 +304,8 @@ final class ReferenceScore {
     private static String describe(JsonNode x) {
         final StringBuilder sb = new StringBuilder(x.path("name").asText());
         if (isMaterial(x)) {
-            sb.append(" (").append(x.path("material-type").asText()).append(" for ").append(String.join("|", forAlgorithms(x))).append(')');
+            sb.append(" (").append(x.path("material-type").asText()).append(" for ").append(String.join("|", forAlgorithms(x)))
+                    .append(')');
         }
         if (x.has("uses")) {
             final List<String> uses = new ArrayList<>();
@@ -318,7 +334,8 @@ final class ReferenceScore {
                 }
                 final String gav = location[0] + ":" + location[1] + ":" + location[2];
                 final String cls = symbol.substring(0, hash);
-                bySite.computeIfAbsent(gav + "|" + cls + "|" + symbol.substring(hash + 1) + "|" + o.path("line").asInt(), k -> new ArrayList<>()).add(a);
+                bySite.computeIfAbsent(gav + "|" + cls + "|" + symbol.substring(hash + 1) + "|" + o.path("line").asInt(),
+                        k -> new ArrayList<>()).add(a);
                 byLine.computeIfAbsent(gav + "|" + cls + "|" + o.path("line").asInt(), k -> new ArrayList<>()).add(a);
             }
         }

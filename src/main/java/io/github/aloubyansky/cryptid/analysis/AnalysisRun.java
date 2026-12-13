@@ -1,36 +1,5 @@
 package io.github.aloubyansky.cryptid.analysis;
 
-import io.github.aloubyansky.cryptid.AnalysisInput;
-import io.github.aloubyansky.cryptid.AnalysisOptions;
-import io.github.aloubyansky.cryptid.NoEntryPointsException;
-import io.github.aloubyansky.cryptid.ArtifactAnalysis;
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.InputArtifact;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
-import io.github.aloubyansky.cryptid.bytecode.Availability;
-import io.github.aloubyansky.cryptid.bytecode.CallGraph;
-import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.JcaUse;
-import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
-import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
-import io.github.aloubyansky.cryptid.scan.ArtifactScan;
-import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
-import io.github.aloubyansky.cryptid.scan.ProviderInstall;
-import io.github.aloubyansky.cryptid.scan.ProviderResolution;
-import io.github.aloubyansky.cryptid.scan.RegistryTables;
-import io.github.aloubyansky.cryptid.scan.ServiceNames;
-import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
-import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -56,7 +25,40 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+
 import org.jboss.logging.Logger;
+
+import io.github.aloubyansky.cryptid.AnalysisInput;
+import io.github.aloubyansky.cryptid.AnalysisOptions;
+import io.github.aloubyansky.cryptid.ArtifactAnalysis;
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.NoEntryPointsException;
+import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
+import io.github.aloubyansky.cryptid.bytecode.Availability;
+import io.github.aloubyansky.cryptid.bytecode.CallGraph;
+import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
+import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.JcaUse;
+import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
+import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
+import io.github.aloubyansky.cryptid.scan.ArtifactScan;
+import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
+import io.github.aloubyansky.cryptid.scan.ProviderInstall;
+import io.github.aloubyansky.cryptid.scan.ProviderResolution;
+import io.github.aloubyansky.cryptid.scan.RegistryTables;
+import io.github.aloubyansky.cryptid.scan.ServiceNames;
+import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
 /**
  * One analysis of a set of artifacts. Phase A reads all JARs into one class table and call graph,
@@ -103,7 +105,7 @@ public final class AnalysisRun {
      * @param cacheDir the directory to keep scans in, or {@code null} for none
      * @param options the options
      * @param input the artifacts, with distinct coordinates, and what the caller knows of the
-     *     application
+     *        application
      * @throws IllegalArgumentException if two artifacts have the same coordinates
      */
     public AnalysisRun(BytecodeScanner scanner, Path cacheDir, AnalysisOptions options, AnalysisInput input) {
@@ -118,7 +120,7 @@ public final class AnalysisRun {
      * @param cacheDir the directory to keep scans in, or {@code null} for none
      * @param options the options
      * @param input the artifacts, with distinct coordinates, and what the caller knows of the
-     *     application
+     *        application
      * @throws IllegalArgumentException if two artifacts have the same coordinates
      */
     public AnalysisRun(BytecodeScanner scanner, EntryPointSpecs entryPointSpecs, Path cacheDir, AnalysisOptions options,
@@ -215,7 +217,8 @@ public final class AnalysisRun {
                     unknownOrigin, withUnknownOrigin);
             servedClasses = resolveProviders(scans, jarsByPath, registrations);
             if (callers != null) {
-                log.infof("Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
+                log.infof(
+                        "Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
                                 + " in %d ms over all threads; %d methods summarized for callers in other artifacts, %d in cycles"
                                 + " across artifacts left without",
                         System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
@@ -294,7 +297,7 @@ public final class AnalysisRun {
             kept += (int) s.served().values().stream().filter(r.served()::contains).count();
         }
         log.infof("Provider resolution: %d of %d JCA uses reached, %d names served by the JDK's providers, %d of the other %d"
-                        + " resolved to registrations of %s; %d of %d occurrences in providers' classes kept, in %d ms",
+                + " resolved to registrations of %s; %d of %d occurrences in providers' classes kept, in %d ms",
                 r.reached(), r.uses(), r.servedByJdk(), r.resolved(), r.names(), r.providers(), kept, conditional,
                 System.currentTimeMillis() - t0);
         if (log.isDebugEnabled()) {
@@ -327,11 +330,13 @@ public final class AnalysisRun {
      * {@code java.security.Provider} subclass's, register them: for a name the translators don't
      * read, another name of its service they do.
      */
-    private ServiceNames serviceNames(Map<String, Path> jarsByPath, Function<Path, ProviderRegistrations.Registrations> registrations)
+    private ServiceNames serviceNames(Map<String, Path> jarsByPath,
+            Function<Path, ProviderRegistrations.Registrations> registrations)
             throws IOException {
         final long t0 = System.currentTimeMillis();
         // the JDK's read while the artifacts' are
-        final CompletableFuture<List<ProviderRegistrations.Registrations>> jdk = CompletableFuture.supplyAsync(this::jdkRegistrations);
+        final CompletableFuture<List<ProviderRegistrations.Registrations>> jdk = CompletableFuture
+                .supplyAsync(this::jdkRegistrations);
         final List<Path> jars = hierarchy.artifactsWithSubtypes("java/security/Provider").stream()
                 .map(jarsByPath::get).filter(j -> j != null).toList();
         final List<ProviderRegistrations.Registrations> artifacts = parallel(jars, j -> {
@@ -402,7 +407,7 @@ public final class AnalysisRun {
         };
         callGraph.finish(views);
         log.infof("Read %d classes in %d ms, %d of them in several artifacts with different contents; call graph: %d methods,"
-                        + " %d calls (%d through method handles), %d instantiations",
+                + " %d calls (%d through method handles), %d instantiations",
                 allClasses.size(), System.currentTimeMillis() - t0, hierarchy.ambiguousClasses(), callGraph.methodCount(),
                 callGraph.edgeCount(), callGraph.handleEdgeCount(), callGraph.instantiationCount());
         final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
@@ -447,8 +452,9 @@ public final class AnalysisRun {
                 callers, read);
         final int[] counts = result.counts();
         log.infof("Availability: %d classes missing, referenced by %d classes; %d classes walked, %d can't be used,"
-                        + " %d methods of classes without instances, %d methods with calls that can't run, in %d ms",
-                missing.size(), referencing.size(), counts[0], counts[1], counts[2], counts[3], System.currentTimeMillis() - t0);
+                + " %d methods of classes without instances, %d methods with calls that can't run, in %d ms",
+                missing.size(), referencing.size(), counts[0], counts[1], counts[2], counts[3],
+                System.currentTimeMillis() - t0);
         return result;
     }
 
@@ -497,7 +503,7 @@ public final class AnalysisRun {
                     : AssetOccurrence.Reach.NOT_REACHED;
         };
         log.infof("Reached %d of %d methods from %d entry points (%d roots, %d callbacks of instantiated classes),"
-                        + " %d types instantiated, in %d ms",
+                + " %d types instantiated, in %d ms",
                 summary.reachedMethods(), callGraph.methodCount(), summary.entryPoints().size(), roots.size(),
                 summary.entryPoints().size() - roots.size(), summary.instantiatedTypes(), System.currentTimeMillis() - t0);
     }
@@ -527,11 +533,13 @@ public final class AnalysisRun {
         entryPoints = new EntryPointDetector(entryPointSpecs, hierarchy).detect(inputs);
         if (log.isDebugEnabled()) {
             for (EntryPoint e : entryPoints.entryPoints()) {
-                log.debugf("Entry point %s %s %s %s, authenticated: %s", e.kind(), e.exposure(), e.address().orElse("-"), e.method(),
+                log.debugf("Entry point %s %s %s %s, authenticated: %s", e.kind(), e.exposure(), e.address().orElse("-"),
+                        e.method(),
                         e.authenticated().map(String::valueOf).orElse("?"));
             }
         }
-        log.infof("Found %d entry points in %d application artifacts %s, %d callbacks in %d classes, and %d classes instantiated"
+        log.infof(
+                "Found %d entry points in %d application artifacts %s, %d callbacks in %d classes, and %d classes instantiated"
                         + " without a visible new",
                 entryPoints.entryPoints().size(), application, EntryPointDetector.summary(entryPoints.entryPoints()),
                 entryPoints.callbackCount(), entryPoints.callbacks().size(), entryPoints.instantiated().size());
@@ -577,7 +585,8 @@ public final class AnalysisRun {
     private Path resultsDir() throws IOException {
         final List<String> ids = new ArrayList<>(artifacts.size());
         for (InputArtifact a : artifacts) {
-            ids.add(a.coordinates() + " " + a.jar() + " " + Files.size(a.jar()) + " " + Files.getLastModifiedTime(a.jar()).toMillis()
+            ids.add(a.coordinates() + " " + a.jar() + " " + Files.size(a.jar()) + " "
+                    + Files.getLastModifiedTime(a.jar()).toMillis()
                     + " " + a.dependencies().map(Object::toString).orElse("?"));
         }
         return Files.createDirectories(cacheDir).toRealPath().resolve(CacheKey.of(CacheKey.build(), ids));

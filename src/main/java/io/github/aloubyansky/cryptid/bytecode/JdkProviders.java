@@ -1,11 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.smallrye.classfile.Attributes;
-import io.smallrye.classfile.ClassFile;
-import io.smallrye.classfile.ClassModel;
-import io.smallrye.classfile.attribute.ModuleAttribute;
-import io.smallrye.classfile.attribute.ModuleProvideInfo;
-import io.smallrye.classfile.extras.reflect.AccessFlag;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -21,11 +15,19 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Stream;
 
+import io.smallrye.classfile.Attributes;
+import io.smallrye.classfile.ClassFile;
+import io.smallrye.classfile.ClassModel;
+import io.smallrye.classfile.attribute.ModuleAttribute;
+import io.smallrye.classfile.attribute.ModuleProvideInfo;
+import io.smallrye.classfile.extras.reflect.AccessFlag;
+
 /**
  * A JDK's security providers, in the order its {@code java.security} lists them, with their
  * registrations read from its runtime image, never run (roadmap 3b, approach 5).
  *
- * <p>Nothing about the JDK's providers is given by hand: which classes are providers comes from
+ * <p>
+ * Nothing about the JDK's providers is given by hand: which classes are providers comes from
  * the modules' descriptors ({@code provides java.security.Provider with ...}), a provider's name
  * from the constant its constructor passes to {@code Provider}'s, and its registrations from its
  * package, read with {@link ProviderRegistrations}. The order is the JDK's {@code
@@ -40,10 +42,11 @@ public final class JdkProviders {
      * @param name the name it's listed by: a provider name, or a class name
      * @param className the provider's class, binary name
      * @param registrations what it registers, read from the JDK; {@code null} for a provider that
-     *     isn't the JDK's, e.g. Bouncy Castle's FIPS provider configured for a deployment, to be
-     *     found among the analyzed artifacts
+     *        isn't the JDK's, e.g. Bouncy Castle's FIPS provider configured for a deployment, to be
+     *        found among the analyzed artifacts
      */
-    public record Provider(String name, String className, ProviderRegistrations.Registrations registrations) {}
+    public record Provider(String name, String className, ProviderRegistrations.Registrations registrations) {
+    }
 
     /**
      * A JDK's providers.
@@ -52,21 +55,23 @@ public final class JdkProviders {
      * @param version its {@code JAVA_VERSION}
      * @param providers its providers, in the order {@code java.security} lists them
      */
-    public record Jdk(Path home, String version, List<Provider> providers) {}
+    public record Jdk(Path home, String version, List<Provider> providers) {
+    }
 
     private static final String PROVIDER = "java/security/Provider";
 
-    private JdkProviders() {}
+    private JdkProviders() {
+    }
 
     /**
      * Reads a JDK's providers.
      *
      * @param home the JDK's home, or {@code null} for the one running
      * @param securityOverride a file of {@code java.security} properties replacing the JDK's own,
-     *     or {@code null}
+     *        or {@code null}
      * @return the providers
      * @throws IllegalArgumentException if {@code home} isn't a JDK's home, or the override file
-     *     doesn't exist
+     *         doesn't exist
      */
     public static Jdk read(Path home, Path securityOverride) {
         final Path h = home == null ? Path.of(System.getProperty("java.home")) : home;
@@ -149,7 +154,8 @@ public final class JdkProviders {
         final Map<String, String> superclass = new LinkedHashMap<>();
         final Map<String, Path> files = new LinkedHashMap<>();
         try (Stream<Path> s = Files.walk(module)) {
-            for (Path f : s.filter(x -> x.toString().endsWith(".class") && !x.getFileName().toString().equals("module-info.class"))
+            for (Path f : s
+                    .filter(x -> x.toString().endsWith(".class") && !x.getFileName().toString().equals("module-info.class"))
                     .sorted().toList()) {
                 final ClassModel cm = ClassFile.of().parse(Files.readAllBytes(f));
                 if (cm.flags().has(AccessFlag.ABSTRACT)) {
@@ -181,7 +187,8 @@ public final class JdkProviders {
             }
             for (CallSite cs : m.calls()) {
                 final String name = cs.owner().equals(PROVIDER) && cs.name().equals("<init>") && cs.args().length > 0
-                        ? AVal.text(cs.args()[0].single()) : null;
+                        ? AVal.text(cs.args()[0].single())
+                        : null;
                 if (name != null) {
                     return name;
                 }

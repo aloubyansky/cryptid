@@ -5,7 +5,8 @@ package io.github.aloubyansky.cryptid.bytecode;
  * owner and name say what it is, e.g. Bouncy Castle FIPS's {@code FipsAES.KW}, chosen in code that
  * ships without the FIPS library.
  *
- * <p>Its text is the bare name, what sonar-cryptography's mappers recognize such constants by,
+ * <p>
+ * Its text is the bare name, what sonar-cryptography's mappers recognize such constants by,
  * e.g. {@code ml_kem_1024} of {@code MLKEMParameters}; a spec's names table can name it by its
  * qualified name instead, see {@link #qualified()}.
  *

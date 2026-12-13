@@ -1,5 +1,8 @@
 package io.github.aloubyansky.cryptid.detection;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 import com.ibm.engine.model.context.AlgorithmParameterContext;
 import com.ibm.engine.model.context.CipherContext;
 import com.ibm.engine.model.context.DigestContext;
@@ -15,9 +18,8 @@ import com.ibm.engine.model.context.PublicKeyContext;
 import com.ibm.engine.model.context.SecretKeyContext;
 import com.ibm.engine.model.context.SignatureContext;
 import com.ibm.engine.rule.IBundle;
+
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The contexts crypto events are translated in, created from their description in the specs:
@@ -28,7 +30,8 @@ import java.util.concurrent.ConcurrentHashMap;
 final class CryptoContexts {
 
     /** A library, identified like sonar-cryptography's bundles, e.g. {@code Jca}. */
-    private record Library(String getIdentifier) implements IBundle {}
+    private record Library(String getIdentifier) implements IBundle {
+    }
 
     private static final Map<String, IBundle> LIBRARIES = new ConcurrentHashMap<>();
     private static final Map<Context, IDetectionContext> CONTEXTS = new ConcurrentHashMap<>();
@@ -40,7 +43,8 @@ final class CryptoContexts {
             PrivateKeyContext.class, ProtocolContext.class, PublicKeyContext.class, SecretKeyContext.class,
             SignatureContext.class);
 
-    private CryptoContexts() {}
+    private CryptoContexts() {
+    }
 
     /**
      * Returns the library of an identifier.
@@ -71,7 +75,7 @@ final class CryptoContexts {
      * @return the context
      * @throws IllegalArgumentException if it can't be created
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings({ "unchecked", "rawtypes" })
     private static IDetectionContext create(Context c) {
         try {
             final Class<?> type = KnownClasses.get(CONTEXT_TYPES, c.type());
@@ -81,7 +85,8 @@ final class CryptoContexts {
             if (c.kind() != null) {
                 for (var ctor : type.getConstructors()) {
                     if (ctor.getParameterCount() == 1 && ctor.getParameterTypes()[0].isEnum()) {
-                        return (IDetectionContext) ctor.newInstance(Enum.valueOf((Class<? extends Enum>) ctor.getParameterTypes()[0], c.kind()));
+                        return (IDetectionContext) ctor
+                                .newInstance(Enum.valueOf((Class<? extends Enum>) ctor.getParameterTypes()[0], c.kind()));
                     }
                 }
                 throw new IllegalArgumentException("No constructor taking a kind: " + c);

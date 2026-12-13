@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayDeque;
@@ -10,10 +9,10 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.function.Function;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 
 /**
  * Resolving the values of a method's parameters from its callers: the call sites passing them,
@@ -22,27 +21,30 @@ import java.util.function.Function;
  * caller passing its own parameter, or a field stored from one, is followed further up. This is
  * what sonar-cryptography's hooks did within one scan.
  *
- * <p>Calls are matched by the method they invoke, resolved to its declaring class. Calls through a
+ * <p>
+ * Calls are matched by the method they invoke, resolved to its declaring class. Calls through a
  * supertype reach its overrides: resolving {@code C.m} also takes the calls to {@code T.m} for
  * every supertype {@code T} of {@code C} declaring {@code m}, interfaces included. This
  * over-approximates, since such a call may dispatch to another implementation.
  *
- * <p>Where the call sites come from is up to the {@link CallResolver}: {@link DemandCallIndex}
+ * <p>
+ * Where the call sites come from is up to the {@link CallResolver}: {@link DemandCallIndex}
  * finds them through the call graph.
  */
 public final class Callers {
 
-    private Callers() {}
+    private Callers() {
+    }
 
     /**
      * An argument as seen at a call site, in terms any analysis can use: without the caller's
      * objects.
      *
      * @param value its constants, the caller's parameters it may be passed through from, and the
-     *     parameters of other methods kept in fields it may be, those of fields of objects of known
-     *     sites left out when expanded into {@code chosen}
+     *        parameters of other methods kept in fields it may be, those of fields of objects of known
+     *        sites left out when expanded into {@code chosen}
      * @param chosen constants of fields of objects of known sites, chosen at the calls on those
-     *     objects in the caller's artifact, each with that call
+     *        objects in the caller's artifact, each with that call
      */
     public record Arg(AVal.Passed value, List<Hit> chosen) {
 
@@ -68,10 +70,12 @@ public final class Callers {
      * @param name the invoked method's name
      * @param args per parameter position: the argument, or {@code null} if not tracked
      * @param index the call's element index in the caller's code, for finding it in another
-     *     interpretation of the caller; -1 if not known
+     *        interpretation of the caller; -1 if not known
      */
-    public record Site(String callerMethod, ArtifactCoordinates artifact, String sourceFile, String file, int line, String signature, String name, Arg[] args,
-            int index) {}
+    public record Site(String callerMethod, ArtifactCoordinates artifact, String sourceFile, String file, int line,
+            String signature, String name, Arg[] args,
+            int index) {
+    }
 
     /**
      * A value resolved from a caller.
@@ -80,10 +84,10 @@ public final class Callers {
      * @param site the call site passing it
      * @param servedClass for a value of a callback only the JDK calls, e.g. a provider's {@code
      *     engineGenerateKey}, on objects the JCA creates from registrations: the class the value is
-     *     chosen in, which a registration serving a reached use has to name for the value to be
-     *     reported (roadmap: provider resolution); {@code null} otherwise
+     *        chosen in, which a registration serving a reached use has to name for the value to be
+     *        reported (roadmap: provider resolution); {@code null} otherwise
      * @param open whether the value the site passes may also be other than its constants, e.g. a
-     *     runtime value on some path: the constants found there aren't all it may choose
+     *        runtime value on some path: the constants found there aren't all it may choose
      */
     public record Hit(Object value, Site site, String servedClass, boolean open) {
 
@@ -267,7 +271,7 @@ public final class Callers {
      * those objects among the caller's artifact's interpreted methods.
      *
      * @param objects the calls on objects in the caller's artifact, or {@code null} to leave fields
-     *     of objects to resolve through all callers of the storing methods
+     *        of objects to resolve through all callers of the storing methods
      * @return the site, or {@code null} if no argument is of a type values are resolved for
      */
     static Site site(Analyzer.MethodResult m, CallSite cs, ArtifactCoordinates artifact, String prefix,
@@ -293,11 +297,13 @@ public final class Callers {
             for (AVal.StoredParam sp : a.stored()) {
                 objects.expand(sp, artifact, prefix, visited, chosen, rest);
             }
-            args[p] = new Arg(new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors(), a.causes()),
+            args[p] = new Arg(
+                    new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors(), a.causes()),
                     List.copyOf(chosen));
         }
         return args == null ? null
-                : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name, args,
+                : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name,
+                        args,
                         cs.index);
     }
 
@@ -321,7 +327,7 @@ public final class Callers {
      * @param callsTo the calls reaching a method, by its declaring key
      * @param method {@code owner.name+descriptor}
      * @return the calls, by the method they invoke as {@link #dispatchSources} orders them, each
-     *     group in the order {@code callsTo} gives
+     *         group in the order {@code callsTo} gives
      */
     static List<Call> reaching(Hierarchy hierarchy, Function<String, List<Call>> callsTo, String method) {
         final List<String> sources = dispatchSources(hierarchy, method);
@@ -394,11 +400,11 @@ public final class Callers {
      * arguments passed for those parameters depend on the callers' own parameters.
      *
      * @param atCallers the constants, each at a caller's site choosing it: one passing a constant,
-     *     or a value computed at runtime, for the parameters; the constants are the same at each
+     *        or a value computed at runtime, for the parameters; the constants are the same at each
      * @param atCall whether they're also chosen outside the analyzed code, reported at the call
-     *     itself: the parameters come into a method nothing analyzed calls
+     *        itself: the parameters come into a method nothing analyzed calls
      * @param gaps where the choice is made by something nothing is known about, with why: a
-     *     caller passing such a value, a method nothing analyzed calls
+     *        caller passing such a value, a method nothing analyzed calls
      */
     public record Selected(List<Hit> atCallers, boolean atCall, List<Flow.Gap> gaps) {
 
@@ -418,10 +424,11 @@ public final class Callers {
      * @param via the call site
      * @param params the parameters of the method it calls that the value goes into
      * @param storedIn {@code null} if the value comes into the method of {@code via} as its
-     *     parameters; otherwise read from fields there, stored from the parameters of this method,
-     *     e.g. a constructor
+     *        parameters; otherwise read from fields there, stored from the parameters of this method,
+     *        e.g. a constructor
      */
-    public record Link(Site via, long params, String storedIn) {}
+    public record Link(Site via, long params, String storedIn) {
+    }
 
     /**
      * Constants a caller's choice gives the call asked about.
@@ -429,7 +436,8 @@ public final class Callers {
      * @param consts the constants
      * @param open whether the value may also be other than them
      */
-    public record Evaluated(Set<Object> consts, boolean open) {}
+    public record Evaluated(Set<Object> consts, boolean open) {
+    }
 
     /** Evaluates selected constants on what a caller passes, see {@link Analyzer#specializedCalls}. */
     public interface Evaluator {
@@ -439,7 +447,7 @@ public final class Callers {
          * @param top the caller's call site
          * @param params the parameters of the method it calls that select the value
          * @param below the calls from that method down to the method of the call asked about, in
-         *     order; empty if it calls that method
+         *        order; empty if it calls that method
          * @return the constants, or {@code null} if not evaluated
          */
         Evaluated at(Site top, long params, List<Link> below);
@@ -586,7 +594,8 @@ public final class Callers {
                 public void noCallers(Walk walk, String method, Site via) {
                     // chosen outside the analyzed code: where the constants are
                     atCall[0] = true;
-                    walk.gap(Flow.Kind.UNKNOWN, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
+                    walk.gap(Flow.Kind.UNKNOWN, method, via,
+                            Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
                 }
 
                 private void chosenAt(Walk walk, Site site) {
@@ -609,7 +618,7 @@ public final class Callers {
         static final Step VALUES = (walk, site, a) -> {
             final Flow.Kind gap = a.value().isEmpty() && a.chosen().isEmpty() ? Flow.Kind.UNKNOWN
                     : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Kind.TOO_MANY
-                    : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.OPEN : null;
+                            : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.OPEN : null;
             if (gap != null) {
                 walk.gap(gap, site.callerMethod(), site, a.value().causes());
             }
@@ -638,15 +647,17 @@ public final class Callers {
          *
          * @param params the parameters followed
          * @param via the site passing them on, in the method or, for {@code stored}, in the method
-         *     reading the fields; {@code null} for the call asked about
+         *        reading the fields; {@code null} for the call asked about
          * @param below the frame of the method {@code via} calls
          * @param passed whether the values come down to the call asked about as arguments, or
-         *     through fields stored from a method's parameters
+         *        through fields stored from a method's parameters
          * @param method the method
          * @param stored whether the values come from the method's parameters through fields read in
-         *     the method of {@code via}
+         *        the method of {@code via}
          */
-        private record Frame(long params, Site via, Frame below, boolean passed, String method, boolean stored) {}
+        private record Frame(long params, Site via, Frame below, boolean passed, String method, boolean stored) {
+        }
+
         /** What the walk found, in the order found. */
         final List<Hit> hits = new ArrayList<>();
 
@@ -674,7 +685,7 @@ public final class Callers {
          * @param method the method, {@code owner.name+descriptor}
          * @param params the parameters followed, one bit per parameter index
          * @param via the site in {@code method} passing the values on, {@code null} for the call
-         *     asked about
+         *        asked about
          */
         void up(String method, long params, Site via) {
             up(method, params, via, null, via == null, false);

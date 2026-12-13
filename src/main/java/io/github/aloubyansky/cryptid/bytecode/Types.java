@@ -1,8 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.smallrye.classfile.ClassFile;
-import io.smallrye.classfile.ClassModel;
-import io.smallrye.classfile.MethodModel;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -25,12 +22,17 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
+import io.smallrye.classfile.ClassFile;
+import io.smallrye.classfile.ClassModel;
+import io.smallrye.classfile.MethodModel;
+
 /**
  * Class hierarchy for rule matching: analyzed classes, plus library and JDK classes read on demand
  * from JARs and a fallback, for matching specs that accept subtypes. Names follow sonar-java's
  * naming, e.g. {@code javax.crypto.Cipher}, {@code byte[]}, {@code int}.
  *
- * <p>For scanning, the fallback is the JDK's runtime image ({@link #jdk(JarCache, List)}), so that
+ * <p>
+ * For scanning, the fallback is the JDK's runtime image ({@link #jdk(JarCache, List)}), so that
  * a scanned class's hierarchy doesn't depend on which of the tool's own dependencies are on its
  * classpath. Tests may fall back to a class loader instead.
  */
@@ -49,7 +51,8 @@ public final class Types {
         byte[] read(String internalName) throws IOException;
     }
 
-    private record Supers(String superclass, List<String> interfaces) {}
+    private record Supers(String superclass, List<String> interfaces) {
+    }
 
     private final Map<String, Optional<Supers>> supers = new HashMap<>();
     private final Map<String, byte[]> extra = new HashMap<>();
@@ -138,7 +141,7 @@ public final class Types {
      *
      * @param internalName a class's internal name
      * @return {@code name+descriptor} of its non-private, non-static methods and those of its JDK
-     *     supertypes, constructors left out; empty if it isn't a JDK class
+     *         supertypes, constructors left out; empty if it isn't a JDK class
      */
     public static Set<String> jdkMembers(String internalName) {
         final Set<String> known = JDK_MEMBERS.get(internalName);
@@ -188,7 +191,7 @@ public final class Types {
      * @param artifact the artifact path
      * @param internalName the class's internal name
      * @return {@code true} if the class table says the artifact contains the class; {@code false}
-     *     if it doesn't, or there is no class table
+     *         if it doesn't, or there is no class table
      */
     public boolean inArtifact(String artifact, String internalName) {
         return view != null && view.inArtifact(artifact, internalName);
@@ -230,7 +233,7 @@ public final class Types {
      *
      * @param internalName the class's internal name
      * @return the internal names of the class and its supertypes; a class that can't be read is
-     *     included, without its supertypes
+     *         included, without its supertypes
      */
     Set<String> supertypes(String internalName) {
         final Set<String> result = new HashSet<>();
@@ -286,7 +289,8 @@ public final class Types {
         /** package name with dots -> the modules containing it */
         private static final Map<String, List<String>> MODULES = new ConcurrentHashMap<>();
 
-        private JdkClasses() {}
+        private JdkClasses() {
+        }
 
         static byte[] read(String internalName) throws IOException {
             final int slash = internalName.lastIndexOf('/');

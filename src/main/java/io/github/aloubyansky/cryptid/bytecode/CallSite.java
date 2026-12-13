@@ -29,7 +29,10 @@ public final class CallSite {
     AVal receiver;
     /** The arguments, merged into by the interpreter on every path reaching the call. */
     AVal[] args;
-    /** Id of the object this call creates: the {@code new} for constructors, the call itself for methods returning objects; -1 otherwise. */
+    /**
+     * Id of the object this call creates: the {@code new} for constructors, the call itself for methods returning objects; -1
+     * otherwise.
+     */
     int created = -1;
     /** The call's element index in its method's code, the same in every interpretation of it; -1 for a method reference. */
     int index = -1;
@@ -52,7 +55,8 @@ public final class CallSite {
      * @param line the call's line, {@code 0} without a line number table
      * @param argCount the number of arguments, without the receiver
      */
-    public CallSite(int id, String method, String sourceFile, String owner, String name, String descriptor, boolean isStatic, int line, int argCount) {
+    public CallSite(int id, String method, String sourceFile, String owner, String name, String descriptor, boolean isStatic,
+            int line, int argCount) {
         this.id = id;
         this.method = method;
         this.sourceFile = sourceFile;

@@ -1,11 +1,13 @@
 package io.github.aloubyansky.cryptid.reference;
 
-import com.ibm.engine.rule.IDetectionRule;
-import io.github.aloubyansky.cryptid.detection.Loc;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+
+import com.ibm.engine.rule.IDetectionRule;
+
+import io.github.aloubyansky.cryptid.detection.Loc;
 
 /**
  * sonar-cryptography's Java detection rules, for the tests that compare the spec-based detection
@@ -15,7 +17,8 @@ public final class SonarCryptographyRules {
 
     private static Set<String> apiMethods;
 
-    private SonarCryptographyRules() {}
+    private SonarCryptographyRules() {
+    }
 
     /**
      * The API methods the rules match, as {@code api} keys of the specs they export to.

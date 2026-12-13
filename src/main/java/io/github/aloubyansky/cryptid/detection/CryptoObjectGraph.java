@@ -1,14 +1,5 @@
 package io.github.aloubyansky.cryptid.detection;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.bytecode.AVal;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.MethodSummary.Refs;
-import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -23,36 +14,49 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.bytecode.AVal;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.MethodSummary.Refs;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+
 /**
  * The crypto objects of a set of methods, typically a JAR's, and the calls to specified crypto
  * APIs that create them or are invoked on them, including across methods: the facts detection
  * works from.
  *
- * <p>An object is abstract: it stands for all instances created at one site, as in points-to
+ * <p>
+ * An object is abstract: it stands for all instances created at one site, as in points-to
  * analysis. Its origin is the id of that site in {@link AVal#createdSites()}: the {@code new} for a
  * constructor call, or the call for a method returning an object, e.g. {@code
  * Cipher.getInstance}. A call creates the object of its own site, and is an event of every other
  * object its receiver may be; a constructor, which runs on the object its {@code new} allocated,
  * is that object's creation only.
  *
- * <p>Objects are followed across the methods of the graph:
+ * <p>
+ * Objects are followed across the methods of the graph:
  *
  * <ul>
- *   <li><b>into callees</b>: an object passed as argument {@code k} to one of the methods is that
- *       method's parameter {@code k}, so the calls on that parameter are events of the object,
- *       e.g. {@code init} in a {@code configure(Cipher c)} helper;
- *   <li><b>out to callers</b>: an object a method returns is the object its callers receive, so
- *       their calls on it are events of the object, e.g. {@code init} after {@code Cipher c =
+ * <li><b>into callees</b>: an object passed as argument {@code k} to one of the methods is that
+ * method's parameter {@code k}, so the calls on that parameter are events of the object,
+ * e.g. {@code init} in a {@code configure(Cipher c)} helper;
+ * <li><b>out to callers</b>: an object a method returns is the object its callers receive, so
+ * their calls on it are events of the object, e.g. {@code init} after {@code Cipher c =
  *       create()};
- *   <li><b>into the method a call's result comes from</b>: the result of a call to one of the
- *       methods, matching no spec, is the object the method returns, where it returns one, e.g.
- *       the key in {@code init(mode, key())}; where it returns one of several, including a
- *       parameter another method stored into a field it returns, e.g. a setter's, they're its
- *       {@link #alternatives}, followed one at a time as chosen, not all as one; not back into the
- *       method an object was returned from, whose other objects are other objects.
+ * <li><b>into the method a call's result comes from</b>: the result of a call to one of the
+ * methods, matching no spec, is the object the method returns, where it returns one, e.g.
+ * the key in {@code init(mode, key())}; where it returns one of several, including a
+ * parameter another method stored into a field it returns, e.g. a setter's, they're its
+ * {@link #alternatives}, followed one at a time as chosen, not all as one; not back into the
+ * method an object was returned from, whose other objects are other objects.
  * </ul>
  *
- * <p>Calls reached in another method carry the {@link CallChain} of call sites followed into callees,
+ * <p>
+ * Calls reached in another method carry the {@link CallChain} of call sites followed into callees,
  * so that a parameter used there resolves to the argument of the caller the object came from,
  * not of every caller, and a returned object goes back to that caller only. Where the path is
  * empty (the method of the call being resolved), a returned object goes to all callers in the
@@ -61,7 +65,8 @@ import java.util.TreeSet;
  * MethodSource}, by id, and the facts of each from its {@link MethodSummary}, made once: the
  * source's own methods' up front, others' when first reached.
  *
- * <p>Objects are followed as far as they go, with no limit on the number of calls: a call site
+ * <p>
+ * Objects are followed as far as they go, with no limit on the number of calls: a call site
  * already on the path isn't entered again, so recursion ends, and the paths, made of distinct call
  * sites, are finite.
  */
@@ -73,9 +78,10 @@ public final class CryptoObjectGraph {
      * @param site the call site
      * @param spec the API's spec
      * @param method the id of the method the call is in, in the graph's {@link MethodSource}: the
-     *     artifact its occurrence is in
+     *        artifact its occurrence is in
      */
-    public record CryptoApiCall(CallSite site, ApiSpec spec, int method) {}
+    public record CryptoApiCall(CallSite site, ApiSpec spec, int method) {
+    }
 
     /**
      * An abstract crypto object.
@@ -83,10 +89,11 @@ public final class CryptoObjectGraph {
      * @param method the id of the method creating it
      * @param origin the id of the site creating it, within that method
      * @param creations the calls to specified APIs creating it, in bytecode order; empty if it's
-     *     created by code without a spec, e.g. a helper method
+     *        created by code without a spec, e.g. a helper method
      * @param events the calls to specified APIs invoked on it in that method, in bytecode order
      */
-    public record CryptoObject(int method, int origin, List<CryptoApiCall> creations, List<CryptoApiCall> events) {}
+    public record CryptoObject(int method, int origin, List<CryptoApiCall> creations, List<CryptoApiCall> events) {
+    }
 
     /**
      * A call reached from an object, with the chain it was reached by.
@@ -94,7 +101,8 @@ public final class CryptoObjectGraph {
      * @param call the call
      * @param path the call sites followed into callees to reach it
      */
-    public record Reached(CryptoApiCall call, CallChain path) {}
+    public record Reached(CryptoApiCall call, CallChain path) {
+    }
 
     private final MethodSource source;
     private final CryptoApiMatcher matcher;
@@ -198,7 +206,7 @@ public final class CryptoObjectGraph {
      * All calls to specified APIs in the source's own methods.
      *
      * @return the calls, by method and then in bytecode order; a call matching several specs once
-     *     per spec
+     *         per spec
      */
     public List<CryptoApiCall> calls() {
         return Collections.unmodifiableList(calls);
@@ -228,7 +236,7 @@ public final class CryptoObjectGraph {
      * @param at a call in the method creating it
      * @param origin the id of the site creating it
      * @return the object, or empty if no call to a specified API in that method creates it or
-     *     acts on it
+     *         acts on it
      */
     public Optional<CryptoObject> object(CallSite at, int origin) {
         final MethodSummary s = summary(methodOf(at));
@@ -242,7 +250,7 @@ public final class CryptoObjectGraph {
      * @param caller the calling method, {@code owner.name+descriptor}
      * @param line the call's line
      * @param artifact the caller's artifact, or {@code null} for the one the source was made for:
-     *     artifacts may have copies of the same class, e.g. a client bundling a library
+     *        artifacts may have copies of the same class, e.g. a client bundling a library
      * @return the call, or empty if the graph has none or several calls there
      */
     public Optional<CallSite> call(CallSite in, String caller, int line, ArtifactCoordinates artifact) {
@@ -274,14 +282,15 @@ public final class CryptoObjectGraph {
      *
      * @param at the call whose value it is, giving the method the value belongs to
      * @param value the value: its origins are objects of that method, its parameters those of the
-     *     method
+     *        method
      * @param path the chain {@code at} was reached by
      * @return the calls, each once: those of the call's method in bytecode order, then those of
-     *     other methods
+     *         other methods
      */
     public List<Reached> related(CallSite at, AVal value, CallChain path) {
         return related(at, value.createdSites(), value.params(), path);
     }
+
     /**
      * One of several objects a call's result may be, inside the method of the graph returning it:
      * followed only when chosen, as one finding per object, instead of all as one.
@@ -302,7 +311,8 @@ public final class CryptoObjectGraph {
      * @param call the call whose result it is
      * @param origin the id of the site creating it, within the method
      */
-    public record Created(CallSite call, int origin) implements Alternative {}
+    public record Created(CallSite call, int origin) implements Alternative {
+    }
 
     /**
      * A parameter the method returns unchanged: the call's argument.
@@ -310,7 +320,8 @@ public final class CryptoObjectGraph {
      * @param call the call whose result it is
      * @param param the parameter index
      */
-    public record Passed(CallSite call, int param) implements Alternative {}
+    public record Passed(CallSite call, int param) implements Alternative {
+    }
 
     /**
      * A parameter another method stored into the field the method returns, e.g. a setter's: what a
@@ -320,7 +331,8 @@ public final class CryptoObjectGraph {
      * @param storing a call to the storing method
      * @param param the stored parameter's index
      */
-    public record Stored(CallSite call, CallSite storing, int param) implements Alternative {}
+    public record Stored(CallSite call, CallSite storing, int param) implements Alternative {
+    }
 
     /**
      * Returns the objects a value may be inside the method it's the result of, where it's a
@@ -330,8 +342,8 @@ public final class CryptoObjectGraph {
      * @param at the call whose value it is
      * @param value the value
      * @return the alternatives; empty if the value isn't one call's result, the method returns one
-     *     object, which is followed without a choice, or a stored parameter has no call storing it
-     *     in the graph, where the object may be one the graph doesn't see
+     *         object, which is followed without a choice, or a stored parameter has no call storing it
+     *         in the graph, where the object may be one the graph doesn't see
      */
     public List<Alternative> alternatives(CallSite at, AVal value) {
         if (value.createdSites().size() != 1 || value.params() != 0) {
@@ -474,7 +486,8 @@ public final class CryptoObjectGraph {
      * @param slot an origin, or {@code -1 - k} for parameter {@code k}
      * @param chain the chain it was visited on
      */
-    private record Visited(int method, int slot, CallChain chain) {}
+    private record Visited(int method, int slot, CallChain chain) {
+    }
 
     /** One resolution: the calls found, and what was visited. */
     private final class Visit {

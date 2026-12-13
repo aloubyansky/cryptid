@@ -18,7 +18,8 @@ public record ProviderInstall(boolean inserts, CodeLocation at) {
 
     /** A call to {@code Security.addProvider}. */
     static boolean isAppend(CallSite cs) {
-        return cs.owner().equals(SECURITY) && cs.name().equals("addProvider") && cs.descriptor().equals("(Ljava/security/Provider;)I");
+        return cs.owner().equals(SECURITY) && cs.name().equals("addProvider")
+                && cs.descriptor().equals("(Ljava/security/Provider;)I");
     }
 
     /** A call to {@code Security.insertProviderAt}. */

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Dependency;
@@ -40,8 +41,10 @@ class SbomReaderTest {
         final Metadata md = new Metadata();
         md.setComponent(root);
         bom.setMetadata(md);
-        bom.addComponent(component("pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar", "pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar"));
-        bom.addComponent(component("pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar#2", "pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar"));
+        bom.addComponent(component("pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar",
+                "pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar"));
+        bom.addComponent(component("pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar#2",
+                "pkg:maven/org.apache.httpcomponents/httpclient@4.5.14?type=jar"));
         // the root listed again among the components
         bom.addComponent(component("root", "pkg:maven/org.acme/app@1.0?type=jar"));
         final List<MavenComponent> mcs = reader.mavenComponents(bom);
@@ -115,8 +118,8 @@ class SbomReaderTest {
     @Test
     void classifiersAreSeparateArtifacts() {
         final MavenComponent plain = component("pkg:maven/io.netty/netty-transport-native-epoll@4.1.115.Final?type=jar");
-        final MavenComponent native64 =
-                component("pkg:maven/io.netty/netty-transport-native-epoll@4.1.115.Final?classifier=linux-x86_64&type=jar");
+        final MavenComponent native64 = component(
+                "pkg:maven/io.netty/netty-transport-native-epoll@4.1.115.Final?classifier=linux-x86_64&type=jar");
         assertNotEquals(plain.artifactKey(), native64.artifactKey());
         assertEquals("io.netty:netty-transport-native-epoll::jar:4.1.115.Final", plain.artifactKey());
         assertEquals("io.netty/netty-transport-native-epoll/4.1.115.Final", plain.artifactPath());

@@ -1,7 +1,5 @@
 package io.github.aloubyansky.cryptid.analysis;
 
-import io.github.aloubyansky.cryptid.BuildInfo;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -13,22 +11,27 @@ import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 
+import io.github.aloubyansky.cryptid.BuildInfo;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+
 /**
  * Identifies the per-artifact results in the work directory that a run may reuse. A per-artifact
  * CBOM depends on more than its own JAR: on the tool and its specs, on the other artifacts of the
- * SBOM, whose callers pass values in and whose classes resolve supertypes. Results are kept under a directory named by the key of all of these, so that a run with
+ * SBOM, whose callers pass values in and whose classes resolve supertypes. Results are kept under a directory named by the key
+ * of all of these, so that a run with
  * any of them changed doesn't reuse them.
  */
 public final class CacheKey {
 
-    private CacheKey() {}
+    private CacheKey() {
+    }
 
     /**
      * Returns the key of the inputs.
      *
      * @param build identifies the tool's build, see {@link #build()}
      * @param artifacts one entry per resolved artifact, identifying its coordinates and JAR; their
-     *     order doesn't matter
+     *        order doesn't matter
      * @return 16 hexadecimal digits
      */
     public static String of(String build, Collection<String> artifacts) {

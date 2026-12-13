@@ -41,9 +41,9 @@ public final class AssetOccurrence {
      *
      * @param reachability the reachability
      * @param reachedBy the entry points reaching the occurrence's method; empty if not reached, or
-     *     if it is reached only by the runtime, e.g. a bean's constructor
+     *        if it is reached only by the runtime, e.g. a bean's constructor
      * @param path a shortest call path to the occurrence's method, the entry point's method first;
-     *     empty if not reached
+     *        empty if not reached
      */
     public record Reach(Reachability reachability, List<EntryPoint> reachedBy, List<MethodId> path) {
 
@@ -76,7 +76,8 @@ public final class AssetOccurrence {
         this(location, role, reach, List.of(), false, List.of());
     }
 
-    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable, boolean openValues, List<String> unresolved) {
+    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable, boolean openValues,
+            List<String> unresolved) {
         this.location = Objects.requireNonNull(location, "location");
         this.role = Objects.requireNonNull(role, "role");
         this.reach = Objects.requireNonNull(reach, "reach");
@@ -116,8 +117,8 @@ public final class AssetOccurrence {
      * The entry points the occurrence is reached from.
      *
      * @return the entry points, in the inventory's order; empty unless {@link
-     *     Reachability#REACHED}, and empty for an occurrence reached only by the runtime, e.g. in a
-     *     bean's constructor
+     *         Reachability#REACHED}, and empty for an occurrence reached only by the runtime, e.g. in a
+     *         bean's constructor
      */
     public List<EntryPoint> reachedBy() {
         return reach.reachedBy();
@@ -127,7 +128,7 @@ public final class AssetOccurrence {
      * A shortest call path from an entry point to the occurrence's method.
      *
      * @return the methods, the entry point's first and the occurrence's last; empty unless
-     *     {@link Reachability#REACHED}
+     *         {@link Reachability#REACHED}
      */
     public List<MethodId> path() {
         return reach.path();
@@ -138,7 +139,7 @@ public final class AssetOccurrence {
      * analyzed artifacts nor the JDK, e.g. a library the distribution leaves out.
      *
      * @return their binary names, sorted; empty if the code may run, or availability wasn't
-     *     computed
+     *         computed
      */
     public List<String> unavailable() {
         return unavailable;
@@ -163,7 +164,7 @@ public final class AssetOccurrence {
      * computed}, {@code array} and {@code limit} that the analysis didn't follow it.
      *
      * @return the causes, in a fixed order; empty if none, or for an occurrence whose values are
-     *     all known
+     *         all known
      */
     public List<String> unresolved() {
         return unresolved;

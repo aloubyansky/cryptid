@@ -1,5 +1,21 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.lang.constant.ClassDesc;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
+
 import io.smallrye.classfile.ClassFile;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
@@ -25,27 +41,13 @@ import io.smallrye.classfile.instruction.ReturnInstruction;
 import io.smallrye.classfile.instruction.SwitchCase;
 import io.smallrye.classfile.instruction.TableSwitchInstruction;
 import io.smallrye.classfile.instruction.ThrowInstruction;
-import java.lang.constant.ClassDesc;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.BitSet;
-import java.util.Collection;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.function.Function;
-import java.util.function.UnaryOperator;
 
 /**
  * The code that can't run because classes it needs are missing: in neither the analyzed artifacts
  * nor the JDK, e.g. Bouncy Castle's FIPS classes a distribution leaves out.
  *
- * <p>Only what the JVM guarantees on every implementation counts (JVMS §5.3, §5.4.3, §6.5).
+ * <p>
+ * Only what the JVM guarantees on every implementation counts (JVMS §5.3, §5.4.3, §6.5).
  * Loading a class resolves its superclass and interfaces, so a class with a missing supertype
  * can't be used. An instruction resolving a symbolic reference to a missing class, {@code new},
  * field access, method invocation, {@code anewarray}, {@code multianewarray} and {@code ldc} of a
@@ -54,20 +56,23 @@ import java.util.function.UnaryOperator;
  * count; neither does what a verifier may load, which the specification leaves to the
  * implementation.
  *
- * <p>In each method, the instructions control reaches from the entry with those as dead ends are
+ * <p>
+ * In each method, the instructions control reaches from the entry with those as dead ends are
  * the ones that can run; a call elsewhere can't. A method none of whose returns is reached never
  * returns normally, and a call to it ({@code invokestatic}, {@code invokespecial}) is a dead end
  * in turn, to a fixpoint. A class whose static initializer never returns can't be used, and one
  * none of whose constructors returns has no instances, so its instance methods never run;
  * subclasses' constructors, which call one of its constructors, never return either.
  *
- * <p>Not covered: objects created without a constructor, e.g. by deserialization, and code that
+ * <p>
+ * Not covered: objects created without a constructor, e.g. by deserialization, and code that
  * calls a missing class only on some paths, which may run.
  */
 public final class Availability {
 
     /** Catch types a handler takes the errors of resolution and initialization with; {@code null} for any. */
-    private static final Set<String> LINKAGE_CATCHES = Set.of("java/lang/Throwable", "java/lang/Error", "java/lang/LinkageError",
+    private static final Set<String> LINKAGE_CATCHES = Set.of("java/lang/Throwable", "java/lang/Error",
+            "java/lang/LinkageError",
             "java/lang/NoClassDefFoundError", "java/lang/ExceptionInInitializerError");
 
     /** No code is known not to run. */
@@ -80,7 +85,8 @@ public final class Availability {
      * @param reachable the calls it can reach, likewise: a key in both may run
      * @param missing the missing classes stopping them, binary names
      */
-    private record Gaps(Set<String> unreachable, Set<String> reachable, List<String> missing) {}
+    private record Gaps(Set<String> unreachable, Set<String> reachable, List<String> missing) {
+    }
 
     private final Set<String> missing;
     /** internal class name -> the missing classes it can't be used without, binary names */
@@ -106,13 +112,13 @@ public final class Availability {
      * Computes what can't run.
      *
      * @param referencing the classes referencing missing classes, internal names, e.g. as read
-     *     with {@link Analyzer#missingReferences}, where the walk starts
+     *        with {@link Analyzer#missingReferences}, where the walk starts
      * @param missing the missing classes, internal names
      * @param classes the analyzed classes' supertypes, e.g. {@link Hierarchy#get}; {@code null}
-     *     for a class that isn't analyzed
+     *        for a class that isn't analyzed
      * @param analyzed the internal names of all analyzed classes
      * @param declaring resolves a method key to the class declaring it, e.g. {@link
-     *     Hierarchy#declaring(String)}
+     *        Hierarchy#declaring(String)}
      * @param callers the classes whose methods call a method, by its declaring key, internal names
      * @param read a class's class file, by internal name; {@code null} if it can't be read
      * @return what can't run
@@ -357,7 +363,8 @@ public final class Availability {
             for (CodeElement el : elements) {
                 if (el instanceof ExceptionCatch ec) {
                     final boolean linkage = ec.catchType().map(t -> LINKAGE_CATCHES.contains(t.asInternalName())).orElse(true);
-                    handlers.add(new int[] {labels.get(ec.tryStart()), labels.get(ec.tryEnd()), labels.get(ec.handler()), linkage ? 1 : 0});
+                    handlers.add(new int[] { labels.get(ec.tryStart()), labels.get(ec.tryEnd()), labels.get(ec.handler()),
+                            linkage ? 1 : 0 });
                 }
             }
             final Walk w = new Walk();
@@ -434,7 +441,8 @@ public final class Availability {
                         || (ii.opcode() != Opcode.INVOKESTATIC && ii.opcode() != Opcode.INVOKESPECIAL)) {
                     return d;
                 }
-                return never.get(declaring.apply(ii.owner().asInternalName() + "." + ii.name().stringValue() + ii.type().stringValue()));
+                return never.get(
+                        declaring.apply(ii.owner().asInternalName() + "." + ii.name().stringValue() + ii.type().stringValue()));
             } else if (el instanceof ConstantInstruction ci && ci.constantValue() instanceof ClassDesc cd) {
                 final String d = cd.descriptorString();
                 return d.startsWith("L") || d.startsWith("[") ? dead(element(d)) : null;
@@ -549,9 +557,9 @@ public final class Availability {
      * Counts, for logging.
      *
      * @return classes walked, classes that can't be used, methods that can't run, methods with
-     *     calls that can't
+     *         calls that can't
      */
     public int[] counts() {
-        return new int[] {walked, unusable.size(), methods.size(), gaps.size()};
+        return new int[] { walked, unusable.size(), methods.size(), gaps.size() };
     }
 }

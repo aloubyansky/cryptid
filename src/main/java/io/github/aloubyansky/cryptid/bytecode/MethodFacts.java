@@ -8,9 +8,9 @@ import java.util.List;
  *
  * @param method the method, {@code owner.name+descriptor} with the internal class name
  * @param calls the methods it calls and the targets of the method handles it creates, distinct, in
- *     the order they first occur
+ *        the order they first occur
  * @param instantiated internal names of the classes it creates instances of, with {@code new} or
- *     through a constructor reference; distinct
+ *        through a constructor reference; distinct
  */
 public record MethodFacts(String method, List<Call> calls, List<String> instantiated) {
 
@@ -34,7 +34,8 @@ public record MethodFacts(String method, List<Call> calls, List<String> instanti
      * @param name the method's name, {@code <init>} for a constructor
      * @param descriptor the method's descriptor
      * @param handle whether this is the target of a method handle the method creates (a lambda's
-     *     body, a method reference), not a call it makes itself
+     *        body, a method reference), not a call it makes itself
      */
-    public record Call(Kind kind, String owner, String name, String descriptor, boolean handle) {}
+    public record Call(Kind kind, String owner, String name, String descriptor, boolean handle) {
+    }
 }

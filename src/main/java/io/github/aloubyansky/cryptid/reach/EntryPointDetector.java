@@ -1,15 +1,5 @@
 package io.github.aloubyansky.cryptid.reach;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.AnnotationInstance;
-import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
-import io.github.aloubyansky.cryptid.bytecode.ClassDeclaration;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.MethodDeclaration;
-import io.github.aloubyansky.cryptid.spec.EntryPointSpecs.EntryPointSpec;
-import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
@@ -24,6 +14,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.bytecode.AnnotationInstance;
+import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
+import io.github.aloubyansky.cryptid.bytecode.ClassDeclaration;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.MethodDeclaration;
+import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
+import io.github.aloubyansky.cryptid.spec.EntryPointSpecs.EntryPointSpec;
+
 /**
  * Finds an application's entry points in its artifacts with the {@link EntryPointSpecs}, and the
  * classes instantiated without a {@code new} the analysis can see: beans, service providers and
@@ -31,7 +32,8 @@ import java.util.TreeSet;
  * or callbacks, which the framework calls on objects that exist, e.g. JAX-RS sub-resource methods:
  * those are entry points only once the walk instantiates their class.
  *
- * <p>Entry points are searched for in the application's artifacts only. Annotations on supertypes'
+ * <p>
+ * Entry points are searched for in the application's artifacts only. Annotations on supertypes'
  * methods, for specs that inherit them, and bean annotations are read from every artifact.
  */
 public final class EntryPointDetector {
@@ -43,15 +45,16 @@ public final class EntryPointDetector {
      * @param application whether it is part of the application, and so searched for entry points
      * @param declarations what it declares
      */
-    public record Artifact(ArtifactCoordinates artifact, boolean application, ArtifactDeclarations declarations) {}
+    public record Artifact(ArtifactCoordinates artifact, boolean application, ArtifactDeclarations declarations) {
+    }
 
     /**
      * The entry points and instantiated classes found.
      *
      * @param entryPoints the roots: entry points the runtime starts by itself, in the order of the
-     *     artifacts, then of class and member
+     *        artifacts, then of class and member
      * @param callbacks entry points the framework calls on objects that exist, by the internal name
-     *     of their class: entry points only once their class is instantiated
+     *        of their class: entry points only once their class is instantiated
      * @param instantiated internal names of the classes instantiated without a visible {@code new}
      */
     public record Result(List<EntryPoint> entryPoints, Map<String, List<EntryPoint>> callbacks, Set<String> instantiated) {
@@ -74,16 +77,19 @@ public final class EntryPointDetector {
     }
 
     /** An entry point a method is, and whether it is a callback. */
-    private record Found(EntryPoint entryPoint, boolean callback) {}
+    private record Found(EntryPoint entryPoint, boolean callback) {
+    }
 
     /**
      * How a method matched a spec: the annotation it matched by, if any, and the method declaring
      * it, the method itself or the supertype method it inherits the annotation from.
      */
-    private record Match(AnnotationInstance annotation, MethodDeclaration declaring) {}
+    private record Match(AnnotationInstance annotation, MethodDeclaration declaring) {
+    }
 
     /** An {@code owner#name(parameters)} of the {@code overrides} form. */
-    private record OverriddenMethod(String owner, String name, List<String> parameters) {}
+    private record OverriddenMethod(String owner, String name, List<String> parameters) {
+    }
 
     private final EntryPointSpecs specs;
     private final Hierarchy hierarchy;
@@ -135,7 +141,8 @@ public final class EntryPointDetector {
                 }
             }
             if (specs.instantiated().services()) {
-                a.declarations().services().values().forEach(providers -> providers.forEach(p -> instantiated.add(p.replace('.', '/'))));
+                a.declarations().services().values()
+                        .forEach(providers -> providers.forEach(p -> instantiated.add(p.replace('.', '/'))));
             }
             if (!a.application()) {
                 continue;
@@ -171,13 +178,15 @@ public final class EntryPointDetector {
     private Found entryPoint(Artifact a, ClassDeclaration c, MethodDeclaration m, Map<String, List<ClassDeclaration>> byClass) {
         for (EntryPointSpec s : specs.entryPoints()) {
             final Match matched = matches(s, a, c, m, byClass);
-            if (matched == null || !s.requiredClassAnnotations().isEmpty() && !hasClassAnnotation(c, s.requiredClassAnnotations(), byClass)) {
+            if (matched == null || !s.requiredClassAnnotations().isEmpty()
+                    && !hasClassAnnotation(c, s.requiredClassAnnotations(), byClass)) {
                 continue;
             }
             final String binary = c.className().replace('/', '.');
             return new Found(EntryPoint.builder(new MethodId(binary, m.name(), m.descriptor()), s.kind())
                     .artifact(a.artifact())
-                    .exposure("internal".equalsIgnoreCase(s.exposure()) ? EntryPoint.Exposure.INTERNAL : EntryPoint.Exposure.EXTERNAL)
+                    .exposure("internal".equalsIgnoreCase(s.exposure()) ? EntryPoint.Exposure.INTERNAL
+                            : EntryPoint.Exposure.EXTERNAL)
                     .address(address(s, c, matched, byClass))
                     .authenticated(authenticated(c, matched.declaring()))
                     .source(EntryPoint.Source.DETECTED)
@@ -358,7 +367,10 @@ public final class EntryPointDetector {
         return sb.length() == 0 ? (parts.isEmpty() ? null : "/") : sb.toString();
     }
 
-    /** The HTTP method an annotation stands for: its name, e.g. {@code GET}, or {@code GetMapping}'s prefix, or {@code RequestMapping}'s {@code method}. */
+    /**
+     * The HTTP method an annotation stands for: its name, e.g. {@code GET}, or {@code GetMapping}'s prefix, or
+     * {@code RequestMapping}'s {@code method}.
+     */
     private static String verb(AnnotationInstance a) {
         final String name = a.simpleName();
         if (name.equals("RequestMapping")) {
@@ -407,7 +419,7 @@ public final class EntryPointDetector {
         }
         final Map<String, Integer> sorted = new LinkedHashMap<>();
         counts.entrySet().stream()
-                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                .sorted(Map.Entry.<String, Integer> comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
                 .forEach(e -> sorted.put(e.getKey(), e.getValue()));
         return sorted;
     }

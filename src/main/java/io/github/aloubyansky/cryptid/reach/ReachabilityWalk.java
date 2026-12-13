@@ -1,12 +1,5 @@
 package io.github.aloubyansky.cryptid.reach;
 
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.Availability;
-import io.github.aloubyansky.cryptid.bytecode.CallGraph;
-import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.Types;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,23 +13,32 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.bytecode.Availability;
+import io.github.aloubyansky.cryptid.bytecode.CallGraph;
+import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+
 /**
  * Walks the call graph from an application's entry points, to tell which methods it reaches and
  * from which entry points.
  *
- * <p>The walk is breadth first from the roots, growing the set of instantiated types as it goes:
+ * <p>
+ * The walk is breadth first from the roots, growing the set of instantiated types as it goes:
  *
  * <ol>
- *   <li>a reached method's exact calls reach their targets;
- *   <li>its virtual and interface calls reach the method each instantiated subtype of the declared
- *       type runs, including types instantiated later;
- *   <li>its method handles reach their targets when it creates them;
- *   <li>the types it instantiates are instantiated, and a reached method's type's static
- *       initializer is reached;
- *   <li>an instantiated type's methods that override a method of a JDK supertype are reached,
- *       since the JDK calls them, e.g. {@code Runnable.run};
- *   <li>an instantiated type's callbacks, e.g. a JAX-RS sub-resource's methods, become entry
- *       points of their own.
+ * <li>a reached method's exact calls reach their targets;
+ * <li>its virtual and interface calls reach the method each instantiated subtype of the declared
+ * type runs, including types instantiated later;
+ * <li>its method handles reach their targets when it creates them;
+ * <li>the types it instantiates are instantiated, and a reached method's type's static
+ * initializer is reached;
+ * <li>an instantiated type's methods that override a method of a JDK supertype are reached,
+ * since the JDK calls them, e.g. {@code Runnable.run};
+ * <li>an instantiated type's callbacks, e.g. a JAX-RS sub-resource's methods, become entry
+ * points of their own.
  * </ol>
  *
  * Types the runtime instantiates, e.g. beans, are instantiated at the start, and their
@@ -44,7 +46,8 @@ import java.util.TreeSet;
  * point it was first reached from and its predecessor, which gives a shortest path. Then the sets
  * of entry points reaching each method are propagated along the same edges to a fixpoint.
  *
- * <p>Not thread-safe; a walk is used once.
+ * <p>
+ * Not thread-safe; a walk is used once.
  */
 public final class ReachabilityWalk {
 
@@ -81,9 +84,10 @@ public final class ReachabilityWalk {
      * @param hierarchy the class table, for JDK supertypes
      * @param roots the root entry points
      * @param callbacks entry points the framework calls on instances, by the internal name of
-     *     their class
+     *        their class
      */
-    public ReachabilityWalk(CallGraph graph, Hierarchy hierarchy, List<EntryPoint> roots, Map<String, List<EntryPoint>> callbacks) {
+    public ReachabilityWalk(CallGraph graph, Hierarchy hierarchy, List<EntryPoint> roots,
+            Map<String, List<EntryPoint>> callbacks) {
         this.graph = graph;
         this.hierarchy = hierarchy;
         this.pendingCallbacks = new HashMap<>(callbacks);
@@ -117,11 +121,12 @@ public final class ReachabilityWalk {
      * What the walk found.
      *
      * @param entryPoints the entry points: the roots, then the callbacks that became entry points,
-     *     in the order they did
+     *        in the order they did
      * @param reachedMethods the number of methods reached
      * @param instantiatedTypes the number of types instantiated
      */
-    public record Summary(List<EntryPoint> entryPoints, int reachedMethods, int instantiatedTypes) {}
+    public record Summary(List<EntryPoint> entryPoints, int reachedMethods, int instantiatedTypes) {
+    }
 
     /**
      * Walks.
@@ -155,7 +160,7 @@ public final class ReachabilityWalk {
     private void addEntryPoint(EntryPoint e) {
         final String key = e.method().className().replace('.', '/') + "." + e.method().name() + e.method().descriptor();
         final int[] methods = e.artifact().isPresent()
-                ? new int[] {graph.method(e.artifact().get().path(), key)}
+                ? new int[] { graph.method(e.artifact().get().path(), key) }
                 : graph.methods(key);
         entryPoints.add(e);
         entryMethods.add(Arrays.stream(methods).filter(m -> m >= 0).toArray());
@@ -198,7 +203,7 @@ public final class ReachabilityWalk {
         }
         for (int declared : graph.virtualCallees(m)) {
             final int owner = graph.typeOfMethod(declared);
-            virtualCalls.computeIfAbsent(owner, k -> new ArrayList<>()).add(new long[] {declared, m});
+            virtualCalls.computeIfAbsent(owner, k -> new ArrayList<>()).add(new long[] { declared, m });
             for (int t : instantiatedSubtypes.getOrDefault(owner, List.of())) {
                 reach(graph.dispatch(t, declared), from, m);
             }
@@ -364,7 +369,8 @@ public final class ReachabilityWalk {
             final String key = graph.methodKey(m);
             final int dot = key.indexOf('.');
             final int paren = key.indexOf('(');
-            path.add(0, new MethodId(key.substring(0, dot).replace('/', '.'), key.substring(dot + 1, paren), key.substring(paren)));
+            path.add(0,
+                    new MethodId(key.substring(0, dot).replace('/', '.'), key.substring(dot + 1, paren), key.substring(paren)));
         }
         return path;
     }

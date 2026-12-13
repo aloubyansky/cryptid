@@ -15,7 +15,8 @@ import java.util.function.Function;
  * The analyzed classes of all artifacts, with their supertypes and declared methods: the class
  * table that spec matching and dispatch share. Thread-safe.
  *
- * <p>A class can be in several artifacts, e.g. shaded or of different versions. All copies are
+ * <p>
+ * A class can be in several artifacts, e.g. shaded or of different versions. All copies are
  * kept. The hierarchy itself resolves a class to the copy of the first artifact in its order,
  * which the call index and the call graph use; a {@link View} resolves it from one artifact's
  * point of view, preferring the copies of the artifacts it lists, which spec matching uses.
@@ -24,7 +25,8 @@ import java.util.function.Function;
 public final class Hierarchy {
 
     /** A class's info with the artifact it was taken from. */
-    private record Entry(String artifact, ClassInfo info) {}
+    private record Entry(String artifact, ClassInfo info) {
+    }
 
     /** artifact path -> its position in the order, for artifacts given in the constructor */
     private final Map<String, Integer> order;
@@ -174,7 +176,7 @@ public final class Hierarchy {
      * different infos, the copy of the first artifact listed that has one, else the hierarchy's.
      *
      * @param preference artifact paths, in order of preference, e.g. the artifact itself and its
-     *     dependencies
+     *        dependencies
      * @return the view
      */
     public View view(List<String> preference) {
@@ -276,7 +278,7 @@ public final class Hierarchy {
      *
      * @param methodKey {@code owner.name+descriptor}
      * @return the key with the declaring class as owner, or the key itself if no analyzed class
-     *     declares the method
+     *         declares the method
      */
     public String declaring(String methodKey) {
         return declaring(this::get, this::supertypes, methodKey);
@@ -288,7 +290,7 @@ public final class Hierarchy {
      * @param view the artifact's view
      * @param methodKey {@code owner.name+descriptor}
      * @return the key with the declaring class as owner, or the key itself if no analyzed class
-     *     declares the method
+     *         declares the method
      */
     public String declaring(View view, String methodKey) {
         return declaring(view::get, n -> supertypes(view::get, n), methodKey);
@@ -299,7 +301,7 @@ public final class Hierarchy {
         final int dot = methodKey.indexOf('.');
         final String owner = methodKey.substring(0, dot);
         final String member = methodKey.substring(dot + 1);
-        for (String c = owner; c != null; ) {
+        for (String c = owner; c != null;) {
             final ClassInfo ci = info.apply(c);
             if (ci == null) {
                 break;

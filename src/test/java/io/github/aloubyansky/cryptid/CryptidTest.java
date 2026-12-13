@@ -6,15 +6,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.aloubyansky.cryptid.ArtifactAnalysis.Outcome;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.ArtifactAnalysis.Outcome;
 
 class CryptidTest {
 
@@ -65,7 +67,8 @@ class CryptidTest {
     void locatesAValuePassedInAtItsCaller() {
         final CryptoInventory inventory = cryptid.analyze(inputs(), PRESENCE);
         assertEquals(List.of(LIB, APP), inventory.artifacts().stream().map(ArtifactAnalysis::artifact).toList());
-        assertTrue(inventory.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), inventory.artifacts().toString());
+        assertTrue(inventory.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED),
+                inventory.artifacts().toString());
         final CryptoAsset sha = inventory.assets().stream().filter(a -> a.name().equals("SHA256") || a.name().equals("SHA-256"))
                 .findFirst().orElseThrow(() -> new AssertionError(inventory.assets()));
         final CodeLocation at = sha.occurrences().get(0).location();
@@ -84,7 +87,8 @@ class CryptidTest {
         for (int i = 0; i < first.assets().size(); i++) {
             assertEquals(first.assets().get(i).occurrences(), second.assets().get(i).occurrences());
         }
-        final CryptoInventory third = cached.analyze(inputs(), AnalysisOptions.builder().rescan(true).reachability(false).build());
+        final CryptoInventory third = cached.analyze(inputs(),
+                AnalysisOptions.builder().rescan(true).reachability(false).build());
         assertTrue(third.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), third.artifacts().toString());
         // other dependencies don't reuse them
         final CryptoInventory fourth = cached.analyze(
@@ -109,7 +113,8 @@ class CryptidTest {
     @Test
     void rejectsDuplicateCoordinates() {
         assertThrows(IllegalArgumentException.class, () -> cryptid.analyze(
-                input(InputArtifact.builder(LIB, lib).build(), InputArtifact.builder(LIB, app).build()), AnalysisOptions.defaults()));
+                input(InputArtifact.builder(LIB, lib).build(), InputArtifact.builder(LIB, app).build()),
+                AnalysisOptions.defaults()));
     }
 
     @Test
@@ -118,10 +123,10 @@ class CryptidTest {
                 .address("GET /run")
                 .build();
         final CryptoInventory inventory = cryptid.analyze(AnalysisInput.builder()
-                        .artifacts(inputs().artifacts())
-                        .entryPoint(run)
-                        .instantiatedClass("org.acme.app.App")
-                        .build(),
+                .artifacts(inputs().artifacts())
+                .entryPoint(run)
+                .instantiatedClass("org.acme.app.App")
+                .build(),
                 AnalysisOptions.defaults());
         assertEquals(List.of(run), inventory.entryPoints());
         assertEquals(EntryPoint.Source.SUPPLIED, run.source());
@@ -170,8 +175,10 @@ class CryptidTest {
     void classifiesUsesAndProvisions(@TempDir Path dir) throws Exception {
         // a stand-in for Bouncy Castle: its engine, a factory composing it, and a JCA SPI
         final Path bc = TestJars.compile(dir, "bc", Map.of(
-                "org/bouncycastle/crypto/engines/AESEngine.java", "package org.bouncycastle.crypto.engines; public class AESEngine {}",
-                "org/bouncycastle/crypto/util/Factory.java", """
+                "org/bouncycastle/crypto/engines/AESEngine.java",
+                "package org.bouncycastle.crypto.engines; public class AESEngine {}",
+                "org/bouncycastle/crypto/util/Factory.java",
+                """
                         package org.bouncycastle.crypto.util;
                         public class Factory { public static Object aes() { return new org.bouncycastle.crypto.engines.AESEngine(); } }
                         """,
@@ -188,8 +195,9 @@ class CryptidTest {
                 """), bc);
         final ArtifactCoordinates bcCoords = ArtifactCoordinates.jar("org.bouncycastle", "bc", "1");
         final ArtifactCoordinates userCoords = ArtifactCoordinates.jar("org.acme", "user", "1");
-        final CryptoInventory inventory = cryptid.analyze(input(InputArtifact.builder(bcCoords, bc).dependencies(List.of()).build(),
-                InputArtifact.builder(userCoords, user).dependencies(List.of(bcCoords)).build()), PRESENCE);
+        final CryptoInventory inventory = cryptid
+                .analyze(input(InputArtifact.builder(bcCoords, bc).dependencies(List.of()).build(),
+                        InputArtifact.builder(userCoords, user).dependencies(List.of(bcCoords)).build()), PRESENCE);
         final Map<String, AssetOccurrence.Role> roles = new TreeMap<>();
         inventory.assets().forEach(a -> a.occurrences().forEach(o -> roles.put(o.location().method().className(), o.role())));
         // a library composing its own primitive, and a JCA SPI implementation, provide

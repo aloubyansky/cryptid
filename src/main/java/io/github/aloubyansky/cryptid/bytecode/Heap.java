@@ -1,8 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
-import io.github.aloubyansky.cryptid.bytecode.AVal.PendingKey;
-import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -17,22 +14,27 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
+import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
+import io.github.aloubyansky.cryptid.bytecode.AVal.PendingKey;
+import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
+
 /**
  * The objects of one analysis, as {@link Analyzer} interprets its methods: where they're created,
  * what exact methods return, and what maps hold under which keys, by contract. It answers what a
  * field read on a receiver gives (see {@code docs/heap-abstraction.md}):
  *
  * <ul>
- *   <li>on objects of known allocation sites, the field's stored parameters tagged with those
- *       objects, which resolve through the calls that created and set them up;
- *   <li>on {@code this}, tagged with the receiver, which a call to an exact method, e.g. a getter,
- *       replaces with the call's receiver objects;
- *   <li>on what a map lookup returns, the objects stored under its key; for a key that is a
- *       method's parameters, a pending key, resolved where the method is called;
- *   <li>on objects that only opaque calls return, nothing, counted as a read of unknown origin.
+ * <li>on objects of known allocation sites, the field's stored parameters tagged with those
+ * objects, which resolve through the calls that created and set them up;
+ * <li>on {@code this}, tagged with the receiver, which a call to an exact method, e.g. a getter,
+ * replaces with the call's receiver objects;
+ * <li>on what a map lookup returns, the objects stored under its key; for a key that is a
+ * method's parameters, a pending key, resolved where the method is called;
+ * <li>on objects that only opaque calls return, nothing, counted as a read of unknown origin.
  * </ul>
  *
- * <p>What it learns grows over the fixpoint's rounds, from nothing, as field values and returned
+ * <p>
+ * What it learns grows over the fixpoint's rounds, from nothing, as field values and returned
  * constants do; its {@link Tracker} hears what each interpretation reads of it and what changes
  * in it, so that only the methods a change reaches are interpreted again. Its ids, of sites and
  * pending keys, are the analysis's own, and mean nothing in another.
@@ -40,10 +42,12 @@ import java.util.function.UnaryOperator;
 final class Heap {
 
     /** A map lookup: the map, and the key, in the terms of the method making it. */
-    private record Lookup(String method, AVal map, AVal key) {}
+    private record Lookup(String method, AVal map, AVal key) {
+    }
 
     /** A lookup whose key is a method's parameters, resolved where the method is called. */
-    private record Pending(int lookup, String method, long params) {}
+    private record Pending(int lookup, String method, long params) {
+    }
 
     private static final int FIRST_PENDING = -2;
 
@@ -160,7 +164,8 @@ final class Heap {
     /** What's recorded about an origin, as a value to compare. */
     private Object recordOf(int id) {
         final AVal[] args = exactCallArgs.get(id);
-        return List.of(String.valueOf(exactResults.get(id)), args == null ? List.of() : Arrays.asList(args), opaqueResults.contains(id),
+        return List.of(String.valueOf(exactResults.get(id)), args == null ? List.of() : Arrays.asList(args),
+                opaqueResults.contains(id),
                 Optional.ofNullable(receiverResults.get(id)), Optional.ofNullable(lookups.get(id)));
     }
 
@@ -203,7 +208,8 @@ final class Heap {
         }
         allocation(site, type);
         arrayCreators.put(site, method);
-        if (dimensions > 1 && merge(elements, site, AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type.substring(1), method, -1)))) {
+        if (dimensions > 1 && merge(elements, site,
+                AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type.substring(1), method, -1)))) {
             tracker.changed(ARRAY, site);
         }
     }
@@ -542,7 +548,8 @@ final class Heap {
                 } else if (resolvedAt(o, callee)) {
                     final Pending pending = pendings.get(((PendingKey) o).id());
                     final Set<Ref> found = new HashSet<>();
-                    final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, pending.params(), Set.of(), Set.of()).inCaller(args);
+                    final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, pending.params(), Set.of(), Set.of())
+                            .inCaller(args);
                     lookupObjects(pending.lookup(), key, found, new HashSet<>(), method);
                     objects.addAll(found);
                 } else {
@@ -591,7 +598,7 @@ final class Heap {
      * @param in the method whose parameters values are in terms of, after {@code toIn}
      * @param toIn turns a value of the method the origin is in into one of {@code in}
      * @return {@code false} if the origin's objects aren't known, e.g. an exact method returning
-     *     what it was given
+     *         what it was given
      * @param via the exact call returning the origin, -1 for none yet, -2 for no context
      */
     private boolean objects(int origin, Set<Ref> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn,
@@ -686,7 +693,8 @@ final class Heap {
         for (AVal.StoredParam p : value.stored()) {
             tagged.add(p.anyObject() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
         }
-        return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged), value.objects(), 0, value.causes());
+        return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged), value.objects(), 0,
+                value.causes());
     }
 
     private static List<Ref> sorted(Collection<Ref> refs) {

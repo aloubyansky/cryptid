@@ -1,12 +1,5 @@
 package io.github.aloubyansky.cryptid.detection;
 
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoObject;
-import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -17,6 +10,14 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
+import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoObject;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+
 /**
  * A method's facts for following crypto objects, computed once from its interpretation: what the
  * graph walks instead of the method's call sites.
@@ -24,13 +25,13 @@ import java.util.TreeSet;
  * @param method the method's id in its {@link MethodSource}
  * @param result the method's interpretation
  * @param calls its calls to specified APIs, in bytecode order; a call matching several specs once
- *     per spec
+ *        per spec
  * @param objects its crypto objects, by origin
  * @param parameterEvents parameter index -> the calls to specified APIs invoked on that parameter
  * @param receivers the results of calls returning their receiver -> the receiver's objects, e.g.
- *     the builder {@code setProvider} returns
+ *        the builder {@code setProvider} returns
  * @param returning the ids of the results of its calls to methods of the source matching no spec
- *     -> those calls: the result is what the callee returns
+ *        -> those calls: the result is what the callee returns
  */
 record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCall> calls, Map<Integer, CryptoObject> objects,
         Map<Integer, List<CryptoApiCall>> parameterEvents, Map<Integer, Refs> receivers, Map<Integer, CallSite> returning) {
@@ -41,7 +42,8 @@ record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCal
      * @param origins ids of sites of the method creating the objects
      * @param params the method's parameters, as a bit set
      */
-    record Refs(Set<Integer> origins, long params) {}
+    record Refs(Set<Integer> origins, long params) {
+    }
 
     /**
      * Summarizes a method.

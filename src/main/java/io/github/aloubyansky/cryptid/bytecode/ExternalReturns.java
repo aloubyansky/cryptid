@@ -13,7 +13,8 @@ public interface ExternalReturns {
     /** No other artifacts: calls into them return what nothing is known about. */
     ExternalReturns NONE = new ExternalReturns() {
         @Override
-        public void prepare(Collection<String> calls) {}
+        public void prepare(Collection<String> calls) {
+        }
 
         @Override
         public AVal.Passed returned(String call) {
@@ -35,7 +36,7 @@ public interface ExternalReturns {
      *
      * @param call the called method, {@code owner.name+descriptor} as referenced
      * @return the summary, or {@code null} if the call doesn't run exactly one method of another
-     *     analyzed artifact, or what it returns isn't known
+     *         analyzed artifact, or what it returns isn't known
      */
     AVal.Passed returned(String call);
 

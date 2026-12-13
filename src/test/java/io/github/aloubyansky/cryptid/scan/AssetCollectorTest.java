@@ -2,13 +2,15 @@ package io.github.aloubyansky.cryptid.scan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.Collections;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Algorithm;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Primitive;
 import io.github.aloubyansky.cryptid.CryptoInventory;
-import java.util.Collections;
-import java.util.List;
-import org.junit.jupiter.api.Test;
 
 /** Which algorithms material is for, of those a finding links it to, and a finding's links. */
 class AssetCollectorTest {

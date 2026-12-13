@@ -3,15 +3,18 @@ package io.github.aloubyansky.cryptid.bytecode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+
 import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
+import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
 
 /** Checks the calls, instantiations and method handles read from a method's instructions. */
 class GraphFactsTest {
@@ -66,7 +69,9 @@ class GraphFactsTest {
         final MethodFacts m = facts("org/acme/Facts.refs()Ljava/util/function/Supplier;");
         assertTrue(m.calls().contains(new Call(Kind.STATIC, "org/acme/Facts", "name", NAME, true)), m.toString());
         assertTrue(m.calls().contains(new Call(Kind.SPECIAL, "java/lang/StringBuilder", "<init>", "()V", true)), m.toString());
-        assertTrue(m.calls().stream().anyMatch(c -> c.handle() && c.owner().equals("org/acme/Facts") && c.name().startsWith("lambda$refs$")),
+        assertTrue(
+                m.calls().stream()
+                        .anyMatch(c -> c.handle() && c.owner().equals("org/acme/Facts") && c.name().startsWith("lambda$refs$")),
                 m.toString());
         assertTrue(m.calls().contains(new Call(Kind.INTERFACE, "java/lang/Runnable", "run", "()V", false)), m.toString());
         // a constructor reference instantiates its class
@@ -93,7 +98,8 @@ class GraphFactsTest {
         Files.createDirectories(src.getParent());
         Files.writeString(src, SOURCE);
         final Path classes = Files.createDirectories(tmp.resolve("classes"));
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         return analyzer.graphFacts().stream().filter(f -> f.method().equals(method)).findFirst()

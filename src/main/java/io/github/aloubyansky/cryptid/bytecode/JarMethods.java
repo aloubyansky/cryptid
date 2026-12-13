@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -8,12 +7,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+
 /**
  * A JAR's interpreted methods and, reached from them, the methods of other JARs calling them,
  * interpreted on demand: for following objects a JAR's methods return to callers elsewhere, e.g. a
  * cipher a crypto provider creates, initialized by the code asking the provider for it.
  *
- * <p>The JAR's own methods are ids {@code 0} to {@code n - 1}, as in {@link MethodSource#of}; a
+ * <p>
+ * The JAR's own methods are ids {@code 0} to {@code n - 1}, as in {@link MethodSource#of}; a
  * method of another JAR gets the next id when it's first seen. Within the JAR, calls run the
  * method of their exact signature and callers are the JAR's own, as before. A method's callers in
  * other JARs are the calls that may run it, through supertypes too (see {@link
@@ -21,7 +23,8 @@ import java.util.function.Function;
  * another JAR has callers in further JARs, but calls in it aren't followed into callees, and its
  * callers in this JAR aren't asked for, whose interpretation here is another.
  *
- * <p>Not thread-safe: one per JAR's detection.
+ * <p>
+ * Not thread-safe: one per JAR's detection.
  */
 public final class JarMethods implements MethodSource {
 
@@ -46,11 +49,12 @@ public final class JarMethods implements MethodSource {
      * @param types the class table as the JAR sees it
      * @param artifact the JAR's path in the class table, e.g. {@code g/a/v}
      * @param reaching the calls that may run a method, by {@code owner.name+descriptor}, in any
-     *     artifact, e.g. {@link DemandCallIndex#callsReaching}
+     *        artifact, e.g. {@link DemandCallIndex#callsReaching}
      * @param typesOf makes the class table as an artifact sees it, by its path, e.g. from {@link
-     *     CallResolver#view}; asked once per artifact
+     *        CallResolver#view}; asked once per artifact
      */
-    public JarMethods(List<Analyzer.MethodResult> methods, Types types, String artifact, Function<String, List<Callers.Call>> reaching,
+    public JarMethods(List<Analyzer.MethodResult> methods, Types types, String artifact,
+            Function<String, List<Callers.Call>> reaching,
             Function<String, Types> typesOf) {
         this.own = MethodSource.of(methods, types);
         this.ownCount = methods.size();

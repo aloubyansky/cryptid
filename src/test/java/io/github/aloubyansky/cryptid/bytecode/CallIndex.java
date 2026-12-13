@@ -1,8 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
-import io.github.aloubyansky.cryptid.bytecode.Callers.Site;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -10,30 +7,36 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
+import io.github.aloubyansky.cryptid.bytecode.Callers.Site;
+
 /**
  * The reference for {@link DemandCallIndex}, in the tests only: the index of the calls into the
  * analyzed classes of all artifacts, filled by interpreting every method of every artifact, as
  * phase A did before detection-driven analysis (docs/foundation.md). Resolves values passed into
  * a method from its callers, within an artifact and across artifacts, through {@link Callers}.
  *
- * <p>It records, for every call to a method of an analyzed class, the constants and parameter
+ * <p>
+ * It records, for every call to a method of an analyzed class, the constants and parameter
  * provenance of its {@code String} and {@code int} arguments, the types whose values the detection
  * rules turn into algorithm names and sizes. When a crypto API argument comes from a parameter of
  * the enclosing method, {@link #resolve} walks up the callers: a caller passing a constant yields
  * that constant, located at the caller's call site; a caller passing its own parameter is followed
  * further up. This is what sonar-cryptography's hooks did within one scan.
  *
- * <p>Calls are matched by the method they invoke, resolved to its declaring class along the
+ * <p>
+ * Calls are matched by the method they invoke, resolved to its declaring class along the
  * superclass chain, then the interfaces for default methods. Calls through a supertype reach its
  * overrides: resolving {@code C.m} also takes the calls to {@code T.m} for every supertype {@code
  * T} of {@code C} declaring {@code m}, interfaces included. This over-approximates, since such a
  * call may dispatch to another implementation.
  *
- * <p>Thread-safe while filling ({@link #addClasses}, {@link #addCalls}); call {@link #finish} once
+ * <p>
+ * Thread-safe while filling ({@link #addClasses}, {@link #addCalls}); call {@link #finish} once
  * before {@link #resolve}.
  */
 public final class CallIndex implements CallResolver {
-
 
     private final Set<String> analyzedClasses;
     private final Hierarchy hierarchy;
@@ -46,7 +49,7 @@ public final class CallIndex implements CallResolver {
      * Creates an empty index.
      *
      * @param analyzedClasses internal names of all classes of all artifacts; only calls to these
-     *     are indexed
+     *        are indexed
      */
     public CallIndex(Set<String> analyzedClasses) {
         this(analyzedClasses, new Hierarchy());
@@ -56,9 +59,9 @@ public final class CallIndex implements CallResolver {
      * Creates an empty index over a class table.
      *
      * @param analyzedClasses internal names of all classes of all artifacts; only calls to these
-     *     are indexed
+     *        are indexed
      * @param hierarchy the class table, shared with the call graph and complete before {@link
-     *     #finish}
+     *        #finish}
      */
     public CallIndex(Set<String> analyzedClasses, Hierarchy hierarchy) {
         this.analyzedClasses = analyzedClasses;
@@ -125,7 +128,7 @@ public final class CallIndex implements CallResolver {
      * @param artifact the artifact, or {@code null} if not known
      * @param locationPrefix the artifact path, prepended to source files
      * @param analyzer the analysis the methods come from, or {@code null}: then a field read on a
-     *     receiver resolves through every caller of the storing method
+     *        receiver resolves through every caller of the storing method
      */
     public void addCalls(List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix,
             Analyzer analyzer) {
@@ -166,7 +169,8 @@ public final class CallIndex implements CallResolver {
      */
     public void finish() {
         final Map<String, List<Site>> result = new HashMap<>();
-        byInvoked.forEach((key, sites) -> result.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(sites));
+        byInvoked.forEach(
+                (key, sites) -> result.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(sites));
         // artifacts are indexed in parallel: order the sites, so values resolve in the same order in every run
         result.values().forEach(sites -> sites.sort(Callers.SITE_ORDER));
         byDeclaring = result;
@@ -184,7 +188,8 @@ public final class CallIndex implements CallResolver {
     @Override
     public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
             String artifact) {
-        return Callers.select(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts, open);
+        return Callers.select(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts,
+                open);
     }
 
     @Override

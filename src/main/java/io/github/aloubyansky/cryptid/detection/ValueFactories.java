@@ -1,5 +1,9 @@
 package io.github.aloubyansky.cryptid.detection;
 
+import java.lang.reflect.Constructor;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 import com.ibm.engine.model.Mode;
 import com.ibm.engine.model.factory.AlgorithmFactory;
 import com.ibm.engine.model.factory.AlgorithmParameterFactory;
@@ -25,17 +29,16 @@ import com.ibm.engine.model.factory.SeedSizeFactory;
 import com.ibm.engine.model.factory.SignatureActionFactory;
 import com.ibm.engine.model.factory.TagSizeFactory;
 import com.ibm.engine.model.factory.ValueActionFactory;
+
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
-import java.lang.reflect.Constructor;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Creates sonar-cryptography's value and action factories from their description in the specs:
  * the class's simple name and at most one configuration value,
  * passed to the constructor taking it (a {@code String} or an enum constant).
  *
- * <p>Rule-specific functions ({@code factory: lambda}) can't be created this way; {@link #create}
+ * <p>
+ * Rule-specific functions ({@code factory: lambda}) can't be created this way; {@link #create}
  * returns {@code null} for them. Thread-safe; factories are cached.
  */
 final class ValueFactories {
@@ -57,14 +60,15 @@ final class ValueFactories {
     private static final Map<String, Class<?>> VALUES = KnownClasses.bySimpleName(Mode.class);
     private static final Map<Factory, Object> CACHE = new ConcurrentHashMap<>();
 
-    private ValueFactories() {}
+    private ValueFactories() {
+    }
 
     /**
      * Returns the factory a spec describes.
      *
      * @param spec the description
      * @return an {@code IValueFactory} or {@code IActionFactory}, or {@code null} for a
-     *     rule-specific function
+     *         rule-specific function
      * @throws IllegalArgumentException if the factory can't be created
      */
     static Object create(Factory spec) {
@@ -99,7 +103,7 @@ final class ValueFactories {
         }
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings({ "unchecked", "rawtypes" })
     private static Object instantiate(Factory spec) {
         try {
             final Class<?> type = KnownClasses.get(FACTORIES, spec.factory());

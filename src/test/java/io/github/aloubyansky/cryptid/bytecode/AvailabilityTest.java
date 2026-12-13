@@ -3,13 +3,6 @@ package io.github.aloubyansky.cryptid.bytecode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import io.github.aloubyansky.cryptid.TestJars;
-import io.smallrye.classfile.ClassFile;
-import io.smallrye.classfile.ClassModel;
-import io.smallrye.classfile.CodeElement;
-import io.smallrye.classfile.MethodModel;
-import io.smallrye.classfile.instruction.InvokeInstruction;
-import io.smallrye.classfile.instruction.LineNumber;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -18,9 +11,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.TestJars;
+import io.smallrye.classfile.ClassFile;
+import io.smallrye.classfile.ClassModel;
+import io.smallrye.classfile.CodeElement;
+import io.smallrye.classfile.MethodModel;
+import io.smallrye.classfile.instruction.InvokeInstruction;
+import io.smallrye.classfile.instruction.LineNumber;
 
 /**
  * Code that can't run because classes it needs are missing, as in Keycloak's distribution without
@@ -130,7 +132,8 @@ class AvailabilityTest {
             final Map<String, Collection<String>> callers = new HashMap<>();
             for (MethodFacts m : analyzer.graphFacts()) {
                 for (MethodFacts.Call c : m.calls()) {
-                    callers.computeIfAbsent(hierarchy.declaring(c.owner() + "." + c.name() + c.descriptor()), k -> new HashSet<>())
+                    callers.computeIfAbsent(hierarchy.declaring(c.owner() + "." + c.name() + c.descriptor()),
+                            k -> new HashSet<>())
                             .add(m.method().substring(0, m.method().indexOf('.')));
                 }
             }
@@ -138,7 +141,8 @@ class AvailabilityTest {
             for (String c : infos.keySet()) {
                 classFiles.put(c, jarCache.read(app, c));
             }
-            availability = Availability.compute(referencing.keySet(), missing, hierarchy::get, infos.keySet(), hierarchy::declaring,
+            availability = Availability.compute(referencing.keySet(), missing, hierarchy::get, infos.keySet(),
+                    hierarchy::declaring,
                     k -> callers.getOrDefault(k, List.of()), classFiles::get);
         }
     }

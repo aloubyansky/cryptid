@@ -3,6 +3,10 @@ package io.github.aloubyansky.cryptid.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
 import com.ibm.engine.model.context.DigestContext;
 import com.ibm.engine.model.context.KeyAgreementContext;
 import com.ibm.engine.model.context.MacContext;
@@ -18,8 +22,6 @@ import com.ibm.mapper.model.algorithms.DH;
 import com.ibm.mapper.model.algorithms.RSAssaPSS;
 import com.ibm.mapper.model.algorithms.SHA2;
 import com.ibm.mapper.utils.DetectionLocation;
-import java.util.List;
-import org.junit.jupiter.api.Test;
 
 /** The kind an API's context gives what it creates, among those the node's class has. */
 class ApiKindTest {

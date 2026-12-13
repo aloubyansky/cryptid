@@ -3,22 +3,26 @@ package io.github.aloubyansky.cryptid.detection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ibm.mapper.model.INode;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
-import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+
 import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.ibm.mapper.model.INode;
+
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 
 /** Checks how findings are built from the object graph. */
 class CryptoEventDetectorTest {
@@ -146,7 +150,8 @@ class CryptoEventDetectorTest {
         Files.writeString(src, source);
         final Path classes = tmp.resolve("classes");
         Files.createDirectories(classes);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         // as the scanner has it: the order of calls of specified APIs, for alternatives

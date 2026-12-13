@@ -1,33 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import com.ibm.mapper.model.INode;
-import com.ibm.mapper.utils.DetectionLocation;
-import io.github.aloubyansky.cryptid.ArtifactAnalysis;
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
-import io.github.aloubyansky.cryptid.bytecode.CallGraph;
-import io.github.aloubyansky.cryptid.bytecode.CallResolver;
-import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
-import io.github.aloubyansky.cryptid.bytecode.JarMethods;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
-import io.github.aloubyansky.cryptid.detection.Finding;
-import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
-import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.RegistryNames;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import io.github.aloubyansky.cryptid.spec.CryptoImplementationSpecs;
 import java.io.IOException;
 import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Path;
@@ -42,16 +14,48 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.utils.DetectionLocation;
+
+import io.github.aloubyansky.cryptid.ArtifactAnalysis;
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
+import io.github.aloubyansky.cryptid.bytecode.CallGraph;
+import io.github.aloubyansky.cryptid.bytecode.CallResolver;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.JarMethods;
+import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
+import io.github.aloubyansky.cryptid.detection.Finding;
+import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+import io.github.aloubyansky.cryptid.spec.CryptoImplementationSpecs;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
+
 /**
  * Detects cryptographic assets in a binary JAR by analyzing its bytecode with the crypto API
  * specs, models them with sonar-cryptography's translation, and returns them as an {@link
  * ArtifactScan}. No source code and no SonarSource analyzer is involved.
  *
- * <p>When values passed between artifacts are to be resolved, first {@link #read} every JAR into a
+ * <p>
+ * When values passed between artifacts are to be resolved, first {@link #read} every JAR into a
  * shared class table and call graph, then {@link #scan} each JAR with a {@link CallResolver} over
  * them, such as {@code DemandCallIndex}.
  *
- * <p>Thread-safe: specs are immutable and shared, and each thread uses its own translation
+ * <p>
+ * Thread-safe: specs are immutable and shared, and each thread uses its own translation
  * pipeline, so several JARs can be read or scanned concurrently.
  */
 public final class BytecodeScanner {
@@ -93,20 +97,19 @@ public final class BytecodeScanner {
         return apiCount + " crypto API specs";
     }
 
-
     /**
      * The methods of a JAR that may contain crypto events: those calling a specified API, with
      * their call sites from the final round of the field fixpoint. Detecting on them gives the same
      * findings as analyzing the whole JAR.
      *
      * @param methods the methods that {@link CryptoEventDetector#mayDetect may contain events}, in
-     *     analysis order
+     *        analysis order
      * @param failedMethods the number of methods whose bytecode couldn't be interpreted
      * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
      * @param closure all methods interpreted with the candidates, e.g. the static initializer
-     *     creating the objects whose fields they read: where values stored into fields are chosen
+     *        creating the objects whose fields they read: where values stored into fields are chosen
      * @param installs the methods installing a security provider, {@code internal/Owner.name+descriptor}
-     *     -> whether one of their installs inserts, rather than appends
+     *        -> whether one of their installs inserts, rather than appends
      */
     public record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
             List<Analyzer.MethodResult> closure, Map<String, Boolean> installs) {
@@ -152,8 +155,8 @@ public final class BytecodeScanner {
      * @param callGraph the call graph to fill, or {@code null}
      * @param annotationTypes the annotation types of interest, binary names
      * @param allMethods whether to declare every class and method, as for an artifact of the
-     *     application, searched for entry points; otherwise only those with an annotation of
-     *     interest
+     *        application, searched for entry points; otherwise only those with an annotation of
+     *        interest
      * @return the declarations
      */
     public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
@@ -166,7 +169,7 @@ public final class BytecodeScanner {
      * CallGraph, Set, boolean)} does, with the classes they reference that are missing.
      *
      * @param known whether a class exists, e.g. is in an analyzed artifact or the JDK; {@code null}
-     *     to leave missing references out
+     *        to leave missing references out
      * @return the declarations, with the missing references
      */
     public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
@@ -262,11 +265,11 @@ public final class BytecodeScanner {
      * @param jar the JAR to scan
      * @param artifact the JAR's artifact, which the occurrences in it are located in
      * @param classpath JARs to resolve the scanned classes' supertypes from, for matching rules
-     *     against subtypes; JDK classes are always resolved
+     *        against subtypes; JDK classes are always resolved
      * @param jarCache the shared JAR cache
      * @param callIndex resolves values passed in from callers, possibly in other JARs; {@code
      *     null} to resolve values within methods only. Values resolved at a caller are located at
-     *     the caller's call site, so the inventory may hold occurrences in other artifacts.
+     *        the caller's call site, so the inventory may hold occurrences in other artifacts.
      * @return what scanning the JAR amounted to, and the assets found
      */
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, List<Path> classpath, JarCache jarCache,
@@ -308,7 +311,7 @@ public final class BytecodeScanner {
      * @param jarCache the shared JAR cache
      * @param callIndex resolves values passed in from callers, or {@code null}
      * @param candidates the JAR's candidate methods from {@link #prepare}, or {@code null} to
-     *     prepare them
+     *        prepare them
      * @return what scanning the JAR amounted to, and the assets found
      */
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
@@ -365,7 +368,8 @@ public final class BytecodeScanner {
             final boolean implementsCrypto = implementing.computeIfAbsent(l.method().className(),
                     c -> types.supertypeNames(c.replace('.', '/')).stream().anyMatch(implementationTypes::contains));
             return implementsCrypto || ownCryptoApi(l, artifact, ownClasses, types)
-                    ? AssetOccurrence.Role.PROVISION : AssetOccurrence.Role.USE;
+                    ? AssetOccurrence.Role.PROVISION
+                    : AssetOccurrence.Role.USE;
         };
         int findings = 0;
         // all methods at once, so that crypto objects are followed between them
@@ -399,7 +403,8 @@ public final class BytecodeScanner {
         final List<ProviderInstall> installs = new ArrayList<>();
         candidates.installs().forEach((m, inserts) -> installs.add(new ProviderInstall(inserts, new CodeLocation(artifact, "",
                 ProviderInstall.method(m), 0, ProviderInstall.method(ProviderInstall.SECURITY + "."
-                        + (inserts ? "insertProviderAt(Ljava/security/Provider;I)I" : "addProvider(Ljava/security/Provider;)I"))))));
+                        + (inserts ? "insertProviderAt(Ljava/security/Provider;I)I"
+                                : "addProvider(Ljava/security/Provider;)I"))))));
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
                 jarCache.classNames(jar).size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
                 candidates.unknownOriginReads(), detector.uses(), served, installs);

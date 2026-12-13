@@ -4,6 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.TestJars;
@@ -12,16 +24,6 @@ import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class EntryPointDetectorTest {
 
@@ -35,16 +37,20 @@ class EntryPointDetectorTest {
         }
         API.put("jakarta/ws/rs/Path.java", "package jakarta.ws.rs; import java.lang.annotation.*;"
                 + " @Retention(RetentionPolicy.RUNTIME) public @interface Path { String value(); }");
-        API.put("jakarta/annotation/security/RolesAllowed.java", "package jakarta.annotation.security; import java.lang.annotation.*;"
-                + " @Retention(RetentionPolicy.RUNTIME) public @interface RolesAllowed { String[] value(); }");
-        API.put("jakarta/annotation/security/PermitAll.java", "package jakarta.annotation.security; import java.lang.annotation.*;"
-                + " @Retention(RetentionPolicy.RUNTIME) public @interface PermitAll {}");
+        API.put("jakarta/annotation/security/RolesAllowed.java",
+                "package jakarta.annotation.security; import java.lang.annotation.*;"
+                        + " @Retention(RetentionPolicy.RUNTIME) public @interface RolesAllowed { String[] value(); }");
+        API.put("jakarta/annotation/security/PermitAll.java",
+                "package jakarta.annotation.security; import java.lang.annotation.*;"
+                        + " @Retention(RetentionPolicy.RUNTIME) public @interface PermitAll {}");
         API.put("jakarta/enterprise/event/Observes.java", "package jakarta.enterprise.event; import java.lang.annotation.*;"
                 + " @Retention(RetentionPolicy.RUNTIME) public @interface Observes {}");
-        API.put("jakarta/enterprise/context/ApplicationScoped.java", "package jakarta.enterprise.context; import java.lang.annotation.*;"
-                + " @Retention(RetentionPolicy.RUNTIME) public @interface ApplicationScoped {}");
-        API.put("io/quarkus/runtime/annotations/QuarkusMain.java", "package io.quarkus.runtime.annotations; import java.lang.annotation.*;"
-                + " @Retention(RetentionPolicy.RUNTIME) public @interface QuarkusMain {}");
+        API.put("jakarta/enterprise/context/ApplicationScoped.java",
+                "package jakarta.enterprise.context; import java.lang.annotation.*;"
+                        + " @Retention(RetentionPolicy.RUNTIME) public @interface ApplicationScoped {}");
+        API.put("io/quarkus/runtime/annotations/QuarkusMain.java",
+                "package io.quarkus.runtime.annotations; import java.lang.annotation.*;"
+                        + " @Retention(RetentionPolicy.RUNTIME) public @interface QuarkusMain {}");
         API.put("jakarta/servlet/http/HttpServlet.java", "package jakarta.servlet.http;"
                 + " public abstract class HttpServlet { protected void doGet(Object req, Object resp) {} }");
     }
@@ -106,7 +112,8 @@ class EntryPointDetectorTest {
         app.put("org/acme/Other.java", "package org.acme; public class Other { public static void main(String[] args) {} }");
         app.put("org/acme/QMain.java", "package org.acme; @io.quarkus.runtime.annotations.QuarkusMain"
                 + " public class QMain { public static void main(String[] args) {} }");
-        app.put("org/acme/Provider.java", "package org.acme; public class Provider implements Runnable { public void run() {} }");
+        app.put("org/acme/Provider.java",
+                "package org.acme; public class Provider implements Runnable { public void run() {} }");
         final Path appJar = TestJars.compile(dir, "app", app, api, Map.of(
                 "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nMain-Class: org.acme.Main\n",
                 "META-INF/services/java.lang.Runnable", "# a comment\norg.acme.Provider\n"));
@@ -133,7 +140,8 @@ class EntryPointDetectorTest {
             final List<EntryPointDetector.Artifact> artifacts = new ArrayList<>();
             for (Map.Entry<ArtifactCoordinates, Path> e : jars.entrySet()) {
                 final boolean application = e.getKey().groupId().equals("org.acme") && !e.getKey().artifactId().equals("api");
-                final ArtifactDeclarations d = scanner.read(e.getValue(), e.getKey(), cache, hierarchy, null, specs.annotationTypes(),
+                final ArtifactDeclarations d = scanner.read(e.getValue(), e.getKey(), cache, hierarchy, null,
+                        specs.annotationTypes(),
                         application);
                 artifacts.add(new EntryPointDetector.Artifact(e.getKey(), application, d));
             }
@@ -221,7 +229,8 @@ class EntryPointDetectorTest {
 
     @Test
     void entryPointsAreOrderedByArtifactThenClassThenMember() {
-        final List<String> order = result.entryPoints().stream().map(e -> e.artifact().orElseThrow().artifactId() + " " + e.method())
+        final List<String> order = result.entryPoints().stream()
+                .map(e -> e.artifact().orElseThrow().artifactId() + " " + e.method())
                 .collect(Collectors.toList());
         assertEquals(order.stream().sorted((a, b) -> {
             final int byArtifact = Integer.compare(a.startsWith("app") ? 0 : 1, b.startsWith("app") ? 0 : 1);

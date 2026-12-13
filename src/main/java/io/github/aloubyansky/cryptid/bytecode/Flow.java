@@ -1,20 +1,21 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 
 /**
  * The values an argument of a call may be: the question detection asks of the engine, in place of
  * reading {@link AVal}s and resolving callers itself (see {@code docs/heap-abstraction.md}).
  *
- * <p>An answer keeps apart where a value is chosen: constants in the method of the call are
+ * <p>
+ * An answer keeps apart where a value is chosen: constants in the method of the call are
  * chosen at the call, values passed in by callers, as parameters or as fields stored from
  * parameters, are chosen at the caller passing them, and constants the method's parameters select,
  * e.g. by a {@code switch} on a name, at the callers choosing those parameters, where they're
@@ -44,12 +45,12 @@ public interface Flow {
      *
      * @param kind why
      * @param method the method where it is: the call's method, a caller passing an open or unknown
-     *     value, a method without callers
+     *        value, a method without callers
      * @param at the site the value is reported at there: {@code null} for the call itself, the
-     *     caller's site passing the value, or, for a method without callers, the site in it passing
-     *     the value on, {@code null} if it's the call's method
+     *        caller's site passing the value, or, for a method without callers, the site in it passing
+     *        the value on, {@code null} if it's the call's method
      * @param causes why the value there may be something nothing is known about, see {@link
-     *     AVal#causes()}: a method without callers is one, {@link AVal.Cause#NO_CALLERS}
+     *        AVal#causes()}: a method without callers is one, {@link AVal.Cause#NO_CALLERS}
      */
     record Gap(Kind kind, String method, Callers.Site at, Set<AVal.Unknown> causes) {
 
@@ -74,9 +75,9 @@ public interface Flow {
      *
      * @param local the constants chosen in the call's method
      * @param fromCallers the constants passed in by callers, each with the call site passing it, in
-     *     a stable order
+     *        a stable order
      * @param gaps where the answer may be incomplete, in {@link Gap#ORDER}; empty if the constants
-     *     found are all the value may be, as far as followed
+     *        found are all the value may be, as far as followed
      */
     record Values(Set<Object> local, List<Callers.Hit> fromCallers, List<Gap> gaps) {
 
@@ -97,7 +98,8 @@ public interface Flow {
 
     /** Collects the gaps of an answer, each once, with the causes found for it. */
     final class Gaps {
-        private record Key(Kind kind, String method, Callers.Site at) {}
+        private record Key(Kind kind, String method, Callers.Site at) {
+        }
 
         private final Map<Key, Set<AVal.Unknown>> found = new LinkedHashMap<>();
 

@@ -1,29 +1,5 @@
 package io.github.aloubyansky.cryptid.detection;
 
-import com.ibm.engine.detection.ResolvedValue;
-import com.ibm.engine.model.IAction;
-import com.ibm.engine.model.IValue;
-import com.ibm.engine.model.factory.IActionFactory;
-import com.ibm.engine.model.factory.IValueFactory;
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
-import io.github.aloubyansky.cryptid.bytecode.AVal;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Alternative;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Reached;
-import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.RegistryNames;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -40,13 +16,40 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
 
+import com.ibm.engine.detection.ResolvedValue;
+import com.ibm.engine.model.IAction;
+import com.ibm.engine.model.IValue;
+import com.ibm.engine.model.factory.IActionFactory;
+import com.ibm.engine.model.factory.IValueFactory;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.bytecode.AVal;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.Callers;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Alternative;
+import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
+import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Reached;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
+
 /**
  * Detects crypto events from the crypto API specs: each call to an API that reports on its own is
  * a finding, a tree of {@link CryptoEvent}s built from the method's {@link CryptoObjectGraph}: the
  * events on the created object the spec lists as next, and the events of the objects passed
  * through linking arguments, in the roles the specs give them.
  *
- * <p>Event trees are built the way the rule-based detection built sonar-cryptography's detection
+ * <p>
+ * Event trees are built the way the rule-based detection built sonar-cryptography's detection
  * stores: multi-valued arguments give one finding per value combination (up to {@link
  * #MAX_VARIANTS}), and arguments passed in from callers, which the {@link Flow} resolves, are
  * findings located at the caller. Unlike rule trees, a link accepts any object a specified
@@ -74,7 +77,8 @@ public final class CryptoEventDetector {
      * A choice in a finding: the constant of a detectable argument, or the object of a linking
      * argument, of a call site's parameter.
      */
-    private record Point(CallSite call, int index, boolean object) {}
+    private record Point(CallSite call, int index, boolean object) {
+    }
 
     private List<Finding> resolved = new ArrayList<>();
     private final List<JcaUse> uses = new ArrayList<>();
@@ -89,7 +93,7 @@ public final class CryptoEventDetector {
      * @param matcher the spec matcher
      * @param types the class hierarchy
      * @param artifact the JAR's artifact, whose path is prepended to source file paths; {@code null}
-     *     for none, and for locations without code locations, e.g. in tests
+     *        for none, and for locations without code locations, e.g. in tests
      * @param flow the values of arguments, e.g. {@code Flow.of(null)} for within methods only
      */
     public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow) {
@@ -104,9 +108,9 @@ public final class CryptoEventDetector {
      * @param artifact the JAR's artifact, or {@code null}
      * @param flow the values of arguments
      * @param registries the names of the specs' registries, as the JAR sees the analyzed classes,
-     *     and the names providers register for JCA services
+     *        and the names providers register for JCA services
      * @param understood whether the model reads a value added to an event: of the registered names
-     *     of a service, the first it reads is taken
+     *        of a service, the first it reads is taken
      */
     public CryptoEventDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow,
             RegistryNames registries, BiPredicate<CryptoEvent, IValue<Loc>> understood) {
@@ -151,7 +155,7 @@ public final class CryptoEventDetector {
      *
      * @param method the method
      * @return the findings, by call site and then API, followed after each by the findings of
-     *     values its callers pass
+     *         values its callers pass
      */
     public List<Finding> detect(Analyzer.MethodResult method) {
         return detect(List.of(method));
@@ -162,7 +166,7 @@ public final class CryptoEventDetector {
      *
      * @param methods the methods, e.g. a JAR's methods that may contain crypto events
      * @return the findings, by method, call site and then API, followed after each by the findings
-     *     of values its callers pass
+     *         of values its callers pass
      */
     public List<Finding> detect(List<Analyzer.MethodResult> methods) {
         return detect(MethodSource.of(methods, types));
@@ -174,7 +178,7 @@ public final class CryptoEventDetector {
      *
      * @param methods the methods
      * @return the findings, as for {@link #detect(List)}; an occurrence in another artifact is
-     *     located there
+     *         located there
      */
     public List<Finding> detect(MethodSource methods) {
         final CryptoObjectGraph graph = CryptoObjectGraph.of(methods, matcher);
@@ -369,8 +373,8 @@ public final class CryptoEventDetector {
      * Fills an event from its calls, and attaches the events of the objects they link.
      *
      * @param ancestors the ids of the call sites of the events above this one: a linked call
-     *     among them is a cycle between objects and isn't attached again, which is what bounds
-     *     the tree
+     *        among them is a cycle between objects and isn't attached again, which is what bounds
+     *        the tree
      */
     private void process(CryptoEvent store, List<Reached> calls, CryptoObjectGraph graph, Set<CallSite> ancestors) {
         final Set<CallSite> chain = new HashSet<>(ancestors);
@@ -403,7 +407,8 @@ public final class CryptoEventDetector {
                     // an algorithm nothing is known about: an unknown one of the API's kind, where it's chosen
                     final boolean[] unknownHere = new boolean[1];
                     final Map<CodeLocation, OccurrenceMarks> marks = new HashMap<>();
-                    final List<Callers.Hit> unknownAtCallers = unresolved(values, loc, ALGORITHM.equals(arg.value().factory()), unknownHere, marks);
+                    final List<Callers.Hit> unknownAtCallers = unresolved(values, loc, ALGORITHM.equals(arg.value().factory()),
+                            unknownHere, marks);
                     final Loc here = loc.withMarks(marks.get(loc.code()));
                     final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
                     Collection<Object> constants = values(cs, k, values.local());
@@ -603,7 +608,7 @@ public final class CryptoEventDetector {
      * @param parent the context of the event linking it
      * @param linked the spec of the API that created the linked object
      * @return the first role that applies under the parent's context and to the linked API, else
-     *     the linked API's own context
+     *         the linked API's own context
      */
     static Context role(List<Role> roles, Context parent, ApiSpec linked) {
         for (Role r : roles) {
@@ -684,8 +689,11 @@ public final class CryptoEventDetector {
                 // the object as the caller passing the value receives it, e.g. the cipher a
                 // helper creates with the caller's name, initialized there with the caller's key
                 if (!spec.next().isEmpty() && cs.created() >= 0) {
-                    graph.call(cs, site.callerMethod(), site.line(), Objects.equals(site.artifact(), artifact) ? null : site.artifact()).ifPresent(caller -> follow(d, -1,
-                            next(spec, cs, CallChain.ROOT.enter(caller), graph), spec.nextRoles(), context, graph, chain));
+                    graph.call(cs, site.callerMethod(), site.line(),
+                            Objects.equals(site.artifact(), artifact) ? null : site.artifact())
+                            .ifPresent(caller -> follow(d, -1,
+                                    next(spec, cs, CallChain.ROOT.enter(caller), graph), spec.nextRoles(), context, graph,
+                                    chain));
                 }
                 resolved.add(new Finding(at, cs, d, true, hit.servedClass()));
             });

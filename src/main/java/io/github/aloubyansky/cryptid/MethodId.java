@@ -6,7 +6,7 @@ import java.util.Objects;
  * Identifies a method in bytecode by its class, name and descriptor.
  *
  * @param className the binary name of the class, e.g. {@code javax.crypto.Cipher}; for a called
- *     method, the class the call names, which may be a subtype of the declaring one
+ *        method, the class the call names, which may be a subtype of the declaring one
  * @param name the method's name, {@code <init>} for a constructor
  * @param descriptor the method's descriptor, e.g. {@code (Ljava/lang/String;)Ljavax/crypto/Cipher;}
  */

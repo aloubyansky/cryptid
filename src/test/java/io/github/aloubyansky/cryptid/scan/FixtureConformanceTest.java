@@ -2,20 +2,6 @@ package io.github.aloubyansky.cryptid.scan;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ibm.mapper.model.INode;
-import com.ibm.rules.InventoryRule;
-import com.ibm.rules.issue.Issue;
-import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallIndex;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
-import io.github.aloubyansky.cryptid.detection.Finding;
-import io.github.aloubyansky.cryptid.detection.Loc;
-import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
-import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,8 +12,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.ibm.mapper.model.INode;
+import com.ibm.rules.InventoryRule;
+import com.ibm.rules.issue.Issue;
+
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallIndex;
+import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
+import io.github.aloubyansky.cryptid.detection.Finding;
+import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 
 /**
  * Checks the bytecode engine against sonar-cryptography's own Java test fixtures (see {@code
@@ -35,13 +38,15 @@ import org.junit.jupiter.api.io.TempDir;
  * analyzed with the call index, and the resulting inventory issues are compared with the fixture's
  * {@code // Noncompliant {{...}}} annotations.
  *
- * <p>Not every expected detection is reproduced yet, so the result of each fixture is compared with
+ * <p>
+ * Not every expected detection is reproduced yet, so the result of each fixture is compared with
  * a checked-in baseline, {@code src/test/resources/fixture-baseline.tsv}. The test fails when a
  * fixture regresses: fewer matched issues, more unexpected ones, or no longer compiling. It reports
  * improvements without failing. Run with {@code -Dfixtures.updateBaseline=true} to rewrite the
  * baseline from the current results, after a deliberate change.
  *
- * <p>An issue reported up to three lines earlier than expected counts as matched: javac records
+ * <p>
+ * An issue reported up to three lines earlier than expected counts as matched: javac records
  * no line entry for a constructor call continuing on the next lines of a statement.
  */
 public class FixtureConformanceTest {
@@ -139,7 +144,8 @@ public class FixtureConformanceTest {
             } else if (o.matched() < bMatched || o.unexpected() > bUnexpected) {
                 regressions.add(String.format("%s: matched %d (was %d), unexpected %d (was %d): %s",
                         fixture, o.matched(), bMatched, o.unexpected(), bUnexpected, o.details()));
-            } else if (o.matched() > bMatched || o.unexpected() < bUnexpected || (!wasCompiled && !o.status().equals("NOT_COMPILED"))) {
+            } else if (o.matched() > bMatched || o.unexpected() < bUnexpected
+                    || (!wasCompiled && !o.status().equals("NOT_COMPILED"))) {
                 improvements.add(String.format("%s: matched %d (was %d), unexpected %d (was %d)",
                         fixture, o.matched(), bMatched, o.unexpected(), bUnexpected));
             }
@@ -186,7 +192,8 @@ public class FixtureConformanceTest {
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
         index.addCalls(methods, "");
         index.finish();
-        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(index));
+        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null,
+                Flow.of(index));
         // all methods of the unit at once, as the scanner does, so objects are followed between them
         for (Finding f : detector.detect(methods)) {
             final List<INode> nodes = modeler.process(f.event());
@@ -221,11 +228,11 @@ public class FixtureConformanceTest {
                 if (remaining.getOrDefault(e.getKey(), new ArrayList<>()).remove(msg)) {
                     matched++;
                 } else {
-                    missing.add(new String[] {String.valueOf(e.getKey()), msg});
+                    missing.add(new String[] { String.valueOf(e.getKey()), msg });
                 }
             }
         }
-        for (Iterator<String[]> it = missing.iterator(); it.hasNext(); ) {
+        for (Iterator<String[]> it = missing.iterator(); it.hasNext();) {
             final String[] m = it.next();
             final int line = Integer.parseInt(m[0]);
             for (int d = 1; d <= 3; d++) {

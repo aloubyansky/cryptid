@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.Key;
 import com.ibm.mapper.model.KeyLength;
@@ -15,9 +19,8 @@ import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.algorithms.AES;
 import com.ibm.mapper.model.algorithms.RSA;
 import com.ibm.mapper.utils.DetectionLocation;
+
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
-import java.util.List;
-import org.junit.jupiter.api.Test;
 
 /** The keys an API gives, for an untyped key its context makes, and how they share its children. */
 class ApiKeysTest {
@@ -65,7 +68,8 @@ class ApiKeysTest {
 
     @Test
     void keysAreCycloneDxKeyTypes() {
-        assertThrows(IllegalArgumentException.class, () -> new ApiSpec("a.B#c()", false, "Jca", null, true, null, List.of(), List.of(),
-                List.of(), false, null, List.of("key-pair"), null, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ApiSpec("a.B#c()", false, "Jca", null, true, null, List.of(), List.of(),
+                        List.of(), false, null, List.of("key-pair"), null, null));
     }
 }

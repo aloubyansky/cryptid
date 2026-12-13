@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,8 +32,8 @@ class DistributionTest {
     void readsBundledJarsAtAnyDepth() throws Exception {
         final byte[] inner = zip(Map.of("META-INF/maven/org.acme/inner/pom.properties",
                 "groupId=org.acme\nartifactId=inner\nversion=1.0\n".getBytes(StandardCharsets.UTF_8)));
-        final byte[] outer = zip(Map.of("lib/inner.jar", inner, "a/A.class", new byte[] {1, 2}));
-        final byte[] plain = zip(Map.of("b/B.class", new byte[] {3}));
+        final byte[] outer = zip(Map.of("lib/inner.jar", inner, "a/A.class", new byte[] { 1, 2 }));
+        final byte[] plain = zip(Map.of("b/B.class", new byte[] { 3 }));
         final byte[] license = "license".getBytes(StandardCharsets.UTF_8);
         final Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("dist/lib/outer.jar", outer);
@@ -55,7 +56,7 @@ class DistributionTest {
         assertTrue(d.has(sha256(license)));
         assertTrue(d.has(sha256(Files.readAllBytes(file)).toUpperCase()));
         // a class inside a bundled JAR is that JAR's content, not a file of the distribution
-        assertFalse(d.has(sha256(new byte[] {1, 2})));
+        assertFalse(d.has(sha256(new byte[] { 1, 2 })));
         assertNull(d.jar(sha256(license)));
     }
 

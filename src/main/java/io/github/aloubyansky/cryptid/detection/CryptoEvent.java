@@ -1,17 +1,19 @@
 package io.github.aloubyansky.cryptid.detection;
 
-import com.ibm.engine.model.IAction;
-import com.ibm.engine.model.IValue;
-import com.ibm.engine.model.context.IDetectionContext;
-import com.ibm.engine.rule.IBundle;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+
+import com.ibm.engine.model.IAction;
+import com.ibm.engine.model.IValue;
+import com.ibm.engine.model.context.IDetectionContext;
+import com.ibm.engine.rule.IBundle;
+
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
 
 /**
  * An event on a crypto object, in the sense of CrySL's object and event model: the calls of one
@@ -22,7 +24,8 @@ import java.util.TreeMap;
  * of events rooted at an API that reports on its own is a finding. The input of model building
  * ({@code AssetAssembler}).
  *
- * <p>Values and children are kept by ascending index, the order model building visits them in.
+ * <p>
+ * Values and children are kept by ascending index, the order model building visits them in.
  * Mutable while {@link CryptoEventDetector} builds it.
  */
 public final class CryptoEvent {
@@ -188,7 +191,7 @@ public final class CryptoEvent {
      * Adds an event this one leads to.
      *
      * @param index the linking argument's position, or {@code -1} for a further event on the
-     *     same object
+     *        same object
      * @param child the event
      */
     void attach(int index, CryptoEvent child) {
@@ -208,7 +211,7 @@ public final class CryptoEvent {
      * The events this one leads to.
      *
      * @return children by argument index, ascending, {@code -1} for further events on the same
-     *     object; unmodifiable
+     *         object; unmodifiable
      */
     public Map<Integer, List<CryptoEvent>> children() {
         return Collections.unmodifiableMap(children);

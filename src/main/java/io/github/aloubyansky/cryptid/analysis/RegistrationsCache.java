@@ -1,11 +1,5 @@
 package io.github.aloubyansky.cryptid.analysis;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -18,7 +12,16 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+
 import org.jboss.logging.Logger;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
+import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 
 /**
  * Providers' registrations kept in the cache directory, by the content of the JAR they're read
@@ -37,7 +40,8 @@ final class RegistrationsCache {
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
 
     /** The file's content. */
-    record Doc(int format, ProviderRegistrations.Registrations registrations) {}
+    record Doc(int format, ProviderRegistrations.Registrations registrations) {
+    }
 
     private final Path dir;
     private final JarCache jarCache;
@@ -85,7 +89,8 @@ final class RegistrationsCache {
     }
 
     /** The JDK's providers' registrations, as cached. */
-    record JdkDoc(int format, String home, String version, List<ProviderRegistrations.Registrations> providers) {}
+    record JdkDoc(int format, String home, String version, List<ProviderRegistrations.Registrations> providers) {
+    }
 
     /**
      * The registrations of the running JDK's providers, in its {@code java.security} order, from

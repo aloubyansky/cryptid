@@ -38,10 +38,11 @@ final class Distribution {
      * @param sha256 its SHA-256, lower-case hex
      * @param file where it's extracted, named by its hash
      * @param coordinates the {@code groupId:artifactId:version} of each {@code pom.properties} under
-     *     its {@code META-INF/maven}: one for a JAR built by Maven, several for one shading others,
-     *     none for others
+     *        its {@code META-INF/maven}: one for a JAR built by Maven, several for one shading others,
+     *        none for others
      */
-    record Bundled(String path, String sha256, Path file, List<String> coordinates) {}
+    record Bundled(String path, String sha256, Path file, List<String> coordinates) {
+    }
 
     private static final HexFormat HEX = HexFormat.of();
 
@@ -66,7 +67,7 @@ final class Distribution {
      *
      * @param file the file, e.g. a distribution ZIP or a WAR
      * @param extractTo the directory to extract bundled JARs into, as {@code <sha256>.jar}; a JAR
-     *     already there isn't written again
+     *        already there isn't written again
      * @return what it bundles
      * @throws IOException if the file can't be read as a ZIP, or a JAR can't be extracted
      */
@@ -96,7 +97,8 @@ final class Distribution {
                 }
                 final MessageDigest digest = sha256();
                 if (!jar) {
-                    try (InputStream in = z.getInputStream(e); OutputStream out = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
+                    try (InputStream in = z.getInputStream(e);
+                            OutputStream out = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
                         in.transferTo(out);
                     }
                     hashes.add(HEX.formatHex(digest.digest()));
@@ -162,7 +164,8 @@ final class Distribution {
      */
     static String sha256(Path file) {
         final MessageDigest digest = sha256();
-        try (InputStream in = Files.newInputStream(file); OutputStream out = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
+        try (InputStream in = Files.newInputStream(file);
+                OutputStream out = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
             in.transferTo(out);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

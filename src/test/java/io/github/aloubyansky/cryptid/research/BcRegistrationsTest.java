@@ -2,11 +2,6 @@ package io.github.aloubyansky.cryptid.research;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -23,21 +18,31 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 
 /**
  * Research, roadmap step 3b, approach 2: Bouncy Castle's provider registrations read from bcprov's
  * bytecode, compared with the providers' own service tables.
  *
- * <p>The reading is the product's, {@link ProviderRegistrations}; this measures it.
+ * <p>
+ * The reading is the product's, {@link ProviderRegistrations}; this measures it.
  *
- * <p>The reference is the key set of {@code BouncyCastleProvider} and {@code
+ * <p>
+ * The reference is the key set of {@code BouncyCastleProvider} and {@code
  * BouncyCastlePQCProvider}, instantiated from the release's JAR in a class loader of its own. That
  * runs Bouncy Castle's code, which is fine for a reference in a test, and is what cryptid itself
  * never does. Attribute keys (with a space) are left out on both sides.
  *
- * <p>Off by default. Run with {@code mvn test -Dtest=BcRegistrationsTest -Dresearch.bc}, and
+ * <p>
+ * Off by default. Run with {@code mvn test -Dtest=BcRegistrationsTest -Dresearch.bc}, and
  * {@code -Dresearch.bc.releases=1.85,1.87} to choose releases (default: all). Writes {@code
  * target/research/bc-registrations.md}.
  */
@@ -59,7 +64,8 @@ class BcRegistrationsTest {
         final Set<String> chosen = only == null || only.isBlank() ? null : Set.of(only.split(","));
 
         final StringBuilder report = new StringBuilder("# Bouncy Castle provider registrations read from bytecode\n\n");
-        report.append("| Release | Reference keys | Sinks | Keys read | Partial | Found | Recall | Extra | Precision | Time |\n")
+        report.append(
+                "| Release | Reference keys | Sinks | Keys read | Partial | Found | Recall | Extra | Precision | Time |\n")
                 .append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
         final StringBuilder details = new StringBuilder();
         for (BcSpecDriftTest.Release r : BcSpecDriftTest.releases(repo.resolve("org/bouncycastle"))) {
@@ -107,7 +113,7 @@ class BcRegistrationsTest {
             sample(details, "Missed", missed);
             sample(details, "Extra", extra);
             details.append("Partial keys by outermost method:\n\n");
-            e.partialAt.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(40)
+            e.partialAt.entrySet().stream().sorted(Map.Entry.<String, Integer> comparingByValue().reversed()).limit(40)
                     .forEach(x -> details.append("- ").append(x.getValue()).append(" `").append(x.getKey()).append("`\n"));
             details.append('\n');
             sample(details, "Partial (unresolved parts as ?)", e.partial);
@@ -181,7 +187,8 @@ class BcRegistrationsTest {
     /** The providers' keys, from instances loaded from the JAR alone. */
     private static Set<String> reference(Path prov) throws Exception {
         final Set<String> keys = new TreeSet<>();
-        try (URLClassLoader loader = new URLClassLoader(new URL[] {prov.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
+        try (URLClassLoader loader = new URLClassLoader(new URL[] { prov.toUri().toURL() },
+                ClassLoader.getPlatformClassLoader())) {
             for (String name : PROVIDERS) {
                 final Provider p;
                 try {

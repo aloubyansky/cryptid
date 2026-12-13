@@ -14,7 +14,7 @@ public interface CallResolver {
      * @param method the method, {@code owner.name+descriptor}
      * @param params the parameters to resolve, one bit per parameter index
      * @return the constants passed by callers, each with the call site passing it, in a stable
-     *     order; empty if none
+     *         order; empty if none
      */
     default List<Callers.Hit> resolve(String method, long params) {
         return resolve(method, params, null);
@@ -70,7 +70,7 @@ public interface CallResolver {
      *
      * @param method the method, {@code owner.name+descriptor}
      * @return the calls, in a stable order; empty where the resolver doesn't know calls, which
-     *     keeps objects within their artifact
+     *         keeps objects within their artifact
      */
     default List<Callers.Call> callsReaching(String method) {
         return List.of();

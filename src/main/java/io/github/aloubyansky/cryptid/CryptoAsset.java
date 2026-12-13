@@ -15,7 +15,8 @@ import java.util.function.UnaryOperator;
  * signature on its SHA-256 digest. Assets are identified by their content, name and properties: two
  * assets with equal content are equal, wherever they occur.
  *
- * <p>Assets are created by a {@link CryptoInventory.Builder}, which merges assets of equal content
+ * <p>
+ * Assets are created by a {@link CryptoInventory.Builder}, which merges assets of equal content
  * and links them; once built, an asset doesn't change.
  */
 public final class CryptoAsset {

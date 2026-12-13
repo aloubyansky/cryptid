@@ -1,21 +1,25 @@
 package io.github.aloubyansky.cryptid;
 
-import io.github.aloubyansky.cryptid.analysis.AnalysisEngine;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+
 import org.jboss.logging.Logger;
+
+import io.github.aloubyansky.cryptid.analysis.AnalysisEngine;
 
 /**
  * Analyzes the bytecode of artifacts for cryptography and returns the {@link CryptoInventory} of
  * what they use.
  *
- * <p>An instance holds what lasts across analyses: the loaded crypto API specs and, if given, the
+ * <p>
+ * An instance holds what lasts across analyses: the loaded crypto API specs and, if given, the
  * cache directory where each artifact's result is kept for later analyses. The cache's format and
  * keys are the library's: a result is reused only by an analysis with the same build of the
  * library, and the same artifacts, JARs and dependencies.
  *
- * <p>Thread-safe; analyses may run concurrently, though each uses its own threads.
+ * <p>
+ * Thread-safe; analyses may run concurrently, though each uses its own threads.
  */
 public final class Cryptid {
 
@@ -43,11 +47,11 @@ public final class Cryptid {
      * Analyzes artifacts.
      *
      * @param input the artifacts, with distinct coordinates, whose order is that of the
-     *     inventory's artifacts and assets, and what the caller knows of the application
+     *        inventory's artifacts and assets, and what the caller knows of the application
      * @param options how to analyze
      * @return the inventory: an analysis for every artifact, the assets found in them, merged by
-     *     content, and the application's entry points; an artifact whose analysis failed has a
-     *     {@link ArtifactAnalysis.Outcome#FAILED} analysis and contributes no assets
+     *         content, and the application's entry points; an artifact whose analysis failed has a
+     *         {@link ArtifactAnalysis.Outcome#FAILED} analysis and contributes no assets
      * @throws IllegalArgumentException if two artifacts have the same coordinates
      * @throws UncheckedIOException if the cache directory can't be used
      */
@@ -64,7 +68,8 @@ public final class Cryptid {
 
         private Path cacheDirectory;
 
-        private Builder() {}
+        private Builder() {
+        }
 
         /**
          * Sets the directory to keep each artifact's result in, for later analyses to reuse.

@@ -1,10 +1,5 @@
 package io.github.aloubyansky.cryptid.reference;
 
-import com.ibm.engine.detection.MethodMatcher;
-import com.ibm.engine.rule.DetectionRule;
-import com.ibm.engine.rule.IDetectionRule;
-import com.ibm.engine.rule.MethodDetectionRule;
-import io.github.aloubyansky.cryptid.detection.Loc;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -12,17 +7,26 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import com.ibm.engine.detection.MethodMatcher;
+import com.ibm.engine.rule.DetectionRule;
+import com.ibm.engine.rule.IDetectionRule;
+import com.ibm.engine.rule.MethodDetectionRule;
+
+import io.github.aloubyansky.cryptid.detection.Loc;
+
 /**
  * sonar-cryptography's root detection rules, indexed by method name and owner type, for finding
  * the rules that may match a call without testing every rule with the same method name.
  *
- * <p>Almost every root rule matches a constructor, so indexing by name alone leaves about 2,400
+ * <p>
+ * Almost every root rule matches a constructor, so indexing by name alone leaves about 2,400
  * candidates for every {@code new}. Indexed by name and owner type as well, a call has candidates
  * only if its owner, or for non-exact rules one of its supertypes, is an owner type of the rule:
  * the same condition as the rule engine's owner pre-check. The rule's {@link MethodMatcher} still
  * makes the final decision, so matching is unchanged.
  *
- * <p>Immutable and thread-safe once built.
+ * <p>
+ * Immutable and thread-safe once built.
  */
 public final class RuleTable {
 

@@ -4,24 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
-import io.github.aloubyansky.cryptid.bytecode.AVal;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallGraph;
-import io.github.aloubyansky.cryptid.bytecode.CallIndex;
-import io.github.aloubyansky.cryptid.bytecode.CallResolver;
-import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
-import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
-import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,11 +15,31 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.crypto.engines.AESEngine;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.bytecode.AVal;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallGraph;
+import io.github.aloubyansky.cryptid.bytecode.CallIndex;
+import io.github.aloubyansky.cryptid.bytecode.CallResolver;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.Callers;
+import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
+import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 
 /**
  * The call sites {@link DemandCallIndex} finds through the call graph, interpreting callers on
@@ -73,7 +75,8 @@ class DemandCallIndexEquivalenceTest {
         assertEquals(List.of(), r.mismatches.subList(0, Math.min(20, r.mismatches.size())));
     }
 
-    private record Result(int questions, long hits, long interpreted, long reads, List<String> mismatches) {}
+    private record Result(int questions, long hits, long interpreted, long reads, List<String> mismatches) {
+    }
 
     /** Records the questions detection asks. */
     private record Recording(CallResolver delegate, Set<String> questions) implements CallResolver {
@@ -147,7 +150,8 @@ class DemandCallIndexEquivalenceTest {
                 index.addCalls(all, c, c.path(), analyzer);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
                 final CryptoEventDetector screen = new CryptoEventDetector(matcher, types(hierarchy, c), null, Flow.of(null));
-                final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method).toList();
+                final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method)
+                        .toList();
                 final BytecodeScanner.CandidateMethods prepared = scanner.prepare(e.getValue(), types(hierarchy, c), cache);
                 if (!expected.equals(prepared.methods().stream().map(Analyzer.MethodResult::method).toList())) {
                     mismatches.add("candidates of " + c);
@@ -162,7 +166,8 @@ class DemandCallIndexEquivalenceTest {
                 final ArtifactCoordinates c = e.getKey();
                 final ArtifactScan withIndex = scanner.scan(e.getValue(), c, types(hierarchy, c), cache,
                         new Recording(index, questions), candidates.get(c));
-                final ArtifactScan withDemand = scanner.scan(e.getValue(), c, types(hierarchy, c), cache, demand, candidates.get(c));
+                final ArtifactScan withDemand = scanner.scan(e.getValue(), c, types(hierarchy, c), cache, demand,
+                        candidates.get(c));
                 final String a = describe(withIndex.assets());
                 final String b = describe(withDemand.assets());
                 if (!a.equals(b)) {
@@ -170,8 +175,9 @@ class DemandCallIndexEquivalenceTest {
                     if (System.getProperty("dump.dir") != null) {
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "index.txt"), a);
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "demand.txt"), b);
-                        Files.writeString(Path.of(System.getProperty("dump.dir"), "index2.txt"), describe(scanner.scan(e.getValue(), c,
-                                types(hierarchy, c), cache, index, candidates.get(c)).assets()));
+                        Files.writeString(Path.of(System.getProperty("dump.dir"), "index2.txt"),
+                                describe(scanner.scan(e.getValue(), c,
+                                        types(hierarchy, c), cache, index, candidates.get(c)).assets()));
                     }
                 }
             }
@@ -199,7 +205,8 @@ class DemandCallIndexEquivalenceTest {
         final StringBuilder sb = new StringBuilder();
         for (Callers.Hit h : hits) {
             final Callers.Site s = h.site();
-            sb.append(h.value()).append(" @ ").append(s.file()).append(':').append(s.line()).append(' ').append(s.callerMethod())
+            sb.append(h.value()).append(" @ ").append(s.file()).append(':').append(s.line()).append(' ')
+                    .append(s.callerMethod())
                     .append(' ').append(s.signature()).append(' ').append(s.artifact()).append(' ')
                     .append(Arrays.toString(s.args())).append("; ");
         }

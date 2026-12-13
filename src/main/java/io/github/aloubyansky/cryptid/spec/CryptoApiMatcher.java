@@ -1,9 +1,5 @@
 package io.github.aloubyansky.cryptid.spec;
 
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.StaticField;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
@@ -12,6 +8,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.StaticField;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 
 /**
  * The crypto API specs indexed for matching call sites, the way sonar-cryptography's {@code
@@ -24,7 +25,8 @@ import java.util.Map;
  * for a spec of {@code (Digest, int)}. Primitive and array parameters must be equal. A spec with
  * {@link CryptoApiSpecs#ANY_PARAMETERS} accepts any parameters.
  *
- * <p>Immutable and thread-safe once built.
+ * <p>
+ * Immutable and thread-safe once built.
  */
 public final class CryptoApiMatcher {
 
@@ -35,7 +37,8 @@ public final class CryptoApiMatcher {
      * @param spec the spec
      * @param order the spec's position in {@link ApiSpec#api()} order
      */
-    private record Entry(List<String> parameters, ApiSpec spec, int order) {}
+    private record Entry(List<String> parameters, ApiSpec spec, int order) {
+    }
 
     /** method name -> owner type, as in the specs -> specs, in api order. */
     private final Map<String, Map<String, List<Entry>>> byName = new HashMap<>();
@@ -59,14 +62,16 @@ public final class CryptoApiMatcher {
                 if (arg.value() == null) {
                     continue;
                 }
-                for (String table : new String[] {arg.value().names(), arg.value().aliases()}) {
-                    if (table != null && !names.containsKey(table) && (table == arg.value().aliases() || !registries.containsKey(table))) {
+                for (String table : new String[] { arg.value().names(), arg.value().aliases() }) {
+                    if (table != null && !names.containsKey(table)
+                            && (table == arg.value().aliases() || !registries.containsKey(table))) {
                         throw new IllegalArgumentException(spec.api() + " names the missing table " + table);
                     }
                 }
                 // aliases are looked up in upper case
                 final String aliases = arg.value().aliases();
-                if (aliases != null && names.get(aliases).keySet().stream().anyMatch(k -> !k.equals(k.toUpperCase(Locale.ROOT)))) {
+                if (aliases != null
+                        && names.get(aliases).keySet().stream().anyMatch(k -> !k.equals(k.toUpperCase(Locale.ROOT)))) {
                     throw new IllegalArgumentException("Alias table " + aliases + " has keys not in upper case");
                 }
             }
@@ -97,9 +102,9 @@ public final class CryptoApiMatcher {
      * @param value the value's factory spec
      * @param constant the argument's constant
      * @return the constant, translated if the value names a table; {@code null} for an empty
-     *     string, which names nothing (xmlsec's {@code JCEMapper} registers digests with {@code ""}
-     *     as their key algorithm), and for {@link CryptoApiSpecs.Factory#names()}, if it isn't in
-     *     the table
+     *         string, which names nothing (xmlsec's {@code JCEMapper} registers digests with {@code ""}
+     *         as their key algorithm), and for {@link CryptoApiSpecs.Factory#names()}, if it isn't in
+     *         the table
      */
     public Object name(CryptoApiSpecs.Factory value, Object constant) {
         return name(value, constant, RegistryNames.NONE);
@@ -113,7 +118,7 @@ public final class CryptoApiMatcher {
      * @param constant the argument's constant
      * @param registries the registries' names, as the JAR detected in sees the analyzed classes
      * @return as {@link #name(CryptoApiSpecs.Factory, Object)}; {@code null} for a registry name
-     *     that the registry, if it was read, doesn't have
+     *         that the registry, if it was read, doesn't have
      */
     public Object name(CryptoApiSpecs.Factory value, Object constant, RegistryNames registries) {
         if ("".equals(constant)) {

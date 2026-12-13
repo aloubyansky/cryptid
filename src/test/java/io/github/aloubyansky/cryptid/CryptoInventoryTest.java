@@ -4,6 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Algorithm;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.CryptoFunction;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.MaterialType;
@@ -11,20 +16,19 @@ import io.github.aloubyansky.cryptid.CryptoAssetProperties.Primitive;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Protocol;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.ProtocolType;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.RelatedMaterial;
-import java.util.List;
-import java.util.Set;
-import org.junit.jupiter.api.Test;
 
 class CryptoInventoryTest {
 
     private static final ArtifactCoordinates LIB = ArtifactCoordinates.jar("org.acme", "lib", "1.0");
     private static final ArtifactCoordinates APP = ArtifactCoordinates.jar("org.acme", "app", "1.0");
-    private static final Algorithm SHA256 = new Algorithm(Primitive.HASH, "256", null, null, null, Set.of(CryptoFunction.DIGEST), null);
+    private static final Algorithm SHA256 = new Algorithm(Primitive.HASH, "256", null, null, null,
+            Set.of(CryptoFunction.DIGEST), null);
     private static final RelatedMaterial KEY = new RelatedMaterial(MaterialType.SECRET_KEY, null, null);
 
     private static CodeLocation at(ArtifactCoordinates artifact, int line) {
         return new CodeLocation(artifact, "org/acme/Foo.java", new MethodId("org.acme.Foo", "run", "()V"), line,
-                new MethodId("java.security.MessageDigest", "getInstance", "(Ljava/lang/String;)Ljava/security/MessageDigest;"));
+                new MethodId("java.security.MessageDigest", "getInstance",
+                        "(Ljava/lang/String;)Ljava/security/MessageDigest;"));
     }
 
     @Test

@@ -55,7 +55,7 @@ public final class AnalysisOptions {
      * reported with unknown reachability, including a provider's that only a JDK callback reads.
      *
      * @return {@code true} by default; then an analysis finding no entry point fails with {@link
-     *     NoEntryPointsException}, rather than report reachability it couldn't compute
+     *         NoEntryPointsException}, rather than report reachability it couldn't compute
      */
     public boolean reachability() {
         return reachability;
@@ -68,7 +68,8 @@ public final class AnalysisOptions {
         private boolean rescan;
         private boolean reachability = true;
 
-        private Builder() {}
+        private Builder() {
+        }
 
         /**
          * Sets how many threads analyze artifacts.
@@ -96,7 +97,7 @@ public final class AnalysisOptions {
          * Sets whether reachability is computed.
          *
          * @param reachability {@code false} to report every finding with unknown reachability,
-         *     without searching for entry points
+         *        without searching for entry points
          * @return this builder
          */
         public Builder reachability(boolean reachability) {

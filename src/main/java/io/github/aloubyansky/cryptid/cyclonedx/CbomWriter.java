@@ -1,11 +1,5 @@
 package io.github.aloubyansky.cryptid.cyclonedx;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.BuildInfo;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +15,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+
 import org.cyclonedx.Version;
 import org.cyclonedx.exception.GeneratorException;
 import org.cyclonedx.generators.BomGeneratorFactory;
@@ -31,10 +26,18 @@ import org.cyclonedx.model.Metadata;
 import org.cyclonedx.model.Property;
 import org.cyclonedx.model.metadata.ToolInformation;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.BuildInfo;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.EntryPoint;
+
 /**
  * Writes a crypto inventory as a CycloneDX CBOM.
  *
- * <p>Every crypto asset is a component. Its occurrences have the call's source file, prefixed
+ * <p>
+ * Every crypto asset is a component. Its occurrences have the call's source file, prefixed
  * with the artifact's path, as {@code location}, its line, the method containing the call as
  * {@code symbol}, and the called method as {@code additionalContext}. Its bom-ref is derived from
  * its content, so it is the same in every run. Dependencies between assets are dependencies between
@@ -50,15 +53,16 @@ public final class CbomWriter {
      */
     public static final Version CYCLONEDX_VERSION = Version.VERSION_17;
 
-    private CbomWriter() {}
+    private CbomWriter() {
+    }
 
     /**
      * Writes an inventory as a CBOM.
      *
      * @param inventory the inventory
      * @param linkTo the components to link to an artifact's assets, e.g. those of an SBOM sharing
-     *     the artifact; a component is added to the CBOM when first linked, unless it is the
-     *     metadata component, and components without a bom-ref aren't linked
+     *        the artifact; a component is added to the CBOM when first linked, unless it is the
+     *        metadata component, and components without a bom-ref aren't linked
      * @param metadataComponent the CBOM's metadata component, e.g. an SBOM's, or {@code null}
      * @return the CBOM, with this tool and sonar-cryptography in its metadata
      */
@@ -132,7 +136,9 @@ public final class CbomWriter {
         if (!inventory.entryPoints().isEmpty()) {
             final Map<String, Integer> counts = new TreeMap<>();
             for (EntryPoint e : inventory.entryPoints()) {
-                counts.merge(e.kind() + " " + e.exposure().name().toLowerCase(Locale.ROOT) + " " + e.source().name().toLowerCase(Locale.ROOT),
+                counts.merge(
+                        e.kind() + " " + e.exposure().name().toLowerCase(Locale.ROOT) + " "
+                                + e.source().name().toLowerCase(Locale.ROOT),
                         1, Integer::sum);
             }
             counts.forEach((k, n) -> metadata.addProperty(new Property("cryptid:reachability:entry-points", k + " " + n)));

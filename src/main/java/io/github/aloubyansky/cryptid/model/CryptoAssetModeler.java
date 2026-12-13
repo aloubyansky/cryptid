@@ -1,11 +1,17 @@
 package io.github.aloubyansky.cryptid.model;
 
+import java.lang.reflect.Field;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
 import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.DetectionContext;
 import com.ibm.engine.model.context.DigestContext;
 import com.ibm.engine.model.context.IDetectionContext;
-import com.ibm.engine.model.context.KeyAgreementContext;
 import com.ibm.engine.model.context.ISupportKind;
+import com.ibm.engine.model.context.KeyAgreementContext;
 import com.ibm.engine.model.context.MacContext;
 import com.ibm.engine.model.context.PRNGContext;
 import com.ibm.engine.model.context.SecretKeyContext;
@@ -36,15 +42,11 @@ import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.reorganizer.IReorganizerRule;
 import com.ibm.mapper.reorganizer.Reorganizer;
 import com.ibm.mapper.utils.DetectionLocation;
+
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.Loc;
-import java.lang.reflect.Field;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 
 /**
  * Models a finding's {@link CryptoEvent} tree as crypto assets, with sonar-cryptography's Java
@@ -55,7 +57,8 @@ import java.util.Optional;
  * forest of asset trees, which {@code CBOMOutputFile} writes as CycloneDX components and the links
  * between them.
  *
- * <p>The context translators and reorganizer rules declare sonar-java's {@code Tree} as a generic
+ * <p>
+ * The context translators and reorganizer rules declare sonar-java's {@code Tree} as a generic
  * type argument only, so they work with {@link Loc} at runtime. They are accessed reflectively,
  * because compiling against their signatures would need sonar-java's classes. Every class name is
  * a string constant at its {@code Class.forName} call, which Quarkus jar tree-shaking follows.
@@ -119,7 +122,7 @@ public final class CryptoAssetModeler {
      * @param root the root event
      * @param locations filled with code locations by {@link #locationKey}
      * @param marks filled with the marks of the values the nodes were made of, by their detection
-     *     location, the object each node made of a value carries; {@code null} to record none
+     *        location, the object each node made of a value carries; {@code null} to record none
      * @return its crypto model nodes
      */
     public List<INode> process(CryptoEvent root, Map<String, CodeLocation> locations,
@@ -185,8 +188,8 @@ public final class CryptoAssetModeler {
         return !foreign;
     }
 
-    private static final List<Class<? extends INode>> ASYMMETRIC =
-            List.of(Signature.class, PublicKeyEncryption.class, KeyAgreement.class, KeyEncapsulationMechanism.class);
+    private static final List<Class<? extends INode>> ASYMMETRIC = List.of(Signature.class, PublicKeyEncryption.class,
+            KeyAgreement.class, KeyEncapsulationMechanism.class);
 
     /** Whether a node is a digest, or has one below it with no other primitive between, e.g. a key's. */
     private static boolean isDigest(INode node) {
@@ -365,7 +368,7 @@ public final class CryptoAssetModeler {
             return false;
         }
         return t.translate(event.library(), value, event.detectionContext(),
-                        location(event.library(), value.getLocation(), event.file()))
+                location(event.library(), value.getLocation(), event.file()))
                 .filter(n -> n.getClass() != Algorithm.class && !(n instanceof Unknown))
                 .isPresent();
     }

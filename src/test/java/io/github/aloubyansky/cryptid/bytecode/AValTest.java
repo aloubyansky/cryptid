@@ -6,11 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.aloubyansky.cryptid.bytecode.AVal.Completeness;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+
 import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.bytecode.AVal.Completeness;
 
 /**
  * Abstract values: their sets iterate in a fixed order, whatever the order they were merged in,
@@ -85,7 +87,8 @@ class AValTest {
     @Test
     void objectsIterateInAscendingOrder() {
         final AVal.Unknown object = AVal.Unknown.of(AVal.Cause.OBJECT, "new a/B", "a.b()V", 1);
-        final AVal v = AVal.allocated(42, object).merge(AVal.result(7, Set.of(object))).merge(AVal.allocated(19, object)).merge(AVal.SELF);
+        final AVal v = AVal.allocated(42, object).merge(AVal.result(7, Set.of(object))).merge(AVal.allocated(19, object))
+                .merge(AVal.SELF);
         assertEquals(List.of(AVal.RECEIVER, new AVal.Result(7), new AVal.Alloc(19), new AVal.Alloc(42)),
                 new ArrayList<>(v.objects()));
         assertEquals(List.of(7, 19, 42), new ArrayList<>(v.createdSites()));
@@ -96,7 +99,7 @@ class AValTest {
 
     @Test
     void setsAreOrderedWhateverTheyAreBuiltFrom() {
-        assertEquals(List.of("A", "B", "C"), new ArrayList<>(AVal.constants(Set.<Object>of("C", "A", "B")).consts()));
+        assertEquals(List.of("A", "B", "C"), new ArrayList<>(AVal.constants(Set.<Object> of("C", "A", "B")).consts()));
         final AVal v = new AVal(Set.of("C", "A", "B"), Completeness.EXACT, 0,
                 Set.of(new AVal.StoredParam("b.m()V", 0), new AVal.StoredParam("a.m()V", 1)), Set.of());
         assertEquals(List.of("A", "B", "C"), new ArrayList<>(v.consts()));
@@ -133,7 +136,8 @@ class AValTest {
     void storedParametersPastTheLimitOpenTheValue() {
         AVal v = AVal.param(0);
         for (int i = 0; i < AVal.MAX_STORED; i++) {
-            v = v.merge(new AVal(Set.of(), Completeness.EXACT, 0, Set.of(new AVal.StoredParam("m" + (char) ('a' + i) + "()V", 0)), Set.of()));
+            v = v.merge(new AVal(Set.of(), Completeness.EXACT, 0,
+                    Set.of(new AVal.StoredParam("m" + (char) ('a' + i) + "()V", 0)), Set.of()));
         }
         assertEquals(AVal.MAX_STORED, v.stored().size());
         assertEquals(Completeness.EXACT, v.completeness());
@@ -153,7 +157,8 @@ class AValTest {
         assertEquals(2, p.params());
         assertEquals(Set.of(new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0)), p.stored());
         assertEquals(Set.of(onThis), new AVal(Set.of(), Completeness.EXACT, 0, Set.of(onThis), Set.of()).passed().stored());
-        assertThrows(IllegalArgumentException.class, () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject), 0, Set.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject), 0, Set.of()));
     }
 
     /** Any object is said, not left to an empty list. */
@@ -162,6 +167,7 @@ class AValTest {
         assertTrue(new AVal.StoredParam("m()V", 0).anyObject());
         assertFalse(new AVal.StoredParam("m()V", 0, List.of(AVal.RECEIVER)).anyObject());
         assertThrows(IllegalArgumentException.class, () -> new AVal.StoredParam("m()V", 0, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new AVal.StoredParam("m()V", 0, List.of(AVal.ANY_OBJECT, AVal.RECEIVER)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new AVal.StoredParam("m()V", 0, List.of(AVal.ANY_OBJECT, AVal.RECEIVER)));
     }
 }

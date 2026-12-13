@@ -1,5 +1,12 @@
 package io.github.aloubyansky.cryptid.scan;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.AuthenticatedEncryption;
 import com.ibm.mapper.model.BlockCipher;
@@ -38,8 +45,8 @@ import com.ibm.mapper.model.SaltLength;
 import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.model.StreamCipher;
-import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.model.TagLength;
+import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.model.Version;
 import com.ibm.mapper.model.collections.CipherSuiteCollection;
 import com.ibm.mapper.model.functionality.Decapsulate;
@@ -69,44 +76,44 @@ import com.ibm.mapper.model.protocol.IKE;
 import com.ibm.mapper.model.protocol.IPSec;
 import com.ibm.mapper.model.protocol.TLS;
 import com.ibm.mapper.utils.DetectionLocation;
+
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.model.OwnModels;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 
 /**
  * A finding's model nodes as the parts of an inventory: algorithms, related material and protocols,
  * each with its properties, where it occurs and what it depends on.
  *
- * <p>The parts are those sonar-cryptography's {@code CBOMOutputFile} (1.7.0) made components of,
+ * <p>
+ * The parts are those sonar-cryptography's {@code CBOMOutputFile} (1.7.0) made components of,
  * with the same names, properties, occurrences and links, without CycloneDX's model, random
  * bom-refs or the UUIDs it put in material's names. As there:
  *
  * <ul>
- *   <li>the nodes are walked from the roots: an algorithm, a key, a protocol, a cipher suite (as a
- *       TLS protocol) or the length of a salt, password, IV or nonce is a part, and so is, unlike
- *       there, an IV of unknown length ({@link OwnModels.InitializationVector}); another node's
- *       children are walked as the parent's;
- *   <li>algorithms and protocols of equal name are one part, which keeps the first's properties
- *       and gains the others' occurrences; material is a part each;
- *   <li>unlike there, children are walked in a fixed order, by their kinds' names, not their
- *       map's, which changes from run to run;
- *   <li>a part depends on the parts among its node's children, each once;
- *   <li>a key's functions, and its key length, are put under its algorithm before the key is made a
- *       part, as the key's size is its algorithm's;
- *   <li>a protocol is a dependency of its parent, but its own children aren't its dependencies:
- *       {@code CBOMOutputFile} gave protocols no bom-ref to link from.
+ * <li>the nodes are walked from the roots: an algorithm, a key, a protocol, a cipher suite (as a
+ * TLS protocol) or the length of a salt, password, IV or nonce is a part, and so is, unlike
+ * there, an IV of unknown length ({@link OwnModels.InitializationVector}); another node's
+ * children are walked as the parent's;
+ * <li>algorithms and protocols of equal name are one part, which keeps the first's properties
+ * and gains the others' occurrences; material is a part each;
+ * <li>unlike there, children are walked in a fixed order, by their kinds' names, not their
+ * map's, which changes from run to run;
+ * <li>a part depends on the parts among its node's children, each once;
+ * <li>a key's functions, and its key length, are put under its algorithm before the key is made a
+ * part, as the key's size is its algorithm's;
+ * <li>a protocol is a dependency of its parent, but its own children aren't its dependencies:
+ * {@code CBOMOutputFile} gave protocols no bom-ref to link from.
  * </ul>
  */
 final class FindingParts {
 
     /** What a part is. */
-    enum Kind { ALGORITHM, MATERIAL, PROTOCOL }
+    enum Kind {
+        ALGORITHM,
+        MATERIAL,
+        PROTOCOL
+    }
 
     /**
      * Where a part occurs.
@@ -133,7 +140,8 @@ final class FindingParts {
      * @param algorithms its algorithms' parts
      * @param identifiers its identifiers
      */
-    record Suite(String name, List<Part> algorithms, List<String> identifiers) {}
+    record Suite(String name, List<Part> algorithms, List<String> identifiers) {
+    }
 
     /** An asset of the finding, with the properties of its kind; the others stay {@code null}. */
     static final class Part {
@@ -207,7 +215,7 @@ final class FindingParts {
      *
      * @param nodes the finding's model nodes
      * @param marks the marks of the values the nodes were made of, by their detection location,
-     *     the object
+     *        the object
      * @return the parts
      */
     static FindingParts of(List<INode> nodes, Map<DetectionLocation, OccurrenceMarks> marks) {
@@ -226,7 +234,8 @@ final class FindingParts {
                 protocol(parent, protocol);
             } else if (node instanceof CipherSuite suite) {
                 cipherSuite(parent, suite);
-            } else if (node instanceof SaltLength || node instanceof PasswordLength || node instanceof InitializationVectorLength
+            } else if (node instanceof SaltLength || node instanceof PasswordLength
+                    || node instanceof InitializationVectorLength
                     || node instanceof NonceLength || node instanceof OwnModels.InitializationVector) {
                 material(parent, node, ((IProperty) node).getDetectionContext());
             } else if (node.hasChildren()) {
@@ -467,7 +476,8 @@ final class FindingParts {
         return result == null ? List.of() : result;
     }
 
-    private static final List<Class<? extends INode>> FUNCTIONS = List.of(Decapsulate.class, Decrypt.class, Digest.class, Encapsulate.class,
+    private static final List<Class<? extends INode>> FUNCTIONS = List.of(Decapsulate.class, Decrypt.class, Digest.class,
+            Encapsulate.class,
             Encrypt.class, Generate.class, KeyDerivation.class, KeyGeneration.class, Sign.class, Tag.class, Verify.class);
 
     private static CryptoAssetProperties.CryptoFunction function(INode n) {
@@ -507,7 +517,8 @@ final class FindingParts {
             return CryptoAssetProperties.Primitive.MAC;
         } else if (p.is(MessageDigest.class)) {
             return CryptoAssetProperties.Primitive.HASH;
-        } else if (p.is(KeyDerivationFunction.class) || p.is(PasswordBasedKeyDerivationFunction.class) || p.is(PasswordBasedEncryption.class)) {
+        } else if (p.is(KeyDerivationFunction.class) || p.is(PasswordBasedKeyDerivationFunction.class)
+                || p.is(PasswordBasedEncryption.class)) {
             return CryptoAssetProperties.Primitive.KDF;
         } else if (p.is(PseudorandomNumberGenerator.class)) {
             return CryptoAssetProperties.Primitive.DRBG;

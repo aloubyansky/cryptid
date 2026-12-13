@@ -1,18 +1,5 @@
 package io.github.aloubyansky.cryptid.cli;
 
-import io.github.aloubyansky.cryptid.AnalysisInput;
-import io.github.aloubyansky.cryptid.AnalysisOptions;
-import io.github.aloubyansky.cryptid.ArtifactAnalysis;
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.Cryptid;
-import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.InputArtifact;
-import io.github.aloubyansky.cryptid.NoEntryPointsException;
-import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
-import io.quarkus.picocli.runtime.annotations.TopCommand;
-import jakarta.inject.Inject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,11 +25,27 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+
+import jakarta.inject.Inject;
+
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Hash;
 import org.cyclonedx.model.Metadata;
 import org.jboss.logging.Logger;
+
+import io.github.aloubyansky.cryptid.AnalysisInput;
+import io.github.aloubyansky.cryptid.AnalysisOptions;
+import io.github.aloubyansky.cryptid.ArtifactAnalysis;
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.Cryptid;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.NoEntryPointsException;
+import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
+import io.quarkus.picocli.runtime.annotations.TopCommand;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -55,57 +58,41 @@ import picocli.CommandLine.Parameters;
  * reused by later runs unless {@code --rescan} is given.
  */
 @TopCommand
-@Command(
-        name = "cryptid",
-        mixinStandardHelpOptions = true,
-        description =
-                "Generates a CBOM for the Maven components of a CycloneDX SBOM by analyzing the"
-                        + " bytecode of their JARs with crypto API specifications derived from sonar-cryptography's Java rules",
-        footer = {
-            "",
-            "JARs are resolved from the local Maven repository and the repositories in ~/.m2/settings.xml,"
-                    + " Maven Central by default. Add a repository with a system property before -jar, quoting an id with dots:",
-            "  -Dquarkus.maven-resolver.repositories.<id>.url=<url>",
-            "e.g. java '-Dquarkus.maven-resolver.repositories.\"repo.jenkins-ci.org\".url=https://repo.jenkins-ci.org/public/'"
-                    + " -jar cryptid.jar jenkins.cdx.json"
+@Command(name = "cryptid", mixinStandardHelpOptions = true, description = "Generates a CBOM for the Maven components of a CycloneDX SBOM by analyzing the"
+        + " bytecode of their JARs with crypto API specifications derived from sonar-cryptography's Java rules", footer = {
+                "",
+                "JARs are resolved from the local Maven repository and the repositories in ~/.m2/settings.xml,"
+                        + " Maven Central by default. Add a repository with a system property before -jar, quoting an id with dots:",
+                "  -Dquarkus.maven-resolver.repositories.<id>.url=<url>",
+                "e.g. java '-Dquarkus.maven-resolver.repositories.\"repo.jenkins-ci.org\".url=https://repo.jenkins-ci.org/public/'"
+                        + " -jar cryptid.jar jenkins.cdx.json"
         })
 public class GenerateCbomCommand implements Callable<Integer> {
 
     private static final Logger log = Logger.getLogger(GenerateCbomCommand.class);
 
     /** The input SBOM, or {@code null} for a distribution alone. */
-    @Parameters(index = "0", arity = "0..1", paramLabel = "SBOM",
-            description = "Input CycloneDX SBOM (JSON or XML); optional with --distribution")
+    @Parameters(index = "0", arity = "0..1", paramLabel = "SBOM", description = "Input CycloneDX SBOM (JSON or XML); optional with --distribution")
     Path sbomFile;
 
     /** The distribution to analyze, or {@code null} to read the SBOM's root component's artifact. */
-    @Option(
-            names = "--distribution",
-            paramLabel = "FILE",
-            description = "The distribution to analyze, e.g. a ZIP or a WAR: what it bundles is what's analyzed, and every"
-                    + " SBOM component with a SHA-256 must be in it (default: the SBOM root component's Maven artifact,"
-                    + " for what it bundles)")
+    @Option(names = "--distribution", paramLabel = "FILE", description = "The distribution to analyze, e.g. a ZIP or a WAR: what it bundles is what's analyzed, and every"
+            + " SBOM component with a SHA-256 must be in it (default: the SBOM root component's Maven artifact,"
+            + " for what it bundles)")
     Path distributionFile;
 
     /** Where the CBOM is written. */
-    @Option(
-            names = {"-o", "--output"},
-            defaultValue = "cbom.json",
-            description = "Output CBOM file (default: ${DEFAULT-VALUE})")
+    @Option(names = { "-o",
+            "--output" }, defaultValue = "cbom.json", description = "Output CBOM file (default: ${DEFAULT-VALUE})")
     Path output;
 
     /** The directory to keep each artifact's result in, or {@code null} for none. */
-    @Option(
-            names = "--work-dir",
-            description =
-                    "Directory to keep each artifact's result in. Reusing it skips artifacts analyzed"
-                            + " before by the same build, with the same JARs (default: none)")
+    @Option(names = "--work-dir", description = "Directory to keep each artifact's result in. Reusing it skips artifacts analyzed"
+            + " before by the same build, with the same JARs (default: none)")
     Path workDir;
 
     /** The number of threads, or {@code null} for one per available CPU. */
-    @Option(
-            names = "--threads",
-            description = "Threads resolving and analyzing artifacts (default: the available CPUs)")
+    @Option(names = "--threads", description = "Threads resolving and analyzing artifacts (default: the available CPUs)")
     Integer threads;
 
     /** Whether artifacts already analyzed in the work directory are analyzed again. */
@@ -113,34 +100,28 @@ public class GenerateCbomCommand implements Callable<Integer> {
     boolean rescan;
 
     /** Patterns of the application's artifacts, {@code groupId:artifactId} with {@code *}. */
-    @Option(
-            names = "--application",
-            paramLabel = "PATTERN",
-            description =
-                    "The application's own artifacts, searched for entry points, as groupId:artifactId with *"
-                            + " (repeatable; default: those with the SBOM metadata component's groupId)")
+    @Option(names = "--application", paramLabel = "PATTERN", description = "The application's own artifacts, searched for entry points, as groupId:artifactId with *"
+            + " (repeatable; default: those with the SBOM metadata component's groupId)")
     List<String> applicationPatterns;
 
     /** A file of entry points the user supplies. */
-    @Option(
-            names = "--entry-points",
-            paramLabel = "FILE",
-            description = "A YAML file of entry points to add to those detected")
+    @Option(names = "--entry-points", paramLabel = "FILE", description = "A YAML file of entry points to add to those detected")
     Path entryPointsFile;
 
     /** Whether reachability isn't computed. */
-    @Option(
-            names = "--no-reachability",
-            description = "Don't compute reachability: report every finding as of unknown reachability, without searching"
-                    + " for entry points. Without it, a run that finds no entry point fails")
+    @Option(names = "--no-reachability", description = "Don't compute reachability: report every finding as of unknown reachability, without searching"
+            + " for entry points. Without it, a run that finds no entry point fails")
     boolean noReachability;
 
     /** Reads the input SBOM. */
-    @Inject SbomReader sbomReader;
+    @Inject
+    SbomReader sbomReader;
     /** Resolves the components' JARs. */
-    @Inject ArtifactResolver resolver;
+    @Inject
+    ArtifactResolver resolver;
     /** Merges the per-artifact CBOMs. */
-    @Inject CbomAssembler assembler;
+    @Inject
+    CbomAssembler assembler;
 
     /**
      * Components sharing one binary artifact, i.e. with equal coordinates.
@@ -223,7 +204,7 @@ public class GenerateCbomCommand implements Callable<Integer> {
             final List<SbomReader.Hashed> unmatched = hashed.stream().filter(h -> !d.has(h.sha256())).toList();
             if (!unmatched.isEmpty()) {
                 log.errorf("The SBOM doesn't match the distribution: %d of its %d components with a SHA-256 aren't in %s,"
-                                + " e.g. %s", unmatched.size(), hashed.size(), distributionFile,
+                        + " e.g. %s", unmatched.size(), hashed.size(), distributionFile,
                         unmatched.stream().limit(5).map(h -> name(h.component()) + " " + h.sha256()).toList());
                 return 3;
             }
@@ -308,13 +289,15 @@ public class GenerateCbomCommand implements Callable<Integer> {
                 },
                 "Resolved");
         if (!mismatched.isEmpty()) {
-            log.errorf("The SBOM doesn't match the artifacts: %d resolved artifacts differ from their SHA-256 in the SBOM, e.g. %s",
+            log.errorf(
+                    "The SBOM doesn't match the artifacts: %d resolved artifacts differ from their SHA-256 in the SBOM, e.g. %s",
                     mismatched.size(), mismatched.stream().sorted().limit(5).toList());
             return 3;
         }
         final List<ArtifactGroup> resolved = groups.stream().filter(g -> g.jar() != null).toList();
         if (resolved.size() < groups.size()) {
-            log.warnf("Resolved %d of %d artifacts, %d of them bundled; the others, named above, aren't analyzed", resolved.size(),
+            log.warnf("Resolved %d of %d artifacts, %d of them bundled; the others, named above, aren't analyzed",
+                    resolved.size(),
                     groups.size(), bundled.get());
         } else {
             log.infof("Resolved %d of %d artifacts, %d of them bundled", resolved.size(), groups.size(), bundled.get());
@@ -361,8 +344,8 @@ public class GenerateCbomCommand implements Callable<Integer> {
                 analyzed, classes, cached, failed);
 
         // 3. write the CBOM
-        final CbomAssembler.Result result =
-                assembler.assemble(sbom, resolved.stream().map(ArtifactGroup::members).toList(), inventory);
+        final CbomAssembler.Result result = assembler.assemble(sbom, resolved.stream().map(ArtifactGroup::members).toList(),
+                inventory);
         CbomWriter.write(result.bom(), output);
         logReachability(inventory);
         log.infof(
@@ -494,11 +477,14 @@ public class GenerateCbomCommand implements Callable<Integer> {
             final MavenComponent mc = root == null ? null : SbomReader.toMavenComponent(root);
             final String group = mc != null ? mc.groupId() : root == null ? null : root.getGroup();
             if (group == null || group.isBlank()) {
-                log.infof("No application artifacts: the SBOM's metadata component has no groupId; name them with --application");
+                log.infof(
+                        "No application artifacts: the SBOM's metadata component has no groupId; name them with --application");
                 return c -> false;
             }
             patterns.add(Pattern.compile(Pattern.quote(group + ":") + ".*"));
-            log.infof("Application artifacts: those with groupId %s, the SBOM metadata component's; name others with --application", group);
+            log.infof(
+                    "Application artifacts: those with groupId %s, the SBOM metadata component's; name others with --application",
+                    group);
         }
         return c -> patterns.stream().anyMatch(p -> p.matcher(c.groupId() + ":" + c.artifactId()).matches());
     }

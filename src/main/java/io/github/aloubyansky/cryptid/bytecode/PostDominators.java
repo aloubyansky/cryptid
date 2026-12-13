@@ -1,5 +1,9 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.Label;
 import io.smallrye.classfile.Opcode;
@@ -10,15 +14,13 @@ import io.smallrye.classfile.instruction.ReturnInstruction;
 import io.smallrye.classfile.instruction.SwitchCase;
 import io.smallrye.classfile.instruction.TableSwitchInstruction;
 import io.smallrye.classfile.instruction.ThrowInstruction;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
 
 /**
  * Immediate post-dominators of a method's code elements: for an element, the nearest element every
  * path from it to a normal return passes through. For a branch, that's where its sides meet again.
  *
- * <p>Only paths ending in a return count: a path that throws doesn't reach the exit, so a check
+ * <p>
+ * Only paths ending in a return count: a path that throws doesn't reach the exit, so a check
  * throwing on one side, e.g. {@code if (alg == null) throw ...}, meets the other side at once.
  * Exception handlers' edges don't count either: a handler isn't a side of a branch.
  */
@@ -27,7 +29,8 @@ final class PostDominators {
     /** No immediate post-dominator: the element doesn't reach a return. */
     static final int NONE = -1;
 
-    private PostDominators() {}
+    private PostDominators() {
+    }
 
     /**
      * Computes the immediate post-dominators, by Cooper, Harvey and Kennedy's iteration over the
@@ -131,8 +134,8 @@ final class PostDominators {
         final int n = elements.size();
         if (el instanceof BranchInstruction bi) {
             final int target = labels.get(bi.target());
-            return bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W || i + 1 >= n ? new int[] {target}
-                    : new int[] {i + 1, target};
+            return bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W || i + 1 >= n ? new int[] { target }
+                    : new int[] { i + 1, target };
         }
         if (el instanceof LookupSwitchInstruction ls) {
             return targets(labels, ls.defaultTarget(), ls.cases());
@@ -141,12 +144,12 @@ final class PostDominators {
             return targets(labels, ts.defaultTarget(), ts.cases());
         }
         if (el instanceof ReturnInstruction) {
-            return new int[] {n};
+            return new int[] { n };
         }
         if (el instanceof ThrowInstruction || el instanceof DiscontinuedInstruction || i + 1 >= n) {
             return new int[0];
         }
-        return new int[] {i + 1};
+        return new int[] { i + 1 };
     }
 
     private static int[] targets(Map<Label, Integer> labels, Label defaultTarget, List<SwitchCase> cases) {

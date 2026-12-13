@@ -1,8 +1,5 @@
 package io.github.aloubyansky.cryptid.spec;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonPropertyOrder;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
@@ -10,24 +7,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+
 /**
  * Specifications of cryptographic APIs: for each API method, what a call contributes to the crypto
  * model. Detection records facts about calls to these APIs and the objects they create or
  * configure; model building applies the specs to those facts.
  *
- * <p>The initial specs are exported from sonar-cryptography's Java detection rules (see {@code
+ * <p>
+ * The initial specs are exported from sonar-cryptography's Java detection rules (see {@code
  * docs/detection-redesign.md}); the file is {@code src/main/resources/crypto-api-specs.yaml}.
  *
  * @param specVersion the format version
  * @param source where the specs come from
  * @param apis one entry per API method, sorted by {@link ApiSpec#api()}
  * @param names tables translating the names of a vocabulary to the names the translators read, by
- *     table name, e.g. Bouncy Castle's signature aliases; see {@link Factory#names()}
+ *        table name, e.g. Bouncy Castle's signature aliases; see {@link Factory#names()}
  * @param registries tables of the same kind read from the analyzed code, by table name, e.g. the
- *     W3C XML Encryption URIs to JCA names from xmlsec's {@code JCEMapper}; see {@link Registry}
+ *        W3C XML Encryption URIs to JCA names from xmlsec's {@code JCEMapper}; see {@link Registry}
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
-@JsonPropertyOrder({"specVersion", "source", "apis", "names", "registries"})
+@JsonPropertyOrder({ "specVersion", "source", "apis", "names", "registries" })
 public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis, Map<String, Map<String, String>> names,
         Map<String, Registry> registries) {
 
@@ -65,12 +67,12 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      *     binary.Class.field}
      * @param keySize the field holding a key size in bits, or {@code null}
      * @param keySizeIn the algorithms whose translated names carry the key size, e.g. {@code AES}
-     *     for {@code AES_128/CBC/ISO10126Padding}: the translators' name format
+     *        for {@code AES_128/CBC/ISO10126Padding}: the translators' name format
      * @param corrections names the registry doesn't state, by key, e.g. a mask generation
-     *     function's digest the library sets in code; they replace the registry's
+     *        function's digest the library sets in code; they replace the registry's
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonPropertyOrder({"map", "name", "keySize", "keySizeIn", "corrections"})
+    @JsonPropertyOrder({ "map", "name", "keySize", "keySizeIn", "corrections" })
     public record Registry(String map, String name, String keySize, List<String> keySizeIn, Map<String, String> corrections) {
 
         /** Normalizes missing lists and maps to empty ones. */
@@ -126,50 +128,52 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * @param version its version
      * @param license its license
      */
-    @JsonPropertyOrder({"name", "version", "license"})
-    public record Source(String name, String version, String license) {}
+    @JsonPropertyOrder({ "name", "version", "license" })
+    public record Source(String name, String version, String license) {
+    }
 
     /**
      * What calls to one API method contribute.
      *
      * @param api the method pattern: {@code owner#name(parameter types)}, with binary class names, or
-     *     {@code owner#name(...)} for a method with any parameter types
+     *        {@code owner#name(...)} for a method with any parameter types
      * @param subtypes whether calls on subtypes of the owner match too
      * @param library the API family, e.g. {@code Jca}, {@code Bc}, {@code SSL}
      * @param context the kind of crypto object, and the default role of what the call contributes
      * @param root whether a call reports a finding on its own; otherwise it only contributes to an
-     *     object reported through another API
+     *        object reported through another API
      * @param action what the call itself states, e.g. the algorithm a constructor implements
      * @param args what the arguments contribute, by position
      * @param next API methods called on the object this call creates that contribute to it, in
-     *     the order sonar-cryptography's rules list them, which its translation depends on
+     *        the order sonar-cryptography's rules list them, which its translation depends on
      * @param nextRoles roles of those calls that differ from their own context
      * @param returnsReceiver whether the method's result stands for the object it is called on:
-     *     calls on the result, and links to it, are that object's. A fluent setter returns the
-     *     object itself, e.g. a builder's {@code setProvider}; a generator returns its product,
-     *     which carries what the generator was given, e.g. {@code KeyGenerator#generateKey()}'s key,
-     *     whose size is the generator's {@code init}. Calls on such a product are the generator's
-     *     too, which holds while no spec is on the product's own methods. A product with a spec of
-     *     its own needs none, e.g. {@code SecretKeyFactory#generateSecret}'s key, which links its
-     *     key spec; one of several keys, e.g. {@code KeyPair#getPublic()}, will need a field of its
-     *     own, as the generator's keys are all of them
+     *        calls on the result, and links to it, are that object's. A fluent setter returns the
+     *        object itself, e.g. a builder's {@code setProvider}; a generator returns its product,
+     *        which carries what the generator was given, e.g. {@code KeyGenerator#generateKey()}'s key,
+     *        whose size is the generator's {@code init}. Calls on such a product are the generator's
+     *        too, which holds while no spec is on the product's own methods. A product with a spec of
+     *        its own needs none, e.g. {@code SecretKeyFactory#generateSecret}'s key, which links its
+     *        key spec; one of several keys, e.g. {@code KeyPair#getPublic()}, will need a field of its
+     *        own, as the generator's keys are all of them
      * @param model the name of a model node of cryptid's own the call's action is, or its
-     *     arguments' values name, instead of the node sonar-cryptography's translators would make
-     *     of it, for algorithms they don't model, e.g. {@code Argon2}, or name differently, e.g.
-     *     {@code DRBG} for a random generator, named by {@code SecureRandom.getInstance}'s argument
+     *        arguments' values name, instead of the node sonar-cryptography's translators would make
+     *        of it, for algorithms they don't model, e.g. {@code Argon2}, or name differently, e.g.
+     *        {@code DRBG} for a random generator, named by {@code SecureRandom.getInstance}'s argument
      * @param keys the keys the object the call creates gives, as CycloneDX's material types, for
-     *     an object whose context doesn't say, e.g. {@code [public-key, private-key]} for a key
-     *     pair generator, whose {@code KeyContext} makes one untyped key; empty if the context says
+     *        an object whose context doesn't say, e.g. {@code [public-key, private-key]} for a key
+     *        pair generator, whose {@code KeyContext} makes one untyped key; empty if the context says
      * @param material the CycloneDX material type the object the call creates is, e.g. {@code
      *     initialization-vector} for {@code IvParameterSpec}: reported where the call is, for the
-     *     algorithm the object is given to, also where no argument says more, e.g. its length; one
-     *     of {@link #MATERIAL_TYPES}, or {@code null}
+     *        algorithm the object is given to, also where no argument says more, e.g. its length; one
+     *        of {@link #MATERIAL_TYPES}, or {@code null}
      * @param correction for an entry exported from sonar-cryptography's rules and changed since,
-     *     why it differs from what the rules say, e.g. a length in bytes the rule reads as bits
+     *        why it differs from what the rules say, e.g. a length in bytes the rule reads as bits
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonPropertyOrder({"api", "subtypes", "library", "context", "root", "action", "args", "next", "nextRoles", "returnsReceiver",
-            "model", "keys", "material", "correction"})
+    @JsonPropertyOrder({ "api", "subtypes", "library", "context", "root", "action", "args", "next", "nextRoles",
+            "returnsReceiver",
+            "model", "keys", "material", "correction" })
     public record ApiSpec(
             String api,
             boolean subtypes,
@@ -221,7 +225,8 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          * @param args what the arguments contribute
          * @param next API methods called on the created object that contribute to it
          * @param nextRoles roles of those calls that differ from their own context
-         * @see #ApiSpec(String, boolean, String, Context, boolean, Factory, List, List, List, boolean, String, List, String, String)
+         * @see #ApiSpec(String, boolean, String, Context, boolean, Factory, List, List, List, boolean, String, List, String,
+         *      String)
          */
         public ApiSpec(String api, boolean subtypes, String library, Context context, boolean root, Factory action,
                 List<Arg> args, List<String> next, List<Role> nextRoles) {
@@ -235,7 +240,8 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          */
         public ApiSpec withoutCorrection() {
             return correction == null ? this
-                    : new ApiSpec(api, subtypes, library, context, root, action, args, next, nextRoles, returnsReceiver, model, keys, material, null);
+                    : new ApiSpec(api, subtypes, library, context, root, action, args, next, nextRoles, returnsReceiver, model,
+                            keys, material, null);
         }
     }
 
@@ -248,7 +254,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * @param properties further properties, e.g. {@code kind: MGF1}
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonPropertyOrder({"type", "kind", "properties"})
+    @JsonPropertyOrder({ "type", "kind", "properties" })
     public record Context(String type, String kind, Map<String, String> properties) {
 
         /** Normalizes missing properties to an empty map; keeps keys sorted. */
@@ -264,20 +270,20 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * @param config the factory's configuration fields, e.g. {@code value: AESEngine}
      * @param result for a rule-specific function, what it produces, e.g. {@code Mode GCM}
      * @param names for a value, the table of {@link CryptoApiSpecs#names()} its constants are
-     *     translated with before the factory sees them; constants not in the table are dropped, as
-     *     not names of the vocabulary
+     *        translated with before the factory sees them; constants not in the table are dropped, as
+     *        not names of the vocabulary
      * @param aliases for a value, the table of {@link CryptoApiSpecs#names()} with other names for
-     *     the names the translators read, e.g. Bouncy Castle's {@code SHA256WITHRSAENCRYPTION} for
-     *     {@code SHA256withRSA}; looked up ignoring case, with keys in upper case, and constants not
-     *     in the table are kept as they are
+     *        the names the translators read, e.g. Bouncy Castle's {@code SHA256WITHRSAENCRYPTION} for
+     *        {@code SHA256withRSA}; looked up ignoring case, with keys in upper case, and constants not
+     *        in the table are kept as they are
      * @param registered for a value, the JCA service type, e.g. {@code Signature}, whose names the
-     *     providers of the analyzed artifacts and the JDK register: a name the translators don't
-     *     read is replaced by another name of its service they do, e.g. Bouncy Castle's {@code
+     *        providers of the analyzed artifacts and the JDK register: a name the translators don't
+     *        read is replaced by another name of its service they do, e.g. Bouncy Castle's {@code
      *     SHA256withRSAandMGF1} by {@code SHA256WITHRSASSA-PSS}, an alias it registers for the same
-     *     service
+     *        service
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonPropertyOrder({"factory", "config", "result", "names", "aliases", "registered"})
+    @JsonPropertyOrder({ "factory", "config", "result", "names", "aliases", "registered" })
     public record Factory(String factory, Map<String, String> config, String result, String names, String aliases,
             String registered) {
 
@@ -309,7 +315,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * @param roles roles of linked objects that differ from their own context
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonPropertyOrder({"index", "type", "value", "movedUnder", "link", "roles"})
+    @JsonPropertyOrder({ "index", "type", "value", "movedUnder", "link", "roles" })
     public record Arg(int index, String type, Factory value, Integer movedUnder,
             @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean link, List<Role> roles) {
 
@@ -324,15 +330,16 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      * context of the API method that created them, e.g. a digest used as MGF1.
      *
      * @param when the parent's own context this role applies under, or {@code null} for always:
-     *     some wrappers pass their role on, e.g. an encoding used by a signer makes its engine a
-     *     signature engine
+     *        some wrappers pass their role on, e.g. an encoding used by a signer makes its engine a
+     *        signature engine
      * @param api the API method creating the linked object this role is for, or {@code null} for
-     *     any linked object
+     *        any linked object
      * @param context the linked object's context in this role
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    @JsonPropertyOrder({"when", "api", "context"})
-    public record Role(Context when, String api, Context context) {}
+    @JsonPropertyOrder({ "when", "api", "context" })
+    public record Role(Context when, String api, Context context) {
+    }
 
     /** An unmodifiable copy iterating in key order, so the YAML is the same in every run. */
     private static Map<String, String> sorted(Map<String, String> map) {

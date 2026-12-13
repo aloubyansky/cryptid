@@ -1,15 +1,17 @@
 package io.github.aloubyansky.cryptid.cli;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.MethodId;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.MethodId;
 
 /**
  * Reads the entry points {@code --entry-points} supplies: a YAML list of entries such as
@@ -31,9 +33,11 @@ final class EntryPointsFile {
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
 
     /** One entry of the file. */
-    record Entry(String method, String kind, String exposure, String address, Boolean authenticated, String artifact) {}
+    record Entry(String method, String kind, String exposure, String address, Boolean authenticated, String artifact) {
+    }
 
-    private EntryPointsFile() {}
+    private EntryPointsFile() {
+    }
 
     /**
      * Reads a file of entry points.
@@ -55,7 +59,8 @@ final class EntryPointsFile {
                 throw new IOException(file + ": not a method, class#name(descriptor): " + e.method());
             }
             final EntryPoint.Builder b = EntryPoint.builder(
-                    new MethodId(e.method().substring(0, hash), e.method().substring(hash + 1, paren), e.method().substring(paren)),
+                    new MethodId(e.method().substring(0, hash), e.method().substring(hash + 1, paren),
+                            e.method().substring(paren)),
                     e.kind());
             if (e.exposure() != null) {
                 b.exposure(EntryPoint.Exposure.valueOf(e.exposure().toUpperCase(Locale.ROOT)));

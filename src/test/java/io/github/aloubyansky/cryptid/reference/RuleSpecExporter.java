@@ -1,29 +1,5 @@
 package io.github.aloubyansky.cryptid.reference;
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
-import com.ibm.engine.detection.IType;
-import com.ibm.engine.detection.MethodMatcher;
-import com.ibm.engine.model.IAction;
-import com.ibm.engine.model.context.DetectionContext;
-import com.ibm.engine.model.context.IDetectionContext;
-import com.ibm.engine.model.context.ISupportKind;
-import com.ibm.engine.model.factory.IActionFactory;
-import com.ibm.engine.rule.DetectableParameter;
-import com.ibm.engine.rule.DetectionRule;
-import com.ibm.engine.rule.IDetectionRule;
-import com.ibm.engine.rule.MethodDetectionRule;
-import com.ibm.engine.rule.Parameter;
-import io.github.aloubyansky.cryptid.BuildInfo;
-import io.github.aloubyansky.cryptid.detection.Loc;
-import org.sonar.plugins.java.api.tree.Tree;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
@@ -42,27 +18,58 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 
+import org.sonar.plugins.java.api.tree.Tree;
+
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import com.ibm.engine.detection.IType;
+import com.ibm.engine.detection.MethodMatcher;
+import com.ibm.engine.model.IAction;
+import com.ibm.engine.model.context.DetectionContext;
+import com.ibm.engine.model.context.IDetectionContext;
+import com.ibm.engine.model.context.ISupportKind;
+import com.ibm.engine.model.factory.IActionFactory;
+import com.ibm.engine.rule.DetectableParameter;
+import com.ibm.engine.rule.DetectionRule;
+import com.ibm.engine.rule.IDetectionRule;
+import com.ibm.engine.rule.MethodDetectionRule;
+import com.ibm.engine.rule.Parameter;
+
+import io.github.aloubyansky.cryptid.BuildInfo;
+import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
+
 /**
  * Exports sonar-cryptography's Java detection rules as {@link CryptoApiSpecs}: one entry per API method,
  * instead of a rule tree per root API.
  *
- * <p>A rule matches one or more API methods (owner types × method names, with parameter types).
+ * <p>
+ * A rule matches one or more API methods (owner types × method names, with parameter types).
  * Everything a rule says about its method is the same in every tree the method appears in, except
  * the detection context, which a few parents override: such contexts become {@link Role}s on the
  * parent's argument or next calls. The objects an argument may be created by (a rule's depending
  * rules) aren't exported: in an object graph a link is the object actually passed. The {@link
  * Report} lists anything that doesn't fit.
  *
- * <p>Runs sonar-cryptography's rule definitions (Apache-2.0) in this JVM; no SonarSource analyzer.
+ * <p>
+ * Runs sonar-cryptography's rule definitions (Apache-2.0) in this JVM; no SonarSource analyzer.
  */
 public final class RuleSpecExporter {
 
     /** A location for probing action factories, which only wrap it in the value they create. */
     /** A dummy tree passed to lambda action factories to probe what they produce. */
-    private static final Tree PROBE = new Tree() {};
+    private static final Tree PROBE = new Tree() {
+    };
 
     /** Comparison of everything a rule says about its API method, except context and next calls. */
-    private record Base(boolean subtypes, String library, Factory action, List<Arg> args) {}
+    private record Base(boolean subtypes, String library, Factory action, List<Arg> args) {
+    }
 
     /**
      * What the export couldn't express without choosing, for review.
@@ -73,7 +80,7 @@ public final class RuleSpecExporter {
      * @param conflicts API methods whose rules disagree on more than the context
      * @param rootContexts API methods with several contexts as roots; the first sorted is used
      * @param pathDependent (parent link, parent context, child) cases where the child still has
-     *     several contexts, i.e. its role depends on more than its parent link and the parent's role
+     *        several contexts, i.e. its role depends on more than its parent link and the parent's role
      * @param roles roles exported
      */
     record Report(int rules, int apis, int roots, List<String> conflicts, List<String> rootContexts,
@@ -87,14 +94,16 @@ public final class RuleSpecExporter {
             conflicts.forEach(c -> sb.append("  ").append(c).append('\n'));
             sb.append("several contexts as root: ").append(rootContexts.size()).append('\n');
             rootContexts.forEach(c -> sb.append("  ").append(c).append('\n'));
-            sb.append("roles depending on more than the parent link and the parent's role: ").append(pathDependent.size()).append('\n');
+            sb.append("roles depending on more than the parent link and the parent's role: ").append(pathDependent.size())
+                    .append('\n');
             pathDependent.forEach(c -> sb.append("  ").append(c).append('\n'));
             return sb.toString();
         }
     }
 
     /** The specs and the report. */
-    record Export(CryptoApiSpecs specs, Report report) {}
+    record Export(CryptoApiSpecs specs, Report report) {
+    }
 
     private final Map<String, Base> bases = new TreeMap<>();
     private final Map<String, List<String>> conflicts = new TreeMap<>();
@@ -162,7 +171,7 @@ public final class RuleSpecExporter {
             } else {
                 // the most frequent context under its parents' links
                 defaults.put(api, linkedContexts.get(api).entrySet().stream()
-                        .sorted(Map.Entry.<Context, Integer>comparingByValue().reversed()
+                        .sorted(Map.Entry.<Context, Integer> comparingByValue().reversed()
                                 .thenComparing(Map.Entry.comparingByKey(CONTEXT_ORDER)))
                         .findFirst().orElseThrow().getKey());
             }
@@ -179,7 +188,8 @@ public final class RuleSpecExporter {
                 for (Map.Entry<String, Set<Context>> child : byParent.getValue().entrySet()) {
                     children.add(child.getKey());
                     if (child.getValue().size() > 1) {
-                        pathDependent.add(link.getKey() + " when " + byParent.getKey() + " -> " + child.getKey() + " " + child.getValue());
+                        pathDependent.add(link.getKey() + " when " + byParent.getKey() + " -> " + child.getKey() + " "
+                                + child.getValue());
                     }
                     for (Context c : child.getValue()) {
                         if (!c.equals(defaults.get(child.getKey()))) {
@@ -232,7 +242,8 @@ public final class RuleSpecExporter {
         final Report report = new Report(seen.size(), specs.size(), rootContexts.size(), conflictLines, severalAsRoot,
                 pathDependent, roleCount);
         return new Export(new CryptoApiSpecs(CryptoApiSpecs.VERSION,
-                new CryptoApiSpecs.Source("sonar-cryptography", BuildInfo.SONAR_CRYPTOGRAPHY_VERSION, "Apache-2.0"), specs), report);
+                new CryptoApiSpecs.Source("sonar-cryptography", BuildInfo.SONAR_CRYPTOGRAPHY_VERSION, "Apache-2.0"), specs),
+                report);
     }
 
     private void linked(String link, IDetectionRule<Loc> parent, IDetectionRule<Loc> child) {
@@ -331,7 +342,7 @@ public final class RuleSpecExporter {
         return new Base(!rule.shouldMatchExactTypes(), rule.bundle().getIdentifier(), a, List.copyOf(args));
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
+    @SuppressWarnings({ "unchecked", "rawtypes" })
     private static String probe(IActionFactory<Loc> action) {
         return ((IActionFactory<Object>) (IActionFactory) action).apply(PROBE)
                 .map(RuleSpecExporter::describe).orElse(null);

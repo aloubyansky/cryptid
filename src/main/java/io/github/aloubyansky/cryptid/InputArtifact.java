@@ -29,7 +29,7 @@ public final class InputArtifact {
      * @param coordinates the artifact's coordinates, which identify it in the results
      * @param jar the artifact's JAR
      * @return a builder, of an artifact with unknown dependencies that isn't part of the
-     *     application
+     *         application
      */
     public static Builder builder(ArtifactCoordinates coordinates, Path jar) {
         return new Builder(coordinates, jar);
@@ -60,7 +60,7 @@ public final class InputArtifact {
      * artifact of the analysis.
      *
      * @return the dependencies, or empty if they aren't known, e.g. for an artifact missing from
-     *     an SBOM's dependency graph
+     *         an SBOM's dependency graph
      */
     public Optional<List<ArtifactCoordinates>> dependencies() {
         return Optional.ofNullable(dependencies);
@@ -98,7 +98,7 @@ public final class InputArtifact {
          * Sets the artifact's direct dependencies.
          *
          * @param direct the dependencies, in the order its classpath lists them; {@code null} if
-         *     not known, the default
+         *        not known, the default
          * @return this builder
          */
         public Builder dependencies(List<ArtifactCoordinates> direct) {

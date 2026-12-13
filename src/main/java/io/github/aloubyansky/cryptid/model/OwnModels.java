@@ -1,16 +1,17 @@
 package io.github.aloubyansky.cryptid.model;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.PasswordBasedKeyDerivationFunction;
 import com.ibm.mapper.model.Property;
 import com.ibm.mapper.model.PseudorandomNumberGenerator;
 import com.ibm.mapper.utils.DetectionLocation;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 
 /**
  * Model nodes of cryptid's own, for algorithms sonar-cryptography's model has no class for and its
@@ -20,7 +21,8 @@ import java.util.Set;
  */
 public final class OwnModels {
 
-    private OwnModels() {}
+    private OwnModels() {
+    }
 
     /**
      * The names specs can give as {@code model}.

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.component.evidence.Occurrence;
 import org.junit.jupiter.api.Tag;
@@ -17,7 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Runs the packaged uber-jar on the Jenkins 2.580.3 WAR's SBOM, the second benchmark beside
  * Keycloak's, and checks the CBOM it writes.
  *
- * <p>The SBOM ({@code src/test/resources/jenkins-2.580.3.war.cdx.json}) was generated on 2026-11-30
+ * <p>
+ * The SBOM ({@code src/test/resources/jenkins-2.580.3.war.cdx.json}) was generated on 2026-11-30
  * from Jenkins' {@code war} module at the tag {@code jenkins-2.580.3}, with
  * {@code dev.cyberstamp.maven.assembly.sbom:assembly-sbom-maven-plugin:0.1.11}'s {@code generate}
  * goal on the exploded WAR, CycloneDX 1.6: what ships, matched by content, with the module's
@@ -26,7 +28,9 @@ import org.junit.jupiter.api.io.TempDir;
  * winstone with Jetty among them; the other nested components are shaded into their parents. Jenkins'
  * own artifacts are on repo.jenkins-ci.org, which the run adds to the resolver.
  *
- * <p>Tagged {@code e2e}: it resolves the WAR, from repo.jenkins-ci.org on first use. Run it with {@code mvn verify -Pe2e}. As for Keycloak, the assertions check facts that
+ * <p>
+ * Tagged {@code e2e}: it resolves the WAR, from repo.jenkins-ci.org on first use. Run it with {@code mvn verify -Pe2e}. As for
+ * Keycloak, the assertions check facts that
  * should stay stable as the engine improves, and totals as lower bounds only.
  */
 @Tag("e2e")
@@ -42,12 +46,12 @@ class JenkinsEndToEndIT {
         final Path output = tmp.resolve("cbom.json");
         cryptid(List.of(JENKINS_REPO), SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
                 .then()
-                    .stdout()
-                        .hasLinesContaining("Read jenkins-war-2.580.3.war: 79 bundled JARs",
-                                "Resolved 79 of 79 artifacts, 79 of them bundled", "Analyzed 79 artifacts", ", 0 failed",
-                                "Application artifacts: those with groupId org.jenkins-ci.main")
-                        .doesNotHaveLinesContaining("Exception", "ERROR", "Can't resolve")
-                    .exitCodeIs(0)
+                .stdout()
+                .hasLinesContaining("Read jenkins-war-2.580.3.war: 79 bundled JARs",
+                        "Resolved 79 of 79 artifacts, 79 of them bundled", "Analyzed 79 artifacts", ", 0 failed",
+                        "Application artifacts: those with groupId org.jenkins-ci.main")
+                .doesNotHaveLinesContaining("Exception", "ERROR", "Can't resolve")
+                .exitCodeIs(0)
                 .execute(Duration.ofMinutes(20))
                 .assertSuccess();
 
@@ -78,10 +82,12 @@ class JenkinsEndToEndIT {
                 "PBKDF2-HMAC-SHA-512 at HudsonPrivateSecurityRealm not found");
         // the CLI bundles Bouncy Castle, relocated under io.jenkins.cli.shaded: its occurrences are located in cli
         assertTrue(cbom.assets().stream().flatMap(a -> Cli.Cbom.occurrences(a).stream())
-                        .anyMatch(o -> o.getLocation().startsWith("org.jenkins-ci.main/cli/2.580.3/io/jenkins/cli/shaded/org/bouncycastle/")),
+                .anyMatch(o -> o.getLocation()
+                        .startsWith("org.jenkins-ci.main/cli/2.580.3/io/jenkins/cli/shaded/org/bouncycastle/")),
                 "no occurrence in the CLI's bundled Bouncy Castle");
         // winstone, bundled in the WAR: Jetty's digest authentication
-        assertTrue(cbom.find("MD5", "org.jenkins-ci/winstone/8.1053.v85e6c1a_3b_278/org/eclipse/jetty/util/security/Credential.java")
+        assertTrue(cbom
+                .find("MD5", "org.jenkins-ci/winstone/8.1053.v85e6c1a_3b_278/org/eclipse/jetty/util/security/Credential.java")
                 .isPresent(), "MD5 at winstone's Credential not found");
     }
 }

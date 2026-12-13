@@ -1,17 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import com.ibm.mapper.model.INode;
-import com.ibm.mapper.model.KeyWrap;
-import com.ibm.mapper.utils.DetectionLocation;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CipherSuite;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.CryptoAssetProperties;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
-import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -28,12 +16,27 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.KeyWrap;
+import com.ibm.mapper.utils.DetectionLocation;
+
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CipherSuite;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
+import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
+
 /**
  * Collects the crypto assets of findings into an inventory: makes each finding's model nodes its
  * parts ({@link FindingParts}), as sonar-cryptography's output made components of them, and converts
  * the parts into {@link CryptoAsset}s, with their occurrences mapped back to the code.
  *
- * <p>Each finding's parts are made on their own: within a finding, algorithms of equal name are
+ * <p>
+ * Each finding's parts are made on their own: within a finding, algorithms of equal name are
  * one part, keeping the first's properties, so findings mustn't share them.
  */
 public final class AssetCollector {
@@ -60,9 +63,9 @@ public final class AssetCollector {
      *
      * @param nodes the finding's model nodes
      * @param locations the code locations of the nodes' detection locations, by {@link
-     *     CryptoAssetModeler#locationKey}
+     *        CryptoAssetModeler#locationKey}
      * @throws IllegalStateException if the output has a property the model doesn't carry, or an
-     *     occurrence without a code location
+     *         occurrence without a code location
      */
     public void add(List<INode> nodes, Map<String, CodeLocation> locations) {
         add(nodes, locations, Map.of(), l -> AssetOccurrence.Role.USE);
@@ -73,12 +76,12 @@ public final class AssetCollector {
      *
      * @param nodes the finding's model nodes
      * @param locations the code locations of the nodes' detection locations, by {@link
-     *     CryptoAssetModeler#locationKey}
+     *        CryptoAssetModeler#locationKey}
      * @param marks the marks of the values the nodes were made of, by their detection location,
-     *     the object, see {@link CryptoAssetModeler#process}
+     *        the object, see {@link CryptoAssetModeler#process}
      * @param roles what the code at a location does with the asset
      * @throws IllegalStateException if the output has a property the model doesn't carry, or an
-     *     occurrence without a code location
+     *         occurrence without a code location
      */
     public void add(List<INode> nodes, Map<String, CodeLocation> locations, Map<DetectionLocation, OccurrenceMarks> marks,
             Function<CodeLocation, AssetOccurrence.Role> roles) {
@@ -163,7 +166,8 @@ public final class AssetCollector {
 
     private static final Comparator<CryptoAsset> BY_NAME = Comparator.comparing(CryptoAsset::name);
     private static final Comparator<CryptoAsset> ALGORITHM_BY_NAME = Comparator.nullsFirst(BY_NAME);
-    private static final Comparator<CryptoAssetProperties.MaterialType> BY_TYPE = Comparator.nullsFirst(Comparator.naturalOrder());
+    private static final Comparator<CryptoAssetProperties.MaterialType> BY_TYPE = Comparator
+            .nullsFirst(Comparator.naturalOrder());
     private static final Comparator<Integer> BY_SIZE = Comparator.nullsFirst(Comparator.naturalOrder());
 
     /** What material for no known algorithm is for. */
@@ -229,7 +233,8 @@ public final class AssetCollector {
          * The assets of a component: one, except for material linked to several algorithms none
          * of which is the most specific, which is one material per algorithm.
          *
-         * <p>A finding may hold one key as several components of equal name and properties, one
+         * <p>
+         * A finding may hold one key as several components of equal name and properties, one
          * per algorithm, e.g. a key pair generator for EC initialized with a curve as a key for
          * {@code EC} and one for {@code EC-secp256r1}: when one of their algorithms extends all the
          * others', they're one material, for that algorithm. Each material is compared with the
@@ -269,7 +274,8 @@ public final class AssetCollector {
                         chosen = together;
                     }
                 }
-                if (chosen == NO_ALGORITHM && m.type() == CryptoAssetProperties.MaterialType.INITIALIZATION_VECTOR && m.size() == null) {
+                if (chosen == NO_ALGORITHM && m.type() == CryptoAssetProperties.MaterialType.INITIALIZATION_VECTOR
+                        && m.size() == null) {
                     // an IV of unknown length for no known algorithm, e.g. in a finding whose cipher
                     // name comes from callers, each of whom is a finding with the IV for its cipher
                     result = List.of();

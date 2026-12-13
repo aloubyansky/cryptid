@@ -2,7 +2,21 @@ package io.github.aloubyansky.cryptid.model;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+
+import org.bouncycastle.crypto.engines.AESEngine;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import com.ibm.mapper.model.INode;
+
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
@@ -12,17 +26,6 @@ import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.scan.FixtureSupport;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.stream.Stream;
-import org.bouncycastle.crypto.engines.AESEngine;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Checks the nodes each call site gives, every one with the path to it from its finding's root,
@@ -31,7 +34,8 @@ import org.junit.jupiter.api.io.TempDir;
  * differences listed, losses first. Run with {@code -Dnodes.updateBaseline=true} to rewrite the
  * baseline after a deliberate change, then read its diff before committing it with the change.
  *
- * <p>It replaces the equivalence tests against sonar-cryptography's rule engine, which checked the
+ * <p>
+ * It replaces the equivalence tests against sonar-cryptography's rule engine, which checked the
  * same corpus for nodes the rules gave and the specs lost (technical debt review, item 5).
  */
 class NodeBaselineTest {
@@ -61,7 +65,8 @@ class NodeBaselineTest {
                 analyzer.addClasses(classes);
                 final Types types = new Types(getClass().getClassLoader());
                 types.addClasses(classes);
-                collect(FIXTURES.relativize(src).toString().replace('\\', '/'), analyzer.analyze(), matcher, types, modeler, lines);
+                collect(FIXTURES.relativize(src).toString().replace('\\', '/'), analyzer.analyze(), matcher, types, modeler,
+                        lines);
             }
         }
         final Path bcprov = Path.of(AESEngine.class.getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -90,7 +95,8 @@ class NodeBaselineTest {
         final List<String> lost = difference(baseline, lines);
         final List<String> added = difference(lines, baseline);
         final StringBuilder report = new StringBuilder();
-        report.append(String.format("nodes %d, baseline %d: lost %d, new %d", lines.size(), baseline.size(), lost.size(), added.size()));
+        report.append(String.format("nodes %d, baseline %d: lost %d, new %d", lines.size(), baseline.size(), lost.size(),
+                added.size()));
         list(report, "lost", lost);
         list(report, "new", added);
         if (!lost.isEmpty() || !added.isEmpty()) {
@@ -105,7 +111,8 @@ class NodeBaselineTest {
         final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, null, Flow.of(null));
         for (Analyzer.MethodResult m : methods) {
             for (Finding f : detector.detect(m)) {
-                final String site = unit + "\t" + m.method().substring(0, m.method().indexOf('(')) + ":" + f.call().line() + " " + f.call().name() + "\t";
+                final String site = unit + "\t" + m.method().substring(0, m.method().indexOf('(')) + ":" + f.call().line() + " "
+                        + f.call().name() + "\t";
                 for (INode node : modeler.process(f.event())) {
                     flatten(site, "", node, lines);
                 }

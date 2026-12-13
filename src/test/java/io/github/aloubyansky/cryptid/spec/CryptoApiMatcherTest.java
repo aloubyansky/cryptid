@@ -3,20 +3,6 @@ package io.github.aloubyansky.cryptid.spec;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ibm.engine.detection.MethodMatcher;
-import com.ibm.engine.rule.DetectionRule;
-import com.ibm.engine.rule.IDetectionRule;
-import com.ibm.engine.rule.Parameter;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.Loc;
-import io.github.aloubyansky.cryptid.reference.RuleTypes;
-import io.github.aloubyansky.cryptid.reference.RuleSpecExporter;
-import io.github.aloubyansky.cryptid.reference.RuleTable;
-import io.github.aloubyansky.cryptid.reference.SonarCryptographyRules;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -26,8 +12,25 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+
 import org.bouncycastle.crypto.engines.AESEngine;
 import org.junit.jupiter.api.Test;
+
+import com.ibm.engine.detection.MethodMatcher;
+import com.ibm.engine.rule.DetectionRule;
+import com.ibm.engine.rule.IDetectionRule;
+import com.ibm.engine.rule.Parameter;
+
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.reference.RuleSpecExporter;
+import io.github.aloubyansky.cryptid.reference.RuleTable;
+import io.github.aloubyansky.cryptid.reference.RuleTypes;
+import io.github.aloubyansky.cryptid.reference.SonarCryptographyRules;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 
 /**
  * Checks that the specs match exactly the calls sonar-cryptography's rules match: on every call
@@ -106,7 +109,8 @@ class CryptoApiMatcherTest {
         final Set<String> supertypes = types.supertypeNames(cs.owner());
         for (IDetectionRule<Loc> rule : table.candidates(cs.name(), owner, supertypes)) {
             final MethodMatcher<Loc> m = RuleTable.matcher(rule);
-            if (!m.matchKeys(RuleTypes.ofClass(types, cs.owner(), rule.shouldMatchExactTypes()), cs.name(), RuleTypes.ofParameters(types, cs.descriptor()))) {
+            if (!m.matchKeys(RuleTypes.ofClass(types, cs.owner(), rule.shouldMatchExactTypes()), cs.name(),
+                    RuleTypes.ofParameters(types, cs.descriptor()))) {
                 continue;
             }
             final String params = RuleSpecExporter.anyParameters(m) ? "(" + CryptoApiSpecs.ANY_PARAMETERS + ")"

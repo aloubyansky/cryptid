@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+
 import org.cyclonedx.model.Bom;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -19,7 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
  * case pins today's result, an over-approximation, next to the precise one. A change that makes a
  * case precise fails it on purpose, so that the case is updated deliberately.
  *
- * <p>Results are {@code asset @ location:line}, located where the value is chosen.
+ * <p>
+ * Results are {@code asset @ location:line}, located where the value is chosen.
  */
 class HeapPrecisionTest {
 

@@ -13,7 +13,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
 import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -105,7 +107,7 @@ class CallGraphTest {
     void differingCopiesOfAClass() throws Exception {
         final String one = "package org.acme; public class V { static void one() {} static void two() {} static void v() { one(); } }";
         final String two = one.replace("{ one(); }", "{ two(); }");
-        for (boolean reversed : new boolean[] {false, true}) {
+        for (boolean reversed : new boolean[] { false, true }) {
             final Analyzer a = analyzer("a", one);
             final Analyzer b = analyzer("b", two);
             final Hierarchy hierarchy = new Hierarchy();
@@ -121,8 +123,10 @@ class CallGraphTest {
                 g.addMethods("g/b/1", b.graphFacts());
             }
             g.finish();
-            assertEquals(ids(g, "org/acme/V.one()V"), set(g.exactCallees(g.method("org/acme/V.v()V"))), "reversed: " + reversed);
-            assertEquals(Set.of(g.method("g/b/1", "org/acme/V.two()V")), set(g.exactCallees(g.method("g/b/1", "org/acme/V.v()V"))),
+            assertEquals(ids(g, "org/acme/V.one()V"), set(g.exactCallees(g.method("org/acme/V.v()V"))),
+                    "reversed: " + reversed);
+            assertEquals(Set.of(g.method("g/b/1", "org/acme/V.two()V")),
+                    set(g.exactCallees(g.method("g/b/1", "org/acme/V.v()V"))),
                     "reversed: " + reversed);
             assertEquals(2, g.methods("org/acme/V.v()V").length);
             assertEquals("g/a/1", g.artifact(g.method("org/acme/V.v()V")));
@@ -155,7 +159,8 @@ class CallGraphTest {
         Files.createDirectories(src.getParent());
         Files.writeString(src, source);
         final Path classes = Files.createDirectories(tmp.resolve(name + "-classes"));
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         return analyzer;
@@ -220,7 +225,8 @@ class CallGraphTest {
             Files.createDirectories(src.getParent());
             Files.writeString(src, SOURCE);
             Files.createDirectories(classes);
-            assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+            assertEquals(0,
+                    ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         }
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);

@@ -2,7 +2,6 @@ package io.github.aloubyansky.cryptid.research;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.Provider;
@@ -11,15 +10,19 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 
 /**
  * Research, roadmap step 3, provider resolution: the running JDK's providers read from its runtime
  * image ({@link JdkProviders}), compared with the services the same providers register in this
  * JVM. Services only, as {@code Type.Algorithm}; aliases aren't read yet.
  *
- * <p>Off by default. Run with {@code mvn test -Dtest=JdkRegistrationsTest -Dresearch.jdk}. Writes
+ * <p>
+ * Off by default. Run with {@code mvn test -Dtest=JdkRegistrationsTest -Dresearch.jdk}. Writes
  * {@code target/research/jdk-registrations.md}.
  */
 @Tag("research")
@@ -41,21 +44,25 @@ class JdkRegistrationsTest {
         for (JdkProviders.Provider p : jdk.providers()) {
             n++;
             final Provider loaded = Security.getProvider(p.name());
-            final Set<String> reference = loaded == null ? Set.of() : loaded.getServices().stream()
-                    .map(s -> (s.getType() + "." + s.getAlgorithm()).toUpperCase(Locale.ROOT))
-                    .collect(Collectors.toCollection(TreeSet::new));
-            final Set<String> read = p.registrations() == null ? Set.of() : p.registrations().services().keySet().stream()
-                    .map(k -> k.toUpperCase(Locale.ROOT)).collect(Collectors.toCollection(TreeSet::new));
+            final Set<String> reference = loaded == null ? Set.of()
+                    : loaded.getServices().stream()
+                            .map(s -> (s.getType() + "." + s.getAlgorithm()).toUpperCase(Locale.ROOT))
+                            .collect(Collectors.toCollection(TreeSet::new));
+            final Set<String> read = p.registrations() == null ? Set.of()
+                    : p.registrations().services().keySet().stream()
+                            .map(k -> k.toUpperCase(Locale.ROOT)).collect(Collectors.toCollection(TreeSet::new));
             final Set<String> found = new TreeSet<>(reference);
             found.retainAll(read);
             final Set<String> missed = new TreeSet<>(reference);
             missed.removeAll(read);
             final Set<String> extra = new TreeSet<>(read);
             extra.removeAll(reference);
-            report.append(String.format(Locale.ROOT, "| %d | %s | `%s` | %d | %d | %d | %s | %d |%n", n, p.name(), p.className(),
-                    reference.size(), read.size(), found.size(),
-                    reference.isEmpty() ? "-" : String.format(Locale.ROOT, "%.1f%%", 100.0 * found.size() / reference.size()),
-                    extra.size()));
+            report.append(
+                    String.format(Locale.ROOT, "| %d | %s | `%s` | %d | %d | %d | %s | %d |%n", n, p.name(), p.className(),
+                            reference.size(), read.size(), found.size(),
+                            reference.isEmpty() ? "-"
+                                    : String.format(Locale.ROOT, "%.1f%%", 100.0 * found.size() / reference.size()),
+                            extra.size()));
             if (!missed.isEmpty() || !extra.isEmpty()) {
                 details.append("\n## ").append(p.name()).append("\n\nMissed (").append(missed.size()).append("): ")
                         .append(missed.stream().limit(30).collect(Collectors.joining(", "))).append("\n\nExtra (")

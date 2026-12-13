@@ -1,11 +1,12 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * The contracts of the JDK's maps, from {@code map-contracts.yaml}: which calls store a value under
@@ -39,7 +40,8 @@ public record MapContracts(int specVersion, List<String> owners, List<Method> me
      * @param key the index of its key argument
      * @param value the index of its value argument, for a put
      */
-    public record Method(String name, String descriptor, Kind kind, int key, Integer value) {}
+    public record Method(String name, String descriptor, Kind kind, int key, Integer value) {
+    }
 
     /** Normalizes missing lists to empty ones, and owners to internal names. */
     public MapContracts {

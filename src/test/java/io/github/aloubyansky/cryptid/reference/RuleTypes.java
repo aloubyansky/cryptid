@@ -1,11 +1,13 @@
 package io.github.aloubyansky.cryptid.reference;
 
-import com.ibm.engine.detection.IType;
-import io.github.aloubyansky.cryptid.bytecode.Types;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.List;
+
+import com.ibm.engine.detection.IType;
+
+import io.github.aloubyansky.cryptid.bytecode.Types;
 
 /**
  * sonar-cryptography's {@link IType} predicates over the class hierarchy of {@link Types}, which
@@ -13,7 +15,8 @@ import java.util.List;
  */
 public final class RuleTypes {
 
-    private RuleTypes() {}
+    private RuleTypes() {
+    }
 
     /**
      * Returns a type predicate for a class: matching itself and, unless exact, its supertypes.

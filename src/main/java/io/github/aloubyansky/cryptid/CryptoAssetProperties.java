@@ -35,7 +35,8 @@ public sealed interface CryptoAssetProperties {
         /** Copies the functions, treating {@code null} as none. */
         public Algorithm {
             functions = functions == null || functions.isEmpty()
-                    ? Set.of() : Collections.unmodifiableSet(EnumSet.copyOf(functions));
+                    ? Set.of()
+                    : Collections.unmodifiableSet(EnumSet.copyOf(functions));
         }
     }
 
@@ -49,7 +50,8 @@ public sealed interface CryptoAssetProperties {
      * @param algorithm the algorithm it's for, an asset of the same inventory; {@code null} if none is known
      * @param oid the object identifier, {@code null} if unknown
      */
-    record RelatedMaterial(MaterialType type, Integer size, CryptoAsset algorithm, String oid) implements CryptoAssetProperties {
+    record RelatedMaterial(MaterialType type, Integer size, CryptoAsset algorithm,
+            String oid) implements CryptoAssetProperties {
 
         /**
          * Material for no particular algorithm.
@@ -72,7 +74,8 @@ public sealed interface CryptoAssetProperties {
      * @param oid the object identifier, {@code null} if unknown
      */
     record Protocol(ProtocolType type, String version, List<CipherSuite> cipherSuites, String oid)
-            implements CryptoAssetProperties {
+            implements
+                CryptoAssetProperties {
 
         /** Copies the cipher suites, treating {@code null} as none. */
         public Protocol {
@@ -82,34 +85,103 @@ public sealed interface CryptoAssetProperties {
 
     /** The kind of an algorithm, as CycloneDX's {@code primitive}. */
     enum Primitive {
-        DRBG, MAC, BLOCK_CIPHER, STREAM_CIPHER, SIGNATURE, HASH, PKE, XOF, KDF, KEY_AGREE, KEM, AE, COMBINER,
-        KEY_WRAP, OTHER, UNKNOWN
+        DRBG,
+        MAC,
+        BLOCK_CIPHER,
+        STREAM_CIPHER,
+        SIGNATURE,
+        HASH,
+        PKE,
+        XOF,
+        KDF,
+        KEY_AGREE,
+        KEM,
+        AE,
+        COMBINER,
+        KEY_WRAP,
+        OTHER,
+        UNKNOWN
     }
 
     /** What an algorithm is used for, as CycloneDX's {@code cryptoFunctions}. */
     enum CryptoFunction {
-        GENERATE, KEYGEN, ENCRYPT, DECRYPT, DIGEST, TAG, KEYDERIVE, SIGN, VERIFY, ENCAPSULATE, DECAPSULATE, OTHER,
+        GENERATE,
+        KEYGEN,
+        ENCRYPT,
+        DECRYPT,
+        DIGEST,
+        TAG,
+        KEYDERIVE,
+        SIGN,
+        VERIFY,
+        ENCAPSULATE,
+        DECAPSULATE,
+        OTHER,
         UNKNOWN
     }
 
     /** A block cipher mode, as CycloneDX's {@code mode}. */
     enum Mode {
-        CBC, ECB, CCM, GCM, CFB, OFB, CTR, OTHER, UNKNOWN
+        CBC,
+        ECB,
+        CCM,
+        GCM,
+        CFB,
+        OFB,
+        CTR,
+        OTHER,
+        UNKNOWN
     }
 
     /** A padding scheme, as CycloneDX's {@code padding}. */
     enum Padding {
-        PKCS5, PKCS7, PKCS1V15, OAEP, RAW, OTHER, UNKNOWN
+        PKCS5,
+        PKCS7,
+        PKCS1V15,
+        OAEP,
+        RAW,
+        OTHER,
+        UNKNOWN
     }
 
     /** A kind of related crypto material, as CycloneDX's {@code relatedCryptoMaterialProperties.type}. */
     enum MaterialType {
-        PRIVATE_KEY, PUBLIC_KEY, SECRET_KEY, KEY, CIPHERTEXT, SIGNATURE, DIGEST, INITIALIZATION_VECTOR, NONCE,
-        SEED, SALT, SHARED_SECRET, TAG, ADDITIONAL_DATA, PASSWORD, CREDENTIAL, TOKEN, OTHER, UNKNOWN
+        PRIVATE_KEY,
+        PUBLIC_KEY,
+        SECRET_KEY,
+        KEY,
+        CIPHERTEXT,
+        SIGNATURE,
+        DIGEST,
+        INITIALIZATION_VECTOR,
+        NONCE,
+        SEED,
+        SALT,
+        SHARED_SECRET,
+        TAG,
+        ADDITIONAL_DATA,
+        PASSWORD,
+        CREDENTIAL,
+        TOKEN,
+        OTHER,
+        UNKNOWN
     }
 
     /** A protocol, as CycloneDX's {@code protocolProperties.type}. */
     enum ProtocolType {
-        TLS, SSH, IPSEC, IKE, SSTP, WPA, DTLS, QUIC, EAP_AKA, EAP_AKA_PRIME, PRINS, FIVE_G_AKA, OTHER, UNKNOWN
+        TLS,
+        SSH,
+        IPSEC,
+        IKE,
+        SSTP,
+        WPA,
+        DTLS,
+        QUIC,
+        EAP_AKA,
+        EAP_AKA_PRIME,
+        PRINS,
+        FIVE_G_AKA,
+        OTHER,
+        UNKNOWN
     }
 }

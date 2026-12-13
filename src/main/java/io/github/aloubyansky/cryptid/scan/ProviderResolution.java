@@ -1,10 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
-import io.github.aloubyansky.cryptid.detection.JcaUse;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -16,18 +11,26 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.detection.JcaUse;
+
 /**
  * Which of the analyzed providers' classes serve the reached JCA uses (roadmap 3b, approach 5): a
  * use's name looked up in the registrations of the providers that may serve it, read from their
  * JARs, never run.
  *
- * <p>The providers that may serve a use, as decided on 2026-11-29: the one an explicit provider
+ * <p>
+ * The providers that may serve a use, as decided on 2026-11-29: the one an explicit provider
  * argument names; otherwise, where the order the reached code sets up isn't known, every provider
  * registering the name. This first cut doesn't read the order yet: a use without a provider
  * argument, or with a {@code Provider} object, may be served by every analyzed provider registering
  * its name, and a provider name of the JDK's rules the analyzed providers out.
  *
- * <p>Names are looked up as the JCA does: without regard to case, through the provider's aliases,
+ * <p>
+ * Names are looked up as the JCA does: without regard to case, through the provider's aliases,
  * and for a {@code Cipher} through the forms of its transformation the JCA tries, {@code
  * AES/GCM/NoPadding}, {@code AES/GCM}, {@code AES//NoPadding}, {@code AES}.
  */
@@ -47,9 +50,11 @@ public final class ProviderResolution {
      * @param servedByJdk the names of reached uses the JDK's providers serve, then
      */
     public record Result(Set<String> served, int uses, int reached, int names, int resolved,
-            Map<String, Set<String>> unresolved, Map<String, Integer> providers, boolean jdkFirst, int servedByJdk) {}
+            Map<String, Set<String>> unresolved, Map<String, Integer> providers, boolean jdkFirst, int servedByJdk) {
+    }
 
-    private ProviderResolution() {}
+    private ProviderResolution() {
+    }
 
     /**
      * Resolves the reached uses to the analyzed providers' classes serving them.
@@ -61,10 +66,10 @@ public final class ProviderResolution {
      * @param jars an artifact's JAR, by artifact path
      * @param registrations reads a JAR's registrations, e.g. from a cache
      * @param jdkProviderNames the names of the JDK's providers, which an explicit provider argument
-     *     may give
+     *        may give
      * @param jdk the JDK's providers' registrations, in their order, if they serve first: where the
-     *     reached code appends providers only; {@code null} if the order isn't known, e.g. where it
-     *     inserts one
+     *        reached code appends providers only; {@code null} if the order isn't known, e.g. where it
+     *        inserts one
      * @return the classes serving reached uses
      */
     public static Result resolve(List<JcaUse> uses, Set<String> classes, Function<CodeLocation, AssetOccurrence.Reach> reach,

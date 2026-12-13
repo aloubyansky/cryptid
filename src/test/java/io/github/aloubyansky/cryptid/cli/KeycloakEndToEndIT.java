@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.component.evidence.Occurrence;
 import org.junit.jupiter.api.Tag;
@@ -21,16 +22,19 @@ import org.junit.jupiter.api.io.TempDir;
  * Runs the packaged uber-jar on the Keycloak 26.8.2 SBOM, as a user would, and checks the CBOM it
  * writes.
  *
- * <p>The root component's artifact, the distribution ZIP, is read for what it bundles: all 477 JARs
+ * <p>
+ * The root component's artifact, the distribution ZIP, is read for what it bundles: all 477 JARs
  * are analyzed from it, each matched to its SBOM component by SHA-256. Two differ from Maven
  * Central's ({@code keycloak-quarkus-server-app}, {@code h2}): the ZIP's are what ships.
  *
- * <p>Tagged {@code e2e} and excluded from the default build: it resolves the ZIP, about 200 MB, from
+ * <p>
+ * Tagged {@code e2e} and excluded from the default build: it resolves the ZIP, about 200 MB, from
  * the configured Maven repositories (Maven Central on first use), takes about half a minute and needs
  * several GB of heap (the JVM default, a quarter of the RAM, is enough on a 32 GB machine). Run it
  * with {@code mvn verify -Pe2e}.
  *
- * <p>The assertions check facts that should stay stable as the engine improves: every artifact
+ * <p>
+ * The assertions check facts that should stay stable as the engine improves: every artifact
  * analyzed, values resolved across JARs and through interfaces where Keycloak chooses them, assets
  * linked to the components they're located in, and well-formed occurrences. Totals are checked as
  * lower bounds only.
@@ -46,12 +50,12 @@ class KeycloakEndToEndIT {
         final Path output = tmp.resolve("cbom.json");
         cryptid(SBOM, "-o", output.toString(), "--work-dir", tmp.resolve("work").toString())
                 .then()
-                    .stdout()
-                        .hasLinesContaining("Read keycloak-quarkus-dist-26.8.2.zip: 483 bundled JARs",
-                                "Resolved 477 of 477 artifacts, 477 of them bundled", "Analyzed 477 artifacts", ", 0 failed",
-                                "call graph: ")
-                        .doesNotHaveLinesContaining("Exception", "ERROR")
-                    .exitCodeIs(0)
+                .stdout()
+                .hasLinesContaining("Read keycloak-quarkus-dist-26.8.2.zip: 483 bundled JARs",
+                        "Resolved 477 of 477 artifacts, 477 of them bundled", "Analyzed 477 artifacts", ", 0 failed",
+                        "call graph: ")
+                .doesNotHaveLinesContaining("Exception", "ERROR")
+                .exitCodeIs(0)
                 .execute(Duration.ofMinutes(20))
                 .assertSuccess();
 
@@ -77,7 +81,8 @@ class KeycloakEndToEndIT {
 
         // a value passed across JARs: keycloak-services passes "SHA1" to keycloak-core's
         // HashUtils.hash, which calls MessageDigest.getInstance; reported where it is chosen
-        final Component sha1 = cbom.find("SHA-1", "org.keycloak/keycloak-services/26.8.2/org/keycloak/services/util/DPoPUtil.java")
+        final Component sha1 = cbom
+                .find("SHA-1", "org.keycloak/keycloak-services/26.8.2/org/keycloak/services/util/DPoPUtil.java")
                 .orElseThrow(() -> new AssertionError("SHA-1 at DPoPUtil not found"));
         assertTrue(cbom.linked(SERVICES, sha1), "SHA-1 at DPoPUtil isn't linked to keycloak-services");
 
@@ -94,7 +99,8 @@ class KeycloakEndToEndIT {
      */
     private static void scoreAgainstTheReference(Path cbom) throws Exception {
         final Path baseline = Path.of("src/test/resources/reference/keycloak-26.8.2.baseline.tsv");
-        final ReferenceScore.Result score = ReferenceScore.score(cbom, Path.of("src/test/resources/reference/keycloak-26.8.2.yaml"));
+        final ReferenceScore.Result score = ReferenceScore.score(cbom,
+                Path.of("src/test/resources/reference/keycloak-26.8.2.yaml"));
         final List<String> report = new ArrayList<>(score.report());
         if (Boolean.getBoolean("reference.updateBaseline")) {
             ReferenceScore.write(score, baseline);

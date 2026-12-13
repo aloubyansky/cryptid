@@ -36,7 +36,7 @@ public final class AnalysisInput {
      * The artifacts to analyze.
      *
      * @return the artifacts, with distinct coordinates; their order is that of the inventory's
-     *     artifacts and assets
+     *         artifacts and assets
      */
     public List<InputArtifact> artifacts() {
         return artifacts;
@@ -68,7 +68,8 @@ public final class AnalysisInput {
         private final List<EntryPoint> entryPoints = new ArrayList<>();
         private final Set<String> instantiatedClasses = new LinkedHashSet<>();
 
-        private Builder() {}
+        private Builder() {
+        }
 
         /**
          * Adds an artifact to analyze.

@@ -1,17 +1,19 @@
 package io.github.aloubyansky.cryptid.analysis;
 
+import java.io.IOException;
+import java.nio.file.Path;
+
 import io.github.aloubyansky.cryptid.AnalysisInput;
 import io.github.aloubyansky.cryptid.AnalysisOptions;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
-import java.io.IOException;
-import java.nio.file.Path;
 
 /**
  * Reusable analysis engine holding the loaded crypto API and entry-point specs across runs.
  *
- * <p>Thread-safe.
+ * <p>
+ * Thread-safe.
  */
 public final class AnalysisEngine {
 

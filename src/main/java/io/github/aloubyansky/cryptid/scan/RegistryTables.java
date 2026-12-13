@@ -1,10 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Registry;
-import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,7 +9,14 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+
 import org.jboss.logging.Logger;
+
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Registry;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
 /**
  * The names of the specs' registries, read from the bytecode of the analyzed artifacts: for each

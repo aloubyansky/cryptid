@@ -1,5 +1,11 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.lang.constant.ConstantDesc;
+import java.lang.constant.DirectMethodHandleDesc;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
 import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
 import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
 import io.smallrye.classfile.CodeElement;
@@ -8,16 +14,12 @@ import io.smallrye.classfile.instruction.ConstantInstruction;
 import io.smallrye.classfile.instruction.InvokeDynamicInstruction;
 import io.smallrye.classfile.instruction.InvokeInstruction;
 import io.smallrye.classfile.instruction.NewObjectInstruction;
-import java.lang.constant.ConstantDesc;
-import java.lang.constant.DirectMethodHandleDesc;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
 
 /** Reads a method's {@link MethodFacts} from its instructions. */
 final class GraphFacts {
 
-    private GraphFacts() {}
+    private GraphFacts() {
+    }
 
     /**
      * Reads the facts of a method.

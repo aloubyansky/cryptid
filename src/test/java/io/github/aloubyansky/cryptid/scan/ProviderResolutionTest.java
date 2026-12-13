@@ -2,6 +2,13 @@ package io.github.aloubyansky.cryptid.scan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
@@ -10,11 +17,6 @@ import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import org.junit.jupiter.api.Test;
 
 /** Names looked up in a provider's registrations as the JCA looks them up. */
 class ProviderResolutionTest {
@@ -25,7 +27,8 @@ class ProviderResolutionTest {
                     "ALG.ALIAS.MESSAGEDIGEST.2.16.840.1.101.3.4.2.1", "SHA-256"),
             Map.of("Cipher.AES", Set.of("org.bouncycastle.jcajce.provider.symmetric.AES$ECB"),
                     "Cipher.AES/GCM", Set.of("org.bouncycastle.jcajce.provider.symmetric.AES$GCM"),
-                    "SecretKeyFactory.PBKDF2WITHHMACSHA256", Set.of("org.bouncycastle.jcajce.provider.symmetric.PBEPBKDF2$PBKDF2withSHA256"),
+                    "SecretKeyFactory.PBKDF2WITHHMACSHA256",
+                    Set.of("org.bouncycastle.jcajce.provider.symmetric.PBEPBKDF2$PBKDF2withSHA256"),
                     "MessageDigest.SHA-256", Set.of("org.bouncycastle.jcajce.provider.digest.SHA256$Digest")));
 
     private static final String SPI = "org.bouncycastle.jcajce.provider.symmetric.PBEPBKDF2$PBKDF2withSHA256";

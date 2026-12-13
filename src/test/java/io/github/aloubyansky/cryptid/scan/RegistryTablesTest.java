@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.scan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 /** The translators' name format for registered names. */

@@ -3,15 +3,18 @@ package io.github.aloubyansky.cryptid.reference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.ibm.engine.detection.MethodMatcher;
-import com.ibm.engine.rule.IDetectionRule;
-import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.Loc;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+
 import org.junit.jupiter.api.Test;
+
+import com.ibm.engine.detection.MethodMatcher;
+import com.ibm.engine.rule.IDetectionRule;
+
+import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.detection.Loc;
 
 /**
  * Checks that {@link RuleTable} returns exactly the root rules the brute-force search returns:

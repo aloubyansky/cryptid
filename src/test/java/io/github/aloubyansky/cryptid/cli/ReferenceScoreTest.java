@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,9 +21,12 @@ class ReferenceScoreTest {
             ]}
             """;
 
-    private static String asset(String name, String type, String primitive, String materialType, String cls, String method, int line) {
+    private static String asset(String name, String type, String primitive, String materialType, String cls, String method,
+            int line) {
         final String props = "algorithm".equals(type) ? "\"algorithmProperties\": {\"primitive\": \"" + primitive + "\"}"
-                : "related-crypto-material".equals(type) ? "\"relatedCryptoMaterialProperties\": {\"type\": \"" + materialType + "\"}" : "";
+                : "related-crypto-material".equals(type)
+                        ? "\"relatedCryptoMaterialProperties\": {\"type\": \"" + materialType + "\"}"
+                        : "";
         return """
                 {"name": "%s", "cryptoProperties": {"assetType": "%s"%s},
                  "evidence": {"occurrences": [{"location": "org.acme/app/1.0/org/acme/X.java", "line": %d, "symbol": "%s#%s"}]}}
@@ -69,7 +73,8 @@ class ReferenceScoreTest {
                 """);
         final ReferenceScore.Result r = ReferenceScore.score(cbom, reference);
         final Map<String, ReferenceScore.Outcome> byAsset = r.outcomes().stream()
-                .collect(Collectors.toMap(o -> o.asset().split(" ")[0] + "@" + o.site().substring(o.site().lastIndexOf('|') + 1), o -> o));
+                .collect(Collectors
+                        .toMap(o -> o.asset().split(" ")[0] + "@" + o.site().substring(o.site().lastIndexOf('|') + 1), o -> o));
         // the signature, exactly; its digest isn't an extra
         assertTrue(byAsset.get("RSA-PKCS1-1.5-SHA-256@10").exact());
         // a variant not reported

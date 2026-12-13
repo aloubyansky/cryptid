@@ -1,5 +1,12 @@
 package io.github.aloubyansky.cryptid.model;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+
 import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.IDetectionContext;
 import com.ibm.engine.rule.IBundle;
@@ -13,42 +20,40 @@ import com.ibm.mapper.model.PublicKey;
 import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.collections.AbstractAssetCollection;
 import com.ibm.mapper.utils.DetectionLocation;
+
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Loc;
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.TreeMap;
 
 /**
  * Assembles the crypto model nodes of a {@link CryptoEvent} tree: translates each event's action
  * and values into nodes, and attaches the nodes of the events it leads to onto its own. The result
  * is a forest of asset trees, before reorganizing and enriching.
  *
- * <p>The rules are those of sonar-cryptography's translation of its detection stores, written
+ * <p>
+ * The rules are those of sonar-cryptography's translation of its detection stores, written
  * out so they no longer depend on its engine:
  *
  * <ul>
- *   <li>An event's own nodes are keyed by argument index, {@code -1} for its action.
- *   <li>A child's nodes attach to the parent's nodes at the child's argument index; if there are
- *       none there, to the parent's first nodes (the action's, else the lowest index's); if the
- *       parent has no nodes at all, they become the parent's nodes. A child without nodes passes
- *       the parent's nodes on to its own children.
- *   <li>Attaching a node where the parent has none of its kind adds it. Where it has one, two
- *       mergeable asset collections of the same kind merge; a detected node replaces a default or
- *       enriched one; and a different detected node adds a copy of the parent holding it, as an
- *       alternative root.
+ * <li>An event's own nodes are keyed by argument index, {@code -1} for its action.
+ * <li>A child's nodes attach to the parent's nodes at the child's argument index; if there are
+ * none there, to the parent's first nodes (the action's, else the lowest index's); if the
+ * parent has no nodes at all, they become the parent's nodes. A child without nodes passes
+ * the parent's nodes on to its own children.
+ * <li>Attaching a node where the parent has none of its kind adds it. Where it has one, two
+ * mergeable asset collections of the same kind merge; a detected node replaces a default or
+ * enriched one; and a different detected node adds a copy of the parent holding it, as an
+ * alternative root.
  * </ul>
  *
- * <p>Children are visited by ascending argument index, calls on the object first, in the order
+ * <p>
+ * Children are visited by ascending argument index, calls on the object first, in the order
  * they were attached. Where a parent has no nodes, the first child with nodes becomes the
  * parent's nodes, so attachment order matters there; {@link CryptoEventDetector} attaches calls on an
  * object in the order of the spec's {@code next} list.
  *
- * <p>Not thread-safe; one assembler per tree.
+ * <p>
+ * Not thread-safe; one assembler per tree.
  */
 final class AssetAssembler {
 
@@ -145,7 +150,8 @@ final class AssetAssembler {
      * {@code KeyContext}, which its output writes as a secret key. Applied to finished nodes, as
      * reorganizing and enriching are written for the untyped key.
      *
-     * <p>The typed keys share the finished key's map of children itself, as {@code PublicKey(Key)}
+     * <p>
+     * The typed keys share the finished key's map of children itself, as {@code PublicKey(Key)}
      * and its siblings take the key's map, not a copy: a put or a removal on one key changes the
      * others. Copying instead would rebuild some algorithm nodes and lose what enriching named them,
      * e.g. {@code DSA-2048} as {@code DSA}. So nothing of cryptid's after this may change a key's
@@ -156,7 +162,7 @@ final class AssetAssembler {
      * @param nodes the nodes
      * @param keys the keys the API gives, CycloneDX material types; empty to keep the nodes
      * @return the nodes themselves if there are no keys or no untyped key; else an unmodifiable copy
-     *     with each untyped key replaced by one node per key, sharing the key's map of children
+     *         with each untyped key replaced by one node per key, sharing the key's map of children
      */
     static List<INode> withKeys(List<INode> nodes, List<String> keys) {
         if (keys.isEmpty()) {
@@ -192,8 +198,8 @@ final class AssetAssembler {
     private Map<Integer, List<INode>> own(CryptoEvent d) {
         final Map<Integer, List<INode>> nodes = new TreeMap<>();
         d.action().ifPresent(a -> (d.model().isPresent()
-                        ? OwnModels.create(d.model().get(), locator.locate(d.library(), a.getLocation(), d.file()))
-                        : translator.translate(d.library(), a, d.detectionContext(), d.file()))
+                ? OwnModels.create(d.model().get(), locator.locate(d.library(), a.getLocation(), d.file()))
+                : translator.translate(d.library(), a, d.detectionContext(), d.file()))
                 .ifPresent(n -> nodes.computeIfAbsent(-1, k -> new ArrayList<>()).add(n)));
         d.values().forEach((index, values) -> {
             for (IValue<Loc> v : values) {
@@ -225,7 +231,8 @@ final class AssetAssembler {
         }
         OwnModels.InitializationVector iv = null;
         for (Loc loc : d.locations()) {
-            final OwnModels.InitializationVector at = new OwnModels.InitializationVector(locator.locate(d.library(), loc, d.file()));
+            final OwnModels.InitializationVector at = new OwnModels.InitializationVector(
+                    locator.locate(d.library(), loc, d.file()));
             if (iv == null) {
                 iv = at;
             } else {
@@ -274,8 +281,8 @@ final class AssetAssembler {
      * Merges nodes under parents.
      *
      * @return the nodes kept in place of those equal to one a parent had, e.g. an {@code init}'s
-     *     {@code ENCRYPT} where another call's was there: what the dropped node's own children are
-     *     attached to instead, so that they aren't lost, e.g. the IV given at that call
+     *         {@code ENCRYPT} where another call's was there: what the dropped node's own children are
+     *         attached to instead, so that they aren't lost, e.g. the IV given at that call
      */
     private Map<INode, List<INode>> append(List<INode> parents, List<INode> children) {
         Map<INode, List<INode>> kept = null;
@@ -319,7 +326,7 @@ final class AssetAssembler {
      * Merges a node under a parent.
      *
      * @return the node standing for it there: itself, the parent's equal node it was dropped for,
-     *     or the collection it was merged into
+     *         or the collection it was merged into
      */
     private INode merge(INode parent, INode child) {
         final Optional<INode> existing = parent.hasChildOfType(child.getKind());

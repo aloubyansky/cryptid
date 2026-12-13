@@ -61,7 +61,7 @@ public final class CryptoInventory {
      * The JDK whose providers provider resolution consulted for the uses that name no provider.
      *
      * @return its vendor and version, e.g. {@code Oracle Corporation 21.0.2+13-58}; empty if the
-     *     JDK's providers weren't consulted, e.g. when the reached code inserts a provider first
+     *         JDK's providers weren't consulted, e.g. when the reached code inserts a provider first
      */
     public Optional<String> providerJdk() {
         return Optional.ofNullable(providerJdk);
@@ -92,14 +92,15 @@ public final class CryptoInventory {
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
 
-        private Builder() {}
+        private Builder() {
+        }
 
         /**
          * Returns the asset of a content, creating it on first use.
          *
          * @param name the asset's name
          * @param properties its properties; a protocol's cipher suites, and material's algorithm,
-         *     must be assets of this builder
+         *        must be assets of this builder
          * @return the asset of this builder with that content
          */
         public CryptoAsset asset(String name, CryptoAssetProperties properties) {
@@ -179,7 +180,7 @@ public final class CryptoInventory {
          * built. Without it, every occurrence's reachability is unknown.
          *
          * @param reach whether the code at a location is reached, from which entry points, and by
-         *     which path
+         *        which path
          * @return this builder
          */
         public Builder reachability(Function<CodeLocation, AssetOccurrence.Reach> reach) {
@@ -193,7 +194,7 @@ public final class CryptoInventory {
          * built. Without it, every occurrence may run.
          *
          * @param missing the missing classes the code at a location can't run without, binary
-         *     names, sorted; empty or {@code null} if it may run
+         *        names, sorted; empty or {@code null} if it may run
          * @return this builder
          */
         public Builder availability(Function<CodeLocation, List<String>> missing) {
@@ -234,7 +235,7 @@ public final class CryptoInventory {
          * occurrences and dependencies.
          *
          * @param assets the assets; those they depend on or that their cipher suites name should
-         *     be among them, or added before
+         *        be among them, or added before
          * @return this builder
          */
         public Builder addAssets(List<CryptoAsset> assets) {

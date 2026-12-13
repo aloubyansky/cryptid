@@ -1,7 +1,5 @@
 package io.github.aloubyansky.cryptid.spec;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -13,7 +11,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
+
 import org.cyclonedx.Version;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * CycloneDX's registry of cryptography definitions: the identifiers an {@code ellipticCurve} and
@@ -37,7 +39,8 @@ public final class CryptographyDefs {
      * A family's variant: its name pattern, as a regular expression, the literal its names start
      * with, which is checked before a {@code Matcher} is made, and its primitive, if any.
      */
-    private record Variant(String family, Pattern pattern, String prefix, String primitive) {}
+    private record Variant(String family, Pattern pattern, String prefix, String primitive) {
+    }
 
     /** Marks a curve name in several groups of the registry. */
     private static final String AMBIGUOUS = "";
@@ -70,7 +73,7 @@ public final class CryptographyDefs {
      *
      * @param name the curve's name
      * @return the identifier; empty if the registry has none of that name, or several, in
-     *     different groups
+     *         different groups
      */
     public Optional<String> ellipticCurve(String name) {
         final String id = name == null ? null : curves.get(name);
@@ -144,7 +147,7 @@ public final class CryptographyDefs {
      *
      * @param name the algorithm's name
      * @return the primitive as CycloneDX writes it, e.g. {@code kdf}; empty if no variant matches,
-     *     or they don't agree, or none has a primitive
+     *         or they don't agree, or none has a primitive
      */
     public Optional<String> primitive(String name) {
         if (name == null) {

@@ -8,7 +8,7 @@ import java.util.List;
  *
  * @param member {@code name+descriptor}
  * @param flags the access flags, as {@link Modifier} has them, with {@code 0x1000} for synthetic
- *     and {@code 0x40} for bridge methods
+ *        and {@code 0x40} for bridge methods
  * @param annotations the method's annotations
  * @param parameters each parameter's annotations
  */

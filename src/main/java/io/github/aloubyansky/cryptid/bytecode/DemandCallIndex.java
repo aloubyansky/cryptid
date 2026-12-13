@@ -1,13 +1,12 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +19,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+
 /**
  * Resolves the values of a method's parameters from its callers, finding the callers in the call
  * graph and interpreting them on demand: in each artifact containing a caller's class, the
@@ -28,7 +29,8 @@ import java.util.function.Function;
  * of every artifact gives, which the tests check against an index of them; but only the callers
  * asked about are interpreted.
  *
- * <p>Thread-safe. Interpretations, and the classes of the artifacts interpreted in, are kept for
+ * <p>
+ * Thread-safe. Interpretations, and the classes of the artifacts interpreted in, are kept for
  * the life of the index.
  */
 public final class DemandCallIndex implements CallResolver {
@@ -39,7 +41,8 @@ public final class DemandCallIndex implements CallResolver {
      * @param coordinates its coordinates
      * @param jar its JAR
      */
-    public record Source(ArtifactCoordinates coordinates, Path jar) {}
+    public record Source(ArtifactCoordinates coordinates, Path jar) {
+    }
 
     private final Set<String> analyzedClasses;
     private final Hierarchy hierarchy;
@@ -77,7 +80,7 @@ public final class DemandCallIndex implements CallResolver {
      * @param hierarchy the class table, complete
      * @param graph the call graph, finished
      * @param artifacts the analyzed artifacts by path, e.g. {@code g/a/v}, as the class table
-     *     and the call graph name them
+     *        and the call graph name them
      * @param jarCache the JAR cache
      */
     public DemandCallIndex(Set<String> analyzedClasses, Hierarchy hierarchy, CallGraph graph, Map<String, Source> artifacts,
@@ -94,7 +97,7 @@ public final class DemandCallIndex implements CallResolver {
      * @param artifacts the analyzed artifacts by path
      * @param jarCache the JAR cache
      * @param views how each artifact, by path, sees the classes: which copy of a class in several
-     *     artifacts it gets, as for the call graph
+     *        artifacts it gets, as for the call graph
      */
     public DemandCallIndex(Set<String> analyzedClasses, Hierarchy hierarchy, CallGraph graph, Map<String, Source> artifacts,
             JarCache jarCache, Function<String, Hierarchy.View> views) {
@@ -127,7 +130,7 @@ public final class DemandCallIndex implements CallResolver {
      * time, since an evaluation interprets in several artifacts, holding their locks.
      *
      * @return the constants, or {@code null} if not evaluated: a caller or a call on the way passes
-     *     more than constants, a method can't be interpreted, or there are too many combinations
+     *         more than constants, a method can't be interpreted, or there are too many combinations
      */
     private Callers.Evaluated evaluate(Callers.Site top, long params, List<Callers.Link> below, String artifact, String method,
             int index, int arg) {
@@ -239,7 +242,7 @@ public final class DemandCallIndex implements CallResolver {
      *
      * @param method the method, {@code owner.name+descriptor}
      * @return the calls, by the method they invoke as {@link Callers#dispatchSources} orders them,
-     *     then in {@link Callers.Call#ORDER}
+     *         then in {@link Callers.Call#ORDER}
      */
     @Override
     public List<Callers.Call> callsReaching(String method) {
@@ -509,7 +512,8 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     /** A method of an artifact, {@code owner.name+descriptor} as referenced. */
-    private record Node(String artifact, String method) {}
+    private record Node(String artifact, String method) {
+    }
 
     /** The method of another analyzed artifact a call from an artifact runs exactly, or {@code null}. */
     private Node node(String from, String call) {

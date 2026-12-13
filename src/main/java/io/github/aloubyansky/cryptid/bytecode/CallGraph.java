@@ -1,7 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -15,12 +13,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
+import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
+import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
+
 /**
  * The calls between the methods of the analyzed classes of all artifacts: for every method, the
  * methods it calls, the methods its method handles (lambdas, method references) refer to, and the
  * classes it creates instances of.
  *
- * <p>A class in several artifacts, e.g. shaded into another, has a type for each copy, and each
+ * <p>
+ * A class in several artifacts, e.g. shaded into another, has a type for each copy, and each
  * copy has its own methods, with the calls of that copy. A call resolves as the calling artifact
  * sees the classes ({@link Hierarchy.View}): to the class declaring the method, along the
  * superclass chain and then the interfaces, and to the copy of it the artifact sees. Calls into
@@ -29,11 +31,13 @@ import java.util.function.Function;
  * others, {@link #virtualCallees} gives the declared method, and {@link #dispatch} the method an
  * instance of a given type runs for it.
  *
- * <p>Methods and types are identified by {@code int} ids, ordered by class, then by the
+ * <p>
+ * Methods and types are identified by {@code int} ids, ordered by class, then by the
  * artifact's position in the class table's order, then by member, so a graph is the same however
  * the artifacts were added, and the methods of a type are a range of ids.
  *
- * <p>Thread-safe while filling ({@link #addMethods}); call {@link #finish} once, after all classes
+ * <p>
+ * Thread-safe while filling ({@link #addMethods}); call {@link #finish} once, after all classes
  * are in the {@link Hierarchy}, before any query. Queries are thread-safe.
  */
 public final class CallGraph {
@@ -41,10 +45,12 @@ public final class CallGraph {
     private static final int[] NONE = {};
 
     /** A method's facts while filling: symbol ids shifted left by one, the low bit set for a method handle's target. */
-    private record Raw(int[] exact, int[] virtual, int[] instantiated) {}
+    private record Raw(int[] exact, int[] virtual, int[] instantiated) {
+    }
 
     /** A method of one artifact's copy of a class, while filling. */
-    private record CopyKey(String artifact, String method) {}
+    private record CopyKey(String artifact, String method) {
+    }
 
     private final Set<String> analyzedClasses;
     private final Hierarchy hierarchy;
@@ -83,7 +89,7 @@ public final class CallGraph {
      * Creates an empty graph.
      *
      * @param analyzedClasses internal names of all classes of all artifacts; only calls to these
-     *     are kept
+     *        are kept
      * @param hierarchy the classes of all artifacts, complete by the time of {@link #finish}
      */
     public CallGraph(Set<String> analyzedClasses, Hierarchy hierarchy) {
@@ -160,7 +166,7 @@ public final class CallGraph {
      * Resolves the recorded calls and assigns the ids.
      *
      * @param views how each artifact, by path, sees the classes: which copy of a class in several
-     *     artifacts its calls reach
+     *        artifacts its calls reach
      */
     public void finish(Function<String, Hierarchy.View> views) {
         // types, one per copy of a class, by class name and then the class table's order
@@ -298,7 +304,8 @@ public final class CallGraph {
             if (s == Integer.MIN_VALUE) {
                 final String key = symbolKeys[symbol];
                 final String owner = isMethod ? key.substring(0, key.indexOf('.')) : key;
-                s = dependsOnArtifact(owner) ? -2 : isMethod ? CallGraph.this.method(hierarchy.declaring(key)) : CallGraph.this.type(key);
+                s = dependsOnArtifact(owner) ? -2
+                        : isMethod ? CallGraph.this.method(hierarchy.declaring(key)) : CallGraph.this.type(key);
                 shared[symbol] = s;
             }
             if (s != -2) {
@@ -359,7 +366,7 @@ public final class CallGraph {
 
     /** Adds a method as the caller of the methods its calls resolve to; method handles aren't calls. */
     private void addCallers(int caller, Raw r, int artifact, Resolver resolver, List<List<Integer>> callerLists) {
-        for (int[] recorded : new int[][] {r.exact(), r.virtual()}) {
+        for (int[] recorded : new int[][] { r.exact(), r.virtual() }) {
             for (int s : recorded) {
                 if ((s & 1) != 0) {
                     continue;
@@ -616,7 +623,7 @@ public final class CallGraph {
      * @param type the id of the instance's type
      * @param declared the id of the called method, as in {@link #virtualCallees}
      * @return the id of the method that runs, or {@code -1} if the type isn't the method's type
-     *     or a subtype of it, or inherits the method from a class that isn't analyzed
+     *         or a subtype of it, or inherits the method from a class that isn't analyzed
      */
     public int dispatch(int type, int declared) {
         final int owner = methodType[declared];

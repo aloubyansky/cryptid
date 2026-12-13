@@ -50,7 +50,7 @@ final class OrderedSet<E> extends AbstractSet<E> {
      * @return the set
      */
     static <E> Set<E> of(E e, Comparator<? super E> order) {
-        return new OrderedSet<>(new Object[] {e}, order);
+        return new OrderedSet<>(new Object[] { e }, order);
     }
 
     /**
@@ -89,7 +89,7 @@ final class OrderedSet<E> extends AbstractSet<E> {
      * @param order their order
      * @param max the most elements kept
      * @return {@code a} if {@code b} adds nothing to it, {@code b} if {@code a} adds nothing to it,
-     *     otherwise a new set
+     *         otherwise a new set
      */
     @SuppressWarnings("unchecked")
     static <E> Set<E> union(Set<E> a, Set<E> b, Comparator<? super E> order, int max) {

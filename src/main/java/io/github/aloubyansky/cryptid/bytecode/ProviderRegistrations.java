@@ -20,7 +20,8 @@ import java.util.stream.Collectors;
  * A provider's JCA registrations, read from its JAR's bytecode, never run: the services it
  * registers, key to class names, and its aliases (roadmap 3b, approaches 2 and 5).
  *
- * <p>The facts given by hand are the JDK's: {@code java.security.Provider#put} registers a key, and
+ * <p>
+ * The facts given by hand are the JDK's: {@code java.security.Provider#put} registers a key, and
  * what {@code StringBuilder} and {@code String} do with strings; and one of Bouncy Castle's, its
  * {@code ASN1ObjectIdentifier} ({@code new ASN1ObjectIdentifier(String)}, {@code branch}). Each
  * {@code put} on a provider in the JAR is evaluated with the values the {@link Analyzer} records,
@@ -32,7 +33,8 @@ import java.util.stream.Collectors;
  * test: Bouncy Castle's {@code addPSSSignature} registers {@code SHA256WITHRSASSA-PSS} only for
  * {@code mgf} {@code MGF1}, not for {@code SHAKE128}.
  *
- * <p>What it misses are registrations built from data, which the {@link Analyzer} doesn't track:
+ * <p>
+ * What it misses are registrations built from data, which the {@link Analyzer} doesn't track:
  * keys iterated from collections or arrays, e.g. Bouncy Castle's composite and MQOM registrations;
  * and keys concatenated from parameters with {@code invokedynamic}, as javac compiles {@code +} for
  * Java 9 and later, which the {@link Analyzer} folds for constants only. Bouncy Castle targets Java
@@ -48,7 +50,7 @@ public final class ProviderRegistrations {
      * @param partial keys with a part not known, written with {@code ?} there
      * @param partialAt the outermost method of each evaluation giving a partial key, with counts
      * @param aliases alias key, upper case -> the name it is an alias for, as read; {@code a|b} if
-     *     it may be several
+     *        it may be several
      * @param services service key, as read -> the class names registered for it
      */
     public record Registrations(int sinks, Set<String> keys, Set<String> partial, Map<String, Integer> partialAt,
@@ -66,7 +68,8 @@ public final class ProviderRegistrations {
         }
     }
 
-    private ProviderRegistrations() {}
+    private ProviderRegistrations() {
+    }
 
     /**
      * Reads the registrations of a JAR, interpreting the methods registering, their callers, and
@@ -105,7 +108,7 @@ public final class ProviderRegistrations {
      * Reads the registrations of interpreted methods.
      *
      * @param results the methods, e.g. all of a JAR's, interpreted with {@link Analyzer#recordGuards()}
-     *     for registrations made in an {@code if} on a parameter
+     *        for registrations made in an {@code if} on a parameter
      * @param classes the classes they're in, by internal name
      * @return the registrations
      */
@@ -166,7 +169,8 @@ public final class ProviderRegistrations {
      * Where a value is evaluated: a method, with the call sites it is assumed to be called from,
      * innermost first, as far as they are bound.
      */
-    private record Context(String method, List<CallSite> callers) {}
+    private record Context(String method, List<CallSite> callers) {
+    }
 
     /** The analyzed JAR's call sites, indexed, and the registrations evaluated from them. */
     private static final class Program {
@@ -277,7 +281,7 @@ public final class ProviderRegistrations {
                     if (k.startsWith("Alg.Alias.") && !k.contains(UNKNOWN) && values.size() == 1
                             && !values.iterator().next().contains(UNKNOWN)) {
                         // targets differing in case only are one name, as the JCA looks names up
-                    aliases.merge(k.toUpperCase(Locale.ROOT), values.iterator().next(),
+                        aliases.merge(k.toUpperCase(Locale.ROOT), values.iterator().next(),
                                 (a, b) -> Arrays.stream(a.split("\\|")).anyMatch(b::equalsIgnoreCase) ? a : a + "|" + b);
                     }
                 }
@@ -410,7 +414,8 @@ public final class ProviderRegistrations {
             }
             if (builder && name.equals("append")) {
                 final Set<String> head = eval(cs.receiver(), ctx, level);
-                final Set<String> tail = cs.descriptor().startsWith("(C)") ? chars(cs.args()[0]) : eval(cs.args()[0], ctx, level);
+                final Set<String> tail = cs.descriptor().startsWith("(C)") ? chars(cs.args()[0])
+                        : eval(cs.args()[0], ctx, level);
                 return concat(head, tail);
             }
             if (builder && name.equals("<init>")) {
@@ -434,8 +439,9 @@ public final class ProviderRegistrations {
             }
             if (owner.equals("java/lang/String") && (name.equals("toUpperCase") || name.equals("toLowerCase"))) {
                 return eval(cs.receiver(), ctx, level).stream()
-                        .map(s -> s.contains(UNKNOWN) ? s : name.equals("toUpperCase") ? s.toUpperCase(Locale.ROOT)
-                                : s.toLowerCase(Locale.ROOT))
+                        .map(s -> s.contains(UNKNOWN) ? s
+                                : name.equals("toUpperCase") ? s.toUpperCase(Locale.ROOT)
+                                        : s.toLowerCase(Locale.ROOT))
                         .collect(Collectors.toCollection(LinkedHashSet::new));
             }
             if (name.equals("toString") && cs.args().length == 0 && !cs.isStatic()) {
@@ -449,7 +455,8 @@ public final class ProviderRegistrations {
             if (v.consts().isEmpty()) {
                 return Set.of(UNKNOWN);
             }
-            return v.consts().stream().map(c -> c instanceof Integer i ? String.valueOf((char) i.intValue()) : String.valueOf(c))
+            return v.consts().stream()
+                    .map(c -> c instanceof Integer i ? String.valueOf((char) i.intValue()) : String.valueOf(c))
                     .collect(Collectors.toCollection(LinkedHashSet::new));
         }
 

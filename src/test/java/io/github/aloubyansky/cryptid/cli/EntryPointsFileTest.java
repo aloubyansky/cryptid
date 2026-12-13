@@ -3,16 +3,18 @@ package io.github.aloubyansky.cryptid.cli;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.MethodId;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.MethodId;
 
 class EntryPointsFileTest {
 
@@ -43,6 +45,7 @@ class EntryPointsFileTest {
     @Test
     void rejectsMalformedEntries(@TempDir Path dir) throws Exception {
         assertThrows(IOException.class, () -> EntryPointsFile.read(Files.writeString(dir.resolve("a.yaml"), "- kind: http\n")));
-        assertThrows(IOException.class, () -> EntryPointsFile.read(Files.writeString(dir.resolve("b.yaml"), "- {method: nope, kind: http}\n")));
+        assertThrows(IOException.class,
+                () -> EntryPointsFile.read(Files.writeString(dir.resolve("b.yaml"), "- {method: nope, kind: http}\n")));
     }
 }

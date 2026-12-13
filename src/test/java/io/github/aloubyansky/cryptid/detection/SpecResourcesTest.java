@@ -4,16 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
 import io.github.aloubyansky.cryptid.model.OwnModels;
 import io.github.aloubyansky.cryptid.reference.RuleSpecExporter;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import java.util.ArrayList;
-import java.util.List;
-import org.junit.jupiter.api.Test;
 
 /**
  * Checks that everything the specs name can be created at runtime: every value and action

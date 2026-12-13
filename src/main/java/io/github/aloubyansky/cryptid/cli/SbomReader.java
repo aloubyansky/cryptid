@@ -1,8 +1,5 @@
 package io.github.aloubyansky.cryptid.cli;
 
-import com.github.packageurl.MalformedPackageURLException;
-import com.github.packageurl.PackageURL;
-import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -15,6 +12,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
+import jakarta.enterprise.context.ApplicationScoped;
+
 import org.cyclonedx.exception.ParseException;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
@@ -22,6 +22,9 @@ import org.cyclonedx.model.Dependency;
 import org.cyclonedx.model.Hash;
 import org.cyclonedx.parsers.BomParserFactory;
 import org.jboss.logging.Logger;
+
+import com.github.packageurl.MalformedPackageURLException;
+import com.github.packageurl.PackageURL;
 
 /** Reads a CycloneDX SBOM (JSON or XML) and extracts Maven components from it. */
 @ApplicationScoped
@@ -49,13 +52,15 @@ public class SbomReader {
      * components. Components without a {@code pkg:maven} purl, and {@code pom} type components, are
      * ignored.
      *
-     * <p>Nested components are left out: a nested component is bundled in its parent, so its
+     * <p>
+     * Nested components are left out: a nested component is bundled in its parent, so its
      * classes are analyzed as part of the parent's JAR, and what they contain is the parent's. Its
      * own artifact isn't resolved, as it may not be what ships, e.g. shaded or partial, and would be
      * analyzed a second time. A nested component also listed at the top level is resolved through
      * its top-level entry. The content of a parent that isn't a Maven component isn't analyzed.
      *
-     * <p>Components are de-duplicated by {@link MavenComponent#bomRef()}, not by coordinates: an
+     * <p>
+     * Components are de-duplicated by {@link MavenComponent#bomRef()}, not by coordinates: an
      * SBOM may list the same coordinates several times under different bom-refs, e.g. for copies
      * of an artifact at different locations of a distribution, and each of them must be linked to
      * its crypto assets. Components with equal coordinates share their JAR, so they are still
@@ -83,9 +88,10 @@ public class SbomReader {
      * @param component the SBOM component
      * @param sha256 its SHA-256, lower-case hex
      * @param maven the component as a Maven artifact, or {@code null} if it isn't one, e.g. a
-     *     {@code pkg:generic} file
+     *        {@code pkg:generic} file
      */
-    record Hashed(Component component, String sha256, MavenComponent maven) {}
+    record Hashed(Component component, String sha256, MavenComponent maven) {
+    }
 
     /**
      * Returns the components with a SHA-256, at any depth, those whose scope is {@code excluded}
@@ -133,8 +139,8 @@ public class SbomReader {
      *
      * @param bom the SBOM
      * @return for each bom-ref with an entry in the SBOM's {@code dependencies}, the bom-refs of
-     *     its direct dependencies in the order listed, which may be empty; bom-refs missing from
-     *     the graph have no key in the map, so callers can tell "no dependencies" from "unknown"
+     *         its direct dependencies in the order listed, which may be empty; bom-refs missing from
+     *         the graph have no key in the map, so callers can tell "no dependencies" from "unknown"
      */
     public Map<String, List<String>> directDependencies(Bom bom) {
         final Map<String, List<String>> direct = new LinkedHashMap<>();
@@ -159,8 +165,8 @@ public class SbomReader {
      *
      * @param bom the SBOM
      * @return for each bom-ref with an entry in the SBOM's {@code dependencies}, the bom-refs of
-     *     all its direct and transitive dependencies, which may be empty; bom-refs missing from the
-     *     graph have no key in the map, so callers can tell "no dependencies" from "unknown"
+     *         all its direct and transitive dependencies, which may be empty; bom-refs missing from the
+     *         graph have no key in the map, so callers can tell "no dependencies" from "unknown"
      */
     public Map<String, Set<String>> dependencyClosure(Bom bom) {
         final Map<String, Set<String>> direct = new HashMap<>();
@@ -207,8 +213,8 @@ public class SbomReader {
      *
      * @param c the SBOM component
      * @return the Maven component, or {@code null} if the component has no purl, a malformed purl
-     *     (logged as a warning), a non-Maven purl, a purl without namespace or version, or the
-     *     {@code pom} type, which has no Java sources
+     *         (logged as a warning), a non-Maven purl, a purl without namespace or version, or the
+     *         {@code pom} type, which has no Java sources
      */
     static MavenComponent toMavenComponent(Component c) {
         if (c.getPurl() == null) {

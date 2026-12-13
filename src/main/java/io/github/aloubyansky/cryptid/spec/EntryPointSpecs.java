@@ -1,8 +1,5 @@
 package io.github.aloubyansky.cryptid.spec;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -12,6 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+
 /**
  * Specifications of an application's entry points, the methods something outside the analyzed code
  * calls, and of the classes that are instantiated without a {@code new} the analysis can see, as
@@ -20,7 +21,7 @@ import java.util.Set;
  * @param specVersion the format version
  * @param entryPoints the entry-point specs, in order: a method matching several is of the first
  * @param authentication the annotations stating whether calling an entry point needs
- *     authentication
+ *        authentication
  * @param instantiated what makes a class instantiated without a visible {@code new}
  */
 public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints, Authentication authentication,
@@ -52,18 +53,18 @@ public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints,
      * @param classAnnotations a public method of a class carrying one of these
      * @param parameterAnnotations a method with a parameter carrying one of these
      * @param overrides a method overriding one of these, {@code owner#name(parameter types)} with
-     *     binary names, or {@code (...)} for any parameters
+     *        binary names, or {@code (...)} for any parameters
      * @param signature a method of this name and descriptor
      * @param mainClass with {@code signature}: only in a main class, the class the artifact's
-     *     manifest names as {@code Main-Class} or a class carrying one of {@code
+     *        manifest names as {@code Main-Class} or a class carrying one of {@code
      *     mainClassAnnotations}
      * @param mainClassAnnotations with {@code mainClass}: annotations making a class a main class
      * @param inherited with {@code methodAnnotations}: also a method overriding an annotated method
-     *     of a supertype
+     *        of a supertype
      * @param requiredClassAnnotations a method matching another form counts only if its class, or
-     *     a supertype, carries one of these, e.g. JAX-RS's {@code @Path} for a root resource
+     *        a supertype, carries one of these, e.g. JAX-RS's {@code @Path} for a root resource
      * @param callback whether the framework calls such methods on objects that exist, e.g. a
-     *     JAX-RS sub-resource's: they are entry points only once their class is instantiated
+     *        JAX-RS sub-resource's: they are entry points only once their class is instantiated
      * @param address how to build the entry point's address from annotation values
      */
     public record EntryPointSpec(String id, String kind, String exposure, List<String> methodAnnotations,
@@ -91,16 +92,17 @@ public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints,
      * @param isPublic whether it must be public
      */
     public record Signature(String name, String descriptor, @JsonProperty("static") boolean isStatic,
-            @JsonProperty("public") boolean isPublic) {}
+            @JsonProperty("public") boolean isPublic) {
+    }
 
     /**
      * How an entry point's address is built.
      *
      * @param verb {@code annotation}: the HTTP method, from the matched annotation's name, e.g.
-     *     {@code GET}, or from its {@code method} element
+     *        {@code GET}, or from its {@code method} element
      * @param path annotations whose {@code value} or {@code path} gives a path: the class's, then
-     *     the method's; the matched annotation's own {@code value} or {@code path} counts for the
-     *     method
+     *        the method's; the matched annotation's own {@code value} or {@code path} counts for the
+     *        method
      * @param value an annotation whose {@code value} is the address, e.g. a channel name
      */
     public record Address(String verb, List<String> path, String value) {

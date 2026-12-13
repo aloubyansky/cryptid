@@ -7,7 +7,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
 import javax.tools.ToolProvider;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -55,7 +57,8 @@ class FlowTest {
         Files.createDirectories(src.getParent());
         Files.writeString(src, SOURCE);
         final Path classes = Files.createDirectories(tmp.resolve("classes"));
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         final Map<String, ClassInfo> infos = analyzer.classInfos();
@@ -131,7 +134,8 @@ class FlowTest {
 
         final Flow.Values sign = flow.values(getInstance(methods, "sign"), 0);
         assertEquals(Set.of(), sign.local());
-        assertEquals(List.of("direct:SHA256withRSA", "direct:SHA384withRSA", "indirect:SHA256withRSA", "indirect:SHA384withRSA"),
+        assertEquals(
+                List.of("direct:SHA256withRSA", "direct:SHA384withRSA", "indirect:SHA256withRSA", "indirect:SHA384withRSA"),
                 sign.fromCallers().stream()
                         .map(h -> h.site().callerMethod().replaceAll(".*\\.(\\w+)\\(.*", "$1") + ":" + h.value())
                         .sorted().toList());
@@ -146,7 +150,8 @@ class FlowTest {
         Files.createDirectories(src.getParent());
         Files.writeString(src, source);
         final Path classes = Files.createDirectories(tmp.resolve("classes-sel"));
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         methodsAnalyzer = analyzer;

@@ -1,13 +1,5 @@
 package io.github.aloubyansky.cryptid.cyclonedx;
 
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CipherSuite;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.CryptoAssetProperties;
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.nio.charset.StandardCharsets;
@@ -17,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+
 import org.cyclonedx.model.Component;
 import org.cyclonedx.model.Dependency;
 import org.cyclonedx.model.Evidence;
@@ -24,8 +17,8 @@ import org.cyclonedx.model.Property;
 import org.cyclonedx.model.component.crypto.AlgorithmProperties;
 import org.cyclonedx.model.component.crypto.CryptoProperties;
 import org.cyclonedx.model.component.crypto.ProtocolProperties;
-import org.cyclonedx.model.component.crypto.RelatedCryptographicAsset;
 import org.cyclonedx.model.component.crypto.RelatedCryptoMaterialProperties;
+import org.cyclonedx.model.component.crypto.RelatedCryptographicAsset;
 import org.cyclonedx.model.component.crypto.enums.AssetType;
 import org.cyclonedx.model.component.crypto.enums.CryptoFunction;
 import org.cyclonedx.model.component.crypto.enums.Mode;
@@ -37,14 +30,25 @@ import org.cyclonedx.model.component.evidence.Callstack;
 import org.cyclonedx.model.component.evidence.Frame;
 import org.cyclonedx.model.component.evidence.Occurrence;
 
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CipherSuite;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
+
 /**
  * Writes crypto assets as CycloneDX components and the dependencies between them.
  *
- * <p>An occurrence's {@code location} and {@code line} are the call's source file and line, its
+ * <p>
+ * An occurrence's {@code location} and {@code line} are the call's source file and line, its
  * {@code symbol} the method containing the call, and its {@code additionalContext} the called
  * method, both as {@code class#name(descriptor)}.
  *
- * <p>A component's bom-ref is derived from its asset's content, so it is the same in every run
+ * <p>
+ * A component's bom-ref is derived from its asset's content, so it is the same in every run
  * and unique among assets of distinct content. Related material for an algorithm is named by its
  * type and the algorithm, e.g. {@code secret-key@AES-256}, {@code public-key@RSA-2048}; without a
  * type, by sonar-cryptography's name and the algorithm, e.g. {@code key@RSA-2048}. Other material
@@ -62,15 +66,17 @@ final class CryptoAssetComponents {
      * @param dependencies the assets' dependencies on other assets, one entry per asset that has any
      * @param refs the bom-ref of each asset's component
      */
-    record Written(List<Component> components, List<Dependency> dependencies, Map<CryptoAsset, String> refs) {}
+    record Written(List<Component> components, List<Dependency> dependencies, Map<CryptoAsset, String> refs) {
+    }
 
-    private CryptoAssetComponents() {}
+    private CryptoAssetComponents() {
+    }
 
     /**
      * Writes assets as components.
      *
      * @param assets the assets, of distinct content; assets they depend on or that their cipher
-     *     suites name must be among them
+     *        suites name must be among them
      * @return the components, their dependencies and their bom-refs
      */
     static Written write(List<CryptoAsset> assets) {
@@ -230,7 +236,8 @@ final class CryptoAssetComponents {
             c.setEvidence(evidence);
             c.addProperty(new Property(REACHABILITY, !anyKnown ? "unknown" : reached.isEmpty() ? "not-reached" : "reached"));
             reached.forEach(c::addProperty);
-            c.addProperty(new Property(AVAILABILITY, unavailable.size() < a.occurrences().size() ? "available" : "unavailable"));
+            c.addProperty(
+                    new Property(AVAILABILITY, unavailable.size() < a.occurrences().size() ? "available" : "unavailable"));
             unavailable.forEach(c::addProperty);
             open.forEach(c::addProperty);
             unresolved.forEach(c::addProperty);

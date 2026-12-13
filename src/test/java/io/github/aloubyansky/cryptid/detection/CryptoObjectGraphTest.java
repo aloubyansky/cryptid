@@ -3,24 +3,27 @@ package io.github.aloubyansky.cryptid.detection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+
+import javax.tools.ToolProvider;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoObject;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Function;
-import javax.tools.ToolProvider;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Checks the crypto objects of a method: which calls create each object, which are its events,
@@ -50,8 +53,10 @@ class CryptoObjectGraphTest {
 
     @Test
     void objectsHaveTheirCreationsAndEvents() throws Exception {
-        final Analyzer.MethodResult run = analyze("org/acme/Encrypt.java", SOURCE).stream().filter(m -> m.method().contains(".run(")).findFirst().orElseThrow();
-        final CryptoObjectGraph graph = CryptoObjectGraph.of(run, new CryptoApiMatcher(CryptoApiSpecs.load()), new Types(getClass().getClassLoader()));
+        final Analyzer.MethodResult run = analyze("org/acme/Encrypt.java", SOURCE).stream()
+                .filter(m -> m.method().contains(".run(")).findFirst().orElseThrow();
+        final CryptoObjectGraph graph = CryptoObjectGraph.of(run, new CryptoApiMatcher(CryptoApiSpecs.load()),
+                new Types(getClass().getClassLoader()));
 
         final CryptoApiCall getInstance = call(graph, "getInstance");
         final CryptoApiCall init = call(graph, "init");
@@ -114,9 +119,11 @@ class CryptoObjectGraphTest {
         final CryptoObjectGraph graph = CryptoObjectGraph.of(methods, new CryptoApiMatcher(CryptoApiSpecs.load()),
                 new Types(getClass().getClassLoader()));
 
-        final CryptoApiCall aes = graph.roots().stream().filter(c -> c.site().method().contains(".create(")).findFirst().orElseThrow();
+        final CryptoApiCall aes = graph.roots().stream().filter(c -> c.site().method().contains(".create(")).findFirst()
+                .orElseThrow();
         final CryptoApiCall des = graph.roots().stream()
-                .filter(c -> c.site().method().contains(".decrypt(") && c.spec().api().startsWith("javax.crypto.Cipher#getInstance"))
+                .filter(c -> c.site().method().contains(".decrypt(")
+                        && c.spec().api().startsWith("javax.crypto.Cipher#getInstance"))
                 .findFirst().orElseThrow();
 
         // the factory's cipher: init in the caller, reached through the returned object
@@ -143,8 +150,10 @@ class CryptoObjectGraphTest {
         assertTrue(keys.get(0).spec().api().startsWith("javax.crypto.spec.SecretKeySpec#<init>"), keys.toString());
 
         // the factory's own graph alone doesn't see the caller's init
-        final Analyzer.MethodResult create = methods.stream().filter(m -> m.method().contains(".create(")).findFirst().orElseThrow();
-        assertTrue(CryptoObjectGraph.of(create, new CryptoApiMatcher(CryptoApiSpecs.load()), new Types(getClass().getClassLoader()))
+        final Analyzer.MethodResult create = methods.stream().filter(m -> m.method().contains(".create(")).findFirst()
+                .orElseThrow();
+        assertTrue(CryptoObjectGraph
+                .of(create, new CryptoApiMatcher(CryptoApiSpecs.load()), new Types(getClass().getClassLoader()))
                 .createdBy(aes.site(), CallChain.ROOT).stream()
                 .noneMatch(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")));
     }
@@ -268,26 +277,29 @@ class CryptoObjectGraphTest {
                     }
                 }
                 """);
-        final Path userClasses = compile("user", providerClasses, "org/acme/user/User.java", """
-                package org.acme.user;
-                public class User {
-                    public byte[] encrypt(org.acme.api.Crypto crypto, java.security.Key key, byte[] iv, byte[] data) throws Exception {
-                        javax.crypto.Cipher c = crypto.gcm();
-                        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
-                        return c.doFinal(data);
-                    }
-                }
-                """);
+        final Path userClasses = compile("user", providerClasses, "org/acme/user/User.java",
+                """
+                        package org.acme.user;
+                        public class User {
+                            public byte[] encrypt(org.acme.api.Crypto crypto, java.security.Key key, byte[] iv, byte[] data) throws Exception {
+                                javax.crypto.Cipher c = crypto.gcm();
+                                c.init(javax.crypto.Cipher.ENCRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, iv));
+                                return c.doFinal(data);
+                            }
+                        }
+                        """);
         final List<Analyzer.MethodResult> provider = interpret(providerClasses);
         final List<Analyzer.MethodResult> user = interpret(userClasses);
         final ArtifactCoordinates userArtifact = ArtifactCoordinates.jar("org.acme", "user", "1");
         // the calls through the interface, as the run's index finds them
-        final Function<String, List<Callers.Call>> reaching = method -> method.equals("org/acme/impl/Provider.gcm()Ljavax/crypto/Cipher;")
-                ? user.stream().flatMap(m -> m.calls().stream().filter(cs -> cs.name().equals("gcm"))
-                        .map(cs -> new Callers.Call(null, null, m, cs, userArtifact, "org.acme/user/1/"))).toList()
-                : List.of();
+        final Function<String, List<Callers.Call>> reaching = method -> method
+                .equals("org/acme/impl/Provider.gcm()Ljavax/crypto/Cipher;")
+                        ? user.stream().flatMap(m -> m.calls().stream().filter(cs -> cs.name().equals("gcm"))
+                                .map(cs -> new Callers.Call(null, null, m, cs, userArtifact, "org.acme/user/1/"))).toList()
+                        : List.of();
         final Types types = new Types(getClass().getClassLoader());
-        final CryptoObjectGraph graph = CryptoObjectGraph.of(new JarMethods(provider, types, "org.acme/provider/1", reaching, a -> types),
+        final CryptoObjectGraph graph = CryptoObjectGraph.of(
+                new JarMethods(provider, types, "org.acme/provider/1", reaching, a -> types),
                 new CryptoApiMatcher(CryptoApiSpecs.load()));
 
         final CryptoApiCall getInstance = call(graph, "getInstance");
@@ -298,8 +310,10 @@ class CryptoObjectGraphTest {
         assertEquals(userArtifact, graph.artifact(init.call()));
         assertEquals(null, graph.artifact(getInstance), "the provider's own call is in the JAR the graph is for");
         // the GCM parameters, an argument of init, in the caller's method
-        final List<CryptoObjectGraph.Reached> spec = graph.related(init.call().site(), init.call().site().args()[2], init.path());
-        assertTrue(spec.stream().anyMatch(r -> r.call().site().owner().equals("javax/crypto/spec/GCMParameterSpec")), spec.toString());
+        final List<CryptoObjectGraph.Reached> spec = graph.related(init.call().site(), init.call().site().args()[2],
+                init.path());
+        assertTrue(spec.stream().anyMatch(r -> r.call().site().owner().equals("javax/crypto/spec/GCMParameterSpec")),
+                spec.toString());
     }
 
     /** Compiles sources into a directory of their own, with another on the classpath. */

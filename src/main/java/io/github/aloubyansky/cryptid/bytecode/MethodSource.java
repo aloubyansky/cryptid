@@ -1,16 +1,18 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+
 /**
  * Interpreted methods by id, for following objects between them: the methods a graph is built
  * from and, in an implementation that can, others it reaches, interpreted on demand.
  *
- * <p>A method is an {@code int} id, valid within its source only. Lookups go through the source
+ * <p>
+ * A method is an {@code int} id, valid within its source only. Lookups go through the source
  * whether a method is one the graph was built from or not, so that the graph walks one way.
  */
 public interface MethodSource {
@@ -21,7 +23,8 @@ public interface MethodSource {
      * @param method the id of the method the call is in
      * @param site the call site
      */
-    record Caller(int method, CallSite site) {}
+    record Caller(int method, CallSite site) {
+    }
 
     /**
      * The methods the source was made for, which a graph summarizes up front.

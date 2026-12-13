@@ -10,7 +10,8 @@ import java.util.Map;
  */
 final class KnownClasses {
 
-    private KnownClasses() {}
+    private KnownClasses() {
+    }
 
     /**
      * Indexes classes by simple name.

@@ -1,19 +1,5 @@
 package io.github.aloubyansky.cryptid.analysis;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.github.aloubyansky.cryptid.ArtifactAnalysis;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CipherSuite;
-import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.CryptoAssetProperties;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.detection.JcaUse;
-import io.github.aloubyansky.cryptid.scan.ArtifactScan;
-import io.github.aloubyansky.cryptid.scan.ProviderInstall;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +12,22 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.github.aloubyansky.cryptid.ArtifactAnalysis;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CipherSuite;
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.detection.JcaUse;
+import io.github.aloubyansky.cryptid.scan.ArtifactScan;
+import io.github.aloubyansky.cryptid.scan.ProviderInstall;
 
 /**
  * Reads and writes an artifact's scan as JSON, the format of the results kept in the cache
@@ -43,29 +45,36 @@ final class InventoryJson {
 
     /** The file's content. */
     record Doc(int format, ArtifactAnalysis analysis, List<Asset> assets, List<JcaUse> uses, List<Served> served,
-            List<ProviderInstall> installs) {}
+            List<ProviderInstall> installs) {
+    }
 
     /** An occurrence reported only where a reached use resolves to a provider's class. */
-    record Served(CodeLocation location, String servedClass) {}
+    record Served(CodeLocation location, String servedClass) {
+    }
 
     /** An asset, with references by index. */
-    record Asset(String name, Properties properties, List<Occurrence> occurrences, List<Integer> dependsOn) {}
+    record Asset(String name, Properties properties, List<Occurrence> occurrences, List<Integer> dependsOn) {
+    }
 
     /**
      * An occurrence: its location and role, whether a value chosen there is open, {@code null} if
      * not, and why values there are unknown, {@code null} if not.
      */
-    record Occurrence(CodeLocation location, AssetOccurrence.Role role, Boolean openValues, List<String> unresolved) {}
+    record Occurrence(CodeLocation location, AssetOccurrence.Role role, Boolean openValues, List<String> unresolved) {
+    }
 
     /** An asset's properties, of one of the three asset types. */
     record Properties(String assetType, String primitive, String parameterSet, String curve, String mode, String padding,
             List<String> functions, String materialType, Integer size, Integer algorithm, String protocolType, String version,
-            List<Suite> cipherSuites, String oid) {}
+            List<Suite> cipherSuites, String oid) {
+    }
 
     /** A cipher suite, with its algorithms by index. */
-    record Suite(String name, List<Integer> algorithms, List<String> identifiers) {}
+    record Suite(String name, List<Integer> algorithms, List<String> identifiers) {
+    }
 
-    private InventoryJson() {}
+    private InventoryJson() {
+    }
 
     /**
      * Writes a scan, atomically: to a temporary file first, then moved into place, so an existing
@@ -83,8 +92,10 @@ final class InventoryJson {
         final List<Asset> assets = new ArrayList<>(scan.assets().size());
         for (CryptoAsset a : scan.assets()) {
             assets.add(new Asset(a.name(), properties(a.properties(), index),
-                    a.occurrences().stream().map(o -> new Occurrence(o.location(), o.role(), o.openValues() ? Boolean.TRUE : null,
-                            o.unresolved().isEmpty() ? null : o.unresolved())).toList(),
+                    a.occurrences().stream()
+                            .map(o -> new Occurrence(o.location(), o.role(), o.openValues() ? Boolean.TRUE : null,
+                                    o.unresolved().isEmpty() ? null : o.unresolved()))
+                            .toList(),
                     a.dependsOn().stream().map(index::get).toList()));
         }
         final Path dir = file.toAbsolutePath().getParent();
@@ -129,7 +140,8 @@ final class InventoryJson {
         if (doc.served() != null) {
             doc.served().forEach(x -> served.put(x.location(), x.servedClass()));
         }
-        return new ArtifactScan(doc.analysis(), builder.build().assets(), 0, doc.uses() == null ? List.of() : doc.uses(), served,
+        return new ArtifactScan(doc.analysis(), builder.build().assets(), 0, doc.uses() == null ? List.of() : doc.uses(),
+                served,
                 doc.installs() == null ? List.of() : doc.installs());
     }
 
@@ -154,9 +166,11 @@ final class InventoryJson {
         }
         final CryptoAssetProperties.Protocol pr = (CryptoAssetProperties.Protocol) p;
         return new Properties("protocol", null, null, null, null, null, null, null, null, null, name(pr.type()), pr.version(),
-                pr.cipherSuites().isEmpty() ? null : pr.cipherSuites().stream()
-                        .map(s -> new Suite(s.name(), s.algorithms().stream().map(index::get).toList(), s.identifiers()))
-                        .toList(),
+                pr.cipherSuites().isEmpty() ? null
+                        : pr.cipherSuites().stream()
+                                .map(s -> new Suite(s.name(), s.algorithms().stream().map(index::get).toList(),
+                                        s.identifiers()))
+                                .toList(),
                 pr.oid());
     }
 
@@ -164,7 +178,8 @@ final class InventoryJson {
             CryptoInventory.Builder builder) {
         return switch (p.assetType()) {
             case "algorithm" -> {
-                final Set<CryptoAssetProperties.CryptoFunction> functions = EnumSet.noneOf(CryptoAssetProperties.CryptoFunction.class);
+                final Set<CryptoAssetProperties.CryptoFunction> functions = EnumSet
+                        .noneOf(CryptoAssetProperties.CryptoFunction.class);
                 if (p.functions() != null) {
                     p.functions().forEach(f -> functions.add(CryptoAssetProperties.CryptoFunction.valueOf(f)));
                 }

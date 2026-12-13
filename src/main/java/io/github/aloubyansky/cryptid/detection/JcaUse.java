@@ -1,8 +1,9 @@
 package io.github.aloubyansky.cryptid.detection;
 
-import io.github.aloubyansky.cryptid.CodeLocation;
 import java.util.Map;
 import java.util.Set;
+
+import io.github.aloubyansky.cryptid.CodeLocation;
 
 /**
  * A call to a JCA engine class's {@code getInstance}, which a provider's registration serves: what
@@ -11,7 +12,7 @@ import java.util.Set;
  * @param type the service type, e.g. {@code Cipher}
  * @param names the names the algorithm argument may be, as written, e.g. {@code AES/GCM/NoPadding}
  * @param providers the names the provider argument may be; empty if there is none, {@code ?} among
- *     them if it may be one that isn't a constant, e.g. a {@code Provider} object
+ *        them if it may be one that isn't a constant, e.g. a {@code Provider} object
  * @param at the call
  */
 public record JcaUse(String type, Set<String> names, Set<String> providers, CodeLocation at) {

@@ -10,9 +10,10 @@ import java.util.List;
  * @param flags the access flags
  * @param annotations the class's annotations
  * @param methods its declared methods; only those with an annotation of interest, unless all were
- *     asked for
+ *        asked for
  */
-public record ClassDeclaration(String className, int flags, List<AnnotationInstance> annotations, List<MethodDeclaration> methods) {
+public record ClassDeclaration(String className, int flags, List<AnnotationInstance> annotations,
+        List<MethodDeclaration> methods) {
 
     /** Copies the lists. */
     public ClassDeclaration {

@@ -2,12 +2,6 @@ package io.github.aloubyansky.cryptid.research;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
-import io.smallrye.classfile.ClassFile;
-import io.smallrye.classfile.ClassModel;
-import io.smallrye.classfile.MethodModel;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.constant.ClassDesc;
@@ -27,19 +21,29 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.smallrye.classfile.ClassFile;
+import io.smallrye.classfile.ClassModel;
+import io.smallrye.classfile.MethodModel;
 
 /**
  * Research, roadmap step 3b, approach 1: how many of the Bouncy Castle entries of
  * {@code crypto-api-specs.yaml} match each Bouncy Castle release, to see how fast hand-maintained
  * specs drift.
  *
- * <p>An entry matches a release when its owner class is in the release's bcprov, bcpkix or bcutil
+ * <p>
+ * An entry matches a release when its owner class is in the release's bcprov, bcpkix or bcutil
  * JAR and its method is declared there or inherited, with the same parameter types; a constructor
  * must be declared by the owner itself. Nothing is loaded: the class files are read.
  *
- * <p>Off by default. Run with {@code mvn test -Dtest=BcSpecDriftTest -Dresearch.bc} (the local
+ * <p>
+ * Off by default. Run with {@code mvn test -Dtest=BcSpecDriftTest -Dresearch.bc} (the local
  * repository is {@code ~/.m2/repository}, or the path given as the property's value). The
  * releases are the {@code bcprov-jdk18on} versions found there. It writes
  * {@code target/research/bc-spec-drift.md}.
@@ -52,10 +56,12 @@ class BcSpecDriftTest {
 
     /** Why an entry doesn't match a release. */
     enum Miss {
-        CLASS, METHOD
+        CLASS,
+        METHOD
     }
 
-    record Release(String version, List<Path> jars) {}
+    record Release(String version, List<Path> jars) {
+    }
 
     @Test
     void specsAgainstReleases() throws IOException {

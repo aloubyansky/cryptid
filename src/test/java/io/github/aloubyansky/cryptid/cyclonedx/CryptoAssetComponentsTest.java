@@ -4,18 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
+import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.Component;
+import org.cyclonedx.model.component.crypto.AlgorithmProperties;
+import org.cyclonedx.model.component.crypto.RelatedCryptographicAsset;
+import org.junit.jupiter.api.Test;
+
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Algorithm;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.MaterialType;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Primitive;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.RelatedMaterial;
 import io.github.aloubyansky.cryptid.CryptoInventory;
-import java.util.List;
-import org.cyclonedx.model.Bom;
-import org.cyclonedx.model.Component;
-import org.cyclonedx.model.component.crypto.AlgorithmProperties;
-import org.cyclonedx.model.component.crypto.RelatedCryptographicAsset;
-import org.junit.jupiter.api.Test;
 
 /** The 1.7 parts of the crypto properties written: families, curves and related assets. */
 class CryptoAssetComponentsTest {
@@ -30,7 +32,8 @@ class CryptoAssetComponentsTest {
 
     private static Component material(Bom bom, String name) {
         return bom.getComponents().stream()
-                .filter(c -> c.getName().startsWith(name) && c.getCryptoProperties().getRelatedCryptoMaterialProperties() != null)
+                .filter(c -> c.getName().startsWith(name)
+                        && c.getCryptoProperties().getRelatedCryptoMaterialProperties() != null)
                 .findFirst().orElseThrow();
     }
 

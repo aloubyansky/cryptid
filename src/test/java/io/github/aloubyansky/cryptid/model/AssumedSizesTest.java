@@ -3,6 +3,10 @@ package io.github.aloubyansky.cryptid.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
 import com.ibm.mapper.model.BlockSize;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
@@ -11,8 +15,6 @@ import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.algorithms.AES;
 import com.ibm.mapper.model.algorithms.Threefish;
 import com.ibm.mapper.utils.DetectionLocation;
-import java.util.List;
-import org.junit.jupiter.api.Test;
 
 /** Sizes no code gave are taken out, so that the CBOM states only sizes found. */
 class AssumedSizesTest {

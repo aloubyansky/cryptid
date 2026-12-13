@@ -9,8 +9,8 @@ import java.util.Optional;
  *
  * @param type the annotation type's binary name, e.g. {@code jakarta.ws.rs.GET}
  * @param values element values by name: {@code String}s, boxed primitives, enum constants as
- *     {@code Type.CONSTANT}, classes as binary names, and arrays as lists of these; nested
- *     annotations are left out
+ *        {@code Type.CONSTANT}, classes as binary names, and arrays as lists of these; nested
+ *        annotations are left out
  */
 public record AnnotationInstance(String type, Map<String, Object> values) {
 

@@ -13,7 +13,7 @@ import java.util.Set;
  * @param services provider class names, binary, by service type, from {@code META-INF/services}
  * @param mainClass the binary name of the manifest's {@code Main-Class}, if any
  * @param missingReferences internal name of a class -> the classes it references that are missing:
- *     in no analyzed artifact and not the JDK's, see {@link Analyzer#missingReferences}
+ *        in no analyzed artifact and not the JDK's, see {@link Analyzer#missingReferences}
  */
 public record ArtifactDeclarations(List<ClassDeclaration> classes, Map<String, List<String>> services,
         Optional<String> mainClass, Map<String, Set<String>> missingReferences) {
@@ -28,7 +28,8 @@ public record ArtifactDeclarations(List<ClassDeclaration> classes, Map<String, L
      * @param services provider class names by service type
      * @param mainClass the manifest's main class, if any
      */
-    public ArtifactDeclarations(List<ClassDeclaration> classes, Map<String, List<String>> services, Optional<String> mainClass) {
+    public ArtifactDeclarations(List<ClassDeclaration> classes, Map<String, List<String>> services,
+            Optional<String> mainClass) {
         this(classes, services, mainClass, Map.of());
     }
 

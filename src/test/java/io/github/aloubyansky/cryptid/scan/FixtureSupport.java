@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
@@ -20,22 +21,22 @@ import javax.tools.ToolProvider;
 /**
  * Compiles sonar-cryptography's test fixtures with javac and reads their expected detections.
  *
- * <p>The fixtures target sonar-java's error-tolerant parser, so copies are prepared for javac with
+ * <p>
+ * The fixtures target sonar-java's error-tolerant parser, so copies are prepared for javac with
  * line-preserving edits only:
  *
  * <ul>
- *   <li>top-level classes lose {@code public}, since their names don't match the file names;
- *   <li>star imports of the JCA, JSSE and spec packages are added on the first line, since
- *       fixtures often omit imports, e.g. of exception classes;
- *   <li>methods with unreported checked exceptions get {@code throws Exception};
- *   <li>undeclared constants are declared as {@code static final String} before the file's last
- *       closing brace.
+ * <li>top-level classes lose {@code public}, since their names don't match the file names;
+ * <li>star imports of the JCA, JSSE and spec packages are added on the first line, since
+ * fixtures often omit imports, e.g. of exception classes;
+ * <li>methods with unreported checked exceptions get {@code throws Exception};
+ * <li>undeclared constants are declared as {@code static final String} before the file's last
+ * closing brace.
  * </ul>
  */
 public final class FixtureSupport {
 
-    private static final Pattern NONCOMPLIANT =
-            Pattern.compile("//\\s*Noncompliant(?:@([+-]?\\d+))?((?:\\s*\\{\\{.*?}})*)");
+    private static final Pattern NONCOMPLIANT = Pattern.compile("//\\s*Noncompliant(?:@([+-]?\\d+))?((?:\\s*\\{\\{.*?}})*)");
     private static final Pattern MESSAGE = Pattern.compile("\\{\\{(.*?)}}");
     private static final Pattern METHOD_DECL = Pattern.compile(
             "^(\\s*(?:(?:public|protected|private|static|final|synchronized)\\s+)*(?:<[^>]+>\\s*)?(?:[\\w.<>\\[\\], ?]+\\s+)?\\w+\\s*\\([^)]*\\))(\\s*\\{.*)$");
@@ -43,7 +44,8 @@ public final class FixtureSupport {
     private static final String IMPORTS = "import java.security.*; import java.security.spec.*; import javax.crypto.*;"
             + " import javax.crypto.spec.*; import javax.net.ssl.*; import java.util.*;";
 
-    private FixtureSupport() {}
+    private FixtureSupport() {
+    }
 
     /**
      * Reads the expected messages from {@code // Noncompliant[@offset] {{message}}...} comments.

@@ -3,13 +3,14 @@ package io.github.aloubyansky.cryptid.detection;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.Callers;
 
 /** Code locations of call sites, for the result model. */
 public final class CodeLocations {
 
-    private CodeLocations() {}
+    private CodeLocations() {
+    }
 
     /**
      * The code location of a call site.

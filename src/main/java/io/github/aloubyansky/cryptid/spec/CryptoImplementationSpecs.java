@@ -1,10 +1,11 @@
 package io.github.aloubyansky.cryptid.spec;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * The types cryptography is implemented through, as opposed to used: the JCA's service provider

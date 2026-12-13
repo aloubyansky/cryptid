@@ -3,25 +3,27 @@ package io.github.aloubyansky.cryptid.reach;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.aloubyansky.cryptid.AnalysisInput;
-import io.github.aloubyansky.cryptid.AnalysisOptions;
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.AssetOccurrence.Reachability;
-import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.Cryptid;
-import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.InputArtifact;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.TestJars;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.AnalysisInput;
+import io.github.aloubyansky.cryptid.AnalysisOptions;
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.AssetOccurrence.Reachability;
+import io.github.aloubyansky.cryptid.Cryptid;
+import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.TestJars;
 
 /** The walk from entry points, end to end through the analysis, on compiled stand-ins. */
 class ReachabilityTest {
@@ -41,8 +43,9 @@ class ReachabilityTest {
         }
         api.put("jakarta/ws/rs/Path.java", "package jakarta.ws.rs; import java.lang.annotation.*;"
                 + " @Retention(RetentionPolicy.RUNTIME) public @interface Path { String value(); }");
-        api.put("jakarta/enterprise/context/ApplicationScoped.java", "package jakarta.enterprise.context; import java.lang.annotation.*;"
-                + " @Retention(RetentionPolicy.RUNTIME) public @interface ApplicationScoped {}");
+        api.put("jakarta/enterprise/context/ApplicationScoped.java",
+                "package jakarta.enterprise.context; import java.lang.annotation.*;"
+                        + " @Retention(RetentionPolicy.RUNTIME) public @interface ApplicationScoped {}");
         final Path apiJar = TestJars.compile(dir, "api", api, null);
         final Map<String, String> app = new LinkedHashMap<>();
         app.put("org/acme/Root.java", """
@@ -103,11 +106,11 @@ class ReachabilityTest {
                 """);
         final Path appJar = TestJars.compile(dir, "app", app, apiJar);
         inventory = Cryptid.builder().build().analyze(AnalysisInput.builder()
-                        .artifact(InputArtifact.builder(APP, appJar).dependencies(List.of()).application(true).build())
-                        .artifact(InputArtifact.builder(ArtifactCoordinates.jar("org.acme", "api", "1"), apiJar).build())
-                        // Task is instantiated in background(), which nothing calls: supplied as instantiated by the caller
-                        .instantiatedClass("org.acme.Task")
-                        .build(),
+                .artifact(InputArtifact.builder(APP, appJar).dependencies(List.of()).application(true).build())
+                .artifact(InputArtifact.builder(ArtifactCoordinates.jar("org.acme", "api", "1"), apiJar).build())
+                // Task is instantiated in background(), which nothing calls: supplied as instantiated by the caller
+                .instantiatedClass("org.acme.Task")
+                .build(),
                 AnalysisOptions.defaults());
     }
 

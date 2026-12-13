@@ -4,10 +4,6 @@ import static io.github.aloubyansky.cryptid.cli.Cli.cryptid;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,8 +11,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
  * Runs the uber-jar several times on the same input and checks that the CBOMs have the same
@@ -24,16 +26,15 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code Set.of}'s. The input is wildfly-elytron-x500-cert, where a key size field holds one of
  * several constants: its asset used to differ between runs.
  *
- * <p>Random parts are normalized away: bom-refs, UUIDs embedded in asset names, and the timestamp.
+ * <p>
+ * Random parts are normalized away: bom-refs, UUIDs embedded in asset names, and the timestamp.
  */
 class ReproducibilityIT {
 
     private static final String SBOM = "src/test/resources/wildfly-x500-cert-sbom.json";
     private static final int RUNS = 3;
-    private static final Pattern UUID =
-            Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
-    private static final ObjectMapper JSON =
-            new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+    private static final Pattern UUID = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    private static final ObjectMapper JSON = new ObjectMapper().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
     @Test
     void sameInputGivesSameCbom(@TempDir Path tmp) throws Exception {

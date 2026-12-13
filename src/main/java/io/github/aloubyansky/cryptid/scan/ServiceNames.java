@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -8,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
+import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 
 /**
  * The names JCA services are registered under, by the providers' registrations read from bytecode
@@ -71,7 +72,7 @@ public final class ServiceNames {
      * @param type the service type, e.g. {@code Signature}
      * @param name the name, a service's or an alias, in any case
      * @return the service's own name, then its aliases, without OIDs; empty if no provider
-     *     registers the name, or registers it for different services
+     *         registers the name, or registers it for different services
      */
     public List<String> of(String type, String name) {
         final Set<String> services = byName.get((type + "." + name).toUpperCase(Locale.ROOT));

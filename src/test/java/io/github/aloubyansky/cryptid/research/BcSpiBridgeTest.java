@@ -2,8 +2,6 @@ package io.github.aloubyansky.cryptid.research;
 
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -18,8 +16,12 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 
 /**
  * Research, roadmap step 3b, approach 7: the JCA as the floor. Bouncy Castle's provider
@@ -28,12 +30,14 @@ import org.junit.jupiter.api.Test;
  * {@code AESEngine}. This measures how many of the Bouncy Castle classes the specs construct are
  * built that way, so that the registration names them without a spec.
  *
- * <p>From each registered class, its methods, those of its superclasses in the JAR, and those of
+ * <p>
+ * From each registered class, its methods, those of its superclasses in the JAR, and those of
  * their nested and anonymous classes are followed, through static calls, constructors and
  * constructor references, not through virtual calls. Every class constructed or called statically on the way
  * counts as built by that service.
  *
- * <p>Off by default. Run with {@code mvn test -Dtest=BcSpiBridgeTest -Dresearch.bc}, and {@code
+ * <p>
+ * Off by default. Run with {@code mvn test -Dtest=BcSpiBridgeTest -Dresearch.bc}, and {@code
  * -Dresearch.bc.releases=1.85,1.87} (default: 1.87). Writes {@code target/research/bc-spi-bridge.md}.
  */
 @Tag("research")
@@ -63,7 +67,8 @@ class BcSpiBridgeTest {
 
         final StringBuilder report = new StringBuilder("# Lightweight classes built by registered JCA services\n\n");
         report.append(specClasses.size()).append(" Bouncy Castle classes are constructed by spec entries.\n\n");
-        report.append("| Release | Services | Spec classes in bcprov | Built by a service | Not built | Other lightweight classes built |\n")
+        report.append(
+                "| Release | Services | Spec classes in bcprov | Built by a service | Not built | Other lightweight classes built |\n")
                 .append("| --- | ---: | ---: | ---: | ---: | ---: |\n");
         final StringBuilder details = new StringBuilder();
         for (BcSpecDriftTest.Release r : BcSpecDriftTest.releases(repo.resolve("org/bouncycastle"))) {
@@ -83,7 +88,8 @@ class BcSpiBridgeTest {
             }
             final Set<String> inJar = specClasses.stream().filter(e.program.classes::containsKey)
                     .collect(Collectors.toCollection(TreeSet::new));
-            final Set<String> found = inJar.stream().filter(builtBy::containsKey).collect(Collectors.toCollection(TreeSet::new));
+            final Set<String> found = inJar.stream().filter(builtBy::containsKey)
+                    .collect(Collectors.toCollection(TreeSet::new));
             final Set<String> missed = new TreeSet<>(inJar);
             missed.removeAll(found);
             final Set<String> others = builtBy.keySet().stream()
