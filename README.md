@@ -205,7 +205,8 @@ mvn verify -Pe2e    # plus the Keycloak, Jenkins and WildFly end-to-end tests (K
 
 The tests include:
 - sonar-cryptography's own Java test files, compiled and checked against a baseline (`FixtureConformanceTest`);
-- a comparison with sonar-cryptography's rule-based detection, which the specs were exported from (`PipelineEquivalenceTest`);
+- the nodes each call site gives on those files and Bouncy Castle's provider JAR, checked against a baseline (`NodeBaselineTest`, rewritten with `-Dnodes.updateBaseline=true` after a deliberate change, its diff reviewed with the change);
+- the specs checked against sonar-cryptography's rules, which they were exported from, every difference a stated correction (`RuleSpecDriftTest`);
 - reproducibility across runs (`ReproducibilityIT`).
 
 ## Project layout

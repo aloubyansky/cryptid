@@ -19,7 +19,7 @@ import java.util.TreeMap;
  * <p>Almost every root rule matches a constructor, so indexing by name alone leaves about 2,400
  * candidates for every {@code new}. Indexed by name and owner type as well, a call has candidates
  * only if its owner, or for non-exact rules one of its supertypes, is an owner type of the rule:
- * the same condition as {@link RuleDetector}'s owner pre-check. The rule's {@link MethodMatcher} still
+ * the same condition as the rule engine's owner pre-check. The rule's {@link MethodMatcher} still
  * makes the final decision, so matching is unchanged.
  *
  * <p>Immutable and thread-safe once built.

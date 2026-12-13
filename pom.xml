@@ -20,7 +20,6 @@
         <!-- sonar-cryptography's CBOM model, translators and output (Apache-2.0); not published to
              Maven Central: build https://github.com/cbomkit/sonar-cryptography locally (see README) -->
         <sonar-cryptography.version>1.7.0</sonar-cryptography.version>
-        <sonar-plugin-api.version>13.11.0.4459</sonar-plugin-api.version>
         <sonar-analyzer-commons.version>2.18.0.3393</sonar-analyzer-commons.version>
         <packageurl.version>1.5.0</packageurl.version>
         <bouncycastle.version>1.85</bouncycastle.version>
@@ -113,14 +112,6 @@
             <groupId>org.sonarsource.analyzer-commons</groupId>
             <artifactId>sonar-analyzer-commons</artifactId>
             <version>${sonar-analyzer-commons.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <!-- LGPL-3.0; for the InputFile type in sonar-cryptography's IScanContext, which only the
-                 rule-based reference in the tests implements -->
-            <groupId>org.sonarsource.api.plugin</groupId>
-            <artifactId>sonar-plugin-api</artifactId>
-            <version>${sonar-plugin-api.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

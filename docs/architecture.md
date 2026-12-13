@@ -184,7 +184,7 @@ The tool uses sonar-cryptography's knowledge, not its engine. These are the clas
 | `Loc`, and the marker `org.sonar.plugins.java.api.tree.Tree` | sonar-java's `Tree`, as an empty interface of our own | only for the tests that run sonar-cryptography's rules as a reference: two lambdas in the `JcaGCMParameterSpec` rules cast to `Tree` |
 | `Analyzer`, `AVal`, `Heap`, `ObjectCalls`, `Flow`, `CallSite`, `DemandCallIndex`, `Callers`, `JarCache`, `Types`, `CryptoApiMatcher`, `CryptoObjectGraph` | none | the analysis core and spec matching |
 
-In the tests only: the rule-based detection (`RuleDetector`, `RuleTable`, `SonarCryptographyRules`), `StoreAccess` in sonar-cryptography's `com.ibm.engine.detection` package, `ScanContext` (sonar-plugin-api's `InputFile`), and `RuleAssetModeler` (`ITranslator`), the reference the spec-based pipeline is compared with. sonar-analyzer-commons and sonar-plugin-api are test dependencies.
+In the tests only: sonar-cryptography's rules (`SonarCryptographyRules`, `RuleTable`, `RuleTypes`) and `RuleSpecExporter`, read to check the specs against the rules they were exported from (`RuleSpecDriftTest`). sonar-analyzer-commons is a test dependency. The rule-based detection that the spec-based pipeline was compared with (`RuleDetector`, `RuleAssetModeler`) was retired on 2026-12-13, replaced by `NodeBaselineTest`'s baseline of our own nodes.
 
 ## The detection rules
 
