@@ -31,7 +31,7 @@ public final class Cryptid {
     private Cryptid(Builder b) {
         this.engine = new AnalysisEngine();
         this.cacheDirectory = b.cacheDirectory;
-        log.infof("Loaded %s", engine.detection());
+        log.infof("Loaded %s", engine.specSummary());
     }
 
     /**

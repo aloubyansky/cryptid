@@ -12,7 +12,7 @@ import com.ibm.engine.rule.DetectionRule;
 import com.ibm.engine.rule.IDetectionRule;
 import com.ibm.engine.rule.MethodDetectionRule;
 
-import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 
 /**
  * sonar-cryptography's root detection rules, indexed by method name and owner type, for finding
@@ -32,17 +32,17 @@ public final class RuleTable {
 
     /** Rules by {@code methodName + '#' + ownerType}, as root rule indexes in ascending order. */
     private final Map<String, List<Integer>> byKey = new HashMap<>();
-    private final List<IDetectionRule<Loc>> rules;
+    private final List<IDetectionRule<DetectionSite>> rules;
 
     /**
      * Indexes root rules.
      *
      * @param rules the root rules, in the order candidates are returned
      */
-    public RuleTable(List<IDetectionRule<Loc>> rules) {
+    public RuleTable(List<IDetectionRule<DetectionSite>> rules) {
         this.rules = List.copyOf(rules);
         for (int i = 0; i < this.rules.size(); i++) {
-            final MethodMatcher<Loc> m = matcher(this.rules.get(i));
+            final MethodMatcher<DetectionSite> m = matcher(this.rules.get(i));
             if (m == null) {
                 continue;
             }
@@ -64,8 +64,8 @@ public final class RuleTable {
      * @param supertypes the owner and its supertypes, as binary names with dots
      * @return the candidate rules, in root rule order
      */
-    public List<IDetectionRule<Loc>> candidates(String name, String owner, Set<String> supertypes) {
-        final TreeMap<Integer, IDetectionRule<Loc>> found = new TreeMap<>();
+    public List<IDetectionRule<DetectionSite>> candidates(String name, String owner, Set<String> supertypes) {
+        final TreeMap<Integer, IDetectionRule<DetectionSite>> found = new TreeMap<>();
         for (String n : name.equals(MethodMatcher.ANY) ? List.of(name) : List.of(name, MethodMatcher.ANY)) {
             collect(n, MethodMatcher.ANY, owner, true, found);
             for (String type : supertypes) {
@@ -76,9 +76,9 @@ public final class RuleTable {
     }
 
     private void collect(String name, String type, String owner, boolean anyOwner,
-            TreeMap<Integer, IDetectionRule<Loc>> found) {
+            TreeMap<Integer, IDetectionRule<DetectionSite>> found) {
         for (int i : byKey.getOrDefault(name + "#" + type, List.of())) {
-            final IDetectionRule<Loc> rule = rules.get(i);
+            final IDetectionRule<DetectionSite> rule = rules.get(i);
             if (anyOwner || !rule.shouldMatchExactTypes() || type.equals(owner)) {
                 found.put(i, rule);
             }
@@ -86,11 +86,11 @@ public final class RuleTable {
     }
 
     /** The rule's method matcher, or {@code null} for a rule kind without one. */
-    public static MethodMatcher<Loc> matcher(IDetectionRule<Loc> rule) {
-        if (rule instanceof DetectionRule<Loc> dr) {
+    public static MethodMatcher<DetectionSite> matcher(IDetectionRule<DetectionSite> rule) {
+        if (rule instanceof DetectionRule<DetectionSite> dr) {
             return dr.matchers();
         }
-        if (rule instanceof MethodDetectionRule<Loc> mr) {
+        if (rule instanceof MethodDetectionRule<DetectionSite> mr) {
             return mr.matchers();
         }
         return null;

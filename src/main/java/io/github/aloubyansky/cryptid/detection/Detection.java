@@ -7,13 +7,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 
-import com.ibm.engine.model.IAction;
-import com.ibm.engine.model.IValue;
-import com.ibm.engine.model.context.IDetectionContext;
-import com.ibm.engine.rule.IBundle;
-
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
 
 /**
  * An event on a crypto object, in the sense of CrySL's object and event model: the calls of one
@@ -26,9 +22,9 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
  *
  * <p>
  * Values and children are kept by ascending index, the order model building visits them in.
- * Mutable while {@link CryptoEventDetector} builds it.
+ * Mutable while {@link CryptoDetector} builds it.
  */
-public final class CryptoEvent {
+public final class Detection {
 
     /**
      * The name an algorithm value has where nothing is known about it but the API choosing it:
@@ -37,21 +33,37 @@ public final class CryptoEvent {
      */
     public static final String UNKNOWN_ALGORITHM = "cryptid:unknown";
 
+    /**
+     * What an event's call states itself, e.g. the algorithm a constructor implements or the
+     * operation mode of {@code init}.
+     *
+     * @param spec the action factory description from the API spec
+     * @param location the call's location
+     */
+    public record Action(Factory spec, DetectionSite location) {
+    }
+
+    /**
+     * What an argument contributes to an event.
+     *
+     * @param spec the value factory description from the API spec
+     * @param constant the resolved constant or {@link #UNKNOWN_ALGORITHM}
+     * @param location where the value was chosen
+     */
+    public record Value(Factory spec, Object constant, DetectionSite location) {
+    }
+
     private final ApiSpec spec;
     private final Context context;
-    private final IDetectionContext detectionContext;
-    private final IBundle library;
     private final String file;
-    private IAction<Loc> action;
-    private final Map<Integer, List<IValue<Loc>>> values = new TreeMap<>();
-    private final Map<Integer, List<CryptoEvent>> children = new TreeMap<>();
-    private final List<Loc> locations = new ArrayList<>();
+    private Action action;
+    private final Map<Integer, List<Value>> values = new TreeMap<>();
+    private final Map<Integer, List<Detection>> children = new TreeMap<>();
+    private final List<DetectionSite> locations = new ArrayList<>();
 
-    private CryptoEvent(ApiSpec spec, Context context, String file) {
+    private Detection(ApiSpec spec, Context context, String file) {
         this.spec = spec;
         this.context = context;
-        this.detectionContext = CryptoContexts.context(context);
-        this.library = CryptoContexts.library(spec.library());
         this.file = file;
     }
 
@@ -63,8 +75,8 @@ public final class CryptoEvent {
      * @param file the source file of the call, prefixed with the artifact path
      * @return the event
      */
-    static CryptoEvent of(ApiSpec spec, Context context, String file) {
-        return new CryptoEvent(spec, context, file);
+    static Detection of(ApiSpec spec, Context context, String file) {
+        return new Detection(spec, context, file);
     }
 
     /**
@@ -81,26 +93,17 @@ public final class CryptoEvent {
      *
      * @return the event's role: its spec's context, or the role the parent gives it
      */
-    Context context() {
+    public Context context() {
         return context;
     }
 
     /**
-     * The context, as sonar-cryptography's translation takes it.
+     * The spec's API family identifier, e.g. {@code Jca} or {@code Bc}.
      *
-     * @return the event's role: its spec's context, or the role the parent gives it
+     * @return the library identifier
      */
-    public IDetectionContext detectionContext() {
-        return detectionContext;
-    }
-
-    /**
-     * The library, as sonar-cryptography's translation takes it.
-     *
-     * @return the spec's API family, e.g. JCA or Bouncy Castle
-     */
-    public IBundle library() {
-        return library;
+    public String library() {
+        return spec.library();
     }
 
     /**
@@ -118,7 +121,7 @@ public final class CryptoEvent {
      *
      * @return the action of the last call stating one, or empty
      */
-    public Optional<IAction<Loc>> action() {
+    public Optional<Action> action() {
         return Optional.ofNullable(action);
     }
 
@@ -154,7 +157,7 @@ public final class CryptoEvent {
      *
      * @param loc the call's location
      */
-    void at(Loc loc) {
+    void at(DetectionSite loc) {
         locations.add(loc);
     }
 
@@ -164,7 +167,7 @@ public final class CryptoEvent {
      *
      * @return the calls' locations, in the order they were processed; unmodifiable
      */
-    public List<Loc> locations() {
+    public List<DetectionSite> locations() {
         return Collections.unmodifiableList(locations);
     }
 
@@ -173,7 +176,7 @@ public final class CryptoEvent {
      *
      * @param a the action
      */
-    void action(IAction<Loc> a) {
+    void action(Action a) {
         this.action = a;
     }
 
@@ -183,7 +186,7 @@ public final class CryptoEvent {
      * @param index the argument's position, or the child position it is moved under
      * @param value the value
      */
-    void addValue(int index, IValue<Loc> value) {
+    void addValue(int index, Value value) {
         values.computeIfAbsent(index, k -> new ArrayList<>()).add(value);
     }
 
@@ -194,7 +197,7 @@ public final class CryptoEvent {
      *        same object
      * @param child the event
      */
-    void attach(int index, CryptoEvent child) {
+    void attach(int index, Detection child) {
         children.computeIfAbsent(index, k -> new ArrayList<>()).add(child);
     }
 
@@ -203,7 +206,7 @@ public final class CryptoEvent {
      *
      * @return values by argument index, ascending; unmodifiable
      */
-    public Map<Integer, List<IValue<Loc>>> values() {
+    public Map<Integer, List<Value>> values() {
         return Collections.unmodifiableMap(values);
     }
 
@@ -213,7 +216,7 @@ public final class CryptoEvent {
      * @return children by argument index, ascending, {@code -1} for further events on the same
      *         object; unmodifiable
      */
-    public Map<Integer, List<CryptoEvent>> children() {
+    public Map<Integer, List<Detection>> children() {
         return Collections.unmodifiableMap(children);
     }
 }

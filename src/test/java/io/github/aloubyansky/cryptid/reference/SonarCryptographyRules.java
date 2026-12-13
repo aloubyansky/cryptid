@@ -7,7 +7,7 @@ import java.util.TreeSet;
 
 import com.ibm.engine.rule.IDetectionRule;
 
-import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 
 /**
  * sonar-cryptography's Java detection rules, for the tests that compare the spec-based detection
@@ -42,8 +42,8 @@ public final class SonarCryptographyRules {
      * @throws ReflectiveOperationException if they can't be loaded
      */
     @SuppressWarnings("unchecked")
-    public static List<IDetectionRule<Loc>> javaRules() throws ReflectiveOperationException {
-        return (List<IDetectionRule<Loc>>) Class.forName("com.ibm.plugin.rules.detection.JavaDetectionRules")
+    public static List<IDetectionRule<DetectionSite>> javaRules() throws ReflectiveOperationException {
+        return (List<IDetectionRule<DetectionSite>>) Class.forName("com.ibm.plugin.rules.detection.JavaDetectionRules")
                 .getMethod("rules").invoke(null);
     }
 }

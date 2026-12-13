@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.detection;
+package io.github.aloubyansky.cryptid.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -9,7 +9,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.aloubyansky.cryptid.model.OwnModels;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.reference.RuleSpecExporter;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
@@ -25,7 +25,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
  */
 class SpecResourcesTest {
 
-    private static final Loc LOC = new Loc("X.java", 1, "sig", "m");
+    private static final DetectionSite LOC = new DetectionSite("X.java", 1, "sig", "m");
 
     @Test
     void everythingTheSpecsNameCanBeCreated() throws Exception {

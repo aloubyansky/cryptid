@@ -37,7 +37,7 @@ import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
+import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 
@@ -149,7 +149,7 @@ class DemandCallIndexEquivalenceTest {
                 final List<Analyzer.MethodResult> all = analyzer.analyze();
                 index.addCalls(all, c, c.path(), analyzer);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
-                final CryptoEventDetector screen = new CryptoEventDetector(matcher, types(hierarchy, c), null, Flow.of(null));
+                final CryptoDetector screen = new CryptoDetector(matcher, types(hierarchy, c), null, Flow.of(null));
                 final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method)
                         .toList();
                 final BytecodeScanner.CandidateMethods prepared = scanner.prepare(e.getValue(), types(hierarchy, c), cache);

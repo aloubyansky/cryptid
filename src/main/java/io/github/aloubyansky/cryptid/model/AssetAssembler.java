@@ -21,12 +21,12 @@ import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.collections.AbstractAssetCollection;
 import com.ibm.mapper.utils.DetectionLocation;
 
-import io.github.aloubyansky.cryptid.detection.CryptoEvent;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
-import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.detection.CryptoDetector;
+import io.github.aloubyansky.cryptid.detection.Detection;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 
 /**
- * Assembles the crypto model nodes of a {@link CryptoEvent} tree: translates each event's action
+ * Assembles the crypto model nodes of a {@link Detection} tree: translates each event's action
  * and values into nodes, and attaches the nodes of the events it leads to onto its own. The result
  * is a forest of asset trees, before reorganizing and enriching.
  *
@@ -49,7 +49,7 @@ import io.github.aloubyansky.cryptid.detection.Loc;
  * <p>
  * Children are visited by ascending argument index, calls on the object first, in the order
  * they were attached. Where a parent has no nodes, the first child with nodes becomes the
- * parent's nodes, so attachment order matters there; {@link CryptoEventDetector} attaches calls on an
+ * parent's nodes, so attachment order matters there; {@link CryptoDetector} attaches calls on an
  * object in the order of the spec's {@code next} list.
  *
  * <p>
@@ -69,7 +69,7 @@ final class AssetAssembler {
          * @param file the source file the node is located in
          * @return the node, or empty if the translator makes none of it
          */
-        Optional<INode> translate(IBundle library, IValue<Loc> value, IDetectionContext context, String file);
+        Optional<INode> translate(IBundle library, IValue<DetectionSite> value, IDetectionContext context, String file);
     }
 
     /** Locates a node of cryptid's own model. */
@@ -83,7 +83,7 @@ final class AssetAssembler {
          * @param file the source file the node is located in
          * @return the location
          */
-        DetectionLocation locate(IBundle library, Loc loc, String file);
+        DetectionLocation locate(IBundle library, DetectionSite loc, String file);
     }
 
     private final ValueTranslator translator;
@@ -107,7 +107,7 @@ final class AssetAssembler {
      * @param root the root event
      * @return its nodes, then the alternative roots created while attaching
      */
-    List<INode> build(CryptoEvent root) {
+    List<INode> build(Detection root) {
         final Map<Integer, List<INode>> nodes = own(root);
         visitChildren(root, nodes);
         final List<INode> result = new ArrayList<>();
@@ -195,19 +195,20 @@ final class AssetAssembler {
     }
 
     /** An event's own nodes by argument index, {@code -1} for its action. */
-    private Map<Integer, List<INode>> own(CryptoEvent d) {
+    private Map<Integer, List<INode>> own(Detection d) {
         final Map<Integer, List<INode>> nodes = new TreeMap<>();
-        d.action().ifPresent(a -> (d.model().isPresent()
-                ? OwnModels.create(d.model().get(), locator.locate(d.library(), a.getLocation(), d.file()))
-                : translator.translate(d.library(), a, d.detectionContext(), d.file()))
+        final IBundle library = CryptoContexts.library(d.library());
+        final IDetectionContext context = CryptoContexts.context(d.context());
+        d.action().flatMap(ValueFactories::action).ifPresent(a -> (d.model().isPresent()
+                ? OwnModels.create(d.model().get(), locator.locate(library, a.getLocation(), d.file()))
+                : translator.translate(library, a, context, d.file()))
                 .ifPresent(n -> nodes.computeIfAbsent(-1, k -> new ArrayList<>()).add(n)));
         d.values().forEach((index, values) -> {
-            for (IValue<Loc> v : values) {
-                // an own model's node named by the value, e.g. a random generator getInstance names
-                (d.model().isPresent()
-                        ? OwnModels.named(d.model().get(), v.asString(), locator.locate(d.library(), v.getLocation(), d.file()))
-                        : translator.translate(d.library(), v, d.detectionContext(), d.file()))
-                        .ifPresent(n -> nodes.computeIfAbsent(index, k -> new ArrayList<>()).add(n));
+            for (Detection.Value value : values) {
+                ValueFactories.value(value).ifPresent(v -> (d.model().isPresent()
+                        ? OwnModels.named(d.model().get(), v.asString(), locator.locate(library, v.getLocation(), d.file()))
+                        : translator.translate(library, v, context, d.file()))
+                        .ifPresent(n -> nodes.computeIfAbsent(index, k -> new ArrayList<>()).add(n)));
             }
         });
         return nodes;
@@ -218,7 +219,7 @@ final class AssetAssembler {
      * reported without a size, beside the event's nodes, not as their parent, so that the nodes of
      * what the IV's parameters hold, e.g. a key's length, still go to the algorithm.
      */
-    private Optional<INode> unsizedIv(CryptoEvent d, Map<Integer, List<INode>> nodes) {
+    private Optional<INode> unsizedIv(Detection d, Map<Integer, List<INode>> nodes) {
         if (d.material().isEmpty() || d.locations().isEmpty()) {
             return Optional.empty();
         }
@@ -229,10 +230,11 @@ final class AssetAssembler {
                 }
             }
         }
+        final IBundle library = CryptoContexts.library(d.library());
         OwnModels.InitializationVector iv = null;
-        for (Loc loc : d.locations()) {
+        for (DetectionSite loc : d.locations()) {
             final OwnModels.InitializationVector at = new OwnModels.InitializationVector(
-                    locator.locate(d.library(), loc, d.file()));
+                    locator.locate(library, loc, d.file()));
             if (iv == null) {
                 iv = at;
             } else {
@@ -242,8 +244,8 @@ final class AssetAssembler {
         return Optional.of(iv);
     }
 
-    private void visitChildren(CryptoEvent d, Map<Integer, List<INode>> nodes) {
-        for (CryptoEvent child : d.children().getOrDefault(-1, List.of())) {
+    private void visitChildren(Detection d, Map<Integer, List<INode>> nodes) {
+        for (Detection child : d.children().getOrDefault(-1, List.of())) {
             attach(-1, child, nodes);
         }
         d.children().forEach((index, children) -> {
@@ -253,7 +255,7 @@ final class AssetAssembler {
         });
     }
 
-    private void attach(int index, CryptoEvent child, Map<Integer, List<INode>> parentNodes) {
+    private void attach(int index, Detection child, Map<Integer, List<INode>> parentNodes) {
         Map<Integer, List<INode>> childNodes = own(child);
         final List<INode> flat = new ArrayList<>();
         childNodes.values().forEach(flat::addAll);

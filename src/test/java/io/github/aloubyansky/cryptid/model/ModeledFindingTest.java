@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,7 +24,7 @@ import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 
 /** A finding's nodes as parts, the way sonar-cryptography's output made components of them. */
-class FindingPartsTest {
+class ModeledFindingTest {
 
     private static DetectionLocation at(int line) {
         return new DetectionLocation("App.java", line, 0, List.of("javax.crypto.Cipher#getInstance"), null);
@@ -35,12 +35,12 @@ class FindingPartsTest {
         final AES first = new AES(at(10));
         first.put(new Encrypt(at(10)));
         final AES second = new AES(at(20));
-        final FindingParts parts = FindingParts.of(List.of(first, second), Map.of());
-        assertEquals(1, parts.parts.size());
-        final FindingParts.Part aes = parts.parts.get(0);
+        final ModeledFinding parts = ModeledFinding.of(List.of(first, second), Map.of());
+        assertEquals(1, parts.assets.size());
+        final ModeledFinding.Asset aes = parts.assets.get(0);
         // the first's properties, both occurrences
         assertEquals(List.of(CryptoAssetProperties.CryptoFunction.ENCRYPT), aes.functions);
-        assertEquals(List.of(10, 20), aes.sites.stream().map(FindingParts.Site::line).toList());
+        assertEquals(List.of(10, 20), aes.occurrences.stream().map(ModeledFinding.Occurrence::line).toList());
     }
 
     @Test
@@ -49,13 +49,14 @@ class FindingPartsTest {
         final SecretKey key = new SecretKey(aes);
         key.put(new Encrypt(at(10)));
         key.put(new KeyLength(256, at(10)));
-        final FindingParts parts = FindingParts.of(List.<INode> of(key), Map.of());
-        final FindingParts.Part material = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).findFirst()
+        final ModeledFinding parts = ModeledFinding.of(List.<INode> of(key), Map.of());
+        final ModeledFinding.Asset material = parts.assets.stream().filter(p -> p.kind == ModeledFinding.Kind.MATERIAL)
+                .findFirst()
                 .orElseThrow();
         assertEquals("secret-key", material.name);
         assertEquals(CryptoAssetProperties.MaterialType.SECRET_KEY, material.materialType);
         assertEquals(256, material.size);
-        final FindingParts.Part algorithm = material.dependsOn.get(0);
+        final ModeledFinding.Asset algorithm = material.dependsOn.get(0);
         assertEquals(List.of(CryptoAssetProperties.CryptoFunction.ENCRYPT), algorithm.functions);
         assertEquals("256", algorithm.parameterSet);
         // the function moved, the length was copied
@@ -74,12 +75,13 @@ class FindingPartsTest {
         final RSA rsa = new RSA(PublicKeyEncryption.class, at(10));
         final Key key = new Key(rsa);
         key.put(new KeyLength(2048, at(10)));
-        final FindingParts parts = FindingParts.of(List.of(new PublicKey(key), new PrivateKey(key)), Map.of());
-        final List<FindingParts.Part> keys = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.MATERIAL).toList();
+        final ModeledFinding parts = ModeledFinding.of(List.of(new PublicKey(key), new PrivateKey(key)), Map.of());
+        final List<ModeledFinding.Asset> keys = parts.assets.stream().filter(p -> p.kind == ModeledFinding.Kind.MATERIAL)
+                .toList();
         assertEquals(List.of(CryptoAssetProperties.MaterialType.PUBLIC_KEY, CryptoAssetProperties.MaterialType.PRIVATE_KEY),
                 keys.stream().map(p -> p.materialType).toList());
         keys.forEach(k -> assertEquals(2048, k.size, k.name));
-        final List<FindingParts.Part> algorithms = parts.parts.stream().filter(p -> p.kind == FindingParts.Kind.ALGORITHM)
+        final List<ModeledFinding.Asset> algorithms = parts.assets.stream().filter(p -> p.kind == ModeledFinding.Kind.ALGORITHM)
                 .toList();
         assertEquals(1, algorithms.size(), algorithms.toString());
         assertEquals("2048", algorithms.get(0).parameterSet);
@@ -96,7 +98,7 @@ class FindingPartsTest {
         aes.put(new KeyLength(256, at(10)));
         aes.put(new Encrypt(at(10)));
         aes.put(new CBC(at(10)));
-        final List<String> kinds = FindingParts.children(aes).stream().map(n -> n.getKind().getName()).toList();
+        final List<String> kinds = ModeledFinding.children(aes).stream().map(n -> n.getKind().getName()).toList();
         assertEquals(kinds.stream().sorted().toList(), kinds);
     }
 }

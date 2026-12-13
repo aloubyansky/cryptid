@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.detection;
+package io.github.aloubyansky.cryptid.model;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;

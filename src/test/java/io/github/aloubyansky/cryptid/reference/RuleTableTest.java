@@ -14,7 +14,7 @@ import com.ibm.engine.detection.MethodMatcher;
 import com.ibm.engine.rule.IDetectionRule;
 
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 
 /**
  * Checks that {@link RuleTable} returns exactly the root rules the brute-force search returns:
@@ -33,13 +33,13 @@ class RuleTableTest {
 
     @Test
     void candidatesEqualBruteForce() throws Exception {
-        final List<IDetectionRule<Loc>> rules = SonarCryptographyRules.javaRules();
+        final List<IDetectionRule<DetectionSite>> rules = SonarCryptographyRules.javaRules();
         final RuleTable table = new RuleTable(rules);
         final Types types = new Types(RuleTableTest.class.getClassLoader());
         final Set<String> names = new TreeSet<>();
         final Set<String> owners = new TreeSet<>();
-        for (IDetectionRule<Loc> rule : rules) {
-            final MethodMatcher<Loc> m = RuleTable.matcher(rule);
+        for (IDetectionRule<DetectionSite> rule : rules) {
+            final MethodMatcher<DetectionSite> m = RuleTable.matcher(rule);
             names.addAll(m.getMethodNamesSerializable());
             m.getInvokedObjectTypeStringsSerializable().forEach(o -> owners.add(o.replace('.', '/')));
         }
@@ -49,9 +49,9 @@ class RuleTableTest {
             final Set<String> supertypes = types.supertypeNames(owner);
             final String dotted = owner.replace('/', '.');
             for (String name : names) {
-                final List<IDetectionRule<Loc>> expected = new ArrayList<>();
-                for (IDetectionRule<Loc> rule : rules) {
-                    final MethodMatcher<Loc> m = RuleTable.matcher(rule);
+                final List<IDetectionRule<DetectionSite>> expected = new ArrayList<>();
+                for (IDetectionRule<DetectionSite> rule : rules) {
+                    final MethodMatcher<DetectionSite> m = RuleTable.matcher(rule);
                     final List<String> ruleOwners = m.getInvokedObjectTypeStringsSerializable();
                     final boolean nameMatches = m.getMethodNamesSerializable().contains(name)
                             || m.getMethodNamesSerializable().contains(MethodMatcher.ANY);
@@ -63,7 +63,7 @@ class RuleTableTest {
                         expected.add(rule);
                     }
                 }
-                final List<IDetectionRule<Loc>> actual = table.candidates(name, dotted, supertypes);
+                final List<IDetectionRule<DetectionSite>> actual = table.candidates(name, dotted, supertypes);
                 assertEquals(expected, actual, name + " on " + owner);
                 nonEmpty += actual.isEmpty() ? 0 : 1;
             }

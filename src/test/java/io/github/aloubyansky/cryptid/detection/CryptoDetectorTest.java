@@ -25,7 +25,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 
 /** Checks how findings are built from the object graph. */
-class CryptoEventDetectorTest {
+class CryptoDetectorTest {
 
     private static final String ONE_OF_SEVERAL = """
             package org.acme;
@@ -61,7 +61,7 @@ class CryptoEventDetectorTest {
     @Test
     void oneFindingPerPossibleObject() throws Exception {
         final List<Analyzer.MethodResult> methods = analyze("org/acme/Pss.java", ONE_OF_SEVERAL);
-        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()),
+        final CryptoDetector detector = new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()),
                 new Types(getClass().getClassLoader()), null, Flow.of(null));
         final List<Finding> findings = detector.detect(methods).stream()
                 .filter(f -> f.call().owner().equals("java/security/Signature")).toList();
@@ -71,7 +71,7 @@ class CryptoEventDetectorTest {
         final Set<String> digests = new TreeSet<>();
         for (Finding f : findings) {
             final List<String> names = new ArrayList<>();
-            for (INode n : modeler.process(f.event())) {
+            for (INode n : modeler.toNodes(f.detection())) {
                 collect(n, names);
             }
             final List<String> sha = names.stream().filter(s -> s.startsWith("SHA")).distinct().toList();
@@ -118,7 +118,7 @@ class CryptoEventDetectorTest {
     @Test
     void oneFindingPerAlternativeCall() throws Exception {
         final List<Analyzer.MethodResult> methods = analyze("org/acme/Alternatives.java", ALTERNATIVES);
-        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()),
+        final CryptoDetector detector = new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()),
                 new Types(getClass().getClassLoader()), null, Flow.of(null));
         final List<Finding> findings = detector.detect(methods).stream()
                 .filter(f -> f.call().owner().equals("java/security/Signature")).toList();
@@ -128,7 +128,7 @@ class CryptoEventDetectorTest {
         final Set<String> digests = new TreeSet<>();
         for (Finding f : create) {
             final List<String> names = new ArrayList<>();
-            for (INode n : modeler.process(f.event())) {
+            for (INode n : modeler.toNodes(f.detection())) {
                 collect(n, names);
             }
             final List<String> sha = names.stream().filter(x -> x.startsWith("SHA")).distinct().toList();

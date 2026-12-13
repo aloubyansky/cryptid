@@ -25,9 +25,9 @@ import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
+import io.github.aloubyansky.cryptid.detection.CryptoDetector;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.detection.Finding;
-import io.github.aloubyansky.cryptid.detection.Loc;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -192,12 +192,12 @@ public class FixtureConformanceTest {
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
         index.addCalls(methods, "");
         index.finish();
-        final CryptoEventDetector detector = new CryptoEventDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null,
+        final CryptoDetector detector = new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null,
                 Flow.of(index));
         // all methods of the unit at once, as the scanner does, so objects are followed between them
         for (Finding f : detector.detect(methods)) {
-            final List<INode> nodes = modeler.process(f.event());
-            for (Issue<Loc> issue : new InventoryRule<Loc>().report(f.loc(), nodes)) {
+            final List<INode> nodes = modeler.toNodes(f.detection());
+            for (Issue<DetectionSite> issue : new InventoryRule<DetectionSite>().report(f.site(), nodes)) {
                 actualByFile.computeIfAbsent(issue.tree().file(), k -> new TreeMap<>())
                         .computeIfAbsent(issue.tree().line(), k -> new ArrayList<>())
                         .add(issue.message());

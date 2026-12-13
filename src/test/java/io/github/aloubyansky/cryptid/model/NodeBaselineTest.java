@@ -21,7 +21,7 @@ import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
+import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.scan.FixtureSupport;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
@@ -108,12 +108,12 @@ class NodeBaselineTest {
 
     private static void collect(String unit, List<Analyzer.MethodResult> methods, CryptoApiMatcher matcher, Types types,
             CryptoAssetModeler modeler, List<String> lines) {
-        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, null, Flow.of(null));
+        final CryptoDetector detector = new CryptoDetector(matcher, types, null, Flow.of(null));
         for (Analyzer.MethodResult m : methods) {
             for (Finding f : detector.detect(m)) {
                 final String site = unit + "\t" + m.method().substring(0, m.method().indexOf('(')) + ":" + f.call().line() + " "
                         + f.call().name() + "\t";
-                for (INode node : modeler.process(f.event())) {
+                for (INode node : modeler.toNodes(f.detection())) {
                     flatten(site, "", node, lines);
                 }
             }

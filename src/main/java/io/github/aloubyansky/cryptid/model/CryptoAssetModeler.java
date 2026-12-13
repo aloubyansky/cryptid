@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.model;
 
 import java.lang.reflect.Field;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,11 +46,11 @@ import com.ibm.mapper.utils.DetectionLocation;
 
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.detection.CryptoEvent;
-import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.detection.Detection;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 
 /**
- * Models a finding's {@link CryptoEvent} tree as crypto assets, with sonar-cryptography's Java
+ * Models a finding's {@link Detection} tree as crypto assets, with sonar-cryptography's Java
  * knowledge: the context translators turn actions and values into model nodes, {@link
  * AssetAssembler} assembles them into asset trees, the Java reorganizer rules normalize them, and
  * the enricher adds what follows from them (OIDs, functions, and default sizes, which are taken
@@ -59,7 +60,7 @@ import io.github.aloubyansky.cryptid.detection.Loc;
  *
  * <p>
  * The context translators and reorganizer rules declare sonar-java's {@code Tree} as a generic
- * type argument only, so they work with {@link Loc} at runtime. They are accessed reflectively,
+ * type argument only, so they work with {@link DetectionSite} at runtime. They are accessed reflectively,
  * because compiling against their signatures would need sonar-java's classes. Every class name is
  * a string constant at its {@code Class.forName} call, which Quarkus jar tree-shaking follows.
  */
@@ -67,11 +68,11 @@ public final class CryptoAssetModeler {
 
     private static final String CONTEXTS = "com.ibm.plugin.translation.translator.contexts.";
 
-    private final Map<String, IContextTranslation<Loc>> translators = new HashMap<>();
+    private final Map<String, IContextTranslation<DetectionSite>> translators = new HashMap<>();
     private final List<IReorganizerRule> reorganizerRules;
-    /** Code locations by {@link #locationKey}, while {@link #process} runs. */
+    /** Code locations by {@link #locationKey}, while {@link #toNodes} runs. */
     private Map<String, CodeLocation> locations;
-    /** Marks by detection location, the object, while {@link #process} runs. */
+    /** Marks by detection location, the object, while {@link #toNodes} runs. */
     private Map<DetectionLocation, OccurrenceMarks> marks;
 
     /**
@@ -98,34 +99,47 @@ public final class CryptoAssetModeler {
                 Map.entry("AlgorithmParameterContext", Class.forName(CONTEXTS + "JavaAlgorithmParameterContextTranslator")),
                 Map.entry("ProtocolContext", Class.forName(CONTEXTS + "JavaProtocolContextTranslator")));
         for (Map.Entry<String, Class<?>> e : classes.entrySet()) {
-            translators.put(e.getKey(), (IContextTranslation<Loc>) e.getValue().getDeclaredConstructor().newInstance());
+            translators.put(e.getKey(),
+                    (IContextTranslation<DetectionSite>) e.getValue().getDeclaredConstructor().newInstance());
         }
         reorganizerRules = (List<IReorganizerRule>) Class.forName(
                 "com.ibm.plugin.translation.reorganizer.JavaReorganizerRules").getMethod("rules").invoke(null);
     }
 
     /**
-     * Models an event tree: assembles, reorganizes and enriches its nodes.
+     * Models an event tree into a {@link ModeledFinding}, dropping empty models and choice
+     * variants that don't fit the API creating them.
      *
      * @param root the root event
-     * @return its crypto model nodes
+     * @param fromChoice whether this finding is one variant of a multi-valued argument or caller
+     * @return the modeled finding, or empty if nothing fits
      */
-    public List<INode> process(CryptoEvent root) {
-        return process(root, new HashMap<>(), null);
+    public Optional<ModeledFinding> model(Detection root, boolean fromChoice) {
+        final Map<String, CodeLocation> locs = new HashMap<>();
+        final Map<DetectionLocation, OccurrenceMarks> m = new IdentityHashMap<>();
+        final List<INode> nodes = toNodes(root, locs, m);
+        if (nodes.isEmpty() || (fromChoice && !fitsApi(root, nodes))) {
+            return Optional.empty();
+        }
+        return Optional.of(ModeledFinding.of(nodes, m, locs));
     }
 
     /**
-     * Models an event tree, and records the code location behind each detection location the
-     * nodes carry, so that the occurrences sonar-cryptography's output makes of them can be
-     * mapped back to the code.
+     * Models an event tree into sonar-cryptography's node forest: assembles, reorganizes and
+     * enriches its nodes.
      *
      * @param root the root event
-     * @param locations filled with code locations by {@link #locationKey}
-     * @param marks filled with the marks of the values the nodes were made of, by their detection
-     *        location, the object each node made of a value carries; {@code null} to record none
      * @return its crypto model nodes
      */
-    public List<INode> process(CryptoEvent root, Map<String, CodeLocation> locations,
+    public List<INode> toNodes(Detection root) {
+        return toNodes(root, new HashMap<>(), null);
+    }
+
+    /**
+     * Models an event tree into nodes, recording the code location and value marks behind each
+     * detection location.
+     */
+    List<INode> toNodes(Detection root, Map<String, CodeLocation> locations,
             Map<DetectionLocation, OccurrenceMarks> marks) {
         this.locations = locations;
         this.marks = marks;
@@ -165,11 +179,11 @@ public final class CryptoAssetModeler {
      * kinds vary, fit.
      *
      * @param root the event
-     * @param nodes its model, from {@link #process}
+     * @param nodes its model, from {@link #toNodes}
      * @return {@code false} if the model is of a primitive the API doesn't create
      */
-    public static boolean fitsApi(CryptoEvent root, List<INode> nodes) {
-        final IDetectionContext context = root.detectionContext();
+    public static boolean fitsApi(Detection root, List<INode> nodes) {
+        final IDetectionContext context = CryptoContexts.context(root.context());
         if (context instanceof SecretKeyContext) {
             return nodes.stream().noneMatch(n -> hasKind(n, ASYMMETRIC) || isDigest(n));
         }
@@ -265,11 +279,11 @@ public final class CryptoAssetModeler {
      * @param file the source file, prefixed with the artifact path
      * @return the node, or empty if the value doesn't translate
      */
-    Optional<INode> translate(IBundle library, IValue<Loc> value, IDetectionContext context, String file) {
-        if (CryptoEvent.UNKNOWN_ALGORITHM.equals(value.asString())) {
+    Optional<INode> translate(IBundle library, IValue<DetectionSite> value, IDetectionContext context, String file) {
+        if (Detection.UNKNOWN_ALGORITHM.equals(value.asString())) {
             return Optional.of(new Algorithm("unknown", unknownKind(context), locate(library, value.getLocation(), file)));
         }
-        final IContextTranslation<Loc> t = translators.get(context.type().getSimpleName());
+        final IContextTranslation<DetectionSite> t = translators.get(context.type().getSimpleName());
         if (t == null) {
             return Optional.empty();
         }
@@ -362,19 +376,21 @@ public final class CryptoAssetModeler {
      * @param value the value
      * @return whether it translates to a specific node
      */
-    public boolean understood(CryptoEvent event, IValue<Loc> value) {
-        final IContextTranslation<Loc> t = translators.get(event.detectionContext().type().getSimpleName());
+    public boolean understood(Detection event, Detection.Value value) {
+        final IDetectionContext context = CryptoContexts.context(event.context());
+        final IContextTranslation<DetectionSite> t = translators.get(context.type().getSimpleName());
         if (t == null) {
             return false;
         }
-        return t.translate(event.library(), value, event.detectionContext(),
-                location(event.library(), value.getLocation(), event.file()))
+        final IBundle library = CryptoContexts.library(event.library());
+        return ValueFactories.value(value)
+                .flatMap(v -> t.translate(library, v, context, location(library, v.getLocation(), event.file())))
                 .filter(n -> n.getClass() != Algorithm.class && !(n instanceof Unknown))
                 .isPresent();
     }
 
     /** A detection location, recording its code location and its value's marks. */
-    private DetectionLocation locate(IBundle library, Loc loc, String file) {
+    private DetectionLocation locate(IBundle library, DetectionSite loc, String file) {
         if (locations != null && loc.code() != null) {
             locations.putIfAbsent(locationKey(file, loc.line(), loc.signature()), loc.code());
         }
@@ -393,7 +409,7 @@ public final class CryptoAssetModeler {
      * @param file the source file the node is located in, with the artifact path
      * @return the location, with the called method as keywords and no column
      */
-    static DetectionLocation location(IBundle library, Loc loc, String file) {
+    static DetectionLocation location(IBundle library, DetectionSite loc, String file) {
         return new DetectionLocation(file, loc.line(), 0, List.of(loc.signature(), loc.methodName()), library);
     }
 }

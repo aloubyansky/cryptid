@@ -6,16 +6,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
-
-import com.ibm.mapper.model.INode;
-import com.ibm.mapper.utils.DetectionLocation;
 
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
@@ -23,7 +20,6 @@ import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
 import io.github.aloubyansky.cryptid.bytecode.CallGraph;
@@ -36,9 +32,10 @@ import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
+import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
+import io.github.aloubyansky.cryptid.model.ModeledFinding;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import io.github.aloubyansky.cryptid.spec.CryptoImplementationSpecs;
@@ -93,7 +90,7 @@ public final class BytecodeScanner {
      *
      * @return e.g. {@code 515 crypto API specs}
      */
-    public String detection() {
+    public String specSummary() {
         return apiCount + " crypto API specs";
     }
 
@@ -102,7 +99,7 @@ public final class BytecodeScanner {
      * their call sites from the final round of the field fixpoint. Detecting on them gives the same
      * findings as analyzing the whole JAR.
      *
-     * @param methods the methods that {@link CryptoEventDetector#mayDetect may contain events}, in
+     * @param methods the methods that {@link CryptoDetector#mayDetect may contain events}, in
      *        analysis order
      * @param failedMethods the number of methods whose bytecode couldn't be interpreted
      * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
@@ -220,7 +217,7 @@ public final class BytecodeScanner {
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
         analyzer.externalReturns(returns);
-        final CryptoEventDetector screen = new CryptoEventDetector(matcher, types, null, Flow.of(null));
+        final CryptoDetector screen = new CryptoDetector(matcher, types, null, Flow.of(null));
         analyzer.recordOrderOf(screen::mayDetect);
         // one walk over the instructions for the candidates and the provider installs
         final Map<Calls, Set<String>> calling = analyzer.methodsCalling(Map.of(Calls.SPECIFIED, screen::mayDetect,
@@ -353,7 +350,7 @@ public final class BytecodeScanner {
             CallResolver callIndex, CandidateMethods candidates, RegistryNames registries) {
         final List<Analyzer.MethodResult> methods = candidates.methods();
         final CryptoAssetModeler modeler = modelers.get();
-        final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
+        final CryptoDetector detector = new CryptoDetector(matcher, types, artifact,
                 Flow.of(callIndex, candidates.closure(), artifact, artifact == null ? "" : artifact.path() + "/"), registries,
                 modeler::understood);
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
@@ -381,16 +378,14 @@ public final class BytecodeScanner {
                         a -> Types.of(callIndex.view(a)))
                 : MethodSource.of(methods, types);
         for (Finding f : detector.detect(source)) {
-            final Map<String, CodeLocation> locations = new HashMap<>();
-            final Map<DetectionLocation, OccurrenceMarks> marks = new IdentityHashMap<>();
-            final List<INode> nodes = modeler.process(f.event(), locations, marks);
-            // a variant whose value the API wouldn't take, e.g. a MAC name for a signature
-            if (!nodes.isEmpty() && (!f.variant() || CryptoAssetModeler.fitsApi(f.event(), nodes))) {
-                output.add(nodes, locations, marks, roles);
+            final Optional<ModeledFinding> modeled = modeler.model(f.detection(), f.fromChoice());
+            if (modeled.isPresent()) {
+                final ModeledFinding m = modeled.get();
+                output.add(m, roles);
                 findings++;
                 // a value only the JDK's callback on a registered class reads: reported where a
                 // reached use resolves to that class
-                for (CodeLocation l : locations.values()) {
+                for (CodeLocation l : m.locations()) {
                     if (f.servedClass() == null) {
                         unconditional.add(l);
                     } else {

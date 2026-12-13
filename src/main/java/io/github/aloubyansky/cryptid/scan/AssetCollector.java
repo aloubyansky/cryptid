@@ -2,23 +2,16 @@ package io.github.aloubyansky.cryptid.scan;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
-
-import com.ibm.mapper.model.INode;
-import com.ibm.mapper.model.KeyWrap;
-import com.ibm.mapper.utils.DetectionLocation;
 
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CipherSuite;
@@ -26,14 +19,12 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
+import io.github.aloubyansky.cryptid.model.ModeledFinding;
 import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
 
 /**
- * Collects the crypto assets of findings into an inventory: makes each finding's model nodes its
- * parts ({@link FindingParts}), as sonar-cryptography's output made components of them, and converts
- * the parts into {@link CryptoAsset}s, with their occurrences mapped back to the code.
+ * Collects the crypto assets of modeled findings ({@link ModeledFinding}) into an inventory,
+ * converting each finding's parts into {@link CryptoAsset}s with their occurrences and links.
  *
  * <p>
  * Each finding's parts are made on their own: within a finding, algorithms of equal name are
@@ -42,12 +33,6 @@ import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
 public final class AssetCollector {
 
     private final CryptoInventory.Builder inventory;
-    /**
-     * The names of the key wraps among the nodes of the finding being added, {@code null} if none:
-     * sonar-cryptography's output, written before CycloneDX 1.7, gives them the primitive {@code
-     * other}, which they get {@code key-wrap} for instead.
-     */
-    private Set<String> keyWraps;
 
     /**
      * Creates a collector adding to an inventory.
@@ -59,43 +44,33 @@ public final class AssetCollector {
     }
 
     /**
-     * Adds the assets of one finding.
+     * Adds the assets of one finding, with every occurrence a use.
      *
-     * @param nodes the finding's model nodes
-     * @param locations the code locations of the nodes' detection locations, by {@link
-     *        CryptoAssetModeler#locationKey}
-     * @throws IllegalStateException if the output has a property the model doesn't carry, or an
-     *         occurrence without a code location
+     * @param finding the modeled finding
+     * @throws IllegalStateException if an occurrence has no code location
      */
-    public void add(List<INode> nodes, Map<String, CodeLocation> locations) {
-        add(nodes, locations, Map.of(), l -> AssetOccurrence.Role.USE);
+    public void add(ModeledFinding finding) {
+        add(finding, l -> AssetOccurrence.Role.USE);
     }
 
     /**
      * Adds the assets of one finding, with each occurrence's role.
      *
-     * @param nodes the finding's model nodes
-     * @param locations the code locations of the nodes' detection locations, by {@link
-     *        CryptoAssetModeler#locationKey}
-     * @param marks the marks of the values the nodes were made of, by their detection location,
-     *        the object, see {@link CryptoAssetModeler#process}
+     * @param finding the modeled finding
      * @param roles what the code at a location does with the asset
-     * @throws IllegalStateException if the output has a property the model doesn't carry, or an
-     *         occurrence without a code location
+     * @throws IllegalStateException if an occurrence has no code location
      */
-    public void add(List<INode> nodes, Map<String, CodeLocation> locations, Map<DetectionLocation, OccurrenceMarks> marks,
-            Function<CodeLocation, AssetOccurrence.Role> roles) {
-        final FindingParts parts = FindingParts.of(nodes, marks);
-        keyWraps = keyWraps(nodes, null);
-        final Converted converted = new Converted(parts.parts);
+    public void add(ModeledFinding finding, Function<CodeLocation, AssetOccurrence.Role> roles) {
+        final Converted converted = new Converted(finding.assets);
         boolean linked = false;
-        for (FindingParts.Part c : converted.ordered) {
+        for (ModeledFinding.Asset c : converted.ordered) {
             final List<CryptoAsset> assets = converted.of(c);
-            for (FindingParts.Site o : c.sites) {
-                final String key = CryptoAssetModeler.locationKey(o.location(), o.line() == null ? 0 : o.line(), o.context());
-                final CodeLocation location = locations.get(key);
+            for (ModeledFinding.Occurrence o : c.occurrences) {
+                final CodeLocation location = o.code();
                 if (location == null) {
-                    throw new IllegalStateException("No code location for occurrence " + key + " of " + assets);
+                    throw new IllegalStateException("No code location for occurrence "
+                            + o.location() + "|" + (o.line() == null ? 0 : o.line()) + "|" + o.context()
+                            + " of " + assets);
                 }
                 for (CryptoAsset asset : assets) {
                     inventory.occurrence(asset, location, roles.apply(location), o.marks());
@@ -104,18 +79,17 @@ public final class AssetCollector {
             linked |= !c.dependsOn.isEmpty();
         }
         if (!linked) {
-            keyWraps = null;
             return;
         }
         // material's links to algorithms aren't dependencies: the algorithm is in its properties
         final Map<CryptoAsset, List<CryptoAsset>> links = new TreeMap<>(BY_CONTENT);
-        for (FindingParts.Part from : converted.ordered) {
+        for (ModeledFinding.Asset from : converted.ordered) {
             if (from.dependsOn.isEmpty()) {
                 continue;
             }
-            final boolean material = from.kind == FindingParts.Kind.MATERIAL;
-            for (FindingParts.Part target : from.dependsOn) {
-                if (material && target.kind == FindingParts.Kind.ALGORITHM) {
+            final boolean material = from.kind == ModeledFinding.Kind.MATERIAL;
+            for (ModeledFinding.Asset target : from.dependsOn) {
+                if (material && target.kind == ModeledFinding.Kind.ALGORITHM) {
                     continue;
                 }
                 final List<CryptoAsset> targets = converted.of(target);
@@ -128,7 +102,6 @@ public final class AssetCollector {
             targets.sort(BY_CONTENT);
             targets.forEach(target -> inventory.dependency(from, target));
         });
-        keyWraps = null;
     }
 
     /** Assets in the order {@link #compareContent} gives. */
@@ -173,8 +146,8 @@ public final class AssetCollector {
     /** What material for no known algorithm is for. */
     private static final List<CryptoAsset> NO_ALGORITHM = Collections.singletonList(null);
 
-    private static boolean isMaterial(FindingParts.Part c) {
-        return c.kind == FindingParts.Kind.MATERIAL;
+    private static boolean isMaterial(ModeledFinding.Asset c) {
+        return c.kind == ModeledFinding.Kind.MATERIAL;
     }
 
     /**
@@ -216,15 +189,15 @@ public final class AssetCollector {
     private final class Converted {
 
         /** The parts in the order of their names. */
-        final FindingParts.Part[] ordered;
+        final ModeledFinding.Asset[] ordered;
         /** Material's properties but its algorithm, by part, each computed once. */
-        private final Map<FindingParts.Part, CryptoAssetProperties> materials = new IdentityHashMap<>();
-        private final Map<FindingParts.Part, List<CryptoAsset>> assets;
+        private final Map<ModeledFinding.Asset, CryptoAssetProperties> materials = new IdentityHashMap<>();
+        private final Map<ModeledFinding.Asset, List<CryptoAsset>> assets;
 
-        Converted(List<FindingParts.Part> parts) {
+        Converted(List<ModeledFinding.Asset> parts) {
             final int n = parts.size();
             assets = new IdentityHashMap<>(n * 4 / 3 + 1);
-            ordered = parts.toArray(new FindingParts.Part[0]);
+            ordered = parts.toArray(new ModeledFinding.Asset[0]);
             // material of equal name keeps the order made, so that assets are created in the same order in every run
             Arrays.sort(ordered, Comparator.comparing(c -> c.name));
         }
@@ -241,7 +214,7 @@ public final class AssetCollector {
          * finding's others, by their cached names first: a finding has a handful of components, so
          * an index by name would cost more than it saves.
          */
-        List<CryptoAsset> of(FindingParts.Part c) {
+        List<CryptoAsset> of(ModeledFinding.Asset c) {
             final List<CryptoAsset> done = assets.get(c);
             if (done != null) {
                 return done;
@@ -253,7 +226,7 @@ public final class AssetCollector {
                 final List<CryptoAsset> own = algorithms(c);
                 List<CryptoAsset> chosen = materialAlgorithms(own);
                 List<CryptoAsset> ofSame = null;
-                for (FindingParts.Part other : ordered) {
+                for (ModeledFinding.Asset other : ordered) {
                     if (other == c || !isMaterial(other) || !name.equals(other.name) || !m.equals(material(other))) {
                         continue;
                     }
@@ -301,7 +274,7 @@ public final class AssetCollector {
         }
 
         /** Material's properties but its algorithm, converted once. */
-        private CryptoAssetProperties.RelatedMaterial material(FindingParts.Part c) {
+        private CryptoAssetProperties.RelatedMaterial material(ModeledFinding.Asset c) {
             return (CryptoAssetProperties.RelatedMaterial) materials.computeIfAbsent(c, r -> properties(c, this));
         }
 
@@ -309,10 +282,10 @@ public final class AssetCollector {
          * The algorithms a part is linked to, in the order of their names: those it depends on, or,
          * for an IV, which depends on none, those depending on it, the ciphers it's given to.
          */
-        private List<CryptoAsset> algorithms(FindingParts.Part c) {
+        private List<CryptoAsset> algorithms(ModeledFinding.Asset c) {
             List<CryptoAsset> result = null;
-            for (FindingParts.Part target : c.dependsOn) {
-                if (target.kind == FindingParts.Kind.ALGORITHM) {
+            for (ModeledFinding.Asset target : c.dependsOn) {
+                if (target.kind == ModeledFinding.Kind.ALGORITHM) {
                     final CryptoAsset algorithm = one(target);
                     if (result == null) {
                         result = new ArrayList<>(c.dependsOn.size());
@@ -323,8 +296,8 @@ public final class AssetCollector {
                 }
             }
             if (result == null && c.materialType == CryptoAssetProperties.MaterialType.INITIALIZATION_VECTOR) {
-                for (FindingParts.Part p : ordered) {
-                    if (p.kind == FindingParts.Kind.ALGORITHM && p.dependsOn.contains(c)) {
+                for (ModeledFinding.Asset p : ordered) {
+                    if (p.kind == ModeledFinding.Kind.ALGORITHM && p.dependsOn.contains(c)) {
                         final CryptoAsset algorithm = one(p);
                         if (result == null) {
                             result = new ArrayList<>(2);
@@ -345,7 +318,7 @@ public final class AssetCollector {
         }
 
         /** The asset of a part that converts to one, an algorithm or a protocol. */
-        CryptoAsset one(FindingParts.Part c) {
+        CryptoAsset one(ModeledFinding.Asset c) {
             final List<CryptoAsset> result = of(c);
             if (result.size() != 1) {
                 throw new IllegalStateException("Not a single asset: " + c.name);
@@ -354,33 +327,14 @@ public final class AssetCollector {
         }
     }
 
-    /** Adds the names of the key wraps among nodes and their children to a set, made on the first one. */
-    private static Set<String> keyWraps(Collection<INode> nodes, Set<String> found) {
-        for (INode n : nodes) {
-            if (n.getKind() == KeyWrap.class) {
-                if (found == null) {
-                    found = new HashSet<>();
-                }
-                found.add(n.asString());
-            }
-            if (n.hasChildren()) {
-                found = keyWraps(n.getChildren().values(), found);
-            }
-        }
-        return found;
-    }
-
     /**
-     * A part's primitive: sonar-cryptography's, with {@code other} made {@code key-wrap} for a key
-     * wrap, and {@code other} or {@code unknown} the one CycloneDX's registry gives the name, if its
-     * variants agree on one, e.g. {@code kdf} for {@code PBKDF2}. A specific primitive stays: the
-     * registry's patterns are narrower than the uses, e.g. CAST5 in GCM is {@code ae}.
+     * A part's primitive: the model's, with {@code other} or {@code unknown} filled from
+     * CycloneDX's registry if its variants agree on one, e.g. {@code kdf} for {@code PBKDF2}. A
+     * specific primitive stays: the registry's patterns are narrower than the uses, e.g. CAST5 in
+     * GCM is {@code ae}.
      */
-    private CryptoAssetProperties.Primitive primitive(FindingParts.Part c) {
+    private static CryptoAssetProperties.Primitive primitive(ModeledFinding.Asset c) {
         final CryptoAssetProperties.Primitive p = c.primitive;
-        if (p == CryptoAssetProperties.Primitive.OTHER && keyWraps != null && keyWraps.contains(c.name)) {
-            return CryptoAssetProperties.Primitive.KEY_WRAP;
-        }
         if (p == CryptoAssetProperties.Primitive.OTHER || p == CryptoAssetProperties.Primitive.UNKNOWN) {
             final Optional<String> registered = CryptographyDefs.get().primitive(c.name);
             if (registered.isPresent()) {
@@ -391,7 +345,7 @@ public final class AssetCollector {
     }
 
     /** A part's properties; material's algorithm is set by {@link Converted#of}. */
-    private CryptoAssetProperties properties(FindingParts.Part c, Converted converted) {
+    private CryptoAssetProperties properties(ModeledFinding.Asset c, Converted converted) {
         switch (c.kind) {
             case ALGORITHM -> {
                 return new CryptoAssetProperties.Algorithm(primitive(c), c.parameterSet, c.curve, c.mode, c.padding,
@@ -402,9 +356,9 @@ public final class AssetCollector {
             }
             case PROTOCOL -> {
                 final List<CipherSuite> suites = new ArrayList<>(c.suites.size());
-                for (FindingParts.Suite s : c.suites) {
+                for (ModeledFinding.Suite s : c.suites) {
                     final List<CryptoAsset> algorithms = new ArrayList<>(s.algorithms().size());
-                    for (FindingParts.Part algorithm : s.algorithms()) {
+                    for (ModeledFinding.Asset algorithm : s.algorithms()) {
                         algorithms.add(converted.one(algorithm));
                     }
                     suites.add(new CipherSuite(s.name(), algorithms, s.identifiers().isEmpty() ? null : s.identifiers()));

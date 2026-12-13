@@ -39,8 +39,8 @@ public final class AnalysisEngine {
      *
      * @return e.g. {@code 515 crypto API specs}
      */
-    public String detection() {
-        return scanner.detection();
+    public String specSummary() {
+        return scanner.specSummary();
     }
 
     /**

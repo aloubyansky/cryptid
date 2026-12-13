@@ -34,7 +34,7 @@ class PackageBoundariesTest {
             "cryptid.analysis", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.reach",
                     "cryptid.scan", "cryptid.spec"),
             "cryptid.scan", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.model", "cryptid.spec"),
-            "cryptid.model", Set.of("cryptid", "cryptid.detection"),
+            "cryptid.model", Set.of("cryptid", "cryptid.detection", "cryptid.spec"),
             "cryptid.detection", Set.of("cryptid", "cryptid.bytecode", "cryptid.spec"),
             "cryptid.reach", Set.of("cryptid", "cryptid.bytecode", "cryptid.spec"),
             "cryptid.spec", Set.of("cryptid", "cryptid.bytecode"),
@@ -69,5 +69,27 @@ class PackageBoundariesTest {
     void noSonarSourcesInMain() {
         assertTrue(Files.notExists(MAIN_JAVA.resolve("org/sonar")),
                 "src/main/java must not ship org.sonar.* stand-in classes");
+    }
+
+    @Test
+    void sonarCryptographyConfinedToModel() throws IOException {
+        final Set<String> outsideModel = new TreeSet<>();
+        try (Stream<Path> files = Files.walk(CRYPTID_ROOT)) {
+            for (Path file : files.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+                final Path rel = CRYPTID_ROOT.relativize(file.getParent());
+                final String pkg = rel.toString().isEmpty() ? "cryptid"
+                        : "cryptid." + rel.toString().replace('/', '.');
+                if ("cryptid.model".equals(pkg)) {
+                    continue;
+                }
+                for (String line : Files.readAllLines(file)) {
+                    if (line.startsWith("import com.ibm.") || line.startsWith("import static com.ibm.")) {
+                        outsideModel.add(pkg + "/" + file.getFileName());
+                        break;
+                    }
+                }
+            }
+        }
+        assertEquals(Set.of(), outsideModel, "com.ibm.* imports must be confined to cryptid.model");
     }
 }

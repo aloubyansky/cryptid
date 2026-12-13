@@ -37,7 +37,7 @@ import com.ibm.engine.rule.MethodDetectionRule;
 import com.ibm.engine.rule.Parameter;
 
 import io.github.aloubyansky.cryptid.BuildInfo;
-import io.github.aloubyansky.cryptid.detection.Loc;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
@@ -120,16 +120,16 @@ public final class RuleSpecExporter {
      * @param roots sonar-cryptography's root rules
      * @return the specs with the report
      */
-    Export export(List<IDetectionRule<Loc>> roots) {
-        final Set<IDetectionRule<Loc>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (IDetectionRule<Loc> r : roots) {
+    Export export(List<IDetectionRule<DetectionSite>> roots) {
+        final Set<IDetectionRule<DetectionSite>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (IDetectionRule<DetectionSite> r : roots) {
             for (String api : apis(r)) {
                 rootContexts.computeIfAbsent(api, k -> new TreeSet<>(CONTEXT_ORDER)).add(context(r.detectionValueContext()));
             }
         }
-        final Deque<IDetectionRule<Loc>> todo = new ArrayDeque<>(roots);
+        final Deque<IDetectionRule<DetectionSite>> todo = new ArrayDeque<>(roots);
         while (!todo.isEmpty()) {
-            final IDetectionRule<Loc> r = todo.poll();
+            final IDetectionRule<DetectionSite> r = todo.poll();
             if (!seen.add(r)) {
                 continue;
             }
@@ -141,15 +141,15 @@ public final class RuleSpecExporter {
                     conflicts.computeIfAbsent(api, k -> new ArrayList<>()).add(existing + " vs " + base);
                 }
             }
-            if (r instanceof DetectionRule<Loc> dr) {
-                for (Parameter<Loc> p : dr.parameters()) {
-                    for (IDetectionRule<Loc> child : p.getDetectionRules()) {
+            if (r instanceof DetectionRule<DetectionSite> dr) {
+                for (Parameter<DetectionSite> p : dr.parameters()) {
+                    for (IDetectionRule<DetectionSite> child : p.getDetectionRules()) {
                         apis.forEach(api -> linked(api + "|" + p.getIndex(), r, child));
                         todo.add(child);
                     }
                 }
             }
-            for (IDetectionRule<Loc> n : r.nextDetectionRules()) {
+            for (IDetectionRule<DetectionSite> n : r.nextDetectionRules()) {
                 for (String api : apis) {
                     linked(api + "|next", r, n);
                     // in rule order: translation attaches next calls in this order
@@ -246,7 +246,7 @@ public final class RuleSpecExporter {
                 report);
     }
 
-    private void linked(String link, IDetectionRule<Loc> parent, IDetectionRule<Loc> child) {
+    private void linked(String link, IDetectionRule<DetectionSite> parent, IDetectionRule<DetectionSite> child) {
         final Context p = context(parent.detectionValueContext());
         final Context c = context(child.detectionValueContext());
         for (String api : apis(child)) {
@@ -287,8 +287,8 @@ public final class RuleSpecExporter {
      * The API methods a rule matches: {@code owner#name(parameter types)}, or {@code
      * owner#name(...)} for a matcher built without parameter types, which accepts any.
      */
-    private static List<String> apis(IDetectionRule<Loc> rule) {
-        final MethodMatcher<Loc> m = RuleTable.matcher(rule);
+    private static List<String> apis(IDetectionRule<DetectionSite> rule) {
+        final MethodMatcher<DetectionSite> m = RuleTable.matcher(rule);
         final String params = anyParameters(m) ? "(" + CryptoApiSpecs.ANY_PARAMETERS + ")"
                 : "(" + String.join(", ", m.getParameterTypesSerializable()) + ")";
         final List<String> result = new ArrayList<>();
@@ -306,7 +306,7 @@ public final class RuleSpecExporter {
      * no serialized parameter types, so the predicate is tested.
      */
     @SuppressWarnings("unchecked")
-    public static boolean anyParameters(MethodMatcher<Loc> m) {
+    public static boolean anyParameters(MethodMatcher<DetectionSite> m) {
         if (!m.getParameterTypesSerializable().isEmpty()) {
             return false;
         }
@@ -320,15 +320,15 @@ public final class RuleSpecExporter {
         }
     }
 
-    private static Base base(IDetectionRule<Loc> rule) {
-        final IActionFactory<Loc> action;
+    private static Base base(IDetectionRule<DetectionSite> rule) {
+        final IActionFactory<DetectionSite> action;
         final List<Arg> args = new ArrayList<>();
-        if (rule instanceof DetectionRule<Loc> dr) {
+        if (rule instanceof DetectionRule<DetectionSite> dr) {
             action = dr.actionFactory();
-            for (Parameter<Loc> p : dr.parameters()) {
+            for (Parameter<DetectionSite> p : dr.parameters()) {
                 Factory value = null;
                 Integer movedUnder = null;
-                if (p instanceof DetectableParameter<Loc> dp) {
+                if (p instanceof DetectableParameter<DetectionSite> dp) {
                     value = factory(dp.getiValueFactory(), null);
                     movedUnder = dp.getShouldBeMovedUnder().orElse(null);
                 }
@@ -336,14 +336,14 @@ public final class RuleSpecExporter {
                         !p.getDetectionRules().isEmpty(), List.of()));
             }
         } else {
-            action = ((MethodDetectionRule<Loc>) rule).actionFactory();
+            action = ((MethodDetectionRule<DetectionSite>) rule).actionFactory();
         }
         final Factory a = action == null ? null : factory(action, probe(action));
         return new Base(!rule.shouldMatchExactTypes(), rule.bundle().getIdentifier(), a, List.copyOf(args));
     }
 
     @SuppressWarnings({ "unchecked", "rawtypes" })
-    private static String probe(IActionFactory<Loc> action) {
+    private static String probe(IActionFactory<DetectionSite> action) {
         return ((IActionFactory<Object>) (IActionFactory) action).apply(PROBE)
                 .map(RuleSpecExporter::describe).orElse(null);
     }

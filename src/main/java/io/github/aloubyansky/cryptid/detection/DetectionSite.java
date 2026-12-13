@@ -17,10 +17,11 @@ import io.github.aloubyansky.cryptid.bytecode.CallSite;
  * @param marks what the value at it says beyond its constants, for the occurrences of the assets
  *        the value gives
  */
-public record Loc(String file, int line, String signature, String methodName, CodeLocation code, OccurrenceMarks marks) {
+public record DetectionSite(String file, int line, String signature, String methodName, CodeLocation code,
+        OccurrenceMarks marks) {
 
     /** No marks for none. */
-    public Loc {
+    public DetectionSite {
         marks = marks == null ? OccurrenceMarks.NONE : marks;
     }
 
@@ -33,7 +34,7 @@ public record Loc(String file, int line, String signature, String methodName, Co
      * @param methodName the called method's name
      * @param code the call in the result model, or {@code null}
      */
-    public Loc(String file, int line, String signature, String methodName, CodeLocation code) {
+    public DetectionSite(String file, int line, String signature, String methodName, CodeLocation code) {
         this(file, line, signature, methodName, code, OccurrenceMarks.NONE);
     }
 
@@ -43,8 +44,8 @@ public record Loc(String file, int line, String signature, String methodName, Co
      * @param m the marks, or {@code null} for none
      * @return the location with them
      */
-    public Loc withMarks(OccurrenceMarks m) {
-        return m == null || m.equals(marks) ? this : new Loc(file, line, signature, methodName, code, m);
+    public DetectionSite withMarks(OccurrenceMarks m) {
+        return m == null || m.equals(marks) ? this : new DetectionSite(file, line, signature, methodName, code, m);
     }
 
     /**
@@ -55,7 +56,7 @@ public record Loc(String file, int line, String signature, String methodName, Co
      * @param signature the called method in sonar-java's format
      * @param methodName the called method's name
      */
-    public Loc(String file, int line, String signature, String methodName) {
+    public DetectionSite(String file, int line, String signature, String methodName) {
         this(file, line, signature, methodName, null, OccurrenceMarks.NONE);
     }
 
@@ -65,7 +66,7 @@ public record Loc(String file, int line, String signature, String methodName, Co
      * @param cs the call site
      * @return its source file, line and called method
      */
-    public static Loc of(CallSite cs) {
+    public static DetectionSite of(CallSite cs) {
         return of(cs, null);
     }
 
@@ -76,8 +77,8 @@ public record Loc(String file, int line, String signature, String methodName, Co
      * @param artifact the artifact containing it, or {@code null} for no code location
      * @return its source file, line and called method, with its code location
      */
-    public static Loc of(CallSite cs, ArtifactCoordinates artifact) {
-        return new Loc(cs.sourceFile(), cs.line(), cs.signature(), cs.name(),
+    public static DetectionSite of(CallSite cs, ArtifactCoordinates artifact) {
+        return new DetectionSite(cs.sourceFile(), cs.line(), cs.signature(), cs.name(),
                 artifact == null ? null : CodeLocations.of(artifact, cs));
     }
 }

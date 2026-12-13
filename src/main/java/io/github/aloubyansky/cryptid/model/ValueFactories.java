@@ -1,9 +1,13 @@
-package io.github.aloubyansky.cryptid.detection;
+package io.github.aloubyansky.cryptid.model;
 
 import java.lang.reflect.Constructor;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.ibm.engine.detection.ResolvedValue;
+import com.ibm.engine.model.IAction;
+import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.Mode;
 import com.ibm.engine.model.factory.AlgorithmFactory;
 import com.ibm.engine.model.factory.AlgorithmParameterFactory;
@@ -13,6 +17,8 @@ import com.ibm.engine.model.factory.CipherActionFactory;
 import com.ibm.engine.model.factory.CipherSuiteFactory;
 import com.ibm.engine.model.factory.CurveFactory;
 import com.ibm.engine.model.factory.DigestSizeFactory;
+import com.ibm.engine.model.factory.IActionFactory;
+import com.ibm.engine.model.factory.IValueFactory;
 import com.ibm.engine.model.factory.InitializationVectorSizeFactory;
 import com.ibm.engine.model.factory.IterationCountFactory;
 import com.ibm.engine.model.factory.KeyActionFactory;
@@ -30,6 +36,8 @@ import com.ibm.engine.model.factory.SignatureActionFactory;
 import com.ibm.engine.model.factory.TagSizeFactory;
 import com.ibm.engine.model.factory.ValueActionFactory;
 
+import io.github.aloubyansky.cryptid.detection.Detection;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
 
 /**
@@ -64,6 +72,33 @@ final class ValueFactories {
     }
 
     /**
+     * Turns an event's action into sonar-cryptography's {@link IAction}.
+     *
+     * @param action the event's action
+     * @return the action, or empty if the factory produces none
+     */
+    @SuppressWarnings("unchecked")
+    static Optional<IAction<DetectionSite>> action(Detection.Action action) {
+        final Object factory = create(action.spec());
+        if (factory == null) {
+            return Optional.of((IAction<DetectionSite>) lambdaAction(action.spec(), action.location()));
+        }
+        return ((IActionFactory<DetectionSite>) factory).apply(action.location());
+    }
+
+    /**
+     * Turns an event's value into sonar-cryptography's {@link IValue}.
+     *
+     * @param value the event's value
+     * @return the value, or empty if the factory produces none
+     */
+    @SuppressWarnings("unchecked")
+    static Optional<IValue<DetectionSite>> value(Detection.Value value) {
+        final IValueFactory<DetectionSite> factory = (IValueFactory<DetectionSite>) create(value.spec());
+        return factory.apply(new ResolvedValue<>(value.constant(), value.location()));
+    }
+
+    /**
      * Returns the factory a spec describes.
      *
      * @param spec the description
@@ -88,7 +123,7 @@ final class ValueFactories {
      * @return the action
      * @throws IllegalArgumentException if it can't be created
      */
-    static Object lambdaAction(Factory spec, Loc location) {
+    static Object lambdaAction(Factory spec, DetectionSite location) {
         final String result = spec.result();
         final int space = result == null ? -1 : result.indexOf(' ');
         if (space < 0) {

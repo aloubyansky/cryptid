@@ -1,11 +1,14 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.model;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.AuthenticatedEncryption;
@@ -25,6 +28,7 @@ import com.ibm.mapper.model.KeyAgreement;
 import com.ibm.mapper.model.KeyDerivationFunction;
 import com.ibm.mapper.model.KeyEncapsulationMechanism;
 import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.KeyWrap;
 import com.ibm.mapper.model.Mac;
 import com.ibm.mapper.model.MessageDigest;
 import com.ibm.mapper.model.Mode;
@@ -77,57 +81,59 @@ import com.ibm.mapper.model.protocol.IPSec;
 import com.ibm.mapper.model.protocol.TLS;
 import com.ibm.mapper.utils.DetectionLocation;
 
+import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.model.OwnModels;
 
 /**
- * A finding's model nodes as the parts of an inventory: algorithms, related material and protocols,
+ * A finding's model nodes as the assets of an inventory: algorithms, related material and protocols,
  * each with its properties, where it occurs and what it depends on.
  *
  * <p>
- * The parts are those sonar-cryptography's {@code CBOMOutputFile} (1.7.0) made components of,
+ * The assets are those sonar-cryptography's {@code CBOMOutputFile} (1.7.0) made components of,
  * with the same names, properties, occurrences and links, without CycloneDX's model, random
  * bom-refs or the UUIDs it put in material's names. As there:
  *
  * <ul>
  * <li>the nodes are walked from the roots: an algorithm, a key, a protocol, a cipher suite (as a
- * TLS protocol) or the length of a salt, password, IV or nonce is a part, and so is, unlike
+ * TLS protocol) or the length of a salt, password, IV or nonce is a asset, and so is, unlike
  * there, an IV of unknown length ({@link OwnModels.InitializationVector}); another node's
  * children are walked as the parent's;
- * <li>algorithms and protocols of equal name are one part, which keeps the first's properties
- * and gains the others' occurrences; material is a part each;
+ * <li>algorithms and protocols of equal name are one asset, which keeps the first's properties
+ * and gains the others' occurrences; material is a asset each;
  * <li>unlike there, children are walked in a fixed order, by their kinds' names, not their
  * map's, which changes from run to run;
- * <li>a part depends on the parts among its node's children, each once;
+ * <li>a asset depends on the assets among its node's children, each once;
  * <li>a key's functions, and its key length, are put under its algorithm before the key is made a
- * part, as the key's size is its algorithm's;
+ * asset, as the key's size is its algorithm's;
  * <li>a protocol is a dependency of its parent, but its own children aren't its dependencies:
  * {@code CBOMOutputFile} gave protocols no bom-ref to link from.
  * </ul>
  */
-final class FindingParts {
+public final class ModeledFinding {
 
-    /** What a part is. */
-    enum Kind {
+    /** What a asset is. */
+    public enum Kind {
         ALGORITHM,
         MATERIAL,
         PROTOCOL
     }
 
     /**
-     * Where a part occurs.
+     * Where a asset occurs.
      *
      * @param location the source file, prefixed with the artifact path
      * @param line the line, or {@code null}
      * @param offset the offset, or {@code null}
      * @param context the API called, the first of the detection's keywords, or {@code null}
-     * @param marks what the values the part was made of there say beyond their constants
+     * @param marks what the values the asset was made of there say beyond their constants
+     * @param code the code location in the result model, or {@code null} when modeled without one
      */
-    record Site(String location, Integer line, Integer offset, String context, OccurrenceMarks marks) {
+    public record Occurrence(String location, Integer line, Integer offset, String context, OccurrenceMarks marks,
+            CodeLocation code) {
 
         /** Whether it's the same place as another. */
-        boolean at(Site o) {
+        boolean at(Occurrence o) {
             return location.equals(o.location) && Objects.equals(line, o.line) && Objects.equals(offset, o.offset)
                     && Objects.equals(context, o.context);
         }
@@ -137,58 +143,58 @@ final class FindingParts {
      * A cipher suite of a protocol.
      *
      * @param name the suite's name
-     * @param algorithms its algorithms' parts
+     * @param algorithms its algorithms' assets
      * @param identifiers its identifiers
      */
-    record Suite(String name, List<Part> algorithms, List<String> identifiers) {
+    public record Suite(String name, List<Asset> algorithms, List<String> identifiers) {
     }
 
     /** An asset of the finding, with the properties of its kind; the others stay {@code null}. */
-    static final class Part {
+    public static final class Asset {
 
-        final Kind kind;
+        public final Kind kind;
         /** The name: the algorithm's or protocol's, or material's type, e.g. {@code secret-key}. */
-        final String name;
-        CryptoAssetProperties.Primitive primitive;
-        String parameterSet;
-        String curve;
-        CryptoAssetProperties.Mode mode;
-        CryptoAssetProperties.Padding padding;
-        List<CryptoAssetProperties.CryptoFunction> functions = List.of();
-        String oid;
-        CryptoAssetProperties.MaterialType materialType;
-        Integer size;
-        CryptoAssetProperties.ProtocolType protocolType;
-        String version;
-        List<Suite> suites = List.of();
-        final List<Site> sites = new ArrayList<>(1);
-        /** The parts it depends on, each once, in the order linked. */
-        final List<Part> dependsOn = new ArrayList<>(0);
+        public final String name;
+        public CryptoAssetProperties.Primitive primitive;
+        public String parameterSet;
+        public String curve;
+        public CryptoAssetProperties.Mode mode;
+        public CryptoAssetProperties.Padding padding;
+        public List<CryptoAssetProperties.CryptoFunction> functions = List.of();
+        public String oid;
+        public CryptoAssetProperties.MaterialType materialType;
+        public Integer size;
+        public CryptoAssetProperties.ProtocolType protocolType;
+        public String version;
+        public List<Suite> suites = List.of();
+        public final List<Occurrence> occurrences = new ArrayList<>(1);
+        /** The assets it depends on, each once, in the order linked. */
+        public final List<Asset> dependsOn = new ArrayList<>(0);
 
-        Part(Kind kind, String name) {
+        Asset(Kind kind, String name) {
             this.kind = kind;
             this.name = name;
         }
 
         /** Adds an occurrence, or the marks of one at the same place to it. */
-        void occurs(Site site) {
-            for (int i = 0; i < sites.size(); i++) {
-                final Site s = sites.get(i);
-                if (s.at(site)) {
-                    final OccurrenceMarks m = s.marks().merge(site.marks());
+        void occurs(Occurrence occurrence) {
+            for (int i = 0; i < occurrences.size(); i++) {
+                final Occurrence s = occurrences.get(i);
+                if (s.at(occurrence)) {
+                    final OccurrenceMarks m = s.marks().merge(occurrence.marks());
                     if (m != s.marks()) {
-                        sites.set(i, new Site(s.location(), s.line(), s.offset(), s.context(), m));
+                        occurrences.set(i, new Occurrence(s.location(), s.line(), s.offset(), s.context(), m, s.code()));
                     }
                     return;
                 }
             }
-            sites.add(site);
+            occurrences.add(occurrence);
         }
 
         /** Adds a dependency, unless it has it. */
-        void dependsOn(Part part) {
-            if (!dependsOn.contains(part)) {
-                dependsOn.add(part);
+        void dependsOn(Asset asset) {
+            if (!dependsOn.contains(asset)) {
+                dependsOn.add(asset);
             }
         }
 
@@ -198,33 +204,85 @@ final class FindingParts {
         }
     }
 
-    /** The parts, in the order made. */
-    final List<Part> parts = new ArrayList<>();
+    /** The assets, in the order made. */
+    public final List<Asset> assets = new ArrayList<>();
     /** Algorithms and protocols by name, which identifies them within a finding. */
-    private final Map<String, Part> byName = new HashMap<>();
+    private final Map<String, Asset> byName = new HashMap<>();
     /** The marks of the values nodes were made of, by their detection location, the object. */
     private final Map<DetectionLocation, OccurrenceMarks> marks;
+    /** Code locations by {@link CryptoAssetModeler#locationKey}. */
+    private final Map<String, CodeLocation> locations;
 
-    private FindingParts(Map<DetectionLocation, OccurrenceMarks> marks) {
+    private ModeledFinding(Map<DetectionLocation, OccurrenceMarks> marks, Map<String, CodeLocation> locations) {
         this.marks = marks;
+        this.locations = locations;
     }
 
     /**
-     * Makes a finding's parts. Mutates keys' subtrees, as {@code CBOMOutputFile} did: their
+     * All code locations touched by this finding's events.
+     *
+     * @return the code locations
+     */
+    public Collection<CodeLocation> locations() {
+        return locations.values();
+    }
+
+    /**
+     * Makes a finding's assets without code locations, e.g. in tests.
+     *
+     * @param nodes the finding's model nodes
+     * @param marks the marks of the values the nodes were made of, by their detection location,
+     *        the object
+     * @return the assets
+     */
+    static ModeledFinding of(List<INode> nodes, Map<DetectionLocation, OccurrenceMarks> marks) {
+        return of(nodes, marks, Map.of());
+    }
+
+    /**
+     * Makes a finding's assets. Mutates keys' subtrees, as {@code CBOMOutputFile} did: their
      * functions and length move under their algorithm.
      *
      * @param nodes the finding's model nodes
      * @param marks the marks of the values the nodes were made of, by their detection location,
      *        the object
-     * @return the parts
+     * @param locations the code locations of the nodes' detection locations, by {@link
+     *        CryptoAssetModeler#locationKey}
+     * @return the assets
      */
-    static FindingParts of(List<INode> nodes, Map<DetectionLocation, OccurrenceMarks> marks) {
-        final FindingParts p = new FindingParts(marks);
+    static ModeledFinding of(List<INode> nodes, Map<DetectionLocation, OccurrenceMarks> marks,
+            Map<String, CodeLocation> locations) {
+        final ModeledFinding p = new ModeledFinding(marks, locations);
         p.add(null, nodes);
+        final Set<String> keyWraps = keyWraps(nodes, null);
+        if (keyWraps != null) {
+            for (Asset asset : p.assets) {
+                if (asset.kind == Kind.ALGORITHM && asset.primitive == CryptoAssetProperties.Primitive.OTHER
+                        && keyWraps.contains(asset.name)) {
+                    asset.primitive = CryptoAssetProperties.Primitive.KEY_WRAP;
+                }
+            }
+        }
         return p;
     }
 
-    private void add(Part parent, Iterable<INode> nodes) {
+    /** Adds the names of the key wraps among nodes and their children to a set, made on the first one. */
+    private static Set<String> keyWraps(Collection<INode> nodes, Set<String> found) {
+        for (INode n : nodes) {
+            if (n.getKind() == KeyWrap.class) {
+                if (found == null) {
+                    found = new HashSet<>();
+                }
+                found.add(n.asString());
+            }
+            if (n.hasChildren()) {
+                found = keyWraps(n.getChildren().values(), found);
+            }
+        }
+        return found;
+    }
+
+    private void add(Asset parent, Iterable<INode> nodes) {
         for (INode node : nodes) {
             if (node instanceof Algorithm algorithm) {
                 algorithm(parent, algorithm);
@@ -244,62 +302,62 @@ final class FindingParts {
         }
     }
 
-    /** An algorithm's part, made or found by name. */
-    private Part algorithm(Part parent, Algorithm node) {
+    /** An algorithm's asset, made or found by name. */
+    private Asset algorithm(Asset parent, Algorithm node) {
         final Map<Class<? extends INode>, INode> children = node.getChildren();
-        final Part part = new Part(Kind.ALGORITHM, node.asString());
-        part.mode = mode(children.get(Mode.class));
+        final Asset asset = new Asset(Kind.ALGORITHM, node.asString());
+        asset.mode = mode(children.get(Mode.class));
         if (children.get(EllipticCurve.class) instanceof EllipticCurve curve) {
-            part.curve = curve.asString();
+            asset.curve = curve.asString();
         }
         final INode set = oneOf(children.get(KeyLength.class), children.get(DigestSize.class), children.get(BlockSize.class),
                 children.get(ParameterSetIdentifier.class));
-        part.parameterSet = set == null ? null : set.asString();
-        part.padding = padding(oneOf(children.get(OAEP.class), children.get(Padding.class)));
-        part.functions = functions(children);
-        part.primitive = primitive(node);
+        asset.parameterSet = set == null ? null : set.asString();
+        asset.padding = padding(oneOf(children.get(OAEP.class), children.get(Padding.class)));
+        asset.functions = functions(children);
+        asset.primitive = primitive(node);
         if (children.get(Oid.class) instanceof Oid oid) {
-            part.oid = oid.getValue();
+            asset.oid = oid.getValue();
         }
-        part.occurs(site(node.getDetectionContext()));
-        return linked(parent, part, node, true);
+        asset.occurs(occurrence(node.getDetectionContext()));
+        return linked(parent, asset, node, true);
     }
 
-    private void key(Part parent, Key node) {
+    private void key(Asset parent, Key node) {
         // as CBOMOutputFile: a key's functions and length are its algorithm's
         pushDown(node, Functionality.getKinds(), true);
         pushDown(node, List.of(KeyLength.class), false);
         material(parent, node, node.getDetectionContext());
     }
 
-    private void protocol(Part parent, Protocol node) {
+    private void protocol(Asset parent, Protocol node) {
         final Map<Class<? extends INode>, INode> children = node.getChildren();
-        final Part part = new Part(Kind.PROTOCOL, node.asString());
-        part.protocolType = protocolType(node);
+        final Asset asset = new Asset(Kind.PROTOCOL, node.asString());
+        asset.protocolType = protocolType(node);
         final INode version = children.get(Version.class);
-        part.version = version == null ? null : version.asString();
+        asset.version = version == null ? null : version.asString();
         if (children.get(CipherSuiteCollection.class) instanceof CipherSuiteCollection suites) {
-            part.suites = suites(suites.getCollection());
+            asset.suites = suites(suites.getCollection());
         }
-        part.occurs(site(node.getDetectionContext()));
-        protocolLinked(parent, part, node);
+        asset.occurs(occurrence(node.getDetectionContext()));
+        protocolLinked(parent, asset, node);
     }
 
-    private void cipherSuite(Part parent, CipherSuite node) {
+    private void cipherSuite(Asset parent, CipherSuite node) {
         final TLS tls = new TLS(node.getDetectionContext());
-        final Part part = new Part(Kind.PROTOCOL, tls.asString());
-        part.protocolType = CryptoAssetProperties.ProtocolType.TLS;
-        part.suites = suites(List.of(node));
-        part.occurs(site(node.getDetectionContext()));
-        protocolLinked(parent, part, node);
+        final Asset asset = new Asset(Kind.PROTOCOL, tls.asString());
+        asset.protocolType = CryptoAssetProperties.ProtocolType.TLS;
+        asset.suites = suites(List.of(node));
+        asset.occurs(occurrence(node.getDetectionContext()));
+        protocolLinked(parent, asset, node);
     }
 
-    /** A protocol's part: linked from its parent, its children walked as top-level nodes. */
-    private void protocolLinked(Part parent, Part part, INode node) {
-        final Part kept = byName.putIfAbsent(part.name, part);
-        final Part p = kept == null ? part : merged(kept, part);
+    /** A protocol's asset: linked from its parent, its children walked as top-level nodes. */
+    private void protocolLinked(Asset parent, Asset asset, INode node) {
+        final Asset kept = byName.putIfAbsent(asset.name, asset);
+        final Asset p = kept == null ? asset : merged(kept, asset);
         if (kept == null) {
-            parts.add(p);
+            assets.add(p);
         }
         if (parent != null) {
             parent.dependsOn(p);
@@ -309,11 +367,11 @@ final class FindingParts {
         }
     }
 
-    /** The suites' parts, their algorithms made or found by name, not linked to the protocol. */
+    /** The suites' assets, their algorithms made or found by name, not linked to the protocol. */
     private List<Suite> suites(List<CipherSuite> suites) {
         final List<Suite> result = new ArrayList<>(suites.size());
         for (CipherSuite s : suites) {
-            final List<Part> algorithms = new ArrayList<>();
+            final List<Asset> algorithms = new ArrayList<>();
             s.getAssetCollection().ifPresent(c -> {
                 for (INode asset : c.getCollection()) {
                     if (asset instanceof Algorithm a) {
@@ -332,31 +390,31 @@ final class FindingParts {
         return result;
     }
 
-    /** Material's part, one per node. */
-    private void material(Part parent, INode node, DetectionLocation location) {
-        final Part part = new Part(Kind.MATERIAL, materialName(node));
-        part.materialType = materialType(node);
-        part.size = size(oneOf(node.getChildren().get(KeyLength.class), node));
+    /** Material's asset, one per node. */
+    private void material(Asset parent, INode node, DetectionLocation location) {
+        final Asset asset = new Asset(Kind.MATERIAL, materialName(node));
+        asset.materialType = materialType(node);
+        asset.size = size(oneOf(node.getChildren().get(KeyLength.class), node));
         if (node instanceof OwnModels.InitializationVector iv) {
-            iv.locations().forEach(l -> part.occurs(site(l)));
+            iv.locations().forEach(l -> asset.occurs(occurrence(l)));
         } else {
-            part.occurs(site(location));
+            asset.occurs(occurrence(location));
         }
-        linked(parent, part, node, false);
+        linked(parent, asset, node, false);
     }
 
-    /** Adds a part, or merges it into the one of its name; links it from its parent, and walks its node's children. */
-    private Part linked(Part parent, Part part, INode node, boolean byNameToo) {
-        Part p = part;
+    /** Adds a asset, or merges it into the one of its name; links it from its parent, and walks its node's children. */
+    private Asset linked(Asset parent, Asset asset, INode node, boolean byNameToo) {
+        Asset p = asset;
         if (byNameToo) {
-            final Part kept = byName.putIfAbsent(part.name, part);
+            final Asset kept = byName.putIfAbsent(asset.name, asset);
             if (kept != null) {
-                p = merged(kept, part);
+                p = merged(kept, asset);
             } else {
-                parts.add(part);
+                assets.add(asset);
             }
         } else {
-            parts.add(part);
+            assets.add(asset);
         }
         if (parent != null) {
             parent.dependsOn(p);
@@ -368,12 +426,12 @@ final class FindingParts {
     }
 
     /**
-     * The part kept for a name, with another's occurrences. Its properties are the first node's, as
+     * The asset kept for a name, with another's occurrences. Its properties are the first node's, as
      * in {@code CBOMOutputFile}: merging functions instead would give a cipher its key's, e.g. the
      * {@code keygen} of the {@code SecretKeySpec} a cipher of the same name is given.
      */
-    private static Part merged(Part kept, Part other) {
-        other.sites.forEach(kept::occurs);
+    private static Asset merged(Asset kept, Asset other) {
+        other.occurrences.forEach(kept::occurs);
         return kept;
     }
 
@@ -390,9 +448,13 @@ final class FindingParts {
         return children;
     }
 
-    private Site site(DetectionLocation l) {
-        return new Site(l.filePath(), l.lineNumber(), l.offSet(), l.keywords().isEmpty() ? null : l.keywords().get(0),
-                marks.getOrDefault(l, OccurrenceMarks.NONE));
+    private Occurrence occurrence(DetectionLocation l) {
+        final String context = l.keywords().isEmpty() ? null : l.keywords().get(0);
+        final CodeLocation code = locations.isEmpty() ? null
+                : locations.get(CryptoAssetModeler.locationKey(l.filePath(), l.lineNumber() == null ? 0 : l.lineNumber(),
+                        context));
+        return new Occurrence(l.filePath(), l.lineNumber(), l.offSet(), context,
+                marks.getOrDefault(l, OccurrenceMarks.NONE), code);
     }
 
     /** As {@code Utils.pushNodesDownToFirstMatch}: moves, or copies, a key's nodes of some kinds under its first primitive. */
