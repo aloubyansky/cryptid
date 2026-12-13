@@ -21,6 +21,46 @@ import org.junit.jupiter.api.Test;
 class AValTest {
 
     @Test
+    void causesAreBoundedInFixedOrderAndMakeValuesOpen() {
+        final List<AVal> values = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            values.add(AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL, "m" + i, "a.b()V", i)));
+        }
+        AVal forward = AVal.constant("AES");
+        for (AVal v : values) {
+            forward = forward.merge(v);
+        }
+        AVal backward = AVal.constant("AES");
+        for (int i = values.size() - 1; i >= 0; i--) {
+            backward = backward.merge(values.get(i));
+        }
+        assertEquals(forward.causes(), backward.causes());
+        assertEquals(AVal.MAX_CAUSES + 1, forward.causes().size());
+        assertTrue(forward.causes().contains(AVal.TOO_MANY_CAUSES));
+        assertEquals(Set.of("AES"), forward.consts());
+        assertEquals(Completeness.OPEN, forward.completeness());
+        // the first in their order are kept: a later cause can displace a kept one, one after them adds nothing
+        assertSame(forward, forward.merge(AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "x", "a.b()V", 1))));
+        // equal causes are one instance; a value with causes is open
+        assertSame(AVal.Unknown.of(AVal.Cause.FIELD, "f", "a.b()V", 3), AVal.Unknown.of(AVal.Cause.FIELD, "f", "a.b()V", 3));
+        assertEquals(Completeness.OPEN, new AVal(Set.of("AES"), Completeness.EXACT, 0, Set.of(), Set.of(), 0,
+                Set.of(AVal.Unknown.of(AVal.Cause.CALL, "m", "a.b()V", 0))).completeness());
+        // causes leave the analysis with the value
+        assertEquals(forward.causes(), forward.passed().causes());
+        assertEquals(forward.causes(), AVal.of(forward.passed()).causes());
+    }
+
+    @Test
+    void tooManyConstantsSaySo() {
+        AVal v = AVal.NONE;
+        for (int i = 0; i <= AVal.MAX_CONSTS; i++) {
+            v = v.merge(AVal.constant("c" + i));
+        }
+        assertEquals(Completeness.TOO_MANY, v.completeness());
+        assertEquals(Set.of(AVal.TOO_MANY_CONSTANTS), v.causes());
+    }
+
+    @Test
     void constantsIterateInFixedOrder() {
         final AVal a = AVal.constant(2048).merge(AVal.constant(-1)).merge(AVal.constant(256));
         final AVal b = AVal.constant(256).merge(AVal.constant(2048)).merge(AVal.constant(-1));
@@ -106,7 +146,7 @@ class AValTest {
         assertEquals(2, p.params());
         assertEquals(Set.of(new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0)), p.stored());
         assertEquals(Set.of(onThis), new AVal(Set.of(), Completeness.EXACT, 0, Set.of(onThis), Set.of()).passed().stored());
-        assertThrows(IllegalArgumentException.class, () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject), 0));
+        assertThrows(IllegalArgumentException.class, () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject), 0, Set.of()));
     }
 
     /** Any object is said, not left to an empty list. */

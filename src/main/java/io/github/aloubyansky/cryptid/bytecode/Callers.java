@@ -293,7 +293,8 @@ public final class Callers {
             for (AVal.StoredParam sp : a.stored()) {
                 objects.expand(sp, artifact, prefix, visited, chosen, rest);
             }
-            args[p] = new Arg(new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors()), List.copyOf(chosen));
+            args[p] = new Arg(new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors(), a.causes()),
+                    List.copyOf(chosen));
         }
         return args == null ? null
                 : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name, args,
@@ -396,8 +397,20 @@ public final class Callers {
      *     or a value computed at runtime, for the parameters; the constants are the same at each
      * @param atCall whether they're also chosen outside the analyzed code, reported at the call
      *     itself: the parameters come into a method nothing analyzed calls
+     * @param gaps where the choice is made by something nothing is known about, with why: a
+     *     caller passing such a value, a method nothing analyzed calls
      */
-    public record Selected(List<Hit> atCallers, boolean atCall) {}
+    public record Selected(List<Hit> atCallers, boolean atCall, List<Flow.Gap> gaps) {
+
+        /**
+         * Chosen at the call only, with no gaps.
+         *
+         * @return the answer
+         */
+        static Selected atCallOnly() {
+            return new Selected(List.of(), true, List.of());
+        }
+    }
 
     /**
      * A call on the way from a caller choosing a value down to the call asked about.
@@ -461,12 +474,13 @@ public final class Callers {
         final long naming = naming(hierarchy, method, selectors);
         if (naming == 0) {
             // selected by objects' state, e.g. a message's: chosen where the mapping is
-            return new Selected(List.of(), true);
+            return Selected.atCallOnly();
         }
         final boolean[] atCall = new boolean[1];
-        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall, evaluator), null);
+        final Flow.Gaps gaps = new Flow.Gaps();
+        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall, evaluator), gaps);
         walk.up(method, naming, null);
-        return new Selected(walk.hits, atCall[0]);
+        return new Selected(walk.hits, atCall[0], gaps.list());
     }
 
     /**
@@ -533,7 +547,7 @@ public final class Callers {
              * @param via the site in it passing the parameters on, {@code null} for the call asked about
              */
             default void noCallers(Walk walk, String method, Site via) {
-                walk.gap(Flow.Kind.NO_CALLERS, method, via);
+                walk.gap(Flow.Kind.NO_CALLERS, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
             }
         }
 
@@ -556,6 +570,10 @@ public final class Callers {
                     if (!v.consts().isEmpty() || v.completeness() != AVal.Completeness.EXACT || dependsOn != all
                             || dependsOn == 0 && v.stored().isEmpty()) {
                         chosenAt(walk, site);
+                        if (!v.causes().isEmpty()) {
+                            // chosen there by what may be anything: the range, and why
+                            walk.gap(Flow.Kind.CALLER_OPEN, site.callerMethod(), site, v.causes());
+                        }
                     }
                     // chosen where the field the caller passes was stored from a parameter
                     for (AVal.StoredParam sp : v.stored()) {
@@ -568,6 +586,7 @@ public final class Callers {
                 public void noCallers(Walk walk, String method, Site via) {
                     // chosen outside the analyzed code: where the constants are
                     atCall[0] = true;
+                    walk.gap(Flow.Kind.NO_CALLERS, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
                 }
 
                 private void chosenAt(Walk walk, Site site) {
@@ -592,7 +611,7 @@ public final class Callers {
                     : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Kind.TOO_MANY
                     : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.CALLER_OPEN : null;
             if (gap != null) {
-                walk.gap(gap, site.callerMethod(), site);
+                walk.gap(gap, site.callerMethod(), site, a.value().causes());
             }
             final boolean open = a.value().completeness() != AVal.Completeness.EXACT;
             for (Object c : a.value().consts()) {
@@ -643,9 +662,9 @@ public final class Callers {
         }
 
         /** Adds a gap, if collected. */
-        void gap(Flow.Kind kind, String method, Site at) {
+        void gap(Flow.Kind kind, String method, Site at, Set<AVal.Unknown> causes) {
             if (gaps != null) {
-                gaps.add(kind, method, at);
+                gaps.add(kind, method, at, causes);
             }
         }
 

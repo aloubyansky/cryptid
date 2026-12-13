@@ -4,7 +4,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Abstract value of the bytecode interpreter. It holds three kinds of fact, which follow different
@@ -21,6 +24,10 @@ import java.util.Set;
  * Only the first two leave the analysis: {@link #passed()} gives them, as a {@link Passed}, which
  * is what callers in other JARs and their answers are made of. Values merge by union at control
  * flow joins.
+ *
+ * <p>A value that may be something nothing is known about says why: its {@link Unknown causes},
+ * where the interpreter lost what it may be. A value with causes is open (roadmap: task 2b's
+ * design).
  *
  * <p>Sets iterate in a fixed order ({@link OrderedSet}), so that the order values reach detection
  * rules, and so the CBOM, is the same in every run.
@@ -46,15 +53,106 @@ import java.util.Set;
  *     what an exact method returns as selected by the argument passed for it, an element at an
  *     index computed from it; for a value without constants, e.g. a condition, the parameters it's
  *     computed from
+ * @param causes why it may be something nothing is known about, at most {@value #MAX_CAUSES} and
+ *     {@link #TOO_MANY_CAUSES} if more were left out
  */
 public record AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects,
-        long selectors) {
+        long selectors, Set<Unknown> causes) {
 
-    /** Normalizes the sets to {@link OrderedSet}s, so every value iterates in the same order. */
+    /**
+     * Normalizes the sets to {@link OrderedSet}s, so every value iterates in the same order; a
+     * value with causes is open.
+     */
     public AVal {
         consts = OrderedSet.copyOf(consts, ORDER);
         stored = OrderedSet.copyOf(stored, STORED_ORDER);
         objects = OrderedSet.copyOf(objects, REF_ORDER);
+        causes = OrderedSet.copyOf(causes, CAUSE_ORDER);
+        if (!causes.isEmpty() && completeness == Completeness.EXACT) {
+            completeness = Completeness.OPEN;
+        }
+    }
+
+    /** A value without causes. */
+    public AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects, long selectors) {
+        this(consts, completeness, params, stored, objects, selectors, Set.of());
+    }
+
+    /**
+     * Why a value may be something nothing is known about: where the interpreter lost what it may
+     * be. Kinds that are {@link Cause#outside()} say the value is chosen outside the analyzed
+     * code, the others that the analysis didn't follow it.
+     *
+     * @param kind how it was lost
+     * @param detail what it was lost to, e.g. the method called or the field read
+     * @param method the method where it was lost, {@code owner.name+descriptor}; {@code null} where
+     *     the value is reported, e.g. for a limit reached merging
+     * @param line the source line of the instruction there, 0 if the method has no line table,
+     *     -1 if none
+     */
+    public record Unknown(Cause kind, String detail, String method, int line) implements Comparable<Unknown> {
+
+        private static final Map<Unknown, Unknown> INTERNED = new ConcurrentHashMap<>();
+        private static final Comparator<Unknown> ORDER = Comparator.comparing(Unknown::kind)
+                .thenComparing(Unknown::detail)
+                .thenComparing(Unknown::method, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparingInt(Unknown::line);
+
+        /**
+         * A cause, the same instance for equal causes, so that values hold one copy of each.
+         *
+         * @param kind how it was lost
+         * @param detail what it was lost to
+         * @param method where, or {@code null}
+         * @param line the instruction's source line there, -1 if none
+         * @return the cause
+         */
+        public static Unknown of(Cause kind, String detail, String method, int line) {
+            final Unknown u = new Unknown(kind, detail, method, line);
+            final Unknown known = INTERNED.putIfAbsent(u, u);
+            return known == null ? u : known;
+        }
+
+        @Override
+        public int compareTo(Unknown o) {
+            return ORDER.compare(this, o);
+        }
+    }
+
+    /** How a value was lost (roadmap: task 2b's design, point 1). */
+    public enum Cause {
+        /** A call into code the analysis doesn't follow; the detail is the method called. */
+        CALL,
+        /** A map lookup by a key that isn't constant; the detail is the method called. */
+        LOOKUP,
+        /** A field without a known value, or read on an object of unknown origin; the detail is the field. */
+        FIELD,
+        /** A parameter of a method nothing analyzed calls; the detail is the method. */
+        NO_CALLERS,
+        /** An operation the interpreter doesn't fold on constants or parameters; the detail is the operation. */
+        COMPUTED,
+        /** An element of an array other code may write. */
+        ARRAY,
+        /** A limit of the analysis; the detail is which. */
+        LIMIT;
+
+        /**
+         * Whether the value is chosen outside the analyzed code, rather than left by the analysis.
+         *
+         * @return {@code true} for {@link #CALL}, {@link #LOOKUP}, {@link #FIELD}, {@link #NO_CALLERS}
+         */
+        public boolean outside() {
+            return ordinal() <= NO_CALLERS.ordinal();
+        }
+
+        /**
+         * The kind as the CBOM writes it.
+         *
+         * @return e.g. {@code no-callers}
+         */
+        public String label() {
+            return name().toLowerCase(Locale.ROOT).replace('_', '-');
+        }
     }
 
     /** A value no parameter selects. */
@@ -287,13 +385,16 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param stored parameters of other methods it may be passed through from, by way of a field,
      *     each read on {@link #RECEIVER} or {@link #ANY_OBJECT}
      * @param selectors the method's parameters choosing it, see {@link AVal#selectors()}
+     * @param causes why it may be something nothing is known about, see {@link AVal#causes()}
      */
-    public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors) {
+    public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
+            Set<Unknown> causes) {
 
         /** Checks that no object of an analysis is left. */
         public Passed {
             consts = OrderedSet.copyOf(consts, ORDER);
             stored = OrderedSet.copyOf(stored, STORED_ORDER);
+            causes = OrderedSet.copyOf(causes, CAUSE_ORDER);
             for (StoredParam sp : stored) {
                 if (!sp.anyObject() && !sp.objects().equals(List.of(RECEIVER))) {
                     throw new IllegalArgumentException("objects of an analysis: " + sp);
@@ -320,6 +421,18 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     /** Parameters beyond this index aren't tracked. */
     static final int MAX_PARAMS = 63;
 
+    /** Causes beyond this count are not tracked: {@link #TOO_MANY_CAUSES}, kept besides, stands for them. */
+    static final int MAX_CAUSES = 8;
+
+    /** What a value with more causes than tracked keeps for the rest. */
+    static final Unknown TOO_MANY_CAUSES = Unknown.of(Cause.LIMIT, "causes", null, -1);
+
+    /** What a value with more constants than tracked keeps for them. */
+    static final Unknown TOO_MANY_CONSTANTS = Unknown.of(Cause.LIMIT, "too-many", null, -1);
+
+    /** What a value with more stored parameters than tracked keeps for the rest. */
+    static final Unknown TOO_MANY_STORED = Unknown.of(Cause.LIMIT, "stored", null, -1);
+
     /** Orders constants by type, then by value; consistent with {@code equals} for constant types. */
     @SuppressWarnings({"unchecked", "rawtypes"})
     static final Comparator<Object> ORDER = (a, b) -> {
@@ -331,6 +444,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
     private static final Comparator<StoredParam> STORED_ORDER = Comparator.naturalOrder();
     private static final Comparator<Ref> REF_ORDER = Comparator.naturalOrder();
+    private static final Comparator<Unknown> CAUSE_ORDER = Comparator.naturalOrder();
 
     /**
      * No value yet: what a merge over the paths reaching a point starts from, e.g. a call's
@@ -340,6 +454,27 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
     /** A value nothing is known about. */
     static final AVal UNKNOWN = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of());
+
+    /**
+     * A value nothing is known about, for a cause.
+     *
+     * @param cause why
+     * @return the value
+     */
+    static AVal unknown(Unknown cause) {
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), 0, OrderedSet.of(cause, CAUSE_ORDER));
+    }
+
+    /**
+     * The value, also for causes.
+     *
+     * @param more the causes
+     * @return {@code this} if it has them already
+     */
+    AVal withCauses(Set<Unknown> more) {
+        final Set<Unknown> c = causes(causes, more);
+        return c == causes ? this : new AVal(consts, completeness, params, stored, objects, selectors, c);
+    }
 
     /** The enclosing method's receiver, {@code this}. */
     static final AVal SELF = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(RECEIVER));
@@ -421,11 +556,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                 s |= args[p].dependsOn();
             }
         }
-        AVal result = new AVal(consts, completeness, 0, stored, Set.of(), s);
+        AVal result = new AVal(consts, completeness, 0, stored, Set.of(), s, causes);
         for (int p = 0; p < AVal.MAX_PARAMS && p < args.length && params >>> p != 0; p++) {
             if ((params & (1L << p)) != 0) {
                 result = result.merge(new AVal(args[p].consts, args[p].completeness, args[p].params, args[p].stored, Set.of(),
-                        args[p].selectors));
+                        args[p].selectors, args[p].causes));
             }
         }
         return result;
@@ -447,7 +582,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return {@code this} if they select it already
      */
     AVal selectedBy(long mask) {
-        return (mask & ~selectors) == 0 ? this : new AVal(consts, completeness, params, stored, objects, selectors | mask);
+        return (mask & ~selectors) == 0 ? this : new AVal(consts, completeness, params, stored, objects, selectors | mask, causes);
     }
 
     /**
@@ -458,6 +593,25 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      */
     static AVal computedFrom(long mask) {
         return mask == 0 ? UNKNOWN : new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), mask);
+    }
+
+    /**
+     * A value computed from others by an operation the interpreter doesn't fold: selected by the
+     * parameters they depend on, with their causes or, if they have none, the operation's own, a
+     * gap of the analysis's (roadmap: task 2b's design, point 2).
+     *
+     * @param operands the values it's computed from
+     * @param operation the operation's cause, if the operands have none
+     * @return the value
+     */
+    static AVal computed(List<AVal> operands, Unknown operation) {
+        long mask = 0;
+        Set<Unknown> c = Set.of();
+        for (AVal o : operands) {
+            mask |= o.dependsOn();
+            c = causes(c, o.causes);
+        }
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), mask, c.isEmpty() ? OrderedSet.of(operation, CAUSE_ORDER) : c);
     }
 
     /**
@@ -477,7 +631,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             }
             s = OrderedSet.copyOf(mapped, STORED_ORDER);
         }
-        return new AVal(passed.consts(), passed.completeness(), passed.params(), s, Set.of(), passed.selectors());
+        return new AVal(passed.consts(), passed.completeness(), passed.params(), s, Set.of(), passed.selectors(), passed.causes());
     }
 
     /**
@@ -498,7 +652,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                 break;
             }
         }
-        return new Passed(consts, completeness, params, s, selectors);
+        return new Passed(consts, completeness, params, s, selectors, causes);
     }
 
     /**
@@ -511,7 +665,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     AVal withObject(Ref ref) {
         return objects.contains(ref) ? this
                 : new AVal(consts, completeness, params, stored, OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE),
-                        selectors);
+                        selectors, causes);
     }
 
     /**
@@ -621,7 +775,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         final boolean sameStored = stored.containsAll(o.stored) || stored.size() >= MAX_STORED && completeness != Completeness.EXACT;
         final boolean sameCompleteness = completeness.compareTo(o.completeness) >= 0;
         final boolean sameSelectors = (selectors | o.selectors) == selectors;
-        if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness && sameSelectors) {
+        Set<Unknown> u = causes(causes, o.causes);
+        if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness && sameSelectors && u == causes) {
             return this;
         }
         Completeness k = completeness.max(o.completeness);
@@ -633,15 +788,52 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             if (c.size() > MAX_CONSTS) {
                 c = Set.of();
                 k = Completeness.TOO_MANY;
+                u = causes(u, OrderedSet.of(TOO_MANY_CONSTANTS, CAUSE_ORDER));
             }
         }
         final Set<StoredParam> s = union(stored, o.stored);
         if (s.size() == MAX_STORED && OrderedSet.exceeds(stored, o.stored, MAX_STORED)) {
             // stored parameters left out: the value may be what they'd give
             k = k.max(Completeness.OPEN);
+            u = causes(u, OrderedSet.of(TOO_MANY_STORED, CAUSE_ORDER));
         }
         return new AVal(c, k, params | o.params, s, OrderedSet.union(objects, o.objects, REF_ORDER, Integer.MAX_VALUE),
-                selectors | o.selectors);
+                selectors | o.selectors, u);
+    }
+
+    /**
+     * Unites causes, keeping at most {@value #MAX_CAUSES}, the first in their order, and {@link
+     * #TOO_MANY_CAUSES} besides if any was left out, here or before: the first of a union are the
+     * first of the firsts, so the result is the same whatever order values merge in.
+     *
+     * @param a causes
+     * @param b others
+     * @return {@code a} if {@code b} adds nothing to it
+     */
+    static Set<Unknown> causes(Set<Unknown> a, Set<Unknown> b) {
+        if (b.isEmpty() || a == b) {
+            return a;
+        }
+        final boolean markA = a.contains(TOO_MANY_CAUSES);
+        final Set<Unknown> ra = markA ? without(a, TOO_MANY_CAUSES) : a;
+        final Set<Unknown> rb = b.contains(TOO_MANY_CAUSES) ? without(b, TOO_MANY_CAUSES) : b;
+        final boolean mark = markA || rb != b || OrderedSet.exceeds(ra, rb, MAX_CAUSES);
+        final Set<Unknown> u = OrderedSet.union(OrderedSet.copyOf(ra, CAUSE_ORDER), rb, CAUSE_ORDER, MAX_CAUSES);
+        if (u == ra && mark == markA) {
+            return a;
+        }
+        if (!mark) {
+            return u;
+        }
+        final List<Unknown> kept = new ArrayList<>(u);
+        kept.add(TOO_MANY_CAUSES);
+        return OrderedSet.copyOf(kept, CAUSE_ORDER);
+    }
+
+    private static Set<Unknown> without(Set<Unknown> s, Unknown u) {
+        final List<Unknown> rest = new ArrayList<>(s);
+        rest.remove(u);
+        return OrderedSet.copyOf(rest, CAUSE_ORDER);
     }
 
     /**

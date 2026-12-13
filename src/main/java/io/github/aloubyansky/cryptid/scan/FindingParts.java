@@ -38,6 +38,7 @@ import com.ibm.mapper.model.SaltLength;
 import com.ibm.mapper.model.SecretKey;
 import com.ibm.mapper.model.Signature;
 import com.ibm.mapper.model.StreamCipher;
+import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.model.TagLength;
 import com.ibm.mapper.model.Version;
 import com.ibm.mapper.model.collections.CipherSuiteCollection;
@@ -497,6 +498,9 @@ final class FindingParts {
             return CryptoAssetProperties.Primitive.KEM;
         } else if (p.is(ExtendableOutputFunction.class)) {
             return CryptoAssetProperties.Primitive.XOF;
+        } else if (p.is(Unknown.class) && "unknown".equals(p.asString())) {
+            // an algorithm nothing is known about, of an API that may create several kinds
+            return CryptoAssetProperties.Primitive.UNKNOWN;
         }
         return CryptoAssetProperties.Primitive.OTHER;
     }

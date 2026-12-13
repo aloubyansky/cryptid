@@ -44,8 +44,12 @@ final class ReferenceScore {
         }
     }
 
-    /** The outcomes, and the assets the CBOM reports at reviewed sites that no entry expects. */
-    record Result(List<Outcome> outcomes, Map<String, List<String>> extras) {
+    /**
+     * The outcomes, the assets the CBOM reports at reviewed sites that no entry expects, and,
+     * counted on their own, its {@code unknown} ones there: an algorithm chosen at runtime, or not
+     * followed, of the API's kind, and material for one.
+     */
+    record Result(List<Outcome> outcomes, Map<String, List<String>> extras, Map<String, List<String>> unknowns) {
 
         /**
          * A summary: totals, and per component.
@@ -78,6 +82,8 @@ final class ReferenceScore {
             lines.add(String.format("%-40s %8d %6d %6d %6d", "total", expected, found, exact, extra));
             lines.add(String.format("recall %.1f%%, exact identity %.1f%% of found, precision %.1f%%", 100.0 * found / Math.max(1, expected),
                     100.0 * exact / Math.max(1, found), 100.0 * found / Math.max(1, found + extra)));
+            lines.add(String.format("unknown at reviewed sites: %d, at %d sites",
+                    unknowns.values().stream().mapToInt(List::size).sum(), unknowns.size()));
             return lines;
         }
     }
@@ -103,6 +109,7 @@ final class ReferenceScore {
         }
         final List<Outcome> outcomes = new ArrayList<>();
         final Map<String, List<String>> extras = new TreeMap<>();
+        final Map<String, List<String>> unknowns = new TreeMap<>();
         for (JsonNode e : entries) {
             if (!"reviewed".equals(e.path("status").asText())) {
                 continue;
@@ -120,7 +127,7 @@ final class ReferenceScore {
                 }
             }
             final String site = gav + "|" + at.path("class").asText() + "|" + at.path("method").asText() + "|" + at.path("line").asInt();
-            score(gav, site, source.path("assets"), bySite.getOrDefault(site, List.of()), outcomes, extras);
+            score(gav, site, source.path("assets"), bySite.getOrDefault(site, List.of()), outcomes, extras, unknowns);
             for (JsonNode c : source.path("chosen-at")) {
                 if (!c.has("assets")) {
                     continue;
@@ -132,15 +139,15 @@ final class ReferenceScore {
                 }
                 final String cgav = cat.has("component") ? gav(purl.replaceFirst("/keycloak-[^@/]+@", "/" + cat.path("component").asText() + "@")) : gav;
                 final String line = cgav + "|" + cat.path("class").asText() + "|" + cat.path("line").asInt();
-                score(cgav, line, c.path("assets"), byLine.getOrDefault(line, List.of()), outcomes, extras);
+                score(cgav, line, c.path("assets"), byLine.getOrDefault(line, List.of()), outcomes, extras, unknowns);
             }
         }
-        return new Result(outcomes, extras);
+        return new Result(outcomes, extras, unknowns);
     }
 
     /** Scores the expected assets at one site against the CBOM's there. */
     private static void score(String gav, String site, JsonNode expected, List<Actual> actual, List<Outcome> outcomes,
-            Map<String, List<String>> extras) {
+            Map<String, List<String>> extras, Map<String, List<String>> unknowns) {
         if (!expected.isArray() || expected.isEmpty()) {
             return;
         }
@@ -185,7 +192,12 @@ final class ReferenceScore {
             outcomes.add(new Outcome(artifact(gav), site, describe(x), found, exact));
         }
         for (Actual a : actual) {
-            if (!used.contains(a) && !("algorithm".equals(a.kind()) && covers(parts, a.name()))) {
+            if (used.contains(a) || "algorithm".equals(a.kind()) && covers(parts, a.name())) {
+                continue;
+            }
+            if (a.name().equals("unknown") || a.name().endsWith("@unknown")) {
+                unknowns.computeIfAbsent(site, k -> new ArrayList<>()).add(a.name());
+            } else {
                 extras.computeIfAbsent(site, k -> new ArrayList<>()).add(a.name());
             }
         }

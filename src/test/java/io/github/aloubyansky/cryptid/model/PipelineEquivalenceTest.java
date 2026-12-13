@@ -89,6 +89,7 @@ class PipelineEquivalenceTest {
         int corrections = 0;
         int nodes = 0;
         int refined = 0;
+        int unknown = 0;
         int sized = 0;
         int gained = 0;
         final Set<String> keys = new TreeSet<>(before.keySet());
@@ -120,6 +121,14 @@ class PipelineEquivalenceTest {
                         System.out.println("  sized " + key + ": " + render(node) + "\n      -> " + render(match));
                     }
                 }
+                // or below an algorithm nothing is known about, which the rule trees had no node for
+                for (int i = 0; match == null && i < remaining.size(); i++) {
+                    if (underUnknown(remaining.get(i), node)) {
+                        match = remaining.get(i);
+                        unknown++;
+                        System.out.println("  under unknown " + key + ": " + render(node));
+                    }
+                }
                 if (match == null && SpecCorrections.reflects(node, corrected)) {
                     // translated from a value of a corrected API: meant to differ from the rules'
                     corrections++;
@@ -135,8 +144,8 @@ class PipelineEquivalenceTest {
                 System.out.println("  gained " + key + ": " + render(node));
             }
         }
-        System.out.printf("call sites: %d, translated nodes: %d, lost: %d, refined: %d, sized: %d, gained: %d, corrected: %d%n",
-                keys.size(), nodes, lost.size(), refined, sized, gained, corrections);
+        System.out.printf("call sites: %d, translated nodes: %d, lost: %d, refined: %d, sized: %d, under unknown: %d, gained: %d, corrected: %d%n",
+                keys.size(), nodes, lost.size(), refined, sized, unknown, gained, corrections);
         assertTrue(lost.isEmpty(), lost.size() + " nodes lost, e.g.:\n  " + String.join("\n  ", lost.subList(0, Math.min(10, lost.size()))));
     }
 
@@ -158,6 +167,18 @@ class PipelineEquivalenceTest {
     }
 
     /** Whether a node has the same kind and value as another, and children covering all of its. */
+    /**
+     * Whether a node is an {@code unknown} algorithm with the other below it: an algorithm value
+     * nothing is known about is one, where the rule trees had the node, e.g. an action, alone.
+     */
+    static boolean underUnknown(INode unknown, INode node) {
+        if (!"unknown".equals(unknown.asString())) {
+            return false;
+        }
+        final INode child = unknown.getChildren().get(node.getKind());
+        return child != null && (subsumes(child, node) || child.asString().equals(node.asString()));
+    }
+
     static boolean subsumes(INode bigger, INode smaller) {
         if (bigger.getKind() != smaller.getKind() || !bigger.asString().equals(smaller.asString())) {
             return false;

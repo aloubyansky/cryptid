@@ -42,7 +42,7 @@ public interface CallResolver {
      * @return where they're chosen; at the call where the resolver doesn't know callers
      */
     default Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
-        return new Callers.Selected(List.of(), true);
+        return Callers.Selected.atCallOnly();
     }
 
     /**

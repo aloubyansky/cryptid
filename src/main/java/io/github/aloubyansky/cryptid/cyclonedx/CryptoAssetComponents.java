@@ -186,6 +186,7 @@ final class CryptoAssetComponents {
             final List<Property> reached = new ArrayList<>();
             final List<Property> unavailable = new ArrayList<>();
             final List<Property> open = new ArrayList<>();
+            final List<Property> unresolved = new ArrayList<>();
             AssetOccurrence shortest = null;
             boolean anyKnown = false;
             for (int i = 0; i < a.occurrences().size(); i++) {
@@ -208,6 +209,9 @@ final class CryptoAssetComponents {
                 if (o.openValues()) {
                     open.add(new Property(OPEN_VALUES, occurrenceRef));
                 }
+                for (String cause : o.unresolved()) {
+                    unresolved.add(new Property(UNRESOLVED, occurrenceRef + " " + cause));
+                }
                 out.setLocation(location(o.location()));
                 if (o.location().line() > 0) {
                     out.setLine(o.location().line());
@@ -229,6 +233,7 @@ final class CryptoAssetComponents {
             c.addProperty(new Property(AVAILABILITY, unavailable.size() < a.occurrences().size() ? "available" : "unavailable"));
             unavailable.forEach(c::addProperty);
             open.forEach(c::addProperty);
+            unresolved.forEach(c::addProperty);
         }
         c.setCryptoProperties(properties(a, refs));
         return c;
@@ -272,6 +277,12 @@ final class CryptoAssetComponents {
      * was found with, e.g. a runtime value on some path besides the constants: its bom-ref.
      */
     static final String OPEN_VALUES = "cryptid:open-values";
+
+    /**
+     * The asset property of an occurrence where a value chosen may be something nothing is known
+     * about, one per cause: its bom-ref and the cause, see {@link AssetOccurrence#unresolved()}.
+     */
+    static final String UNRESOLVED = "cryptid:unresolved";
 
     /** The entry point an occurrence was first reached from, as {@code kind address-or-method}, or {@code runtime}. */
     private static String firstEntryPoint(AssetOccurrence o) {

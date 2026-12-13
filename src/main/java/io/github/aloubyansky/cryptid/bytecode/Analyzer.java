@@ -1165,15 +1165,17 @@ public final class Analyzer {
                     } else if (el instanceof StoreInstruction si) {
                         s.store(si.slot(), s.pop());
                     } else if (el instanceof ConstantInstruction ci) {
-                        s.push(constant(ci), ci.typeKind().slotSize());
+                        final AVal c = constant(ci);
+                        s.push(c == AVal.UNKNOWN ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
+                                ci.opcode() == Opcode.ACONST_NULL ? "null" : "constant", method, lines[i])) : c, ci.typeKind().slotSize());
                     } else if (el instanceof OperatorInstruction oi) {
-                        operator(s, oi);
+                        operator(s, oi, method, lines[i]);
                     } else if (el instanceof ConvertInstruction ci) {
-                        s.push(AVal.computedFrom(s.pop().dependsOn()), ci.toType().slotSize());
+                        s.push(AVal.computed(List.of(s.pop()), AVal.Unknown.of(AVal.Cause.COMPUTED, "conversion", method, lines[i])), ci.toType().slotSize());
                     } else if (el instanceof StackInstruction si) {
                         stack(s, si.opcode());
                     } else if (el instanceof FieldInstruction fi) {
-                        field(s, fi, method, i);
+                        field(s, fi, method, i, lines[i]);
                     } else if (el instanceof InvokeInstruction ii) {
                         invoke(s, ii, method, source, i, lines[i], calls, newSites);
                         final String name = className(previousInstruction(elements, i), ii);
@@ -1211,7 +1213,8 @@ public final class Analyzer {
                         // what the array's elements were given, any index, e.g. the algorithm in
                         // for (String alg : new String[] {"RSA", "EC"}); an index computed from
                         // parameters selects the element
-                        s.push(heap.element(s.pop(), method, s.left).selectedBy(index), al.typeKind().slotSize());
+                        s.push(heap.element(s.pop(), method, s.left, AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, lines[i])).selectedBy(index),
+                                al.typeKind().slotSize());
                     } else if (el instanceof ArrayStoreInstruction as) {
                         final AVal value = s.pop();
                         s.pop();
@@ -1646,21 +1649,23 @@ public final class Analyzer {
         return AVal.UNKNOWN;
     }
 
-    private static void operator(State s, OperatorInstruction oi) {
-        long from = s.pop().dependsOn();
+    private static void operator(State s, OperatorInstruction oi, String method, int line) {
+        final List<AVal> operands = new ArrayList<>(2);
+        operands.add(s.pop());
         switch (oi.opcode()) {
             case INEG, LNEG, FNEG, DNEG, ARRAYLENGTH -> {}
-            default -> from |= s.pop().dependsOn();
+            default -> operands.add(s.pop());
         }
-        // computed from its operands' parameters
-        final AVal result = AVal.computedFrom(from);
+        // computed from its operands: their parameters select it, their causes are its own
+        final AVal result = AVal.computed(operands,
+                AVal.Unknown.of(AVal.Cause.COMPUTED, oi.opcode().name().toLowerCase(Locale.ROOT), method, line));
         switch (oi.opcode()) {
             case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> s.push(result);
             default -> s.push(result, oi.typeKind().slotSize());
         }
     }
 
-    private void field(State s, FieldInstruction fi, String method, int index) {
+    private void field(State s, FieldInstruction fi, String method, int index, int line) {
         final String key = fi.owner().asInternalName() + "." + fi.name().stringValue();
         final int size = TypeKind.from(fi.typeSymbol()).slotSize();
         switch (fi.opcode()) {
@@ -1679,13 +1684,14 @@ public final class Analyzer {
                     // is its text; names tables can name it by owner, e.g. FipsAES.KW
                     s.push(AVal.constant(new StaticField(fi.owner().asInternalName(), fi.name().stringValue())), size);
                 } else {
-                    s.push(AVal.UNKNOWN, size);
+                    s.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
                 }
             }
             case GETFIELD -> {
                 final AVal receiver = s.pop();
                 final AVal field = fieldValue(key);
-                final AVal read = heap.read(field == null ? AVal.UNKNOWN : field, receiver, method, method + "#" + index);
+                final AVal unknown = AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line));
+                final AVal read = heap.read(field == null ? unknown : field, receiver, method, method + "#" + index, unknown);
                 s.push(specializing > 0 ? bindStored(read) : read, size);
             }
             case PUTSTATIC -> {
@@ -1829,14 +1835,15 @@ public final class Analyzer {
      * protocol names in a {@code String[]}; a parameter passed on stays the parameter, whose callers
      * pass the elements in turn. The array's own objects aren't kept.
      */
-    private AVal passedArray(AVal arg, String method, Set<Integer> left) {
-        AVal v = arg.hasCreated() ? heap.element(arg.createdObjects(), method, left) : AVal.NONE;
+    private AVal passedArray(AVal arg, String method, int line, Set<Integer> left) {
+        final AVal.Unknown element = AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, line);
+        AVal v = arg.hasCreated() ? heap.element(arg.createdObjects(), method, left, element) : AVal.NONE;
         if (arg.params() != 0 || !arg.stored().isEmpty() || !arg.consts().isEmpty()) {
-            v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of(), arg.selectors()));
+            v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of(), arg.selectors(), arg.causes()));
         } else if (!arg.hasCreated()) {
-            v = AVal.UNKNOWN;
+            v = arg.causes().isEmpty() ? AVal.unknown(element) : AVal.UNKNOWN.withCauses(arg.causes());
         }
-        return v.objects().isEmpty() ? v : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of(), v.selectors());
+        return v.objects().isEmpty() ? v : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of(), v.selectors(), v.causes());
     }
 
     /**
@@ -1861,16 +1868,17 @@ public final class Analyzer {
         }
         final Set<AVal.StoredParam> all = AVal.union(AVal.ordered(kept), params);
         // the storing method's receiver isn't the reader's: only objects created at sites
-        return new AVal(stored.consts(),
-                all.size() < kept.size() + params.size() ? stored.completeness().max(AVal.Completeness.OPEN) : stored.completeness(),
-                0, all, stored.createdObjects().objects());
+        final boolean dropped = all.size() < kept.size() + params.size();
+        return new AVal(stored.consts(), dropped ? stored.completeness().max(AVal.Completeness.OPEN) : stored.completeness(),
+                0, all, stored.createdObjects().objects(), 0,
+                dropped ? AVal.causes(stored.causes(), Set.of(AVal.TOO_MANY_STORED)) : stored.causes());
     }
 
     /** Records what a method returns: its constants and parameters, not its own objects. */
     private void putReturn(String method, AVal returned) {
         heap.returned(method, returned);
         final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of(),
-                returned.selectors());
+                returned.selectors(), returned.causes());
         final AVal prev = returns.get(method);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
@@ -1883,10 +1891,11 @@ public final class Analyzer {
      * What a call returns, as far as known from the method it runs: its constants, and the
      * arguments it returns unchanged, with their constants and the caller's parameters.
      */
-    private AVal returnedBy(String key, AVal[] args, AVal receiver, String method, String at) {
+    private AVal returnedBy(String key, AVal[] args, AVal receiver, String method, String at, int line) {
         final AVal returned = returnOf(key);
         if (returned == null) {
-            return AVal.UNKNOWN;
+            // not interpreted (yet): what it returns isn't known
+            return AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "summary " + key, method, line));
         }
         return heap.onCall(returned, receiver, args, key, method, at).inCaller(args);
     }
@@ -2059,7 +2068,7 @@ public final class Analyzer {
         });
         cs.receiver = cs.receiver.merge(receiver);
         for (int p = 0; p < args.length; p++) {
-            cs.args[p] = cs.args[p].merge(t.parameterType(p).isArray() ? passedArray(args[p], method, s.left) : args[p]);
+            cs.args[p] = cs.args[p].merge(t.parameterType(p).isArray() ? passedArray(args[p], method, line, s.left) : args[p]);
         }
         for (AVal arg : args) {
             s.left = heap.leave(arg, false, s.left);
@@ -2100,14 +2109,14 @@ public final class Analyzer {
             }
             final Overrides union = folded == null && target == null && external == null ? union(ii, receiver, callee) : null;
             if (folded != null) {
-                result = target == null ? folded : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index));
+                result = target == null ? folded : folded.merge(returnedBy(target, args, receiver, method, method + "#" + index, line));
             } else if (target != null) {
                 // what the method returns, as complete as its summary, and the object the call returns
                 final AVal summary = returnOf(target);
                 // specialized, constants passed for the parameters selecting what it returns evaluate it
                 final AVal evaluated = specializing > 0 && summary != null && summary.selectors() != 0
                         ? evaluatedReturn(target, summary.selectors(), args) : null;
-                result = (evaluated == null ? returnedBy(target, args, receiver, method, method + "#" + index)
+                result = (evaluated == null ? returnedBy(target, args, receiver, method, method + "#" + index, line)
                         : heap.onCall(evaluated, receiver, args, target, method, method + "#" + index).inCaller(args))
                         .withObject(new AVal.Result(id));
                 if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
@@ -2123,25 +2132,49 @@ public final class Analyzer {
             } else if (union != null) {
                 // a call that can run several methods: what they return, merged, open if a class
                 // may run something else
-                AVal merged = union.complete() ? AVal.NONE : AVal.UNKNOWN;
+                AVal merged = union.complete() ? AVal.NONE : AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "overrides " + callee, method, line));
                 boolean exact = union.complete();
                 for (String m : union.methods()) {
                     final AVal summary = returnOf(m);
                     exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
-                    merged = merged.merge(returnedBy(m, args, receiver, method, method + "#" + index));
+                    merged = merged.merge(returnedBy(m, args, receiver, method, method + "#" + index, line));
                 }
                 result = merged.withObject(new AVal.Result(id));
                 if (!exact) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else {
-                // computed from the receiver and the arguments, e.g. a condition alg.equals("RS256")
-                result = result.selectedBy(argumentDependence(receiver, args));
+                // computed from the receiver and the arguments, e.g. a condition alg.equals("RS256");
+                // chosen outside what's analyzed, or by an operation on strings not folded
+                result = result.selectedBy(argumentDependence(receiver, args)).withCauses(opaqueCause(ii, contract, receiver, args, callee, method, line));
             }
         }
         if (!t.returnType().descriptorString().equals("V")) {
             s.push(specializing > 0 ? bindStored(result) : result, TypeKind.from(t.returnType()).slotSize());
         }
+    }
+
+    /**
+     * Why what a call into code that isn't followed returns isn't known: chosen there, a lookup by a
+     * key that isn't constant, or, for an operation on strings that isn't folded, its operands'
+     * causes, or the operation's own if they have none.
+     */
+    private static Set<AVal.Unknown> opaqueCause(InvokeInstruction ii, MapContracts.Method contract, AVal receiver, AVal[] args,
+            String callee, String method, int line) {
+        final String owner = ii.owner().asInternalName();
+        final String detail = owner + "." + ii.name().stringValue();
+        if (contract != null && contract.kind() == MapContracts.Kind.get) {
+            return Set.of(AVal.Unknown.of(AVal.Cause.LOOKUP, detail, method, line));
+        }
+        if (owner.equals("java/lang/String") || owner.equals("java/lang/StringBuilder") || owner.equals("java/lang/StringBuffer")) {
+            final List<AVal> operands = new ArrayList<>(args.length + 1);
+            if (ii.opcode() != Opcode.INVOKESTATIC) {
+                operands.add(receiver);
+            }
+            operands.addAll(Arrays.asList(args));
+            return AVal.computed(operands, AVal.Unknown.of(AVal.Cause.COMPUTED, detail, method, line)).causes();
+        }
+        return Set.of(AVal.Unknown.of(AVal.Cause.CALL, detail, method, line));
     }
 
     /**
@@ -2334,7 +2367,8 @@ public final class Analyzer {
             }
         }
         return consts == null ? v
-                : new AVal(OrderedSet.copyOf(consts, AVal.ORDER), v.completeness(), v.params(), AVal.ordered(rest), v.objects(), v.selectors());
+                : new AVal(OrderedSet.copyOf(consts, AVal.ORDER), v.completeness(), v.params(), AVal.ordered(rest), v.objects(), v.selectors(),
+                        v.causes());
     }
 
     /**
@@ -2664,9 +2698,8 @@ public final class Analyzer {
                     sb.append(ch);
                 }
             }
-            if (ok) {
-                result = AVal.constant(sb.toString());
-            }
+            result = ok ? AVal.constant(sb.toString())
+                    : AVal.computed(Arrays.asList(args), AVal.Unknown.of(AVal.Cause.COMPUTED, "concatenation", method, line));
         }
         s.push(result, TypeKind.from(t.returnType()).slotSize());
     }

@@ -84,6 +84,12 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
+        public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
+            questions.add(method + "#" + params);
+            return delegate.resolve(method, params, gaps);
+        }
+
+        @Override
         public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
             return delegate.resolveOnReceiver(method, stored);
         }

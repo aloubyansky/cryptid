@@ -1,27 +1,37 @@
 package io.github.aloubyansky.cryptid.model;
 
 import com.ibm.engine.model.IValue;
+import com.ibm.engine.model.context.DetectionContext;
 import com.ibm.engine.model.context.DigestContext;
 import com.ibm.engine.model.context.IDetectionContext;
 import com.ibm.engine.model.context.KeyAgreementContext;
+import com.ibm.engine.model.context.ISupportKind;
 import com.ibm.engine.model.context.MacContext;
+import com.ibm.engine.model.context.PRNGContext;
 import com.ibm.engine.model.context.SecretKeyContext;
 import com.ibm.engine.model.context.SignatureContext;
 import com.ibm.engine.rule.IBundle;
 import com.ibm.enricher.Enricher;
 import com.ibm.mapper.IContextTranslation;
 import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.AuthenticatedEncryption;
+import com.ibm.mapper.model.BlockCipher;
 import com.ibm.mapper.model.BlockSize;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.IPrimitive;
 import com.ibm.mapper.model.KeyAgreement;
+import com.ibm.mapper.model.KeyDerivationFunction;
 import com.ibm.mapper.model.KeyEncapsulationMechanism;
 import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.KeyWrap;
 import com.ibm.mapper.model.Mac;
 import com.ibm.mapper.model.MessageDigest;
 import com.ibm.mapper.model.NodeOrigin;
+import com.ibm.mapper.model.PasswordBasedEncryption;
+import com.ibm.mapper.model.PseudorandomNumberGenerator;
 import com.ibm.mapper.model.PublicKeyEncryption;
 import com.ibm.mapper.model.Signature;
+import com.ibm.mapper.model.StreamCipher;
 import com.ibm.mapper.model.Unknown;
 import com.ibm.mapper.reorganizer.IReorganizerRule;
 import com.ibm.mapper.reorganizer.Reorganizer;
@@ -249,11 +259,53 @@ public final class CryptoAssetModeler {
      * @return the node, or empty if the value doesn't translate
      */
     Optional<INode> translate(IBundle library, IValue<Loc> value, IDetectionContext context, String file) {
+        if (CryptoEvent.UNKNOWN_ALGORITHM.equals(value.asString())) {
+            return Optional.of(new Algorithm("unknown", unknownKind(context), locate(library, value.getLocation(), file)));
+        }
         final IContextTranslation<Loc> t = translators.get(context.type().getSimpleName());
         if (t == null) {
             return Optional.empty();
         }
         return t.translate(library, value, context, locate(library, value.getLocation(), file)).map(n -> ofApi(n, context));
+    }
+
+    /** The kinds of what an API creates, by its context, where the context alone decides it. */
+    private static final Map<Class<?>, Class<? extends IPrimitive>> CONTEXT_KINDS = Map.of(
+            SignatureContext.class, Signature.class,
+            MacContext.class, Mac.class,
+            DigestContext.class, MessageDigest.class,
+            KeyAgreementContext.class, KeyAgreement.class,
+            PRNGContext.class, PseudorandomNumberGenerator.class);
+
+    /** The kinds of what an API creates, by its context's sub-kind, e.g. a Bouncy Castle engine's. */
+    private static final Map<String, Class<? extends IPrimitive>> SUB_KINDS = Map.ofEntries(
+            Map.entry("BLOCK_CIPHER", BlockCipher.class),
+            Map.entry("BLOCK_CIPHER_ENGINE", BlockCipher.class),
+            Map.entry("BUFFERED_BLOCK_CIPHER", BlockCipher.class),
+            Map.entry("STREAM_CIPHER_ENGINE", StreamCipher.class),
+            Map.entry("AEAD_BLOCK_CIPHER", AuthenticatedEncryption.class),
+            Map.entry("AEAD_ENGINE", AuthenticatedEncryption.class),
+            Map.entry("WRAP", KeyWrap.class),
+            Map.entry("ASYMMETRIC_CIPHER_ENGINE", PublicKeyEncryption.class),
+            Map.entry("PBE", PasswordBasedEncryption.class),
+            Map.entry("KDF", KeyDerivationFunction.class),
+            Map.entry("KEM", KeyEncapsulationMechanism.class));
+
+    /**
+     * The kind of an algorithm nothing is known about but the API creating it: the kind its context
+     * gives, else its context's sub-kind's, else unknown, e.g. a {@code Cipher}'s, which may be a
+     * block cipher, a stream cipher, authenticated or public-key encryption.
+     */
+    static Class<? extends IPrimitive> unknownKind(IDetectionContext context) {
+        final Class<? extends IPrimitive> kind = CONTEXT_KINDS.get(context.type());
+        if (kind != null) {
+            return kind;
+        }
+        Object sub = context instanceof ISupportKind<?> k ? k.kind() : null;
+        if (sub == null && context instanceof DetectionContext d) {
+            sub = d.get("kind").orElse(null);
+        }
+        return sub == null ? Unknown.class : SUB_KINDS.getOrDefault(sub.toString(), Unknown.class);
     }
 
     /** The kind an API's context gives what it creates: a key agreement's, a signature's, a MAC's. */

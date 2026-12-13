@@ -73,14 +73,23 @@ class FlowTest {
         final Flow.Gap runtime = passed.gaps().get(0);
         assertEquals("org/acme/Digests.runtime()V", runtime.method());
         assertEquals(15, runtime.at().line());
+        // why, from the caller's argument: chosen by a call the analysis doesn't follow, there
+        assertEquals(List.of("call java/lang/System.getProperty org/acme/Digests.runtime()V"), causes(runtime));
 
+        final String unusedMethod = "org/acme/Digests.unused(Ljava/lang/String;)Ljava/security/MessageDigest;";
         final Flow.Values unused = flow.values(getInstance(methods, "unused"), 0);
-        assertEquals(List.of(new Flow.Gap(Flow.Kind.NO_CALLERS, "org/acme/Digests.unused(Ljava/lang/String;)Ljava/security/MessageDigest;", null)),
-                unused.gaps());
+        assertEquals(List.of(new Flow.Gap(Flow.Kind.NO_CALLERS, unusedMethod, null,
+                Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, unusedMethod, unusedMethod, -1)))), unused.gaps());
 
         final Flow.Values unknown = flow.values(getInstance(methods, "unknown"), 0);
-        assertEquals(List.of(new Flow.Gap(Flow.Kind.UNKNOWN, "org/acme/Digests.unknown()Ljava/security/MessageDigest;", null)),
-                unknown.gaps());
+        assertEquals(1, unknown.gaps().size());
+        assertEquals(Flow.Kind.UNKNOWN, unknown.gaps().get(0).kind());
+        assertEquals(List.of("call java/lang/System.getProperty org/acme/Digests.unknown()Ljava/security/MessageDigest;"),
+                causes(unknown.gaps().get(0)));
+    }
+
+    private static List<String> causes(Flow.Gap g) {
+        return g.causes().stream().map(u -> u.kind().label() + " " + u.detail() + " " + u.method()).toList();
     }
 
     private static final String SELECTED = """

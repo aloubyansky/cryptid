@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -103,8 +104,57 @@ class AnalyzerTest {
             }
             """;
 
+    private static final String CAUSES = """
+            package org.acme;
+
+            import java.security.MessageDigest;
+            import java.util.Map;
+
+            class Causes {
+                private String unset;
+
+                MessageDigest call() throws Exception { return MessageDigest.getInstance(System.getenv("ALG")); }
+                MessageDigest lookup(Map<String, String> m, String key) throws Exception { return MessageDigest.getInstance(m.get(key)); }
+                MessageDigest field() throws Exception { return MessageDigest.getInstance(unset); }
+                MessageDigest concatenation(int bits) throws Exception { return MessageDigest.getInstance("SHA-" + bits); }
+                MessageDigest concatenationOfCall() throws Exception { return MessageDigest.getInstance("SHA-" + System.getenv("BITS")); }
+                MessageDigest stringOperation() throws Exception { return MessageDigest.getInstance(System.getenv("ALG").toUpperCase()); }
+                MessageDigest element(String[] names) throws Exception { return MessageDigest.getInstance(names[0]); }
+                MessageDigest partly(boolean b) throws Exception { return MessageDigest.getInstance(b ? "SHA-256" : System.getenv("ALG")); }
+                MessageDigest constant() throws Exception { return MessageDigest.getInstance("SHA-256"); }
+            }
+            """;
+
     @TempDir
     Path tmp;
+
+    @Test
+    void valuesNothingIsKnownAboutSayWhy() throws Exception {
+        final List<Analyzer.MethodResult> methods = analyze("org/acme/Causes.java", CAUSES);
+        assertCauses(methods, "call", "call java/lang/System.getenv");
+        assertCauses(methods, "lookup", "lookup java/util/Map.get");
+        assertCauses(methods, "field", "field org/acme/Causes.unset");
+        // an operation on constants and parameters not folded is the analysis's gap; on a value
+        // chosen elsewhere, it keeps that value's cause
+        assertCauses(methods, "concatenation", "computed concatenation");
+        assertCauses(methods, "concatenationOfCall", "call java/lang/System.getenv");
+        assertCauses(methods, "stringOperation", "call java/lang/System.getenv");
+        assertCauses(methods, "element", "array element");
+        // a value partly known is open, and says what else it may be
+        assertCauses(methods, "partly", "call java/lang/System.getenv");
+        assertEquals(Set.of("SHA-256"), arg(methods, "partly", "getInstance"));
+        assertCauses(methods, "constant");
+        assertEquals(AVal.Completeness.EXACT, call(methods, "constant", "getInstance").args()[0].completeness());
+        // where each was lost: the method and the instruction
+        final AVal.Unknown u = call(methods, "call", "getInstance").args()[0].causes().iterator().next();
+        assertEquals("org/acme/Causes.call()Ljava/security/MessageDigest;", u.method());
+        assertTrue(u.line() > 0);
+    }
+
+    private static void assertCauses(List<Analyzer.MethodResult> methods, String caller, String... expected) {
+        final AVal v = call(methods, caller, "getInstance").args()[0];
+        assertEquals(List.of(expected), v.causes().stream().map(u -> u.kind().label() + " " + u.detail()).toList(), caller + " " + v);
+    }
 
     @Test
     void methodReferencesAreCallSites() throws Exception {

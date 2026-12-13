@@ -1033,6 +1033,66 @@ class BytecodeScannerTest {
                 .distinct().toList(), names(bom).toString());
     }
 
+    private static final String RUNTIME = """
+            package org.acme.hash;
+
+            import java.security.MessageDigest;
+            import javax.crypto.Cipher;
+            import javax.crypto.Mac;
+            import javax.crypto.spec.IvParameterSpec;
+            import javax.crypto.spec.SecretKeySpec;
+
+            public class Runtime {
+                public void cipher() throws Exception {
+                    Cipher c = Cipher.getInstance(System.getenv("T"));
+                    c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(new byte[32], "AES"), new IvParameterSpec(new byte[16]));
+                }
+
+                public void mac() throws Exception {
+                    Mac.getInstance(System.getenv("M"));
+                }
+
+                static MessageDigest digest(String name) throws Exception {
+                    return MessageDigest.getInstance(name);
+                }
+
+                public void constant() throws Exception {
+                    digest("SHA-256");
+                }
+
+                public void configured() throws Exception {
+                    digest(System.getProperty("digest"));
+                }
+            }
+            """;
+
+    /**
+     * An algorithm nothing is known about is an {@code unknown} one of the API's kind, where it's
+     * chosen: at the call, or at a caller passing a runtime value; what the code fixes about the
+     * object, e.g. a cipher's IV, belongs to it; each occurrence says why.
+     */
+    @Test
+    void algorithmsChosenAtRuntimeAreUnknownOnesOfTheApisKind() throws Exception {
+        final Bom bom = scanWithCallers(jar(tmp, "runtime", Map.of("Runtime", RUNTIME)));
+        final Map<String, List<Integer>> unknown = new TreeMap<>();
+        final List<String> unresolved = new ArrayList<>();
+        for (Component c : bom.getComponents()) {
+            if (c.getName().equals("unknown")) {
+                unknown.put(c.getCryptoProperties().getAlgorithmProperties().getPrimitive().getName(),
+                        c.getEvidence().getOccurrences().stream().map(o -> o.getLine()).toList());
+                c.getProperties().stream().filter(p -> p.getName().equals("cryptid:unresolved"))
+                        .forEach(p -> unresolved.add(p.getValue().substring(p.getValue().indexOf(' ') + 1)));
+            }
+        }
+        assertEquals(Map.of("unknown", List.of(11), "mac", List.of(16), "hash", List.of(28)), unknown);
+        assertEquals(List.of("call java/lang/System.getenv org/acme/hash/Runtime.cipher()V:11",
+                "call java/lang/System.getenv org/acme/hash/Runtime.mac()V:16",
+                "call java/lang/System.getProperty org/acme/hash/Runtime.configured()V:28"), unresolved);
+        // the constant a caller passes is reported as before
+        assertTrue(names(bom).contains("SHA-256 @ org.acme/hash/1.0/org/acme/hash/Runtime.java:24"), names(bom).toString());
+        assertTrue(names(bom).contains("initialization-vector@unknown @ org.acme/hash/1.0/org/acme/hash/Runtime.java:12"), names(bom).toString());
+    }
+
     private static final String WRAPPER = """
             package org.acme.wrap;
 

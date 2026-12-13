@@ -89,6 +89,7 @@ public final class CryptoInventory {
         private Function<CodeLocation, AssetOccurrence.Reach> reachability;
         private Function<CodeLocation, List<String>> availability;
         private Predicate<CodeLocation> openValues;
+        private Function<CodeLocation, List<String>> unresolved;
         private String providerJdk;
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
@@ -198,6 +199,19 @@ public final class CryptoInventory {
         public Builder openValues(Predicate<CodeLocation> open) {
             check();
             this.openValues = open;
+            return this;
+        }
+
+        /**
+         * Sets why values chosen at locations are unknown, see {@link AssetOccurrence#unresolved()},
+         * applied to every occurrence when the inventory is built.
+         *
+         * @param causes the causes at a location, {@code null} or empty if none
+         * @return this builder
+         */
+        public Builder unresolved(Function<CodeLocation, List<String>> causes) {
+            check();
+            this.unresolved = causes;
             return this;
         }
 
@@ -318,6 +332,12 @@ public final class CryptoInventory {
             built = true;
             if (openValues != null) {
                 assets.values().forEach(a -> a.replaceOccurrences(o -> openValues.test(o.location()) ? o.withOpenValues() : o));
+            }
+            if (unresolved != null) {
+                assets.values().forEach(a -> a.replaceOccurrences(o -> {
+                    final List<String> causes = unresolved.apply(o.location());
+                    return causes == null || causes.isEmpty() ? o : o.withUnresolved(causes);
+                }));
             }
             if (availability != null) {
                 assets.values().forEach(a -> a.replaceOccurrences(o -> {

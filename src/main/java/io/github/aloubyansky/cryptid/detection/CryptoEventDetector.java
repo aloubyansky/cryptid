@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,7 +78,11 @@ public final class CryptoEventDetector {
     private List<Finding> resolved = new ArrayList<>();
     private final List<JcaUse> uses = new ArrayList<>();
     /** Where values are chosen that may be other than the constants found. */
+    /** The value factory of arguments naming an algorithm. */
+    private static final String ALGORITHM = "AlgorithmFactory";
     private final Set<CodeLocation> openValues = new HashSet<>();
+    /** Why values chosen at locations are unknown, rendered, see {@link #unresolved()}. */
+    private final Map<CodeLocation, Set<String>> unresolved = new HashMap<>();
     private Map<Point, List<Object>> multiValued;
     private Map<Point, Object> chosen = Map.of();
 
@@ -208,6 +213,66 @@ public final class CryptoEventDetector {
      */
     public Set<CodeLocation> openValues() {
         return Set.copyOf(openValues);
+    }
+
+    /**
+     * Why values chosen at locations may be something nothing is known about, see {@link
+     * io.github.aloubyansky.cryptid.AssetOccurrence#unresolved()}.
+     *
+     * @return the causes by location, each list sorted
+     */
+    public Map<CodeLocation, List<String>> unresolved() {
+        final Map<CodeLocation, List<String>> copy = new HashMap<>();
+        unresolved.forEach((l, c) -> copy.put(l, List.copyOf(c)));
+        return copy;
+    }
+
+    /**
+     * Records the causes of an answer's gaps where they're reported, and returns where nothing is
+     * known about an algorithm: at the call, if its value is nothing known and no constant is
+     * chosen there, and at each caller passing such a value or method nothing calls, which take
+     * {@link CryptoEvent#UNKNOWN_ALGORITHM} as their value. An algorithm's causes are recorded at
+     * each gap; another argument's, e.g. a key's bytes, only where its constants are marked open.
+     *
+     * @return the caller sites with nothing known, as hits; the call itself is {@code atCall}
+     */
+    private List<Callers.Hit> unresolved(Flow.Values values, Loc loc, boolean algorithm, boolean[] atCall) {
+        List<Callers.Hit> sites = List.of();
+        for (Flow.Gap g : values.gaps()) {
+            final CodeLocation where = g.at() == null ? loc.code() : CodeLocations.of(g.at());
+            final boolean marked = algorithm || (g.at() == null ? !values.local().isEmpty() && g.kind() == Flow.Kind.OPEN
+                    : g.kind() == Flow.Kind.CALLER_OPEN);
+            if (where != null && marked && !g.causes().isEmpty()) {
+                final Set<String> causes = unresolved.computeIfAbsent(where, k -> new TreeSet<>());
+                for (AVal.Unknown u : g.causes()) {
+                    causes.add(render(u));
+                }
+            }
+            if (!algorithm || !g.unresolved()) {
+                continue;
+            }
+            if (g.at() == null) {
+                atCall[0] |= values.local().isEmpty();
+            } else {
+                if (sites.isEmpty()) {
+                    sites = new ArrayList<>();
+                }
+                sites.add(new Callers.Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), null, false));
+            }
+        }
+        return sites;
+    }
+
+    /** A cause as the CBOM says it: {@code <kind> <detail> <method>:<line>}, the place left out where there's none. */
+    private static String render(AVal.Unknown u) {
+        final StringBuilder sb = new StringBuilder(u.kind().label()).append(' ').append(u.detail());
+        if (u.method() != null && !u.method().equals(u.detail())) {
+            sb.append(' ').append(u.method());
+            if (u.line() > 0) {
+                sb.append(':').append(u.line());
+            }
+        }
+        return sb.toString();
     }
 
     /** Records a call to a JCA engine class's getInstance, with the names and providers it may take. */
@@ -354,14 +419,21 @@ public final class CryptoEventDetector {
                 }
                 if (arg.value() != null) {
                     final Flow.Values values = flow.values(cs, k);
-                    RuntimeDump.write(loc, cs, k, arg.value().factory(), values);
                     if (!values.local().isEmpty() && values.has(Flow.Kind.OPEN)) {
                         // the constants chosen here may be others too, e.g. a runtime value on some path
                         openValues.add(loc.code());
                     }
+                    // an algorithm nothing is known about: an unknown one of the API's kind, where it's chosen
+                    final boolean[] unknownHere = new boolean[1];
+                    final List<Callers.Hit> unknownAtCallers = unresolved(values, loc, ALGORITHM.equals(arg.value().factory()), unknownHere);
                     final IValueFactory<Loc> factory = (IValueFactory<Loc>) ValueFactories.create(arg.value());
-                    for (Object constant : values(cs, k, values.local())) {
-                        final Object c = registered(spec, context, arg, factory, matcher.name(arg.value(), constant, registries), loc);
+                    Collection<Object> constants = values(cs, k, values.local());
+                    if (constants.isEmpty() && unknownHere[0]) {
+                        constants = List.of(CryptoEvent.UNKNOWN_ALGORITHM);
+                    }
+                    for (Object constant : constants) {
+                        final Object c = constant == CryptoEvent.UNKNOWN_ALGORITHM ? constant
+                                : registered(spec, context, arg, factory, matcher.name(arg.value(), constant, registries), loc);
                         if (c == null) {
                             continue;
                         }
@@ -376,6 +448,7 @@ public final class CryptoEventDetector {
                         });
                     }
                     fromCallers(spec, context, arg, factory, cs, values.fromCallers(), graph, chain);
+                    fromCallers(spec, context, arg, factory, cs, unknownAtCallers, graph, chain);
                 }
                 if (arg.link()) {
                     follow(store, k, linked(cs, k, cs.args()[k], path, graph), arg.roles(), context, graph, chain);
@@ -617,7 +690,8 @@ public final class CryptoEventDetector {
             if (hit.open()) {
                 openValues.add(at.code());
             }
-            final Object c = registered(spec, context, arg, factory, matcher.name(arg.value(), hit.value(), registries), at);
+            final Object c = hit.value() == CryptoEvent.UNKNOWN_ALGORITHM ? hit.value()
+                    : registered(spec, context, arg, factory, matcher.name(arg.value(), hit.value(), registries), at);
             if (c == null) {
                 continue;
             }

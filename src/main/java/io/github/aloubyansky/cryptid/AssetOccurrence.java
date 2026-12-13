@@ -66,21 +66,23 @@ public final class AssetOccurrence {
     private final Reach reach;
     private final List<String> unavailable;
     private final boolean openValues;
+    private final List<String> unresolved;
 
     AssetOccurrence(CodeLocation location, Role role) {
-        this(location, role, Reach.UNKNOWN, List.of(), false);
+        this(location, role, Reach.UNKNOWN, List.of(), false, List.of());
     }
 
     AssetOccurrence(CodeLocation location, Role role, Reach reach) {
-        this(location, role, reach, List.of(), false);
+        this(location, role, reach, List.of(), false, List.of());
     }
 
-    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable, boolean openValues) {
+    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable, boolean openValues, List<String> unresolved) {
         this.location = Objects.requireNonNull(location, "location");
         this.role = Objects.requireNonNull(role, "role");
         this.reach = Objects.requireNonNull(reach, "reach");
         this.unavailable = List.copyOf(unavailable);
         this.openValues = openValues;
+        this.unresolved = List.copyOf(unresolved);
     }
 
     /**
@@ -153,19 +155,38 @@ public final class AssetOccurrence {
         return openValues;
     }
 
+    /**
+     * Why a value chosen at the occurrence may be something nothing is known about: where the
+     * analysis lost it, as {@code <kind> <detail> <method>:<line>}, e.g. {@code call
+     * java/lang/System.getProperty org/acme/App.run()V:12}. The kinds {@code call}, {@code lookup},
+     * {@code field} and {@code no-callers} say it's chosen outside the analyzed code; {@code
+     * computed}, {@code array} and {@code limit} that the analysis didn't follow it.
+     *
+     * @return the causes, in a fixed order; empty if none, or for an occurrence whose values are
+     *     all known
+     */
+    public List<String> unresolved() {
+        return unresolved;
+    }
+
     /** This occurrence with a reachability. */
     AssetOccurrence withReach(Reach r) {
-        return new AssetOccurrence(location, role, r, unavailable, openValues);
+        return new AssetOccurrence(location, role, r, unavailable, openValues, unresolved);
     }
 
     /** This occurrence with its values open. */
     AssetOccurrence withOpenValues() {
-        return openValues ? this : new AssetOccurrence(location, role, reach, unavailable, true);
+        return openValues ? this : new AssetOccurrence(location, role, reach, unavailable, true, unresolved);
     }
 
     /** This occurrence with the missing classes it can't run without. */
     AssetOccurrence withUnavailable(List<String> missing) {
-        return new AssetOccurrence(location, role, reach, missing, openValues);
+        return new AssetOccurrence(location, role, reach, missing, openValues, unresolved);
+    }
+
+    /** This occurrence with why values chosen at it are unknown. */
+    AssetOccurrence withUnresolved(List<String> causes) {
+        return new AssetOccurrence(location, role, reach, unavailable, openValues, causes);
     }
 
     /**

@@ -27,6 +27,13 @@ import java.util.TreeMap;
  */
 public final class CryptoEvent {
 
+    /**
+     * The name an algorithm value has where nothing is known about it but the API choosing it:
+     * modeled as an {@code unknown} algorithm of the API's kind. Not a name code can give: it
+     * holds a colon, which no algorithm name does.
+     */
+    public static final String UNKNOWN_ALGORITHM = "cryptid:unknown";
+
     private final ApiSpec spec;
     private final Context context;
     private final IDetectionContext detectionContext;

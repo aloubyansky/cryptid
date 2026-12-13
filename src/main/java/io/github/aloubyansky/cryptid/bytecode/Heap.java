@@ -270,9 +270,10 @@ final class Heap {
      * @param array the array
      * @param method the reading method
      * @param left the arrays that left the reading method on the path to the read
+     * @param cause why the element may be anything, if the array's value says nothing
      * @return the element's value
      */
-    AVal element(AVal array, String method, Set<Integer> left) {
+    AVal element(AVal array, String method, Set<Integer> left, AVal.Unknown cause) {
         final Set<Integer> sites = new HashSet<>();
         boolean open = !arraySites(array, sites);
         AVal v = AVal.NONE;
@@ -281,7 +282,7 @@ final class Heap {
             v = v.merge(elements.getOrDefault(a, AVal.NONE));
             open |= method.equals(arrayCreators.get(a)) ? left.contains(a) : leaked.contains(a);
         }
-        return open ? v.merge(AVal.UNKNOWN) : v;
+        return open ? v.merge(array.causes().isEmpty() ? AVal.unknown(cause) : AVal.UNKNOWN.withCauses(array.causes())) : v;
     }
 
     /**
@@ -470,9 +471,10 @@ final class Heap {
      * @param receiver the receiver
      * @param method the reading method
      * @param at the read, {@code method#index}, for counting
+     * @param unknown what a read on objects of unknown origin gives
      * @return the value as read on those objects
      */
-    AVal read(AVal value, AVal receiver, String method, String at) {
+    AVal read(AVal value, AVal receiver, String method, String at, AVal unknown) {
         if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
             return value;
         }
@@ -492,7 +494,7 @@ final class Heap {
             if (frozen == 0) {
                 unknownOriginReads.add(at);
             }
-            return AVal.UNKNOWN;
+            return unknown;
         }
         return tag(value, sorted(found));
     }
@@ -560,7 +562,8 @@ final class Heap {
         final Set<AVal.StoredParam> kept = AVal.union(Set.of(), stored);
         return new AVal(returned.consts(),
                 kept.size() < stored.size() ? returned.completeness().max(AVal.Completeness.OPEN) : returned.completeness(),
-                returned.params(), kept, returned.objects(), returned.selectors());
+                returned.params(), kept, returned.objects(), returned.selectors(),
+                kept.size() < stored.size() ? AVal.causes(returned.causes(), Set.of(AVal.TOO_MANY_STORED)) : returned.causes());
     }
 
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
@@ -683,7 +686,7 @@ final class Heap {
         for (AVal.StoredParam p : value.stored()) {
             tagged.add(p.anyObject() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
         }
-        return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged), value.objects());
+        return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged), value.objects(), 0, value.causes());
     }
 
     private static List<Ref> sorted(Collection<Ref> refs) {

@@ -395,6 +395,7 @@ public final class BytecodeScanner {
         served.keySet().removeAll(unconditional);
         final Set<CodeLocation> open = detector.openValues();
         inventory.openValues(open::contains);
+        inventory.unresolved(detector.unresolved()::get);
         final List<ProviderInstall> installs = new ArrayList<>();
         candidates.installs().forEach((m, inserts) -> installs.add(new ProviderInstall(inserts, new CodeLocation(artifact, "",
                 ProviderInstall.method(m), 0, ProviderInstall.method(ProviderInstall.SECURITY + "."

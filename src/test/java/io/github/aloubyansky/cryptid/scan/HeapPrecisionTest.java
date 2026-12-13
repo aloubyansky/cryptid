@@ -299,8 +299,9 @@ class HeapPrecisionTest {
      */
     @Test
     void getterOfEnumConstants() throws Exception {
+        // the lookup's: an unknown key pair generator, chosen by the document
         final List<String> rsa = List.of("RSA" + AT + "Kind.java:6", RSA_PRIVATE_KEY + AT + "Kind.java:6",
-                RSA_PUBLIC_KEY + AT + "Kind.java:6");
+                RSA_PUBLIC_KEY + AT + "Kind.java:6", "unknown" + AT + "Keys.java:11");
         pin(scan("kind", Map.of("Kind", KIND, "Keys", KEYS)), rsa, rsa);
     }
 
