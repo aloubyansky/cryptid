@@ -547,7 +547,7 @@ public final class Callers {
              * @param via the site in it passing the parameters on, {@code null} for the call asked about
              */
             default void noCallers(Walk walk, String method, Site via) {
-                walk.gap(Flow.Kind.NO_CALLERS, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
+                walk.gap(Flow.Kind.UNKNOWN, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
             }
         }
 
@@ -572,7 +572,7 @@ public final class Callers {
                         chosenAt(walk, site);
                         if (!v.causes().isEmpty()) {
                             // chosen there by what may be anything: the range, and why
-                            walk.gap(Flow.Kind.CALLER_OPEN, site.callerMethod(), site, v.causes());
+                            walk.gap(Flow.Kind.OPEN, site.callerMethod(), site, v.causes());
                         }
                     }
                     // chosen where the field the caller passes was stored from a parameter
@@ -586,7 +586,7 @@ public final class Callers {
                 public void noCallers(Walk walk, String method, Site via) {
                     // chosen outside the analyzed code: where the constants are
                     atCall[0] = true;
-                    walk.gap(Flow.Kind.NO_CALLERS, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
+                    walk.gap(Flow.Kind.UNKNOWN, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
                 }
 
                 private void chosenAt(Walk walk, Site site) {
@@ -607,9 +607,9 @@ public final class Callers {
          * parameters followed further, and the callers of the method storing a field it passes.
          */
         static final Step VALUES = (walk, site, a) -> {
-            final Flow.Kind gap = a.value().isEmpty() && a.chosen().isEmpty() ? Flow.Kind.CALLER_UNKNOWN
+            final Flow.Kind gap = a.value().isEmpty() && a.chosen().isEmpty() ? Flow.Kind.UNKNOWN
                     : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Kind.TOO_MANY
-                    : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.CALLER_OPEN : null;
+                    : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.OPEN : null;
             if (gap != null) {
                 walk.gap(gap, site.callerMethod(), site, a.value().causes());
             }

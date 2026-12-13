@@ -240,8 +240,7 @@ public final class CryptoEventDetector {
         List<Callers.Hit> sites = List.of();
         for (Flow.Gap g : values.gaps()) {
             final CodeLocation where = g.at() == null ? loc.code() : CodeLocations.of(g.at());
-            final boolean marked = algorithm || (g.at() == null ? !values.local().isEmpty() && g.kind() == Flow.Kind.OPEN
-                    : g.kind() == Flow.Kind.CALLER_OPEN);
+            final boolean marked = algorithm || g.kind() == Flow.Kind.OPEN && (g.at() != null || !values.local().isEmpty());
             if (where != null && marked && !g.causes().isEmpty()) {
                 final Set<String> causes = unresolved.computeIfAbsent(where, k -> new TreeSet<>());
                 for (AVal.Unknown u : g.causes()) {
@@ -419,7 +418,7 @@ public final class CryptoEventDetector {
                 }
                 if (arg.value() != null) {
                     final Flow.Values values = flow.values(cs, k);
-                    if (!values.local().isEmpty() && values.has(Flow.Kind.OPEN)) {
+                    if (!values.local().isEmpty() && values.openAtCall()) {
                         // the constants chosen here may be others too, e.g. a runtime value on some path
                         openValues.add(loc.code());
                     }

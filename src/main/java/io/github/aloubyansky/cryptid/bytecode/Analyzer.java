@@ -881,7 +881,8 @@ public final class Analyzer {
         reading = new HashMap<>();
         heap.forget(method);
         final List<CallSite> calls = new ArrayList<>();
-        AVal returned = AVal.UNKNOWN;
+        // a method without code returns what code outside the analysis gives
+        AVal returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL, method, method, -1));
         interpretations++;
         try {
             if (mm.code().isPresent()) {
@@ -891,6 +892,7 @@ public final class Analyzer {
                     returned = in.returned();
                 } catch (RuntimeException e) {
                     failedMethods++;
+                    returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "failed", method, -1));
                 }
             }
             heap.commit();
@@ -1095,6 +1097,9 @@ public final class Analyzer {
      */
     private Interpretation interpret(String method, String source, MethodModel mm, CodeModel code, Object[] bound) {
         final List<CodeElement> elements = code.elementList();
+        // an enum's initializer creates its constants: objects that are all they are
+        final String enumClass = method.startsWith("<clinit>", method.indexOf('.') + 1)
+                && mm.parent().map(c -> c.flags().has(AccessFlag.ENUM)).orElse(false) ? method.substring(0, method.indexOf('.')) : null;
         final Map<Label, Integer> labels = new HashMap<>();
         final List<int[]> handlers = new ArrayList<>();
         final int[] lines = new int[elements.size()];
@@ -1156,7 +1161,7 @@ public final class Analyzer {
                             final State hs = new State(0);
                             hs.locals = s.locals.clone();
                             hs.left = s.left;
-                            hs.push(AVal.UNKNOWN);
+                            hs.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "exception", method, lines[i])));
                             flow(sel, states, work, h[2], hs);
                         }
                     }
@@ -1189,18 +1194,19 @@ public final class Analyzer {
                         final int id = siteId(method, i);
                         newSites.put(id, i);
                         heap.allocation(id, n.className().asInternalName());
-                        s.push(AVal.allocated(id));
+                        s.push(AVal.allocated(id, n.className().asInternalName().equals(enumClass) ? null
+                                : AVal.Unknown.of(AVal.Cause.OBJECT, "new " + n.className().asInternalName(), method, lines[i])));
                     } else if (el instanceof NewPrimitiveArrayInstruction n) {
                         s.pop();
-                        s.push(newArray(method, i, "[" + n.typeKind().upperBound().descriptorString(), 1));
+                        s.push(newArray(method, i, lines[i], "[" + n.typeKind().upperBound().descriptorString(), 1));
                     } else if (el instanceof NewReferenceArrayInstruction n) {
                         s.pop();
-                        s.push(newArray(method, i, "[" + n.componentType().asSymbol().descriptorString(), 1));
+                        s.push(newArray(method, i, lines[i], "[" + n.componentType().asSymbol().descriptorString(), 1));
                     } else if (el instanceof NewMultiArrayInstruction n) {
                         for (int d = 0; d < n.dimensions(); d++) {
                             s.pop();
                         }
-                        s.push(newArray(method, i, n.arrayType().asSymbol().descriptorString(), n.dimensions()));
+                        s.push(newArray(method, i, lines[i], n.arrayType().asSymbol().descriptorString(), n.dimensions()));
                     } else if (el instanceof ArrayLoadInstruction al) {
                         final AVal switched = specializing > 0 ? switchCase(s) : null;
                         if (switched != null) {
@@ -1222,7 +1228,8 @@ public final class Analyzer {
                         s.left = heap.leave(value, false, s.left);
                     } else if (el instanceof TypeCheckInstruction tc) {
                         final AVal v = s.pop();
-                        s.push(tc.opcode() == Opcode.CHECKCAST ? v : AVal.computedFrom(v.dependsOn()));
+                        s.push(tc.opcode() == Opcode.CHECKCAST ? v
+                                : AVal.computed(List.of(v), AVal.Unknown.of(AVal.Cause.COMPUTED, "instanceof", method, lines[i])));
                     } else if (el instanceof MonitorInstruction m) {
                         s.pop();
                     } else if (el instanceof BranchInstruction bi) {
@@ -1254,7 +1261,7 @@ public final class Analyzer {
                             heap.leave(top, false, s.left);
                         } else if (r.opcode() != Opcode.RETURN) {
                             // a primitive's value isn't summarized, the parameters it's computed from are
-                            returned = returned.merge(AVal.computedFrom(top.dependsOn()));
+                            returned = returned.merge(AVal.computed(List.of(top), AVal.Unknown.of(AVal.Cause.LIMIT, "primitive", method, lines[i])));
                         }
                         i = elements.size();
                     } else if (el instanceof ThrowInstruction t) {
@@ -1824,10 +1831,10 @@ public final class Analyzer {
     }
 
     /** An array created at a site, an object whose elements the heap keeps. */
-    private AVal newArray(String method, int index, String type, int dimensions) {
+    private AVal newArray(String method, int index, int line, String type, int dimensions) {
         final int id = siteId(method, index);
         heap.arrayAllocation(id, type, dimensions, method);
-        return AVal.allocated(id);
+        return AVal.allocated(id, AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, line));
     }
 
     /**
@@ -1841,7 +1848,7 @@ public final class Analyzer {
         if (arg.params() != 0 || !arg.stored().isEmpty() || !arg.consts().isEmpty()) {
             v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of(), arg.selectors(), arg.causes()));
         } else if (!arg.hasCreated()) {
-            v = arg.causes().isEmpty() ? AVal.unknown(element) : AVal.UNKNOWN.withCauses(arg.causes());
+            v = AVal.unknown(List.of(arg), element);
         }
         return v.objects().isEmpty() ? v : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of(), v.selectors(), v.causes());
     }
@@ -2074,7 +2081,8 @@ public final class Analyzer {
             s.left = heap.leave(arg, false, s.left);
         }
 
-        AVal result = AVal.result(id);
+        // every branch below sets what a call returning a value gives
+        AVal result = AVal.NONE;
         if (name.equals("<init>")) {
             // the constructor creates the object allocated by the matching 'new'
             for (AVal.Ref o : receiver.objects()) {
@@ -2146,7 +2154,7 @@ public final class Analyzer {
             } else {
                 // computed from the receiver and the arguments, e.g. a condition alg.equals("RS256");
                 // chosen outside what's analyzed, or by an operation on strings not folded
-                result = result.selectedBy(argumentDependence(receiver, args)).withCauses(opaqueCause(ii, contract, receiver, args, callee, method, line));
+                result = AVal.result(id, opaqueCause(ii, contract, receiver, args, callee, method, line)).selectedBy(argumentDependence(receiver, args));
             }
         }
         if (!t.returnType().descriptorString().equals("V")) {
@@ -2676,7 +2684,8 @@ public final class Analyzer {
         if (t.returnType().descriptorString().equals("V")) {
             return;
         }
-        AVal result = AVal.UNKNOWN;
+        // an object the instruction creates, e.g. a lambda, unless it concatenates
+        AVal result = AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "invokedynamic " + id.name().stringValue(), method, line));
         if (id.bootstrapMethod().methodName().equals("makeConcatWithConstants")
                 && !id.bootstrapArgs().isEmpty()
                 && id.bootstrapArgs().get(0) instanceof String recipe) {
@@ -2753,6 +2762,13 @@ public final class Analyzer {
         final String descriptor = target.lookupDescriptor();
         final CallSite cs = new CallSite(site, method, source, owner, constructor ? "<init>" : target.methodName(), descriptor,
                 isStatic, line, MethodTypeDesc.ofDescriptor(descriptor).parameterCount());
+        // passed by whatever calls the functional interface's method
+        final AVal passed = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL,
+                id.typeSymbol().returnType().descriptorString().replaceAll("^L|;$", "") + "." + id.name().stringValue(), method, line));
+        Arrays.fill(cs.args, passed);
+        if (!isStatic) {
+            cs.receiver = passed;
+        }
         if (constructor || !descriptor.endsWith(")V")) {
             cs.created = site;
         }

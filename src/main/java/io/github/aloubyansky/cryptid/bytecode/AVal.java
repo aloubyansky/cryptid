@@ -70,6 +70,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         causes = OrderedSet.copyOf(causes, CAUSE_ORDER);
         if (!causes.isEmpty() && completeness == Completeness.EXACT) {
             completeness = Completeness.OPEN;
+        } else if (causes.isEmpty() && completeness != Completeness.EXACT) {
+            // open is having a cause: every way the interpreter loses a value says why
+            throw new IllegalArgumentException("A value " + completeness + " without a cause");
         }
     }
 
@@ -133,6 +136,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         COMPUTED,
         /** An element of an array other code may write. */
         ARRAY,
+        /**
+         * An object the value is, which the analysis doesn't model as a constant: one created there,
+         * {@code this}, a caught exception; the detail says which, e.g. {@code new java/lang/String}.
+         */
+        OBJECT,
         /** A limit of the analysis; the detail is which. */
         LIMIT;
 
@@ -452,8 +460,13 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      */
     static final AVal NONE = new AVal(Set.of(), Completeness.EXACT, 0, Set.of(), Set.of());
 
-    /** A value nothing is known about. */
-    static final AVal UNKNOWN = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of());
+    /**
+     * A value nothing is known about where the interpreter models none: a local not yet stored, a
+     * placeholder a call's arguments start from. Where a value is lost, {@link #unknown(Unknown)}
+     * says why.
+     */
+    static final AVal UNKNOWN = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), 0,
+            OrderedSet.of(Unknown.of(Cause.LIMIT, "unmodeled", null, -1), CAUSE_ORDER));
 
     /**
      * A value nothing is known about, for a cause.
@@ -463,6 +476,31 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      */
     static AVal unknown(Unknown cause) {
         return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), 0, OrderedSet.of(cause, CAUSE_ORDER));
+    }
+
+    /**
+     * A value nothing is known about, derived from others by an operation: their causes, but an
+     * operand being an object, e.g. the array an element is read from or the builder a string is
+     * built in, isn't why; the operation is, unless an operand is lost otherwise.
+     *
+     * @param operands the values it's derived from
+     * @param operation the operation's own cause
+     * @return the value, not selected by parameters
+     */
+    static AVal unknown(List<AVal> operands, Unknown operation) {
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), 0, derivedCauses(operands, operation));
+    }
+
+    private static Set<Unknown> derivedCauses(List<AVal> operands, Unknown operation) {
+        Set<Unknown> c = Set.of();
+        for (AVal o : operands) {
+            for (Unknown u : o.causes) {
+                if (u.kind() != Cause.OBJECT) {
+                    c = causes(c, OrderedSet.of(u, CAUSE_ORDER));
+                }
+            }
+        }
+        return c.isEmpty() ? OrderedSet.of(operation, CAUSE_ORDER) : c;
     }
 
     /**
@@ -477,7 +515,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /** The enclosing method's receiver, {@code this}. */
-    static final AVal SELF = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(RECEIVER));
+    static final AVal SELF = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(RECEIVER), 0,
+            OrderedSet.of(Unknown.of(Cause.OBJECT, "this", null, -1), CAUSE_ORDER));
 
     /**
      * A constant.
@@ -514,20 +553,27 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * The object a {@code new} creates.
      *
      * @param site the id of the {@code new}
+     * @param cause the allocation, an {@link Cause#OBJECT}; {@code null} for a constant, an enum's
+     *     own, which is all it is
      * @return the value referring to it
      */
-    static AVal allocated(int site) {
-        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.of(new Alloc(site), REF_ORDER));
+    static AVal allocated(int site, Unknown cause) {
+        if (cause == null) {
+            return new AVal(Set.of(), Completeness.EXACT, 0, Set.of(), OrderedSet.of(new Alloc(site), REF_ORDER));
+        }
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.of(new Alloc(site), REF_ORDER), 0,
+                OrderedSet.of(cause, CAUSE_ORDER));
     }
 
     /**
      * The object a call returns.
      *
      * @param site the id of the call
+     * @param causes why what it returns isn't known
      * @return the value referring to it, which may be anything else
      */
-    static AVal result(int site) {
-        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.of(new Result(site), REF_ORDER));
+    static AVal result(int site, Set<Unknown> causes) {
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.of(new Result(site), REF_ORDER), 0, causes);
     }
 
     /**
@@ -538,7 +584,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *     isn't tracked, so its value is open
      */
     static AVal param(int index) {
-        return index < MAX_PARAMS ? new AVal(Set.of(), Completeness.EXACT, 1L << index, Set.of(), Set.of()) : UNKNOWN;
+        return index < MAX_PARAMS ? new AVal(Set.of(), Completeness.EXACT, 1L << index, Set.of(), Set.of())
+                : unknown(Unknown.of(Cause.LIMIT, "parameters", null, -1));
     }
 
     /**
@@ -586,16 +633,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * A value nothing is known about, computed from parameters, e.g. a condition on one.
-     *
-     * @param mask the parameters
-     * @return the value
-     */
-    static AVal computedFrom(long mask) {
-        return mask == 0 ? UNKNOWN : new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), mask);
-    }
-
-    /**
      * A value computed from others by an operation the interpreter doesn't fold: selected by the
      * parameters they depend on, with their causes or, if they have none, the operation's own, a
      * gap of the analysis's (roadmap: task 2b's design, point 2).
@@ -606,12 +643,10 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      */
     static AVal computed(List<AVal> operands, Unknown operation) {
         long mask = 0;
-        Set<Unknown> c = Set.of();
         for (AVal o : operands) {
             mask |= o.dependsOn();
-            c = causes(c, o.causes);
         }
-        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), mask, c.isEmpty() ? OrderedSet.of(operation, CAUSE_ORDER) : c);
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), mask, derivedCauses(operands, operation));
     }
 
     /**
@@ -680,7 +715,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                 created.add(r);
             }
         }
-        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.copyOf(created, REF_ORDER));
+        return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), OrderedSet.copyOf(created, REF_ORDER), 0,
+                causes.isEmpty() ? OrderedSet.of(Unknown.of(Cause.OBJECT, "object", null, -1), CAUSE_ORDER) : causes);
     }
 
     /**

@@ -203,7 +203,7 @@ final class Heap {
         }
         allocation(site, type);
         arrayCreators.put(site, method);
-        if (dimensions > 1 && merge(elements, site, AVal.UNKNOWN)) {
+        if (dimensions > 1 && merge(elements, site, AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type.substring(1), method, -1)))) {
             tracker.changed(ARRAY, site);
         }
     }
@@ -282,7 +282,7 @@ final class Heap {
             v = v.merge(elements.getOrDefault(a, AVal.NONE));
             open |= method.equals(arrayCreators.get(a)) ? left.contains(a) : leaked.contains(a);
         }
-        return open ? v.merge(array.causes().isEmpty() ? AVal.unknown(cause) : AVal.UNKNOWN.withCauses(array.causes())) : v;
+        return open ? v.merge(AVal.unknown(List.of(array), cause)) : v;
     }
 
     /**

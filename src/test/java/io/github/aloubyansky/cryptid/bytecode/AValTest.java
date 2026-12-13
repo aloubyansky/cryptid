@@ -51,6 +51,12 @@ class AValTest {
     }
 
     @Test
+    void openIsHavingACause() {
+        assertThrows(IllegalArgumentException.class, () -> new AVal(Set.of("AES"), Completeness.OPEN, 0, Set.of(), Set.of()));
+        assertEquals(Set.of(AVal.Unknown.of(AVal.Cause.OBJECT, "this", null, -1)), AVal.SELF.causes());
+    }
+
+    @Test
     void tooManyConstantsSaySo() {
         AVal v = AVal.NONE;
         for (int i = 0; i <= AVal.MAX_CONSTS; i++) {
@@ -78,7 +84,8 @@ class AValTest {
 
     @Test
     void objectsIterateInAscendingOrder() {
-        final AVal v = AVal.allocated(42).merge(AVal.result(7)).merge(AVal.allocated(19)).merge(AVal.SELF);
+        final AVal.Unknown object = AVal.Unknown.of(AVal.Cause.OBJECT, "new a/B", "a.b()V", 1);
+        final AVal v = AVal.allocated(42, object).merge(AVal.result(7, Set.of(object))).merge(AVal.allocated(19, object)).merge(AVal.SELF);
         assertEquals(List.of(AVal.RECEIVER, new AVal.Result(7), new AVal.Alloc(19), new AVal.Alloc(42)),
                 new ArrayList<>(v.objects()));
         assertEquals(List.of(7, 19, 42), new ArrayList<>(v.createdSites()));

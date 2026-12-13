@@ -69,7 +69,7 @@ class FlowTest {
         final Flow.Values passed = flow.values(getInstance(methods, "digest"), 0);
         assertEquals(Set.of(), passed.local());
         assertEquals(List.of("SHA-256"), passed.fromCallers().stream().map(Callers.Hit::value).toList());
-        assertEquals(List.of(Flow.Kind.CALLER_UNKNOWN), passed.gaps().stream().map(Flow.Gap::kind).toList());
+        assertEquals(List.of(Flow.Kind.UNKNOWN), passed.gaps().stream().map(Flow.Gap::kind).toList());
         final Flow.Gap runtime = passed.gaps().get(0);
         assertEquals("org/acme/Digests.runtime()V", runtime.method());
         assertEquals(15, runtime.at().line());
@@ -78,7 +78,7 @@ class FlowTest {
 
         final String unusedMethod = "org/acme/Digests.unused(Ljava/lang/String;)Ljava/security/MessageDigest;";
         final Flow.Values unused = flow.values(getInstance(methods, "unused"), 0);
-        assertEquals(List.of(new Flow.Gap(Flow.Kind.NO_CALLERS, unusedMethod, null,
+        assertEquals(List.of(new Flow.Gap(Flow.Kind.UNKNOWN, unusedMethod, null,
                 Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, unusedMethod, unusedMethod, -1)))), unused.gaps());
 
         final Flow.Values unknown = flow.values(getInstance(methods, "unknown"), 0);

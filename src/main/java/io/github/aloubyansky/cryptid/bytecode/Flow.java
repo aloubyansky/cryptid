@@ -23,26 +23,20 @@ import java.util.Set;
  */
 public interface Flow {
 
-    /** Why an answer may be incomplete: the value may be something other than the constants found. */
+    /**
+     * What is known where an answer may be incomplete: at the call, or at a caller's site passing
+     * the value ({@link Gap#at()}); why is the gap's causes.
+     */
     enum Kind {
-        /** The value at the call, or one a caller passes, may be more constants than are tracked. */
+        /** More constants than are tracked. */
         TOO_MANY,
-        /**
-         * The value at the call may be other than its constants and sources: a value computed at
-         * runtime, {@code null}, an object, or what a limit left out.
-         */
+        /** Constants or sources, and something else besides: the causes say what. */
         OPEN,
-        /** Nothing is known about the value at the call: no constants, nothing to ask callers. */
-        UNKNOWN,
-        /** A caller passes a value that may be other than its constants and sources. */
-        CALLER_OPEN,
-        /** A caller passes a value nothing is known about, e.g. one computed at runtime. */
-        CALLER_UNKNOWN,
         /**
-         * A method the value is passed into has no calls in the analyzed code: it may be called
-         * from outside it, e.g. an entry point, a callback, or a library's API.
+         * Nothing: no constants, nothing to ask callers; e.g. a value computed at runtime, or a
+         * method nothing analyzed calls, {@link AVal.Cause#NO_CALLERS}.
          */
-        NO_CALLERS
+        UNKNOWN
     }
 
     /**
@@ -68,11 +62,10 @@ public interface Flow {
          * Whether nothing is known there about the value: chosen entirely at runtime as far as the
          * analyzed code shows, or by code outside it.
          *
-         * @return {@code true} for {@link Kind#UNKNOWN}, {@link Kind#CALLER_UNKNOWN} and {@link
-         *     Kind#NO_CALLERS}
+         * @return {@code true} for {@link Kind#UNKNOWN}
          */
         public boolean unresolved() {
-            return kind == Kind.UNKNOWN || kind == Kind.CALLER_UNKNOWN || kind == Kind.NO_CALLERS;
+            return kind == Kind.UNKNOWN;
         }
     }
 
@@ -88,14 +81,13 @@ public interface Flow {
     record Values(Set<Object> local, List<Callers.Hit> fromCallers, List<Gap> gaps) {
 
         /**
-         * Whether the answer has a gap of a kind.
+         * Whether the value at the call itself may be other than its constants and sources.
          *
-         * @param kind the kind
-         * @return {@code true} if it has
+         * @return {@code true} if it has an {@link Kind#OPEN} gap at the call
          */
-        public boolean has(Kind kind) {
+        public boolean openAtCall() {
             for (Gap g : gaps) {
-                if (g.kind() == kind) {
+                if (g.kind() == Kind.OPEN && g.at() == null) {
                     return true;
                 }
             }

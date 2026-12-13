@@ -109,8 +109,11 @@ class AnalyzerTest {
 
             import java.security.MessageDigest;
             import java.util.Map;
+            import java.util.function.Function;
 
             class Causes {
+                enum Alg { SHA256 }
+
                 private String unset;
 
                 MessageDigest call() throws Exception { return MessageDigest.getInstance(System.getenv("ALG")); }
@@ -122,6 +125,15 @@ class AnalyzerTest {
                 MessageDigest element(String[] names) throws Exception { return MessageDigest.getInstance(names[0]); }
                 MessageDigest partly(boolean b) throws Exception { return MessageDigest.getInstance(b ? "SHA-256" : System.getenv("ALG")); }
                 MessageDigest constant() throws Exception { return MessageDigest.getInstance("SHA-256"); }
+                MessageDigest built(int bits) throws Exception { return MessageDigest.getInstance(new StringBuilder("SHA-").append(bits).toString()); }
+                MessageDigest filled() throws Exception {
+                    final String[] names = new String[1];
+                    java.util.Arrays.fill(names, System.getenv("ALG"));
+                    return MessageDigest.getInstance(names[0]);
+                }
+                Object enumConstant() { return Alg.SHA256; }
+                Function<String, MessageDigest> reference() { return Causes::digest; }
+                static MessageDigest digest(String name) { return null; }
             }
             """;
 
@@ -145,6 +157,16 @@ class AnalyzerTest {
         assertEquals(Set.of("SHA-256"), arg(methods, "partly", "getInstance"));
         assertCauses(methods, "constant");
         assertEquals(AVal.Completeness.EXACT, call(methods, "constant", "getInstance").args()[0].completeness());
+        // an object, e.g. the builder a string is built in, or an array an element is read from,
+        // isn't why what's derived from it is unknown: the operation is
+        assertCauses(methods, "built", "computed java/lang/StringBuilder.append");
+        assertCauses(methods, "filled", "array element");
+        // an enum's constants are all they are; another object says what it is
+        assertEquals(Set.of(), methods.stream().filter(r -> r.method().startsWith("org/acme/Causes$Alg.<clinit>")).findFirst().orElseThrow().calls().stream()
+                .filter(c -> c.name().equals("<init>")).findFirst().orElseThrow().receiver().causes());
+        // a method reference's arguments are whatever calls the functional interface passes
+        assertEquals(List.of("call java/util/function/Function.apply"), call(methods, "reference", "digest").args()[0].causes()
+                .stream().map(u -> u.kind().label() + " " + u.detail()).toList());
         // where each was lost: the method and the instruction
         final AVal.Unknown u = call(methods, "call", "getInstance").args()[0].causes().iterator().next();
         assertEquals("org/acme/Causes.call()Ljava/security/MessageDigest;", u.method());
