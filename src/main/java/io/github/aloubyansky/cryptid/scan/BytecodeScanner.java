@@ -21,7 +21,6 @@ import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
-import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
@@ -172,7 +171,7 @@ public final class BytecodeScanner {
      */
     public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
             CallGraph callGraph, Set<String> annotationTypes, boolean allMethods, Predicate<String> known) {
-        final String locationPrefix = ArtifactPaths.of(artifact);
+        final String locationPrefix = artifact.path();
         final Analyzer analyzer = new Analyzer();
         analyzer.addJar(jar, jarCache);
         hierarchy.add(locationPrefix, analyzer.classInfos());
@@ -334,7 +333,7 @@ public final class BytecodeScanner {
             CandidateMethods candidates, RegistryNames registries) {
         final CandidateMethods c = candidates != null ? candidates
                 : prepare(jar, types, jarCache, callIndex == null || artifact == null ? ExternalReturns.NONE
-                        : callIndex.returns(ArtifactPaths.of(artifact)));
+                        : callIndex.returns(artifact.path()));
         return detect(jar, artifact, types, jarCache, callIndex, c, registries);
     }
 
@@ -352,7 +351,7 @@ public final class BytecodeScanner {
         final List<Analyzer.MethodResult> methods = candidates.methods();
         final CryptoAssetModeler modeler = modelers.get();
         final CryptoEventDetector detector = new CryptoEventDetector(matcher, types, artifact,
-                Flow.of(callIndex, candidates.closure(), artifact, artifact == null ? "" : ArtifactPaths.of(artifact) + "/"), registries,
+                Flow.of(callIndex, candidates.closure(), artifact, artifact == null ? "" : artifact.path() + "/"), registries,
                 modeler::understood);
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
@@ -374,7 +373,7 @@ public final class BytecodeScanner {
         final Set<CodeLocation> unconditional = new HashSet<>();
         // objects returned to callers in other JARs are followed there, where the resolver knows calls
         final MethodSource source = callIndex != null && artifact != null
-                ? new JarMethods(methods, types, ArtifactPaths.of(artifact), callIndex::callsReaching,
+                ? new JarMethods(methods, types, artifact.path(), callIndex::callsReaching,
                         a -> Types.of(callIndex.view(a)))
                 : MethodSource.of(methods, types);
         for (Finding f : detector.detect(source)) {
@@ -412,7 +411,7 @@ public final class BytecodeScanner {
         final String invoked = m.className().replace('.', '/');
         final boolean own = l.artifact() == null || l.artifact().equals(scanned)
                 ? scannedClasses.contains(invoked)
-                : types.inArtifact(ArtifactPaths.of(l.artifact()), invoked);
+                : types.inArtifact(l.artifact().path(), invoked);
         if (!own) {
             return false;
         }

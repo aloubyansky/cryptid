@@ -1,0 +1,72 @@
+package io.github.aloubyansky.cryptid;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Enforces the one-way package layering of {@code src/main/java} so cycles and misplaced
+ * dependencies don't creep back in.
+ */
+class PackageBoundariesTest {
+
+    private static final Path MAIN_JAVA = Path.of("src/main/java");
+    private static final Path CRYPTID_ROOT = MAIN_JAVA.resolve("io/github/aloubyansky/cryptid");
+    private static final Pattern IMPORT = Pattern.compile(
+            "^import\\s+(?:static\\s+)?io\\.github\\.aloubyansky\\.(cryptid(?:\\.[a-z0-9_]+)*)\\.");
+
+    private static final Map<String, Set<String>> ALLOWED = Map.of(
+            "cryptid", Set.of("cryptid.analysis"),
+            "cryptid.cli", Set.of("cryptid", "cryptid.cyclonedx"),
+            "cryptid.cyclonedx", Set.of("cryptid", "cryptid.spec"),
+            "cryptid.analysis", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.reach",
+                    "cryptid.scan", "cryptid.spec"),
+            "cryptid.scan", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.model", "cryptid.spec"),
+            "cryptid.model", Set.of("cryptid", "cryptid.detection"),
+            "cryptid.detection", Set.of("cryptid", "cryptid.bytecode", "cryptid.spec"),
+            "cryptid.reach", Set.of("cryptid", "cryptid.bytecode", "cryptid.spec"),
+            "cryptid.spec", Set.of("cryptid", "cryptid.bytecode"),
+            "cryptid.bytecode", Set.of("cryptid"));
+
+    @Test
+    void packageDependenciesRespectLayering() throws IOException {
+        final Map<String, Set<String>> violations = new TreeMap<>();
+        try (Stream<Path> files = Files.walk(CRYPTID_ROOT)) {
+            for (Path file : files.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+                final Path rel = CRYPTID_ROOT.relativize(file.getParent());
+                final String pkg = rel.toString().isEmpty() ? "cryptid"
+                        : "cryptid." + rel.toString().replace('/', '.');
+                final Set<String> allowed = ALLOWED.get(pkg);
+                assertTrue(allowed != null, "Unlisted package: " + pkg);
+                for (String line : Files.readAllLines(file)) {
+                    final Matcher m = IMPORT.matcher(line);
+                    if (m.find()) {
+                        final String target = m.group(1);
+                        if (!target.equals(pkg) && !allowed.contains(target)) {
+                            violations.computeIfAbsent(pkg + " -> " + target, k -> new TreeSet<>())
+                                    .add(file.getFileName().toString());
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(Map.of(), violations, "Disallowed cross-package imports");
+    }
+
+    @Test
+    void noSonarSourcesInMain() {
+        assertTrue(Files.notExists(MAIN_JAVA.resolve("org/sonar")),
+                "src/main/java must not ship org.sonar.* stand-in classes");
+    }
+}

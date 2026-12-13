@@ -43,6 +43,17 @@ public record ArtifactCoordinates(String groupId, String artifactId, String clas
         return new ArtifactKey(groupId, artifactId, classifier, type);
     }
 
+    /**
+     * The path form of these coordinates, which prefixes source files in occurrence locations and
+     * names the artifact in internal keys.
+     *
+     * @return {@code groupId/artifactId/version}, followed by {@code /classifier} if it has one
+     */
+    public String path() {
+        return groupId + "/" + artifactId + "/" + version
+                + (classifier.isEmpty() ? "" : "/" + classifier);
+    }
+
     @Override
     public String toString() {
         return groupId + ":" + artifactId + ":" + classifier + ":" + type + ":" + version;

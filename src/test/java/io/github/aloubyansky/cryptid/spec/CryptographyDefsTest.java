@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.cyclonedx;
+package io.github.aloubyansky.cryptid.spec;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

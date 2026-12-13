@@ -15,8 +15,9 @@ import com.ibm.engine.rule.DetectionRule;
 import com.ibm.engine.rule.IDetectionRule;
 import com.ibm.engine.rule.MethodDetectionRule;
 import com.ibm.engine.rule.Parameter;
-import io.github.aloubyansky.cryptid.analysis.BuildInfo;
+import io.github.aloubyansky.cryptid.BuildInfo;
 import io.github.aloubyansky.cryptid.detection.Loc;
+import org.sonar.plugins.java.api.tree.Tree;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
@@ -57,7 +58,8 @@ import java.util.function.Predicate;
 public final class RuleSpecExporter {
 
     /** A location for probing action factories, which only wrap it in the value they create. */
-    private static final Loc PROBE = new Loc("Probe.java", 1, "probe", "probe");
+    /** A dummy tree passed to lambda action factories to probe what they produce. */
+    private static final Tree PROBE = new Tree() {};
 
     /** Comparison of everything a rule says about its API method, except context and next calls. */
     private record Base(boolean subtypes, String library, Factory action, List<Arg> args) {}
@@ -325,11 +327,17 @@ public final class RuleSpecExporter {
         } else {
             action = ((MethodDetectionRule<Loc>) rule).actionFactory();
         }
-        final Factory a = action == null ? null : factory(action, action.apply(PROBE).map(RuleSpecExporter::describe).orElse(null));
+        final Factory a = action == null ? null : factory(action, probe(action));
         return new Base(!rule.shouldMatchExactTypes(), rule.bundle().getIdentifier(), a, List.copyOf(args));
     }
 
-    private static String describe(IAction<Loc> a) {
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static String probe(IActionFactory<Loc> action) {
+        return ((IActionFactory<Object>) (IActionFactory) action).apply(PROBE)
+                .map(RuleSpecExporter::describe).orElse(null);
+    }
+
+    private static String describe(IAction<?> a) {
         return a.getClass().getSimpleName() + " " + a.asString();
     }
 

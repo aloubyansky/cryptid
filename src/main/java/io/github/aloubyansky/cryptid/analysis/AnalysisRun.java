@@ -20,7 +20,6 @@ import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
 import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
 import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
@@ -136,7 +135,7 @@ public final class AnalysisRun {
             }
         }
         this.allJars = this.artifacts.stream().map(InputArtifact::jar).distinct().toList();
-        this.hierarchy = new Hierarchy(this.artifacts.stream().map(a -> ArtifactPaths.of(a.coordinates())).toList());
+        this.hierarchy = new Hierarchy(this.artifacts.stream().map(a -> a.coordinates().path()).toList());
     }
 
     /**
@@ -178,7 +177,7 @@ public final class AnalysisRun {
             // phase B: detect per artifact, interpreting its candidate methods and the callers asked about,
             // with names of registries read from the copy of their class each artifact sees
             final Map<String, Path> jarsByPath = new HashMap<>();
-            artifacts.forEach(a -> jarsByPath.put(ArtifactPaths.of(a.coordinates()), a.jar()));
+            artifacts.forEach(a -> jarsByPath.put(a.coordinates().path(), a.jar()));
             // providers' registrations, read once: for the names of JCA services in detection, and provider resolution
             final Function<Path, ProviderRegistrations.Registrations> registrations = registrations(jarCache);
             final RegistryTables registries = callers == null ? null
@@ -396,7 +395,7 @@ public final class AnalysisRun {
         detectEntryPoints(declared);
         // each artifact's calls reach the copies of classes it sees, as spec matching does
         final Map<String, InputArtifact> byPath = new HashMap<>();
-        artifacts.forEach(a -> byPath.put(ArtifactPaths.of(a.coordinates()), a));
+        artifacts.forEach(a -> byPath.put(a.coordinates().path(), a));
         final Function<String, Hierarchy.View> views = path -> {
             final InputArtifact a = byPath.get(path);
             return hierarchy.view(a == null ? List.of(path) : preference(a));
@@ -408,7 +407,7 @@ public final class AnalysisRun {
                 callGraph.edgeCount(), callGraph.handleEdgeCount(), callGraph.instantiationCount());
         final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
         for (InputArtifact a : artifacts) {
-            sources.put(ArtifactPaths.of(a.coordinates()), new DemandCallIndex.Source(a.coordinates(), a.jar()));
+            sources.put(a.coordinates().path(), new DemandCallIndex.Source(a.coordinates(), a.jar()));
         }
         availability = availability(declared, allClasses, callGraph, byPath, jarCache);
         walk(callGraph);
@@ -491,7 +490,7 @@ public final class AnalysisRun {
             if (l.artifact() == null) {
                 return AssetOccurrence.Reach.UNKNOWN;
             }
-            final int m = callGraph.method(ArtifactPaths.of(l.artifact()),
+            final int m = callGraph.method(l.artifact().path(),
                     l.method().className().replace('.', '/') + "." + l.method().name() + l.method().descriptor());
             return walk.isReached(m) && unavailable(unavailable, l) == null
                     ? new AssetOccurrence.Reach(AssetOccurrence.Reachability.REACHED, walk.entryPointsOf(m), walk.pathTo(m))
@@ -567,7 +566,7 @@ public final class AnalysisRun {
                 }
             }
         });
-        return visited.stream().filter(byCoordinates::containsKey).map(ArtifactPaths::of).toList();
+        return visited.stream().filter(byCoordinates::containsKey).map(ArtifactCoordinates::path).toList();
     }
 
     /**
@@ -585,7 +584,7 @@ public final class AnalysisRun {
     }
 
     private static Path resultFile(Path resultsDir, InputArtifact a) {
-        return resultsDir.resolve(ArtifactPaths.of(a.coordinates()) + ".json");
+        return resultsDir.resolve(a.coordinates().path() + ".json");
     }
 
     /** A task applied to each input element. */

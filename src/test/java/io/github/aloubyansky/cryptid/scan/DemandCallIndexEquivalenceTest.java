@@ -19,7 +19,6 @@ import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import io.github.aloubyansky.cryptid.detection.CryptoEventDetector;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -112,7 +111,7 @@ class DemandCallIndexEquivalenceTest {
 
     private static Result compare(Map<ArtifactCoordinates, Path> jars) throws Exception {
         final BytecodeScanner scanner = new BytecodeScanner();
-        final List<String> paths = jars.keySet().stream().map(ArtifactPaths::of).toList();
+        final List<String> paths = jars.keySet().stream().map(ArtifactCoordinates::path).toList();
         final Hierarchy hierarchy = new Hierarchy(paths);
         final List<String> mismatches = new ArrayList<>();
         try (JarCache cache = new JarCache()) {
@@ -130,7 +129,7 @@ class DemandCallIndexEquivalenceTest {
             readable.forEach((c, jar) -> scanner.read(jar, c, cache, hierarchy, graph));
             graph.finish();
             final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
-            readable.forEach((c, jar) -> sources.put(ArtifactPaths.of(c), new DemandCallIndex.Source(c, jar)));
+            readable.forEach((c, jar) -> sources.put(c.path(), new DemandCallIndex.Source(c, jar)));
             final DemandCallIndex demand = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
             // the reference: every method of every JAR interpreted, its calls indexed, with what
             // the methods of other JARs it calls exactly return, as the demand index has them
@@ -141,11 +140,11 @@ class DemandCallIndexEquivalenceTest {
                 final ArtifactCoordinates c = e.getKey();
                 final Analyzer analyzer = new Analyzer();
                 analyzer.addJar(e.getValue(), cache);
-                final ExternalReturns returns = demand.returns(ArtifactPaths.of(c));
+                final ExternalReturns returns = demand.returns(c.path());
                 analyzer.externalReturns(returns);
                 returns.prepare(analyzer.externalCalls());
                 final List<Analyzer.MethodResult> all = analyzer.analyze();
-                index.addCalls(all, c, ArtifactPaths.of(c), analyzer);
+                index.addCalls(all, c, c.path(), analyzer);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
                 final CryptoEventDetector screen = new CryptoEventDetector(matcher, types(hierarchy, c), null, Flow.of(null));
                 final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method).toList();
@@ -193,7 +192,7 @@ class DemandCallIndexEquivalenceTest {
     }
 
     private static Types types(Hierarchy hierarchy, ArtifactCoordinates c) {
-        return Types.of(hierarchy.view(List.of(ArtifactPaths.of(c))));
+        return Types.of(hierarchy.view(List.of(c.path())));
     }
 
     private static String describeHits(List<Callers.Hit> hits) {

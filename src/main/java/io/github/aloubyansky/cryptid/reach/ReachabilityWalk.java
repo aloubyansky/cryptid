@@ -7,7 +7,6 @@ import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -156,7 +155,7 @@ public final class ReachabilityWalk {
     private void addEntryPoint(EntryPoint e) {
         final String key = e.method().className().replace('.', '/') + "." + e.method().name() + e.method().descriptor();
         final int[] methods = e.artifact().isPresent()
-                ? new int[] {graph.method(ArtifactPaths.of(e.artifact().get()), key)}
+                ? new int[] {graph.method(e.artifact().get().path(), key)}
                 : graph.methods(key);
         entryPoints.add(e);
         entryMethods.add(Arrays.stream(methods).filter(m -> m >= 0).toArray());

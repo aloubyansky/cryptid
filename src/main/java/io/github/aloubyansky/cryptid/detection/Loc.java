@@ -4,14 +4,10 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import org.sonar.plugins.java.api.tree.Tree;
 
 /**
  * Location of a detection: the call site's source file, line and method signature. Used as the
- * tree type {@code T} of sonar-cryptography's generic rule and value model.
- *
- * <p>It implements the {@code Tree} marker only for the tests that still run sonar-cryptography's
- * rules as a reference: two of them are lambdas typed on sonar-java's {@code Tree}.
+ * tree type {@code T} of sonar-cryptography's generic value model.
  *
  * @param file the source file path
  * @param line the line number, from the {@code LineNumberTable}
@@ -21,8 +17,7 @@ import org.sonar.plugins.java.api.tree.Tree;
  * @param marks what the value at it says beyond its constants, for the occurrences of the assets
  *     the value gives
  */
-public record Loc(String file, int line, String signature, String methodName, CodeLocation code, OccurrenceMarks marks)
-        implements Tree {
+public record Loc(String file, int line, String signature, String methodName, CodeLocation code, OccurrenceMarks marks) {
 
     /** No marks for none. */
     public Loc {

@@ -7,7 +7,7 @@ import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
+import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.nio.charset.StandardCharsets;
@@ -104,7 +104,7 @@ final class CryptoAssetComponents {
      */
     static String location(CodeLocation location) {
         return location.artifact() == null ? location.sourceFile()
-                : ArtifactPaths.of(location.artifact()) + "/" + location.sourceFile();
+                : location.artifact().path() + "/" + location.sourceFile();
     }
 
     /** A bom-ref derived from the asset's content. */

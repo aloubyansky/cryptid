@@ -115,7 +115,7 @@ public final class CryptoEventDetector {
         this.matcher = matcher;
         this.types = types;
         this.artifact = artifact;
-        this.locationPrefix = artifact == null ? "" : ArtifactPaths.of(artifact) + "/";
+        this.locationPrefix = artifact == null ? "" : artifact.path() + "/";
         this.flow = flow;
     }
 
@@ -587,7 +587,7 @@ public final class CryptoEventDetector {
     /** The source file of a call, prefixed with the path of the artifact it's in. */
     private String file(CryptoApiCall call, CryptoObjectGraph graph) {
         final ArtifactCoordinates in = graph.artifact(call);
-        return in == null ? file(call.site()) : ArtifactPaths.of(in) + "/" + call.site().sourceFile();
+        return in == null ? file(call.site()) : in.path() + "/" + call.site().sourceFile();
     }
 
     /** The artifact a call is in: the JAR's, unless the graph reached it in another. */

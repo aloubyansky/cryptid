@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.analysis;
 
+import io.github.aloubyansky.cryptid.BuildInfo;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import java.io.IOException;
 import java.io.InputStream;

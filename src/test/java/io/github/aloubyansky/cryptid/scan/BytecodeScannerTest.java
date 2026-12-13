@@ -18,7 +18,6 @@ import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.Types;
-import io.github.aloubyansky.cryptid.detection.ArtifactPaths;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -1844,7 +1843,7 @@ class BytecodeScannerTest {
     private record Analysis(Hierarchy hierarchy, DemandCallIndex callers) {
 
         Types types(ArtifactCoordinates c) {
-            return Types.of(hierarchy.view(List.of(ArtifactPaths.of(c))));
+            return Types.of(hierarchy.view(List.of(c.path())));
         }
 
         ArtifactScan scan(BytecodeScanner scanner, Path jar, ArtifactCoordinates c, JarCache jars) {
@@ -1854,8 +1853,8 @@ class BytecodeScannerTest {
 
     /** Reads JARs into a class table and call graph, in the order of their coordinates. */
     private static Analysis read(JarCache jars, Map<ArtifactCoordinates, Path> artifacts) {
-        final List<ArtifactCoordinates> order = artifacts.keySet().stream().sorted(Comparator.comparing(ArtifactPaths::of)).toList();
-        final Hierarchy hierarchy = new Hierarchy(order.stream().map(ArtifactPaths::of).toList());
+        final List<ArtifactCoordinates> order = artifacts.keySet().stream().sorted(Comparator.comparing(ArtifactCoordinates::path)).toList();
+        final Hierarchy hierarchy = new Hierarchy(order.stream().map(ArtifactCoordinates::path).toList());
         final Set<String> classes = new HashSet<>();
         order.forEach(c -> classes.addAll(jars.classNames(artifacts.get(c))));
         final CallGraph graph = new CallGraph(classes, hierarchy);
@@ -1863,7 +1862,7 @@ class BytecodeScannerTest {
         final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
         for (ArtifactCoordinates c : order) {
             reader.read(artifacts.get(c), c, jars, hierarchy, graph);
-            sources.put(ArtifactPaths.of(c), new DemandCallIndex.Source(c, artifacts.get(c)));
+            sources.put(c.path(), new DemandCallIndex.Source(c, artifacts.get(c)));
         }
         graph.finish();
         return new Analysis(hierarchy, new DemandCallIndex(classes, hierarchy, graph, sources, jars));

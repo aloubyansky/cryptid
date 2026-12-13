@@ -10,7 +10,7 @@ import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.cyclonedx.CryptographyDefs;
+import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import java.util.ArrayList;
 import java.util.Arrays;

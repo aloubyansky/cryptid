@@ -5,7 +5,7 @@ import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.EntryPoint;
-import io.github.aloubyansky.cryptid.analysis.BuildInfo;
+import io.github.aloubyansky.cryptid.BuildInfo;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

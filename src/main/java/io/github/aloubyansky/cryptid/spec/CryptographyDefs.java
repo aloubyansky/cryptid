@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.cyclonedx;
+package io.github.aloubyansky.cryptid.spec;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -72,7 +72,7 @@ public final class CryptographyDefs {
      * @return the identifier; empty if the registry has none of that name, or several, in
      *     different groups
      */
-    Optional<String> ellipticCurve(String name) {
+    public Optional<String> ellipticCurve(String name) {
         final String id = name == null ? null : curves.get(name);
         return id == null || id == AMBIGUOUS ? Optional.empty() : Optional.of(id);
     }
@@ -87,7 +87,7 @@ public final class CryptographyDefs {
      * @param primitive its primitive as CycloneDX writes it, e.g. {@code signature}, or {@code null}
      * @return the family; empty if none matches, or several remain, or the schema doesn't accept it
      */
-    Optional<String> algorithmFamily(String name, String primitive) {
+    public Optional<String> algorithmFamily(String name, String primitive) {
         if (name == null) {
             return Optional.empty();
         }
