@@ -16,7 +16,9 @@ public interface CallResolver {
      * @return the constants passed by callers, each with the call site passing it, in a stable
      *     order; empty if none
      */
-    List<Callers.Hit> resolve(String method, long params);
+    default List<Callers.Hit> resolve(String method, long params) {
+        return resolve(method, params, null);
+    }
 
     /**
      * Resolves the values of a method's parameters from its callers, as {@link #resolve(String,
@@ -24,31 +26,16 @@ public interface CallResolver {
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param params the parameters to resolve, one bit per parameter index
-     * @param gaps receives each gap found, located
+     * @param gaps receives each gap found, located; {@code null} not to collect them
      * @return the constants passed by callers, each with the call site passing it
      */
-    default List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
-        return resolve(method, params);
-    }
+    List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps);
 
     /**
      * Resolves where constants selected by a method's parameters are chosen: up its callers as far
-     * as the arguments passed for those parameters depend on the callers' own parameters.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @param selectors the parameters selecting the constants, one bit per parameter index
-     * @param consts the constants
-     * @param open whether the value may also be other than the constants
-     * @return where they're chosen; at the call where the resolver doesn't know callers
-     */
-    default Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
-        return Callers.Selected.atCallOnly();
-    }
-
-    /**
-     * Resolves where constants selected by a method's parameters are chosen, as {@link
-     * #select(String, long, Set, boolean)} does, each caller passing constants given those the
-     * call evaluates to with them (see {@link Analyzer#specializedCalls}).
+     * as the arguments passed for those parameters depend on the callers' own parameters, each
+     * caller passing constants given those the call evaluates to with them, where the resolver can
+     * evaluate them (see {@link Analyzer#specializedCalls}).
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param selectors the parameters selecting the constants, one bit per parameter index
@@ -59,10 +46,8 @@ public interface CallResolver {
      * @param artifact the artifact of {@code method}, by path
      * @return where they're chosen
      */
-    default Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
-            String artifact) {
-        return select(method, selectors, consts, open);
-    }
+    Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+            String artifact);
 
     /**
      * Resolves a field read on the receiver of a method, {@code this.f}, from its callers: through

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
@@ -78,12 +79,6 @@ class DemandCallIndexEquivalenceTest {
     /** Records the questions detection asks. */
     private record Recording(CallResolver delegate, Set<String> questions) implements CallResolver {
         @Override
-        public List<Callers.Hit> resolve(String method, long params) {
-            questions.add(method + "#" + params);
-            return delegate.resolve(method, params);
-        }
-
-        @Override
         public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
             questions.add(method + "#" + params);
             return delegate.resolve(method, params, gaps);
@@ -95,8 +90,9 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
-        public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
-            return delegate.select(method, selectors, consts, open);
+        public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+                String artifact) {
+            return delegate.select(method, selectors, consts, open, call, arg, artifact);
         }
 
         @Override

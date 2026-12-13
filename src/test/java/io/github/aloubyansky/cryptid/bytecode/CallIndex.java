@@ -177,17 +177,13 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
-    public List<Hit> resolve(String method, long params) {
-        return Callers.resolve(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, params);
-    }
-
-    @Override
     public List<Hit> resolve(String method, long params, Flow.Gaps gaps) {
         return Callers.resolve(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, params, gaps);
     }
 
     @Override
-    public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
+    public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+            String artifact) {
         return Callers.select(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts, open);
     }
 

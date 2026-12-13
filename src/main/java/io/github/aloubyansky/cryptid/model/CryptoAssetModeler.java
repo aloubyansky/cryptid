@@ -143,7 +143,8 @@ public final class CryptoAssetModeler {
 
     /**
      * Whether the model of an event is something its API can create: a {@code Signature}'s a
-     * signature, a {@code Mac}'s a MAC, a {@code MessageDigest}'s a digest. A model with a
+     * signature, a {@code Mac}'s a MAC, a {@code MessageDigest}'s a digest, a {@code KeyAgreement}'s
+     * a key agreement, a {@code SecureRandom}'s a random generator. A model with a
      * primitive of another kind and none of the API's comes from a value the API would reject at
      * runtime, e.g. {@code Signature.getInstance("HmacSHA256")}, which a mapping method returning
      * the names of a whole algorithm family, or a field holding a registry's names, can give. A
@@ -158,22 +159,17 @@ public final class CryptoAssetModeler {
      */
     public static boolean fitsApi(CryptoEvent root, List<INode> nodes) {
         final IDetectionContext context = root.detectionContext();
-        final List<Class<? extends INode>> kinds;
-        if (context instanceof SignatureContext) {
-            kinds = List.of(Signature.class);
-        } else if (context instanceof MacContext) {
-            kinds = List.of(Mac.class);
-        } else if (context instanceof DigestContext) {
-            kinds = List.of(MessageDigest.class);
-        } else if (context instanceof SecretKeyContext) {
+        if (context instanceof SecretKeyContext) {
             return nodes.stream().noneMatch(n -> hasKind(n, ASYMMETRIC) || isDigest(n));
-        } else {
+        }
+        final Class<? extends IPrimitive> api = CONTEXT_KINDS.get(context.type());
+        if (api == null) {
             return true;
         }
         boolean foreign = false;
         for (INode node : nodes) {
             final Class<? extends INode> kind = node.getKind();
-            if (kinds.stream().anyMatch(k -> k.isAssignableFrom(kind))) {
+            if (api.isAssignableFrom(kind)) {
                 return true;
             }
             foreign |= IPrimitive.class.isAssignableFrom(kind) && !Unknown.class.isAssignableFrom(kind);
@@ -269,7 +265,11 @@ public final class CryptoAssetModeler {
         return t.translate(library, value, context, locate(library, value.getLocation(), file)).map(n -> ofApi(n, context));
     }
 
-    /** The kinds of what an API creates, by its context, where the context alone decides it. */
+    /**
+     * The kind of what an API creates, by its context, where the context alone decides it: what
+     * {@link #fitsApi} checks, {@link #ofApi} sets where the translators chose another of the
+     * node's kinds, and {@link #unknownKind} gives an algorithm nothing is known about.
+     */
     private static final Map<Class<?>, Class<? extends IPrimitive>> CONTEXT_KINDS = Map.of(
             SignatureContext.class, Signature.class,
             MacContext.class, Mac.class,
@@ -308,12 +308,6 @@ public final class CryptoAssetModeler {
         return sub == null ? Unknown.class : SUB_KINDS.getOrDefault(sub.toString(), Unknown.class);
     }
 
-    /** The kind an API's context gives what it creates: a key agreement's, a signature's, a MAC's. */
-    private static final Map<Class<?>, Class<? extends IPrimitive>> API_KINDS = Map.of(
-            KeyAgreementContext.class, KeyAgreement.class,
-            SignatureContext.class, Signature.class,
-            MacContext.class, Mac.class);
-
     /** {@code Algorithm.kind}, set on a node whose kind the API decides. */
     private static final Field KIND;
 
@@ -334,7 +328,7 @@ public final class CryptoAssetModeler {
      * own, made for this value.
      */
     static INode ofApi(INode node, IDetectionContext context) {
-        final Class<? extends IPrimitive> kind = API_KINDS.get(context.type());
+        final Class<? extends IPrimitive> kind = CONTEXT_KINDS.get(context.type());
         // a kind of the API's already, e.g. a probabilistic signature scheme for a signature, stays
         if (kind == null || !(node instanceof Algorithm a) || kind.isAssignableFrom(a.getKind()) || !kind.isInstance(node)) {
             return node;

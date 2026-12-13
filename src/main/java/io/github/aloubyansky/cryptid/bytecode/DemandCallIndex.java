@@ -107,25 +107,15 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public List<Callers.Hit> resolve(String method, long params) {
-        return Callers.resolve(hierarchy, this::sitesOf, method, params);
-    }
-
-    @Override
     public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
         return Callers.resolve(hierarchy, this::sitesOf, method, params, gaps);
-    }
-
-    @Override
-    public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open) {
-        return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open);
     }
 
     @Override
     public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
             String artifact) {
         if (call.index < 0) {
-            return select(method, selectors, consts, open);
+            return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open);
         }
         return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open,
                 (top, params, below) -> evaluate(top, params, below, artifact, method, call.index, arg));
