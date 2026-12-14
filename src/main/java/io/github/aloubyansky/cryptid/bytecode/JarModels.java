@@ -461,7 +461,8 @@ public final class JarModels {
     /** Lazily indexes any newly added classes for closures and interpretation. */
     void ensureIndexed() {
         while (indexedCount < classes.size()) {
-            indexClass(classes.get(indexedCount++));
+            indexClass(classes.get(indexedCount));
+            indexedCount++;
         }
     }
 

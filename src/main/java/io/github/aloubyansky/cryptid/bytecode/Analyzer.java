@@ -165,12 +165,13 @@ public final class Analyzer {
     }
 
     /**
-     * Creates an analyzer over already-parsed class models.
+     * Creates an analyzer over already-parsed class models, indexing their methods' code.
      *
      * @param models the parsed class models
      */
     public Analyzer(JarModels models) {
         this.models = models;
+        models.ensureIndexed();
     }
 
     /**
@@ -260,9 +261,10 @@ public final class Analyzer {
     }
 
     /**
-     * Reads one class file.
+     * Reads one class file and indexes its methods' code.
      *
-     * @param bytes the class file's bytes; one that can't be parsed is skipped
+     * @param bytes the class file's bytes; one whose class structure can't be parsed is skipped,
+     *        while unreadable method code fails here
      */
     public void addClassFile(byte[] bytes) {
         models.addClassFile(bytes);
