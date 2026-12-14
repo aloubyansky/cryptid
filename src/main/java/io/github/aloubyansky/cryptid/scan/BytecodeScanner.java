@@ -31,6 +31,7 @@ import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.JarModels;
+import io.github.aloubyansky.cryptid.bytecode.MethodFacts;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
@@ -174,9 +175,11 @@ public final class BytecodeScanner {
             CallGraph callGraph, Set<String> annotationTypes, boolean allMethods, Predicate<String> known) {
         final String locationPrefix = artifact.path();
         final JarModels models = JarModels.of(jar, jarCache);
+        // read before anything is recorded: a JAR with code that can't be read must not be in the class table
+        final List<MethodFacts> facts = callGraph == null ? null : models.graphFacts();
         hierarchy.add(locationPrefix, models.classInfos());
-        if (callGraph != null) {
-            callGraph.addMethods(locationPrefix, models.graphFacts());
+        if (facts != null) {
+            callGraph.addMethods(locationPrefix, facts);
         }
         final Map<String, Set<String>> missing = known == null ? Map.of() : models.missingReferences(known);
         if (annotationTypes.isEmpty() && !allMethods) {

@@ -190,6 +190,7 @@ public final class Analyzer {
      */
     public void addClasses(Path dir) throws IOException {
         models.addClasses(dir);
+        models.ensureIndexed();
     }
 
     /**
@@ -265,16 +266,19 @@ public final class Analyzer {
      */
     public void addClassFile(byte[] bytes) {
         models.addClassFile(bytes);
+        models.ensureIndexed();
     }
 
     /**
-     * Reads the base-version classes of a JAR.
+     * Reads the base-version classes of a JAR, with their methods' code, so that a JAR with code
+     * that can't be read fails here, not when an analyzer kept for other callers is asked later.
      *
      * @param jar the JAR
      * @param jars the JAR cache
      */
     public void addJar(Path jar, JarCache jars) {
         models.addJar(jar, jars);
+        models.ensureIndexed();
     }
 
     /**
