@@ -123,15 +123,16 @@ final class AssetAssembler {
      * Merges the IVs under one algorithm into one node with each IV's locations: they're attached
      * under the calls giving them, e.g. an {@code init}'s {@code ENCRYPT} and another's {@code
      * DECRYPT}, and the reorganizer moves those children up to the algorithm, which holds one node
-     * of a kind, so all but one IV would be lost.
+     * of a kind, so all but one IV would be lost. The children are walked in a fixed order, as the
+     * first IV's location comes first among the asset's occurrences.
      *
      * @param node the node to walk
      * @param algorithm the nearest algorithm above it, or the tree's root
      * @param ivs the first IV found under each algorithm
      */
-    private static void oneIvPerAlgorithm(INode node, INode algorithm, Map<INode, OwnModels.InitializationVector> ivs) {
+    static void oneIvPerAlgorithm(INode node, INode algorithm, Map<INode, OwnModels.InitializationVector> ivs) {
         final INode owner = node instanceof IPrimitive ? node : algorithm;
-        for (INode child : List.copyOf(node.getChildren().values())) {
+        for (INode child : ModeledFinding.children(node)) {
             if (child instanceof OwnModels.InitializationVector iv) {
                 final OwnModels.InitializationVector first = ivs.putIfAbsent(owner, iv);
                 if (first != null && first != iv) {
