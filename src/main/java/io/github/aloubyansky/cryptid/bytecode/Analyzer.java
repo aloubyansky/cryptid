@@ -2,10 +2,12 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -14,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import io.smallrye.classfile.ClassModel;
@@ -69,6 +72,9 @@ public final class Analyzer {
 
     /** Rounds interpreting a group of methods depending on each other, and all methods together, at most. */
     private static final int MAX_ROUNDS = 10;
+
+    /** Maximum nesting of on-demand target settling during interpretation. */
+    private static final int MAX_ON_DEMAND_DEPTH = 32;
 
     private final JarModels models;
     private final Map<String, AVal> fields = new HashMap<>();
@@ -126,6 +132,13 @@ public final class Analyzer {
      * changed at when first read; {@code null} if none is recorded.
      */
     private Map<Long, Long> reading;
+    /** Methods currently being interpreted, to avoid re-entering cycles during on-demand settling. */
+    private final Set<String> interpreting = new HashSet<>();
+    /** Methods of the {@link #analyze} under way, including any settled on demand. */
+    private List<ClassModel> activeOwners;
+    private List<MethodModel> activeMethodModels;
+    private List<String> activeKeys;
+    private Set<String> activeSeen;
     /** Counts changes to what interpretations read. */
     private long version;
     /** What interpretations read, by {@link #key} -> the {@link #version} it last changed at. */
@@ -431,30 +444,43 @@ public final class Analyzer {
                 }
             }
         }
-        // values only grow, so what a method gets before something it depends on is known stays, e.g.
-        // open for a call whose callee wasn't interpreted: methods come after those they depend on
-        DependencyOrder.visit(keys, models, (group, from, to) -> settle(owners, methodModels, keys, group, from, to));
-        // each round interprets the methods something they read changed for since their latest
-        // interpretation, in an earlier analysis too: the others would give the same again
-        for (int round = 0; round < MAX_ROUNDS; round++) {
-            boolean dirty = false;
-            for (String method : keys) {
-                dirty |= stale(method);
-            }
-            if (!dirty) {
-                converged = true;
-                break;
-            }
-            rounds++;
-            for (int i = 0; i < keys.size(); i++) {
-                if (stale(keys.get(i))) {
-                    interpret(owners.get(i), methodModels.get(i), keys.get(i));
+        final int requested = keys.size();
+        activeOwners = owners;
+        activeMethodModels = methodModels;
+        activeKeys = keys;
+        activeSeen = new HashSet<>(keys);
+        try {
+            // values only grow, so what a method gets before something it depends on is known stays, e.g.
+            // open for a call whose callee wasn't interpreted: methods come after those they depend on
+            DependencyOrder.visit(List.copyOf(keys), models,
+                    (group, from, to) -> settle(owners, methodModels, keys, group, from, to));
+            // each round interprets the methods something they read changed for since their latest
+            // interpretation, in an earlier analysis too: the others would give the same again
+            for (int round = 0; round < MAX_ROUNDS; round++) {
+                boolean dirty = false;
+                for (int i = 0; i < keys.size(); i++) {
+                    dirty |= stale(keys.get(i));
+                }
+                if (!dirty) {
+                    converged = true;
+                    break;
+                }
+                rounds++;
+                for (int i = 0; i < keys.size(); i++) {
+                    if (stale(keys.get(i))) {
+                        interpret(owners.get(i), methodModels.get(i), keys.get(i));
+                    }
                 }
             }
+        } finally {
+            activeOwners = null;
+            activeMethodModels = null;
+            activeKeys = null;
+            activeSeen = null;
         }
-        final List<MethodResult> results = new ArrayList<>(keys.size());
-        for (String method : keys) {
-            results.add(memos.get(method).result());
+        final List<MethodResult> results = new ArrayList<>(requested);
+        for (int i = 0; i < requested; i++) {
+            results.add(memos.get(keys.get(i)).result());
         }
         return results;
     }
@@ -500,7 +526,9 @@ public final class Analyzer {
         final String className = cm.thisClass().asInternalName();
         final String source = JarModels.sourceFile(cm, className);
         final Map<Long, Long> outer = reading;
+        final Set<Integer> outerRecorded = heap.begin();
         reading = new HashMap<>();
+        interpreting.add(method);
         heap.forget(method);
         final List<CallSite> calls = new ArrayList<>();
         // a method without code returns what code outside the analysis gives
@@ -527,6 +555,8 @@ public final class Analyzer {
             }
             memos.put(method, new Memo(reads, new MethodResult(className, method, source, calls, returned)));
         } finally {
+            interpreting.remove(method);
+            heap.restore(outerRecorded);
             reading = outer;
         }
         if (models.isExact(method) || models.isDispatchable(method)) {
@@ -535,6 +565,96 @@ public final class Analyzer {
         if (returned.mayBeThis() && returnsReceiver.add(method)) {
             changed(key(RETURNS_RECEIVER, method));
         }
+    }
+
+    /**
+     * Settles a method's closure on demand before its summary is read, when an interpretation
+     * resolves a call to a target not yet interpreted (or stale), e.g. by inheritance or by the
+     * receiver's class, including through a JDK or external supertype.
+     */
+    private void ensureSettled(String method) {
+        if (reading == null || heap.frozen > 0
+                || interpreting.size() >= MAX_ON_DEMAND_DEPTH
+                || interpreting.contains(method)) {
+            return;
+        }
+        if (memos.containsKey(method)) {
+            if ((activeSeen != null && activeSeen.contains(method)) || !stale(method)) {
+                return;
+            }
+            final int dot = method.lastIndexOf('.', method.indexOf('('));
+            if (dot < 0) {
+                return;
+            }
+            final String owner = method.substring(0, dot);
+            final ClassModel cm = models.classModel(owner);
+            if (cm == null) {
+                return;
+            }
+            final MethodModel mm = models.findMethod(owner, method.substring(dot + 1));
+            if (mm == null) {
+                return;
+            }
+            if (activeSeen != null && activeSeen.add(method)) {
+                activeOwners.add(cm);
+                activeMethodModels.add(mm);
+                activeKeys.add(method);
+            }
+            interpret(cm, mm, method);
+            return;
+        }
+        final int dot = method.lastIndexOf('.', method.indexOf('('));
+        if (dot < 0 || models.classModel(method.substring(0, dot)) == null) {
+            return;
+        }
+        // any dependency already in memos had its own closure settled when first interpreted
+        final Set<String> unmemoized = new TreeSet<>();
+        final Deque<String> todo = new ArrayDeque<>();
+        unmemoized.add(method);
+        todo.add(method);
+        final Consumer<String> add = dep -> {
+            if (!memos.containsKey(dep) && !interpreting.contains(dep) && unmemoized.add(dep)) {
+                todo.add(dep);
+            }
+        };
+        while (!todo.isEmpty()) {
+            models.dependencies(todo.pop(), add);
+        }
+        final List<ClassModel> subOwners = new ArrayList<>(unmemoized.size());
+        final List<MethodModel> subMethodModels = new ArrayList<>(unmemoized.size());
+        final List<String> subKeys = new ArrayList<>(unmemoized.size());
+        for (String m : unmemoized) {
+            final int d = m.lastIndexOf('.', m.indexOf('('));
+            if (d < 0) {
+                continue;
+            }
+            final String owner = m.substring(0, d);
+            final ClassModel cm = models.classModel(owner);
+            if (cm == null) {
+                continue;
+            }
+            final MethodModel mm = models.findMethod(owner, m.substring(d + 1));
+            if (mm == null) {
+                continue;
+            }
+            subOwners.add(cm);
+            subMethodModels.add(mm);
+            subKeys.add(m);
+            if (activeSeen != null && activeSeen.add(m)) {
+                activeOwners.add(cm);
+                activeMethodModels.add(mm);
+                activeKeys.add(m);
+            }
+        }
+        if (subKeys.isEmpty()) {
+            return;
+        }
+        if (subKeys.size() == 1) {
+            interpret(subOwners.get(0), subMethodModels.get(0), subKeys.get(0));
+            return;
+        }
+        DependencyOrder.visit(subKeys, models,
+                (group, from, to) -> settle(subOwners, subMethodModels, subKeys, group, from, to));
     }
 
     /**
@@ -761,11 +881,17 @@ public final class Analyzer {
     }
 
     private AVal returnOf(String method) {
+        ensureSettled(method);
         read(key(RETURN, method));
         return returns.get(method);
     }
 
     private boolean returnsReceiverRead(String method) {
+        // String and int methods can't return their receiver (a parsed class isn't java/lang/String)
+        if (!method.endsWith(")Ljava/lang/String;") && !method.endsWith(")I")
+                && (models.isExact(method) || models.isDispatchable(method))) {
+            ensureSettled(method);
+        }
         read(key(RETURNS_RECEIVER, method));
         return returnsReceiver.contains(method);
     }

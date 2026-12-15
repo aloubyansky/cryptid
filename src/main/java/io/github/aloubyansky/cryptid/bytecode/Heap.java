@@ -141,9 +141,24 @@ final class Heap {
 
     private final Tracker tracker;
     /** Origins recorded by the interpretation under way, compared with {@link #committed} at its end. */
-    private final Set<Integer> recorded = new HashSet<>();
+    private Set<Integer> recorded = new HashSet<>();
     /** Origin -> what was recorded about it as of the latest interpretation of its method. */
     private final Map<Integer, Object> committed = new HashMap<>();
+
+    /**
+     * Begins an interpretation, returning the enclosing one's recorded origins to pass to
+     * {@link #restore}.
+     */
+    Set<Integer> begin() {
+        final Set<Integer> outer = recorded;
+        recorded = new HashSet<>();
+        return outer;
+    }
+
+    /** Restores the enclosing interpretation's recorded origins after a nested one finishes. */
+    void restore(Set<Integer> outer) {
+        recorded = outer;
+    }
 
     /**
      * Ends an interpretation: what it recorded about calls, receivers and lookups, whose values
