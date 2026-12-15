@@ -1,0 +1,133 @@
+# One worklist for values, within and across artifacts
+
+A design note, started 2026-12-15, for the roadmap's *One worklist for values* (Performance and operations). Status stays in the [roadmap](roadmap.md); this note records the design, the decisions as they're made, and the measurements that decide them. Nothing here is built yet.
+
+## Why
+
+A question detection asks, e.g. what a method returns or what is passed to a parameter, gets its answer from three mechanisms today, each re-entering the others:
+
+| Mechanism | Where | How it re-enters |
+| --- | --- | --- |
+| Rounds over a closure | `Analyzer.analyze` | Methods settled in the order of their dependencies (`DependencyOrder`), then rounds interpreting again every method something it read has changed for, found by scanning what each read (`stale`) |
+| Targets settled on demand | `Analyzer.ensureSettled` | A method a call resolves to by its receiver's class, not in the closure, interpreted inside the interpretation reading it, up to 32 deep, skipping those on the stack |
+| Summaries across artifacts | `DemandCallIndex.prepare`, `Cycles`, `summarize` | Made before an analysis, for the calls its closure makes to other artifacts, recursively in the asking thread, with cycles found by Tarjan over the closures and left without a summary; made without holding the locks an analysis takes, since making one interprets in another artifact |
+
+Each fix to the order of questions has been about a value read before it was known: the `limit summary` causes (2026-12-14), targets found by the receiver's class (2026-12-15), and the open issue 1 of *Settling on demand* in the roadmap, a call to another artifact from a method settled on demand, opaque or not depending on which question prepared it. Fixing that one within today's design adds a fourth mechanism: analyses that return the calls they couldn't read, and callers preparing them and analyzing again, with locks released in between.
+
+## What stays
+
+- **Values only grow.** An `AVal` merges, a field is the union of what's stored into it, a method's summary the union over its interpretations. This is what makes the order of work irrelevant to the result (see *Order independence*).
+- **`MethodInterpreter` is the transfer function.** Interpreting one method, given what it reads, is unchanged; what changes is what decides when it runs and how its reads are answered.
+- **Change tracking by what was read.** Today each interpretation keeps what it read and the version each had (`Analyzer.memos`, `changedAt`, `Heap.Tracker`). The worklist keeps the same facts, turned around: each input knows its readers.
+- **The questions' API.** `Analyzer.analyze(methods)`, `DemandCallIndex.resolve`, `select`, `resolveOnReceiver` and `ExternalReturns.evaluated` keep their shapes for detection; they become requests to the worklist and waits for their answers.
+
+## The model
+
+**A unit** is a method in its artifact. **An input** is a place a unit's interpretation reads (agreed 2026-12-15: the worklist is designed around places, so that finer places later don't need another rewrite):
+
+- a static field, or an instance field as one value per field, as today (`Analyzer.fields`);
+- what a method returns, and whether it returns its receiver;
+- in the heap, an origin's recorded facts, a map's entries, an array's elements, the objects a method returns;
+- later, an object's field (see *Places per object*).
+
+A unit's interpretation reads inputs and writes inputs: the fields it stores into, its own summary, heap facts. A read records an edge from the input to the reading unit. A write that makes an input grow queues every unit reading it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Queued: asked about, or read by another unit
+    Queued --> Interpreted: a worker interprets it
+    Interpreted --> Queued: an input it read grew
+    Interpreted --> [*]: nothing it read grows any more
+```
+
+**Running a unit is one interface**: given what it reads, it writes its outputs. Today that's interpreting its bytecode (`MethodInterpreter`); later it may be evaluating a value graph (see *Later: a value graph per method*). The worklist doesn't depend on which.
+
+**A read of a unit not interpreted yet** queues it and gives nothing yet (`AVal.NONE`), not an open value: since values only grow, nothing yet leaves no trace, and the reader is queued again when the summary arrives. This is the difference from today, where such a read gives an open value with a `limit summary` cause that stays. It covers reads within an artifact and across artifacts alike: a call to another artifact's method is a read of that unit's summary, so there is nothing to prepare beforehand.
+
+## Execution
+
+**A queue per artifact** (proposed 2026-12-15; a queue per state was considered: only *queued* has work, the others are bookkeeping on the unit, and consumers picking units of any artifact would need the analyzer locks back). An artifact's `Analyzer` isn't thread-safe and holds its fields, memos and heap, so one worker at a time drives it: a worker claims an artifact with queued units, interprets them until its queue is empty, and releases it. A read of another artifact's unit posts it to that artifact's queue and gives nothing yet. No worker waits on another, so there is nothing to deadlock.
+
+**What a worker picks next** doesn't change the result (see below), but changes how many times units are interpreted again. Picking a unit's dependencies before it, as `DependencyOrder` does, is a priority, not a rule.
+
+**Specialization stays read-only.** Re-interpreting a method with the constants a caller passes (`Analyzer.specializedCalls`, `ExternalReturns.evaluated`) freezes the heap and stores nothing; it reads the fixpoint, so it runs once what it reads is settled, as an answer does.
+
+## Questions
+
+Detection asks one question at a time per thread and needs the answer before going on: what a caller passes leads to that caller's callers. So a question can't wait for the whole run to finish. It's answered when nothing it depends on is queued or being interpreted, transitively.
+
+**A count per question** (agreed 2026-12-15). A question has an id and a set of units, its roots at first; a unit in the set reading another brings it in; the question is answered when none of its units is queued or being interpreted.
+
+- **Sets as bitsets of question ids per unit.** A unit reading another ORs its bitset into the other's, and on, so a question's set is everything its roots read, transitively. Bitsets only grow, so spreading them costs at most units × questions / 64 word operations over a run: Keycloak asked 233 distinct questions when last measured and its questions about callers interpret about 14,000 methods, so even 1,000 questions are 128 bytes a unit, about 2 MB.
+- **A pending count per question.** A unit queued counts once for each question in its bitset, and stops counting when its interpretation ends. That's a loop over its set bits on each queue operation, on the hot path, so measured in step 2.
+- **Count before uncount.** The units an interpretation brings into a question's set are counted before the interpretation's own count drops, so a question never sees zero while its set is still growing.
+- **Ids aren't reused.** A finished question's bits stay in its units' bitsets and stop mattering. A follow-up question, e.g. the callers of a caller, is a new question with a new id; its units already settled count as done, so an answer known already returns at once.
+
+Considered and not taken:
+
+- **Rounds of questions.** Detection collects the questions it can ask, the worklist runs until no artifact has work, the answers are read, the next round asks what they lead to. Detection becomes rounds, and one slow artifact holds a round.
+- **Waiting for the artifacts involved.** A question waits until every artifact its units reached has nothing queued or running. No per-unit bookkeeping, but it starves: an artifact many questions share, e.g. bcprov, may never be idle while other questions keep giving it work, so a question whose own units there are done waits for the others, at worst until the run ends.
+
+## Order independence
+
+With values only growing and interpretation monotone, any order of work that interprets again every unit whose inputs grew reaches the same least fixpoint, so answers don't depend on the order of questions or on threads, by construction rather than case by case.
+
+**The caps are the exception.** Where a value is cut off, what's kept depends on what came first: `AVal.MAX_CONSTS` (16 constants, then `limit too-many`), `MAX_CAUSES` (8, then `limit causes`), `MAX_STORED`, `MAX_PARAMS`, `Analyzer.MAX_COMBINATIONS`, and `MAX_ROUNDS` (10 rounds, then not converged). To decide: caps that choose deterministically, e.g. the smallest constants and causes in their order rather than the first ones, and a cap on interpretations per unit instead of rounds, reported when reached. Measured first: how often each cap is reached on Keycloak, Jenkins and WildFly.
+
+**What it removes:** issue 1 of *Settling on demand*, the depth cap (issue 2), methods skipped while on the stack (issue 3), and cycles across artifacts left without a summary: their values simply converge.
+
+## Places per object
+
+The step after the worklist within one artifact, agreed 2026-12-15 as the direction: telling instances apart where it helps accuracy. Today a field is one value for all instances; only a stored parameter is tagged with the objects it was read on (`AVal.StoredParam.objects`), which `ObjectCalls` resolves through the calls on those objects. Constants stored directly merge across instances, and a setter then a getter is a miss (`HeapPrecisionTest`). Merged fields appear at about 70% of the sites reporting several or open values (roadmap, *What widens values*).
+
+- **Objects keep their identities.** Allocation sites with one level of factory context (`AVal.Alloc`), call results, the receiver; no change.
+- **Fields become places in `Heap`**, next to map entries and array elements: a value per object and field, the stores on known objects; a value per field for stores on receivers of unknown origin; the union per field, as today, for reads on receivers of unknown origin.
+- **Effects on parameters become part of a method's summary**, `this` being parameter 0 of an instance method. Most stores are `this.f = ...` in constructors and setters, or `f.alg = ...` on an object passed in, where the receiver is only known at the call. A method's summary gains what it stores into its parameters' fields; a call applies it to its arguments' objects. In the worklist: the caller reads the callee's effects as an input, applying them grows the objects' fields, which queues their readers. With effects applied at the calls, a store on a parameter of an analyzed method isn't a store of unknown origin.
+- **A receiver is of unknown origin** only where its objects come from what isn't followed: an opaque call's result (the JDK, a library not analyzed), a parameter of a method code not analyzed calls, a field or element read on such an object.
+- **Escape decides what a read on a known object takes.** An object could be such a receiver only if it reached code not analyzed: passed to an opaque call, stored where it's no longer followed, returned to callers not analyzed. A read on objects that never escaped that way takes their own values only, which are complete; a read on an object that escaped takes its own value and the stores of unknown origin, which may have been on it. Escape is tracked per object, as the heap tracks it for arrays today (`leaked`, what an interpretation lets leave). Measured with it: how many reads on known objects take stores of unknown origin.
+- **The time dimension stays merged** in this step: no order between stores, no store replacing another. Object A's field holding `AES` and object B's `DES` is the gain; the state before and after a call is the next section's.
+- **Open:** whether the stored parameters' tags and part of `ObjectCalls` become unnecessary, or stay because they say where a value is chosen; more context for factories only where a measurement shows objects merged.
+
+## Overwriting stores within a method
+
+The step after places per object. With places per object, `Foo a = new Foo(); a.alg = "AES"; helper.configure(a);`, `configure` storing `"DES"` into its parameter's `alg`, gives `a.alg` both `AES` and `DES`, though read after the call it can only be `DES`. Defaults overwritten are common in crypto code: a field initialized to `SHA-1` then set from configuration, a builder's default algorithm then its setter; today's CBOM reports the default as a possible algorithm too, an over-report rather than a miss.
+
+A store replaces an object's field only where all of these hold:
+
+1. **Order within the method.** Objects' fields are followed along the method's paths, as locals are, merged where paths join, with stores and callees' effects applied in program order.
+2. **Effects that are certain.** A callee's effect replaces only if it stores on every path through the callee; one on some paths adds.
+3. **One object per allocation site.** A `new` executed once, not in a loop, is one runtime object; a store on an object of a site in a loop adds, since it's one of many.
+4. **Until the object escapes.** Once it reached code not analyzed, or a field other threads may read, stores add again.
+
+**It keeps the worklist's guarantee** as long as the order stays inside a method's interpretation: each interpretation computes its overwrites from scratch, and what a method exports, its summary and its effects, still only grows, so the fixpoint across methods stays monotone.
+
+Measured first: the sites where the CBOM reports a default next to the value replacing it.
+
+## Later: a value graph per method
+
+The roadmap's *A value graph per method* (deferred 2026-12-12): each method built once into a graph of constants, parameters, field reads, callees' results and merges guarded by branch conditions, then evaluated with what's bound. In the worklist it would make running a unit again re-evaluation rather than re-interpretation, of the part depending on what grew; specialization another binding; program order, for overwriting stores, part of the graph; a call whose target depends on its receiver a node resolved by the receiver's objects, which settling on demand does by hand; and slicing by argument the part of the graph above it. The costs are the roadmap's: the heap's objects and aliasing as nodes, conditions as gates, a whole-program evaluation across artifact views, memory, and a rewrite of the interpretation layer. It's independent of the worklist, which decides when a unit runs, not how cheaply, so it's decided by step 1's measurement of how much time goes into running units again.
+
+## Steps
+
+Each step on its own branch, measured against `main` before the next: WildFly methods asked alone against the whole JAR (5 differing today, by a cause only), the benchmark from an empty work dir (medians of 4: Keycloak 29.0 s, Jenkins 15.7 s, WildFly 30.6 s on 2026-12-15), CBOMs compared entry by entry, and the e2e tests.
+
+1. **The worklist within one `Analyzer`.** Inputs keep their readers; a queue replaces the rounds and `stale`'s scans; a read of a method not interpreted yet queues it and gives nothing yet, replacing `ensureSettled`'s nesting. `analyze(methods)` queues the methods and runs until the queue is empty. Tests: `QuestionOrderTest`, `DispatchClosureTest`, a chain through a method on the stack (issue 3). Measured besides: interpretations per unit at the fixpoint (`Analyzer.interpretations`) and the share of time going into running units again, which decides the value graph.
+2. **Across artifacts.** Summaries of other artifacts' methods become reads of their units; a queue per artifact and workers; the questions wait by a count per question. Removes `prepare`, `Cycles` and the locks' rules. Tests: the reproduction of issue 1, a cycle across two artifacts getting values, questions from two threads.
+3. **Deterministic caps**, if step 2's measurements show a cap reached where order matters.
+4. **Places per object**, with effects on parameters and escape per object, measured on the sites where fields merge values today, and on how many reads on known objects take stores of unknown origin.
+5. **Overwriting stores within a method**, if step 4 leaves defaults reported next to the values replacing them.
+6. **A value graph per method**, if step 1 shows running units again dominating the time.
+
+## Decisions
+
+| Decision | Status |
+| --- | --- |
+| Inputs are places, a field's one value the coarsest | agreed 2026-12-15 |
+| Telling instances apart, by places per object, effects on parameters and escape per object, after the worklist | agreed 2026-12-15 as the direction |
+| Running a unit behind one interface, interpreting today | agreed 2026-12-15 |
+| Overwriting stores within a method, after places per object | to measure |
+| A value graph per method | after step 1's measurement |
+| A queue per artifact, states on the units | proposed 2026-12-15 |
+| How a question waits: a count per question, with bitsets of question ids per unit | agreed 2026-12-15 |
+| Caps choosing deterministically | open, after measuring |
+| Stored parameters' tags with places per object | open, after step 4 |
