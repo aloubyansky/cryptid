@@ -92,6 +92,8 @@ public final class JarModels {
     private Map<String, List<String>> subtypes;
     /** method as referenced, {@code owner.name+descriptor} -> what a virtual call to it may run. */
     private final Map<String, Overrides> overrides = new HashMap<>();
+    /** method as referenced -> the methods a call to it may run, found by its receiver's class. */
+    private final Map<String, List<String>> dispatchTargets = new HashMap<>();
 
     /**
      * Reads the base-version classes of a JAR into a new {@link JarModels}.
@@ -138,6 +140,9 @@ public final class JarModels {
         subtypes = null;
         if (!overrides.isEmpty()) {
             overrides.clear();
+        }
+        if (!dispatchTargets.isEmpty()) {
+            dispatchTargets.clear();
         }
     }
 
@@ -636,8 +641,9 @@ public final class JarModels {
 
     /**
      * Returns the methods whose interpretation the values of some methods depend on: the methods
-     * themselves, the methods storing into the fields they read, and the exact/dispatchable methods
-     * and leaf overrides they call, transitively.
+     * themselves, the methods storing into the fields they read, and the methods they call that
+     * the interpreter reads the summaries of: exact ones, those a virtual call may run by its
+     * receiver's class and leaf overrides, transitively.
      *
      * @param roots methods, {@code owner.name+descriptor}
      * @return the closure, including the roots
@@ -680,13 +686,14 @@ public final class JarModels {
         final Set<String> callees = methodsCalled.get(method);
         if (callees != null) {
             for (String callee : callees) {
-                final boolean exact = exactMethods.contains(callee);
-                // exact methods, and those a virtual call may dispatch to by its receiver's class
-                if (exact || dispatchable.contains(callee)) {
+                if (exactMethods.contains(callee)) {
                     to.accept(callee);
+                    continue;
                 }
-                // and the overrides a virtual call may run, whose results it merges
-                final Overrides o = exact ? null : overrides(callee);
+                // the methods a virtual call may dispatch to by its receiver's class
+                giveAll(dispatchTargets(callee), to);
+                // and the overrides it may run, whose results it merges
+                final Overrides o = overrides(callee);
                 if (o != null) {
                     giveAll(o.methods(), to);
                 }
@@ -758,6 +765,50 @@ public final class JarModels {
             t = cm.superclass().map(ClassEntry::asInternalName).orElse(null);
         }
         return null;
+    }
+
+    /**
+     * The methods a virtual call returning a value may run by the class of its receiver, declared
+     * by the referenced class or a parsed subtype, or inherited by one, that are exact or
+     * dispatchable: the targets the interpreter may resolve the call to, and the method whose
+     * returning its receiver it asks about.
+     *
+     * @param callee the method as referenced, {@code owner.name+descriptor}
+     * @return the methods, or {@code null} if none
+     */
+    private List<String> dispatchTargets(String callee) {
+        if (callee.endsWith(")V")) {
+            return null;
+        }
+        ensureIndexed();
+        final List<String> known = dispatchTargets.get(callee);
+        if (known != null || dispatchTargets.containsKey(callee)) {
+            return known;
+        }
+        final int dot = callee.lastIndexOf('.', callee.indexOf('('));
+        final String owner = callee.substring(0, dot);
+        List<String> result = null;
+        if (classModels.containsKey(owner) && callee.charAt(dot + 1) != '<') {
+            final String member = callee.substring(dot + 1);
+            final Set<String> methods = new TreeSet<>();
+            final Deque<String> todo = new ArrayDeque<>();
+            todo.add(owner);
+            final Set<String> seen = new HashSet<>();
+            while (!todo.isEmpty()) {
+                final String type = todo.pop();
+                if (!seen.add(type)) {
+                    continue;
+                }
+                todo.addAll(subtypes().getOrDefault(type, List.of()));
+                final String m = implementation(type, member);
+                if (m != null && (dispatchable.contains(m) || exactMethods.contains(m))) {
+                    methods.add(m);
+                }
+            }
+            result = methods.isEmpty() ? null : List.copyOf(methods);
+        }
+        dispatchTargets.put(callee, result);
+        return result;
     }
 
     /**
