@@ -92,6 +92,8 @@ public final class JarModels {
     private Map<String, List<String>> subtypes;
     /** method as referenced, {@code owner.name+descriptor} -> what a virtual call to it may run. */
     private final Map<String, Overrides> overrides = new HashMap<>();
+    /** method as referenced -> the method it resolves to on its referenced class, if followed. */
+    private final Map<String, String> inheritedTargets = new HashMap<>();
 
     /**
      * Reads the base-version classes of a JAR into a new {@link JarModels}.
@@ -138,6 +140,9 @@ public final class JarModels {
         subtypes = null;
         if (!overrides.isEmpty()) {
             overrides.clear();
+        }
+        if (!inheritedTargets.isEmpty()) {
+            inheritedTargets.clear();
         }
     }
 
@@ -636,8 +641,9 @@ public final class JarModels {
 
     /**
      * Returns the methods whose interpretation the values of some methods depend on: the methods
-     * themselves, the methods storing into the fields they read, and the exact/dispatchable methods
-     * and leaf overrides they call, transitively.
+     * themselves, the methods storing into the fields they read, and the methods they call that
+     * the interpreter reads the summaries of: exact ones, the one a virtual call runs on its
+     * referenced class, inherited too, and leaf overrides, transitively.
      *
      * @param roots methods, {@code owner.name+descriptor}
      * @return the closure, including the roots
@@ -680,13 +686,17 @@ public final class JarModels {
         final Set<String> callees = methodsCalled.get(method);
         if (callees != null) {
             for (String callee : callees) {
-                final boolean exact = exactMethods.contains(callee);
-                // exact methods, and those a virtual call may dispatch to by its receiver's class
-                if (exact || dispatchable.contains(callee)) {
+                if (exactMethods.contains(callee)) {
                     to.accept(callee);
+                    continue;
                 }
-                // and the overrides a virtual call may run, whose results it merges
-                final Overrides o = exact ? null : overrides(callee);
+                // the method a virtual call runs on its referenced class, declared or inherited
+                final String inherited = inheritedTarget(callee);
+                if (inherited != null) {
+                    to.accept(inherited);
+                }
+                // and the overrides it may run, whose results it merges
+                final Overrides o = overrides(callee);
                 if (o != null) {
                     giveAll(o.methods(), to);
                 }
@@ -758,6 +768,36 @@ public final class JarModels {
             t = cm.superclass().map(ClassEntry::asInternalName).orElse(null);
         }
         return null;
+    }
+
+    /**
+     * The method a call returning a value runs on an object of its referenced class, declared
+     * there or inherited, if exact or dispatchable: the target the interpreter resolves the call
+     * to where the receiver's objects are of that class, and the method whose returning its
+     * receiver it asks about.
+     *
+     * @param callee the method as referenced, {@code owner.name+descriptor}
+     * @return the method, or {@code null} if none
+     */
+    private String inheritedTarget(String callee) {
+        if (callee.endsWith(")V")) {
+            return null;
+        }
+        ensureIndexed();
+        final String known = inheritedTargets.get(callee);
+        if (known != null || inheritedTargets.containsKey(callee)) {
+            return known;
+        }
+        final int dot = callee.lastIndexOf('.', callee.indexOf('('));
+        String result = null;
+        if (callee.charAt(dot + 1) != '<') {
+            final String m = implementation(callee.substring(0, dot), callee.substring(dot + 1));
+            if (m != null && (dispatchable.contains(m) || exactMethods.contains(m))) {
+                result = m;
+            }
+        }
+        inheritedTargets.put(callee, result);
+        return result;
     }
 
     /**
