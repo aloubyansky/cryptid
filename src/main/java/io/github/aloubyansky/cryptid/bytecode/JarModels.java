@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -645,61 +646,60 @@ public final class JarModels {
         ensureIndexed();
         final Set<String> result = new HashSet<>(roots);
         final Deque<String> todo = new ArrayDeque<>(roots);
-        while (!todo.isEmpty()) {
-            final String m = todo.pop();
-            final Set<String> reads = fieldsRead.get(m);
-            if (reads != null) {
-                for (String field : reads) {
-                    final List<String> writers = fieldWriters.get(field);
-                    if (writers != null) {
-                        for (String writer : writers) {
-                            if (result.add(writer)) {
-                                todo.add(writer);
-                            }
-                        }
-                    }
-                    // an array in a private field is followed if none of its readers lets it leave
-                    if (privateArrayFields.contains(field)) {
-                        final List<String> readers = arrayFieldReaders.get(field);
-                        if (readers != null) {
-                            for (String reader : readers) {
-                                if (result.add(reader)) {
-                                    todo.add(reader);
-                                }
-                            }
-                        }
-                    }
-                    // a map in the field gets its entries from the methods putting into it
-                    final List<String> putters = mapPutters.get(field);
-                    if (putters != null) {
-                        for (String putter : putters) {
-                            if (result.add(putter)) {
-                                todo.add(putter);
-                            }
-                        }
-                    }
-                }
+        final Consumer<String> add = m -> {
+            if (result.add(m)) {
+                todo.add(m);
             }
-            final Set<String> callees = methodsCalled.get(m);
-            if (callees != null) {
-                for (String callee : callees) {
-                    // exact methods, and those a virtual call may dispatch to by its receiver's class
-                    if ((exactMethods.contains(callee) || dispatchable.contains(callee)) && result.add(callee)) {
-                        todo.add(callee);
-                    }
-                    // and the overrides a virtual call may run, whose results it merges
-                    final Overrides o = exactMethods.contains(callee) ? null : overrides(callee);
-                    if (o != null) {
-                        for (String override : o.methods()) {
-                            if (result.add(override)) {
-                                todo.add(override);
-                            }
-                        }
-                    }
+        };
+        while (!todo.isEmpty()) {
+            dependencies(todo.pop(), add);
+        }
+        return result;
+    }
+
+    /**
+     * Gives the methods whose interpretation a method's values depend on directly, as {@link
+     * #closure} follows them. One may be given more than once.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param to takes the methods
+     */
+    void dependencies(String method, Consumer<String> to) {
+        final Set<String> reads = fieldsRead.get(method);
+        if (reads != null) {
+            for (String field : reads) {
+                giveAll(fieldWriters.get(field), to);
+                // an array in a private field is followed if none of its readers lets it leave
+                if (privateArrayFields.contains(field)) {
+                    giveAll(arrayFieldReaders.get(field), to);
+                }
+                // a map in the field gets its entries from the methods putting into it
+                giveAll(mapPutters.get(field), to);
+            }
+        }
+        final Set<String> callees = methodsCalled.get(method);
+        if (callees != null) {
+            for (String callee : callees) {
+                final boolean exact = exactMethods.contains(callee);
+                // exact methods, and those a virtual call may dispatch to by its receiver's class
+                if (exact || dispatchable.contains(callee)) {
+                    to.accept(callee);
+                }
+                // and the overrides a virtual call may run, whose results it merges
+                final Overrides o = exact ? null : overrides(callee);
+                if (o != null) {
+                    giveAll(o.methods(), to);
                 }
             }
         }
-        return result;
+    }
+
+    private static void giveAll(List<String> methods, Consumer<String> to) {
+        if (methods != null) {
+            for (int i = 0; i < methods.size(); i++) {
+                to.accept(methods.get(i));
+            }
+        }
     }
 
     /**

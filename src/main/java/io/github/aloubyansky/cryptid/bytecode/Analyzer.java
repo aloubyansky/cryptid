@@ -67,6 +67,9 @@ public final class Analyzer {
     /** Specializations evaluated for one call at most. */
     static final int MAX_COMBINATIONS = 16;
 
+    /** Rounds interpreting a group of methods depending on each other, and all methods together, at most. */
+    private static final int MAX_ROUNDS = 10;
+
     private final JarModels models;
     private final Map<String, AVal> fields = new HashMap<>();
     /** The calls whose order {@link CallSite#ordered} answers, or {@code null} for none. */
@@ -375,9 +378,10 @@ public final class Analyzer {
     }
 
     /**
-     * The number of rounds the last {@link #analyze} took.
+     * The number of rounds over all methods the last {@link #analyze} took, after settling groups of
+     * methods in the order of their dependencies: 0 if that settled them all.
      *
-     * @return the rounds, at most 10
+     * @return the rounds, at most {@value #MAX_ROUNDS}
      */
     public int rounds() {
         return rounds;
@@ -385,7 +389,7 @@ public final class Analyzer {
 
     /**
      * Whether the last {@link #analyze} reached its fixpoint, rather than stopping at the cap of
-     * 10 rounds.
+     * {@value #MAX_ROUNDS} rounds.
      *
      * @return {@code true} if field values and returned constants settled
      */
@@ -427,9 +431,12 @@ public final class Analyzer {
                 }
             }
         }
+        // values only grow, so what a method gets before something it depends on is known stays, e.g.
+        // open for a call whose callee wasn't interpreted: methods come after those they depend on
+        DependencyOrder.visit(keys, models, (group, from, to) -> settle(owners, methodModels, keys, group, from, to));
         // each round interprets the methods something they read changed for since their latest
         // interpretation, in an earlier analysis too: the others would give the same again
-        for (int round = 0; round < 10; round++) {
+        for (int round = 0; round < MAX_ROUNDS; round++) {
             boolean dirty = false;
             for (String method : keys) {
                 dirty |= stale(method);
@@ -450,6 +457,27 @@ public final class Analyzer {
             results.add(memos.get(method).result());
         }
         return results;
+    }
+
+    /**
+     * Interprets a group of methods depending on each other until their values reach a fixpoint,
+     * or for {@link #MAX_ROUNDS} rounds. What the group depends on besides is settled already.
+     */
+    private void settle(List<ClassModel> owners, List<MethodModel> methodModels, List<String> keys, int[] group, int from,
+            int to) {
+        for (int round = 0; round < MAX_ROUNDS; round++) {
+            boolean dirty = false;
+            for (int i = from; i < to; i++) {
+                final int m = group[i];
+                if (stale(keys.get(m))) {
+                    dirty = true;
+                    interpret(owners.get(m), methodModels.get(m), keys.get(m));
+                }
+            }
+            if (!dirty) {
+                return;
+            }
+        }
     }
 
     /** Whether a method has no interpretation, or something its latest read has changed since. */
