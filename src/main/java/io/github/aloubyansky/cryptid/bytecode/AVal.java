@@ -465,6 +465,15 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     static final AVal NONE = new AVal(Set.of(), Completeness.EXACT, 0, Set.of(), Set.of());
 
     /**
+     * No value yet, told apart from {@link #NONE} by identity: what a summary not made yet gives,
+     * e.g. a method or a field's writers not interpreted yet. What's computed from it, or returned
+     * by a call given it, is no value yet either, until the reader is interpreted again once the
+     * summary is made; a summary made that is no value, e.g. of a method that always throws, is
+     * {@link #NONE} and is read as such.
+     */
+    static final AVal PENDING = new AVal(Set.of(), Completeness.EXACT, 0, Set.of(), Set.of());
+
+    /**
      * A value nothing is known about where the interpreter models none: a local not yet stored, a
      * placeholder a call's arguments start from. Where a value is lost, {@link #unknown(Unknown)}
      * says why.
@@ -649,6 +658,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     static AVal computed(List<AVal> operands, Unknown operation) {
         long mask = 0;
         for (AVal o : operands) {
+            if (o == PENDING) {
+                return PENDING;
+            }
             mask |= o.dependsOn();
         }
         return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), mask, derivedCauses(operands, operation));

@@ -872,14 +872,19 @@ final class MethodInterpreter {
                         : folded.merge(returnedBy(env, target, args, receiver, method, method + "#" + index, line));
             } else if (target != null) {
                 final AVal summary = env.returnOf(target);
-                final AVal evaluated = summary != null && summary.selectors() != 0
-                        ? env.evaluatedReturn(target, summary.selectors(), args)
-                        : null;
-                result = (evaluated == null ? returnedBy(env, target, args, receiver, method, method + "#" + index, line)
-                        : heap.onCall(evaluated, receiver, args, target, method, method + "#" + index).inCaller(args))
-                        .withObject(new AVal.Result(id));
-                if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
-                    result = result.selectedBy(argumentDependence(receiver, args));
+                if (summary == AVal.PENDING) {
+                    // its caller is interpreted again once its summary is made
+                    result = AVal.PENDING;
+                } else {
+                    final AVal evaluated = summary != null && summary.selectors() != 0
+                            ? env.evaluatedReturn(target, summary.selectors(), args)
+                            : null;
+                    result = (evaluated == null ? returnedBy(env, target, args, receiver, method, method + "#" + index, line)
+                            : heap.onCall(evaluated, receiver, args, target, method, method + "#" + index).inCaller(args))
+                            .withObject(new AVal.Result(id));
+                    if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
+                        result = result.selectedBy(argumentDependence(receiver, args));
+                    }
                 }
             } else if (external != null) {
                 final AVal evaluated = external.selectors() != 0
@@ -893,18 +898,23 @@ final class MethodInterpreter {
                 AVal merged = union.complete() ? AVal.NONE
                         : AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "overrides " + callee, method, line));
                 boolean exact = union.complete();
+                boolean pending = false;
                 for (String m : union.methods()) {
                     final AVal summary = env.returnOf(m);
+                    pending |= summary == AVal.PENDING;
                     exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
                     merged = merged.merge(returnedBy(env, m, args, receiver, method, method + "#" + index, line));
                 }
-                result = merged.withObject(new AVal.Result(id));
-                if (!exact) {
+                // a target's summary not made yet: its caller is interpreted again once it is
+                result = pending ? AVal.PENDING : merged.withObject(new AVal.Result(id));
+                if (!exact && !pending) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else {
-                result = AVal.result(id, opaqueCause(ii, contract, receiver, args, method, line))
-                        .selectedBy(argumentDependence(receiver, args));
+                final Set<AVal.Unknown> causes = opaqueCause(ii, contract, receiver, args, method, line);
+                // computed from no value yet: its caller is interpreted again once that's made
+                result = causes == null ? AVal.PENDING
+                        : AVal.result(id, causes).selectedBy(argumentDependence(receiver, args));
             }
         }
         if (!isVoid) {
@@ -912,6 +922,7 @@ final class MethodInterpreter {
         }
     }
 
+    /** Why a call's result isn't known, or {@code null} if it's computed from no value yet ({@link AVal#PENDING}). */
     private static Set<AVal.Unknown> opaqueCause(InvokeInstruction ii, MapContracts.Method contract, AVal receiver, AVal[] args,
             String method, int line) {
         final String owner = ii.owner().asInternalName();
@@ -928,7 +939,8 @@ final class MethodInterpreter {
             for (AVal a : args) {
                 operands.add(a);
             }
-            return AVal.computed(operands, AVal.Unknown.of(AVal.Cause.COMPUTED, detail, method, line)).causes();
+            final AVal computed = AVal.computed(operands, AVal.Unknown.of(AVal.Cause.COMPUTED, detail, method, line));
+            return computed == AVal.PENDING ? null : computed.causes();
         }
         return Set.of(AVal.Unknown.of(AVal.Cause.CALL, detail, method, line));
     }

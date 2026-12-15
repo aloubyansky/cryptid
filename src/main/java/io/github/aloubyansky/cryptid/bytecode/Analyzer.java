@@ -2,12 +2,10 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -16,7 +14,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import io.smallrye.classfile.ClassModel;
@@ -70,11 +67,8 @@ public final class Analyzer {
     /** Specializations evaluated for one call at most. */
     static final int MAX_COMBINATIONS = 16;
 
-    /** Rounds interpreting a group of methods depending on each other, and all methods together, at most. */
-    private static final int MAX_ROUNDS = 10;
-
-    /** Maximum nesting of on-demand target settling during interpretation. */
-    private static final int MAX_ON_DEMAND_DEPTH = 32;
+    /** Interpretations of a method in one {@link #analyze}, at most. */
+    private static final int MAX_INTERPRETATIONS = 20;
 
     private final JarModels models;
     private final Map<String, AVal> fields = new HashMap<>();
@@ -132,13 +126,12 @@ public final class Analyzer {
      * changed at when first read; {@code null} if none is recorded.
      */
     private Map<Long, Long> reading;
-    /** Methods currently being interpreted, to avoid re-entering cycles during on-demand settling. */
-    private final Set<String> interpreting = new HashSet<>();
-    /** Methods of the {@link #analyze} under way, including any settled on demand. */
-    private List<ClassModel> activeOwners;
-    private List<MethodModel> activeMethodModels;
-    private List<String> activeKeys;
-    private Set<String> activeSeen;
+    /** The methods interpreted, as units, what each read, and those to interpret again. */
+    private final Worklist worklist = new Worklist();
+    /** The unit being interpreted, or -1. */
+    private int current = -1;
+    /** Units left stale by an {@link #analyze} that reached {@link #MAX_INTERPRETATIONS}, for the next one. */
+    private final Set<Integer> capped = new HashSet<>();
     /** Counts changes to what interpretations read. */
     private long version;
     /** What interpretations read, by {@link #key} -> the {@link #version} it last changed at. */
@@ -163,7 +156,7 @@ public final class Analyzer {
     private int nextId;
     /** Stable ids for allocation and call sites, by method and element index. */
     private final Map<String, Integer> siteIds = new HashMap<>();
-    /** Rounds of the last {@link #analyze}, and whether it reached its fixpoint within them. */
+    /** Interpretations again by the last {@link #analyze}, and whether it reached its fixpoint. */
     private int rounds;
     private boolean converged;
     /** Reusable environment for fixpoint rounds (avoids per-method allocation). */
@@ -172,7 +165,7 @@ public final class Analyzer {
     /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
     public int failedMethods;
 
-    /** Interpretations of methods by {@link #analyze}, each round's counted. */
+    /** Interpretations of methods by {@link #analyze}, each counted. */
     public long interpretations;
 
     /** Creates an analyzer with an empty {@link JarModels}. */
@@ -391,18 +384,18 @@ public final class Analyzer {
     }
 
     /**
-     * The number of rounds over all methods the last {@link #analyze} took, after settling groups of
-     * methods in the order of their dependencies: 0 if that settled them all.
+     * The interpretations of methods again by the last {@link #analyze}, after their first: 0 if each
+     * method was interpreted once, after what it depends on.
      *
-     * @return the rounds, at most {@value #MAX_ROUNDS}
+     * @return the interpretations again
      */
     public int rounds() {
         return rounds;
     }
 
     /**
-     * Whether the last {@link #analyze} reached its fixpoint, rather than stopping at the cap of
-     * {@value #MAX_ROUNDS} rounds.
+     * Whether the last {@link #analyze} reached its fixpoint, rather than stopping a method at the cap
+     * of {@value #MAX_INTERPRETATIONS} interpretations.
      *
      * @return {@code true} if field values and returned constants settled
      */
@@ -428,112 +421,80 @@ public final class Analyzer {
      */
     public List<MethodResult> analyze(Set<String> methods) {
         models.ensureIndexed();
-        converged = false;
+        converged = true;
         rounds = 0;
-        final List<ClassModel> owners = new ArrayList<>();
-        final List<MethodModel> methodModels = new ArrayList<>();
+        worklist.resetCounts();
         final List<String> keys = new ArrayList<>();
+        final List<String> fresh = new ArrayList<>();
+        final List<Integer> freshUnits = new ArrayList<>();
         for (ClassModel cm : models.classes()) {
             final String className = cm.thisClass().asInternalName();
             for (MethodModel mm : cm.methods()) {
                 final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
                 if (methods == null || methods.contains(method)) {
-                    owners.add(cm);
-                    methodModels.add(mm);
                     keys.add(method);
-                }
-            }
-        }
-        final int requested = keys.size();
-        activeOwners = owners;
-        activeMethodModels = methodModels;
-        activeKeys = keys;
-        activeSeen = new HashSet<>(keys);
-        try {
-            // values only grow, so what a method gets before something it depends on is known stays, e.g.
-            // open for a call whose callee wasn't interpreted: methods come after those they depend on
-            DependencyOrder.visit(List.copyOf(keys), models,
-                    (group, from, to) -> settle(owners, methodModels, keys, group, from, to));
-            // each round interprets the methods something they read changed for since their latest
-            // interpretation, in an earlier analysis too: the others would give the same again
-            for (int round = 0; round < MAX_ROUNDS; round++) {
-                boolean dirty = false;
-                for (int i = 0; i < keys.size(); i++) {
-                    dirty |= stale(keys.get(i));
-                }
-                if (!dirty) {
-                    converged = true;
-                    break;
-                }
-                rounds++;
-                for (int i = 0; i < keys.size(); i++) {
-                    if (stale(keys.get(i))) {
-                        interpret(owners.get(i), methodModels.get(i), keys.get(i));
+                    final int unit = worklist.unit(method, cm, mm);
+                    if (!memos.containsKey(method) && !worklist.queued(unit)) {
+                        fresh.add(method);
+                        freshUnits.add(unit);
                     }
                 }
             }
-        } finally {
-            activeOwners = null;
-            activeMethodModels = null;
-            activeKeys = null;
-            activeSeen = null;
         }
-        final List<MethodResult> results = new ArrayList<>(requested);
-        for (int i = 0; i < requested; i++) {
-            results.add(memos.get(keys.get(i)).result());
+        // what an analysis that reached the cap left stale
+        for (int unit : capped) {
+            worklist.addLast(unit);
+        }
+        capped.clear();
+        // values only grow, so a method interpreted after what it depends on is interpreted once:
+        // methods are queued in the order of their dependencies, groups depending on each other together
+        DependencyOrder.visit(fresh, models, (group, from, to) -> {
+            for (int i = from; i < to; i++) {
+                worklist.addLast(freshUnits.get(group[i]));
+            }
+        });
+        run();
+        final List<MethodResult> results = new ArrayList<>(keys.size());
+        for (String method : keys) {
+            results.add(memos.get(method).result());
         }
         return results;
     }
 
     /**
-     * Interprets a group of methods depending on each other until their values reach a fixpoint,
-     * or for {@link #MAX_ROUNDS} rounds. What the group depends on besides is settled already.
+     * Interprets the queued units until none is: a unit is queued again when something its latest
+     * interpretation read changes, a unit read before it's interpreted is queued first.
      */
-    private void settle(List<ClassModel> owners, List<MethodModel> methodModels, List<String> keys, int[] group, int from,
-            int to) {
-        for (int round = 0; round < MAX_ROUNDS; round++) {
-            boolean dirty = false;
-            for (int i = from; i < to; i++) {
-                final int m = group[i];
-                if (stale(keys.get(m))) {
-                    dirty = true;
-                    interpret(owners.get(m), methodModels.get(m), keys.get(m));
-                }
+    private void run() {
+        for (int unit = worklist.poll(); unit >= 0; unit = worklist.poll()) {
+            if (worklist.count(unit) > MAX_INTERPRETATIONS) {
+                converged = false;
+                capped.add(unit);
+                continue;
             }
-            if (!dirty) {
-                return;
+            if (memos.containsKey(worklist.method(unit))) {
+                rounds++;
             }
+            interpret(unit);
         }
     }
 
-    /** Whether a method has no interpretation, or something its latest read has changed since. */
-    private boolean stale(String method) {
-        final Memo m = memos.get(method);
-        if (m == null) {
-            return true;
-        }
-        final long[] reads = m.reads();
-        for (int i = 0; i < reads.length; i += 2) {
-            if (changedAt.getOrDefault(reads[i], 0L) > reads[i + 1]) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Interprets a method of the fixpoint, recording what it read. */
-    private void interpret(ClassModel cm, MethodModel mm, String method) {
+    /** Interprets a unit, recording what it read. */
+    private void interpret(int unit) {
+        final ClassModel cm = worklist.owner(unit);
+        final MethodModel mm = worklist.model(unit);
+        final String method = worklist.method(unit);
         final String className = cm.thisClass().asInternalName();
         final String source = JarModels.sourceFile(cm, className);
-        final Map<Long, Long> outer = reading;
-        final Set<Integer> outerRecorded = heap.begin();
         reading = new HashMap<>();
-        interpreting.add(method);
+        current = unit;
         heap.forget(method);
         final List<CallSite> calls = new ArrayList<>();
         // a method without code returns what code outside the analysis gives
         AVal returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL, method, method, -1));
         interpretations++;
+        final long[] reads;
+        final Memo before;
         try {
             if (mm.code().isPresent()) {
                 try {
@@ -547,17 +508,16 @@ public final class Analyzer {
                 }
             }
             heap.commit();
-            final long[] reads = new long[reading.size() * 2];
+            reads = new long[reading.size() * 2];
             int i = 0;
             for (Map.Entry<Long, Long> e : reading.entrySet()) {
                 reads[i++] = e.getKey();
                 reads[i++] = e.getValue();
             }
-            memos.put(method, new Memo(reads, new MethodResult(className, method, source, calls, returned)));
+            before = memos.put(method, new Memo(reads, new MethodResult(className, method, source, calls, returned)));
         } finally {
-            interpreting.remove(method);
-            heap.restore(outerRecorded);
-            reading = outer;
+            reading = null;
+            current = -1;
         }
         if (models.isExact(method) || models.isDispatchable(method)) {
             putReturn(method, returned);
@@ -565,96 +525,77 @@ public final class Analyzer {
         if (returned.mayBeThis() && returnsReceiver.add(method)) {
             changed(key(RETURNS_RECEIVER, method));
         }
+        worklist.reads(unit, before == null ? NO_READS : before.reads(), reads);
+        // what it read and changed after reading it, itself included, makes it stale at once
+        for (int i = 0; i < reads.length; i += 2) {
+            if (changedAt.getOrDefault(reads[i], 0L) > reads[i + 1]) {
+                worklist.addLast(unit);
+                break;
+            }
+        }
     }
 
+    private static final long[] NO_READS = {};
+
     /**
-     * Settles a method's closure on demand before its summary is read, when an interpretation
-     * resolves a call to a target not yet interpreted (or stale), e.g. by inheritance or by the
-     * receiver's class, including through a JDK or external supertype.
+     * Whether a method read during an interpretation hasn't been interpreted yet, queuing it to be
+     * interpreted next, after its dependencies not interpreted yet: what it gives counts as nothing
+     * yet, and its reader is queued again once it's interpreted, through what it read.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return {@code true} if it's queued, or is the method being interpreted
      */
-    private void ensureSettled(String method) {
-        if (reading == null || heap.frozen > 0
-                || interpreting.size() >= MAX_ON_DEMAND_DEPTH
-                || interpreting.contains(method)) {
-            return;
+    private boolean pending(String method) {
+        if (reading == null || heap.frozen > 0 || memos.containsKey(method)) {
+            return false;
         }
-        if (memos.containsKey(method)) {
-            if ((activeSeen != null && activeSeen.contains(method)) || !stale(method)) {
-                return;
+        int unit = worklist.id(method);
+        if (unit < 0) {
+            unit = newUnit(method);
+            if (unit < 0) {
+                return false;
             }
-            final int dot = method.lastIndexOf('.', method.indexOf('('));
-            if (dot < 0) {
-                return;
-            }
-            final String owner = method.substring(0, dot);
-            final ClassModel cm = models.classModel(owner);
-            if (cm == null) {
-                return;
-            }
-            final MethodModel mm = models.findMethod(owner, method.substring(dot + 1));
-            if (mm == null) {
-                return;
-            }
-            if (activeSeen != null && activeSeen.add(method)) {
-                activeOwners.add(cm);
-                activeMethodModels.add(mm);
-                activeKeys.add(method);
-            }
-            interpret(cm, mm, method);
-            return;
         }
+        if (unit == current || worklist.queued(unit)) {
+            return true;
+        }
+        // it and its dependencies not interpreted yet, these first
+        final List<String> found = new ArrayList<>();
+        final Set<String> seen = new HashSet<>();
+        found.add(method);
+        seen.add(method);
+        for (int i = 0; i < found.size(); i++) {
+            models.dependencies(found.get(i), dep -> {
+                if (!memos.containsKey(dep) && seen.add(dep) && (worklist.id(dep) >= 0 || newUnit(dep) >= 0)) {
+                    found.add(dep);
+                }
+            });
+        }
+        final int[] order = new int[found.size()];
+        final int[] n = { 0 };
+        DependencyOrder.visit(found, models, (group, from, to) -> {
+            for (int i = from; i < to; i++) {
+                order[n[0]++] = worklist.id(found.get(group[i]));
+            }
+        });
+        for (int i = n[0] - 1; i >= 0; i--) {
+            if (order[i] != current) {
+                worklist.addFirst(order[i]);
+            }
+        }
+        return true;
+    }
+
+    /** A unit for a method of the parsed classes, or -1 if there's none. */
+    private int newUnit(String method) {
         final int dot = method.lastIndexOf('.', method.indexOf('('));
-        if (dot < 0 || models.classModel(method.substring(0, dot)) == null) {
-            return;
+        if (dot < 0) {
+            return -1;
         }
-        // any dependency already in memos had its own closure settled when first interpreted
-        final Set<String> unmemoized = new TreeSet<>();
-        final Deque<String> todo = new ArrayDeque<>();
-        unmemoized.add(method);
-        todo.add(method);
-        final Consumer<String> add = dep -> {
-            if (!memos.containsKey(dep) && !interpreting.contains(dep) && unmemoized.add(dep)) {
-                todo.add(dep);
-            }
-        };
-        while (!todo.isEmpty()) {
-            models.dependencies(todo.pop(), add);
-        }
-        final List<ClassModel> subOwners = new ArrayList<>(unmemoized.size());
-        final List<MethodModel> subMethodModels = new ArrayList<>(unmemoized.size());
-        final List<String> subKeys = new ArrayList<>(unmemoized.size());
-        for (String m : unmemoized) {
-            final int d = m.lastIndexOf('.', m.indexOf('('));
-            if (d < 0) {
-                continue;
-            }
-            final String owner = m.substring(0, d);
-            final ClassModel cm = models.classModel(owner);
-            if (cm == null) {
-                continue;
-            }
-            final MethodModel mm = models.findMethod(owner, m.substring(d + 1));
-            if (mm == null) {
-                continue;
-            }
-            subOwners.add(cm);
-            subMethodModels.add(mm);
-            subKeys.add(m);
-            if (activeSeen != null && activeSeen.add(m)) {
-                activeOwners.add(cm);
-                activeMethodModels.add(mm);
-                activeKeys.add(m);
-            }
-        }
-        if (subKeys.isEmpty()) {
-            return;
-        }
-        if (subKeys.size() == 1) {
-            interpret(subOwners.get(0), subMethodModels.get(0), subKeys.get(0));
-            return;
-        }
-        DependencyOrder.visit(subKeys, models,
-                (group, from, to) -> settle(subOwners, subMethodModels, subKeys, group, from, to));
+        final String owner = method.substring(0, dot);
+        final ClassModel cm = models.classModel(owner);
+        final MethodModel mm = cm == null ? null : models.findMethod(owner, method.substring(dot + 1));
+        return mm == null ? -1 : worklist.unit(method, cm, mm);
     }
 
     /**
@@ -867,6 +808,7 @@ public final class Analyzer {
 
     private void changed(long key) {
         changedAt.put(key, ++version);
+        worklist.changed(key);
     }
 
     private void read(long key) {
@@ -877,22 +819,39 @@ public final class Analyzer {
 
     private AVal fieldValue(String key) {
         read(key(FIELD, key));
-        return fields.get(key);
+        final AVal v = fields.get(key);
+        // nothing stored yet by writers not interpreted yet: nothing yet, rather than open
+        return v == null && writersPending(key) ? AVal.PENDING : v;
+    }
+
+    /** Whether some of a field's writers in this JAR aren't interpreted yet, queuing them. */
+    private boolean writersPending(String key) {
+        if (reading == null || heap.frozen > 0) {
+            return false;
+        }
+        boolean any = false;
+        for (String writer : models.fieldWriters(key)) {
+            any |= pending(writer);
+        }
+        return any;
     }
 
     private AVal returnOf(String method) {
-        ensureSettled(method);
         read(key(RETURN, method));
-        return returns.get(method);
+        final AVal returned = returns.get(method);
+        // a method returning a summary that isn't interpreted yet: nothing yet, rather than open
+        return returned == null && (models.isExact(method) || models.isDispatchable(method)) && pending(method)
+                ? AVal.PENDING
+                : returned;
     }
 
     private boolean returnsReceiverRead(String method) {
+        read(key(RETURNS_RECEIVER, method));
         // String and int methods can't return their receiver (a parsed class isn't java/lang/String)
         if (!method.endsWith(")Ljava/lang/String;") && !method.endsWith(")I")
                 && (models.isExact(method) || models.isDispatchable(method))) {
-            ensureSettled(method);
+            pending(method);
         }
-        read(key(RETURNS_RECEIVER, method));
         return returnsReceiver.contains(method);
     }
 
