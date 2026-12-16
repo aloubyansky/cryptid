@@ -458,6 +458,7 @@ public final class Analyzer {
             }
         }
         queueInOrder(fresh, freshUnits);
+        startCounting();
         runQueued();
         // what other artifacts' methods return, once final, and their readers again
         for (Collection<String> changed = externalReturns.settle(); !changed.isEmpty(); changed = externalReturns.settle()) {
@@ -485,16 +486,25 @@ public final class Analyzer {
     }
 
     /**
-     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most,
-     * those an earlier run stopped at the cap queued again first.
+     * Starts an analysis: each unit interpreted {@value #MAX_INTERPRETATIONS} times at most from
+     * now on, those an earlier analysis stopped at the cap queued again first.
      */
-    void runQueued() {
+    private void startCounting() {
         converged = true;
         worklist.resetCounts();
         for (int unit : capped) {
             worklist.addLast(unit);
         }
         capped.clear();
+    }
+
+    /**
+     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most
+     * in the analysis: since {@link #analyze} started, or since {@link #ask} brought questions not
+     * asked before, not counting anew for each message, so summaries changing each other across
+     * artifacts stop at the cap.
+     */
+    void runQueued() {
         run();
     }
 
@@ -549,6 +559,7 @@ public final class Analyzer {
             }
         }
         queueInOrder(fresh, freshUnits);
+        startCounting();
         List<String> missing = List.of();
         for (String method : methods) {
             final int unit = worklist.id(method);

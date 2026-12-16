@@ -1,9 +1,12 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -109,5 +112,38 @@ class ExternalOrderTest {
         assertEquals(AVal.Completeness.EXACT, r.completeness());
         assertEquals(Set.of(), r.causes());
         assertEquals(r, ask(List.of(M, R), R));
+    }
+
+    /**
+     * Another artifact's summary said to change each time it's read, as summaries changing each
+     * other across artifacts would: its reader stops at the cap on interpretations in an analysis,
+     * rather than being interpreted again for each change.
+     */
+    @Test
+    void changesWithoutEndStopAtTheCap() throws Exception {
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(tmp.resolve("app"));
+        analyzer.externalReturns(new ExternalReturns() {
+            private int reads;
+            private boolean read;
+
+            @Override
+            public AVal.Passed returned(String call, long[] bits) {
+                if (!call.equals(ALG)) {
+                    return null;
+                }
+                read = true;
+                return new AVal.Passed(Set.of("AES" + reads++ % 2), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of());
+            }
+
+            @Override
+            public Collection<String> settle() {
+                final boolean changed = read;
+                read = false;
+                return changed ? List.of(ALG) : List.of();
+            }
+        });
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> analyzer.analyze(analyzer.closure(List.of(Q))));
+        assertFalse(analyzer.converged());
     }
 }
