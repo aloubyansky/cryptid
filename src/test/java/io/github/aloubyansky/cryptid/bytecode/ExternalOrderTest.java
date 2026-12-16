@@ -12,13 +12,19 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import javax.tools.ToolProvider;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
 
 /**
  * A method found by the receiver's class, which no closure has, calls another artifact's method:
@@ -264,5 +270,92 @@ class ExternalOrderTest {
         final AVal.Passed returned = appAnalyzer.returnSummary(q);
         assertEquals(Set.of("SHA-256"), returned.consts());
         assertEquals(AVal.Completeness.EXACT, returned.completeness());
+    }
+
+    /**
+     * A static String field computed in another artifact's {@code <clinit>} is resolved across
+     * artifacts through {@link DemandCallIndex}, both for {@code ClientReturns} and for sites.
+     */
+    @Test
+    void staticFieldResolvedAcrossArtifacts(@TempDir Path dir) throws Exception {
+        final Path libDir = Files.createDirectories(dir.resolve("lib"));
+        final Path appDir = Files.createDirectories(dir.resolve("app"));
+        final Path constSrc = dir.resolve("Constants.java");
+        Files.writeString(constSrc, """
+                package lib;
+                public final class Constants {
+                    private static String compute() { return "AES"; }
+                    public static final String ALG = compute();
+                }
+                """);
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", libDir.toString(), constSrc.toString()));
+        final Path appSrc = dir.resolve("Reader.java");
+        Files.writeString(appSrc, """
+                package app;
+                public final class Reader {
+                    static void sink(String s) {}
+                    public static String read() {
+                        sink(lib.Constants.ALG);
+                        return lib.Constants.ALG;
+                    }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", libDir.toString(), "-d",
+                appDir.toString(), appSrc.toString()));
+
+        final Path libJar = dir.resolve("lib.jar");
+        final Path appJar = dir.resolve("app.jar");
+        packJar(libDir, libJar);
+        packJar(appDir, appJar);
+
+        try (JarCache cache = new JarCache()) {
+            final ArtifactCoordinates libCoords = new ArtifactCoordinates("g", "lib", null, "jar", "1");
+            final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
+            final List<String> order = List.of(appCoords.path(), libCoords.path());
+            final Hierarchy hierarchy = new Hierarchy(order);
+            final Set<String> classes = new HashSet<>();
+            classes.addAll(cache.classNames(libJar));
+            classes.addAll(cache.classNames(appJar));
+            final CallGraph graph = new CallGraph(classes, hierarchy);
+            final BytecodeScanner reader = new BytecodeScanner();
+            reader.read(libJar, libCoords, cache, hierarchy, graph);
+            reader.read(appJar, appCoords, cache, hierarchy, graph);
+            graph.finish();
+            final Map<String, DemandCallIndex.Source> sources = Map.of(
+                    libCoords.path(), new DemandCallIndex.Source(libCoords, libJar),
+                    appCoords.path(), new DemandCallIndex.Source(appCoords, appJar));
+            final DemandCallIndex index = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
+
+            // ClientReturns path (Phase B)
+            final Analyzer client = new Analyzer();
+            client.addJar(appJar, cache);
+            client.externalReturns(index.returns(appCoords.path()));
+            final String read = "app/Reader.read()Ljava/lang/String;";
+            client.analyze(client.closure(List.of(read)));
+            final AVal.Passed clientResult = client.returnSummary(read);
+            assertEquals(Set.of("AES"), clientResult.consts());
+            assertEquals(AVal.Completeness.EXACT, clientResult.completeness());
+
+            // SiteReturns path (DemandCallIndex worker site)
+            final List<Callers.Hit> hits = index.resolve("app/Reader.sink(Ljava/lang/String;)V", 1L, null);
+            assertEquals(1, hits.size());
+            assertEquals("AES", hits.get(0).value());
+            assertFalse(hits.get(0).open());
+        }
+    }
+
+    /** Packs all {@code .class} files under {@code root} into {@code jar}. */
+    private static void packJar(Path root, Path jar) throws Exception {
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            try (var stream = Files.walk(root)) {
+                for (Path p : stream.filter(Files::isRegularFile).toList()) {
+                    final String name = root.relativize(p).toString().replace('\\', '/');
+                    out.putNextEntry(new JarEntry(name));
+                    out.write(Files.readAllBytes(p));
+                    out.closeEntry();
+                }
+            }
+        }
     }
 }

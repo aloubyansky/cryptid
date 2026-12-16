@@ -156,12 +156,18 @@ public final class Analyzer {
     /** Methods other artifacts read the summaries of, and who's told when one is interpreted. */
     private final Set<String> exported = new HashSet<>();
     private Consumer<String> onExported;
+    /** Static fields other artifacts read, their writer methods -> fields, and who's told when one settles/changes. */
+    private final Set<String> exportedFields = new HashSet<>();
+    private final Map<String, Set<String>> exportedFieldWriters = new HashMap<>();
+    private Consumer<String> onExportedField;
     /** Kinds of what interpretations read, besides the heap's ({@link Heap#ORIGIN} and on). */
     private static final int FIELD = 1;
     private static final int RETURN = 2;
     private static final int RETURNS_RECEIVER = 3;
     /** What a method of another artifact returns; {@link Heap}'s kinds follow {@link #RETURNS_RECEIVER}. */
     private static final int EXTERNAL = 8;
+    /** What a static field of another artifact holds. */
+    private static final int EXTERNAL_FIELD = 9;
 
     /**
      * A method's latest interpretation.
@@ -293,6 +299,18 @@ public final class Analyzer {
                 ? heap.returnedTypes(method)
                 : Set.of();
         return returned.passed(recv, types);
+    }
+
+    /**
+     * What a static field holds, as its writers' interpretations left it, for readers in other
+     * artifacts.
+     *
+     * @param field the field, {@code owner.name}
+     * @return its value, or {@code null} if nothing was stored into it
+     */
+    public AVal.Passed fieldSummary(String field) {
+        final AVal v = fields.get(field);
+        return v == null ? null : v.passed();
     }
 
     /**
@@ -479,9 +497,15 @@ public final class Analyzer {
         queueInOrder(fresh, freshUnits);
         startCounting();
         runQueued();
-        // what other artifacts' methods return, once final, and their readers again
-        for (Collection<String> changed = externalReturns.settle(); !changed.isEmpty(); changed = externalReturns.settle()) {
+        // what other artifacts' methods return and static fields hold, once final, and their readers again
+        for (;;) {
+            final Collection<String> changed = externalReturns.settle();
+            final Collection<String> changedFields = externalReturns.changedFields();
+            if (changed.isEmpty() && changedFields.isEmpty()) {
+                break;
+            }
             externalChanged(changed);
+            externalFieldsChanged(changedFields);
             runQueued();
         }
         final List<MethodResult> results = new ArrayList<>(keys.size());
@@ -636,6 +660,92 @@ public final class Analyzer {
     }
 
     /**
+     * Has a listener told when a static field other artifacts read is written or all its writers
+     * have been interpreted.
+     *
+     * @param listener takes the field, {@code owner.name}
+     */
+    void onExportedField(Consumer<String> listener) {
+        this.onExportedField = listener;
+    }
+
+    /**
+     * Queues a static field's writers for questions, as {@link #ask} does for methods.
+     *
+     * @param field the field, {@code owner.name}
+     * @param questions the bits of the questions asking, or {@code null}
+     * @return {@code true} if the field has no writers in this artifact
+     */
+    boolean askField(String field, long[] questions) {
+        models.ensureIndexed();
+        final List<String> writers = models.fieldWriters(field);
+        if (writers.isEmpty()) {
+            return true;
+        }
+        ask(writers, questions);
+        return false;
+    }
+
+    /**
+     * Tells the {@link #onExportedField} listener when a static field's value is written or all
+     * its writers have finished interpreting.
+     *
+     * @param field the field, {@code owner.name}
+     * @return {@code true} if the field already has a value or all its writers are interpreted
+     */
+    boolean exportField(String field) {
+        models.ensureIndexed();
+        exportedFields.add(field);
+        final List<String> writers = models.fieldWriters(field);
+        boolean allInterpreted = true;
+        for (String w : writers) {
+            exportedFieldWriters.computeIfAbsent(w, k -> new HashSet<>()).add(field);
+            if (!memos.containsKey(w)) {
+                allInterpreted = false;
+            }
+        }
+        return fields.containsKey(field) || allInterpreted;
+    }
+
+    /**
+     * Queues the readers of static fields of other artifacts, their values having changed.
+     *
+     * @param fields the fields, {@code owner.name}
+     */
+    public void externalFieldsChanged(Collection<String> fields) {
+        for (String field : fields) {
+            changed(key(EXTERNAL_FIELD, field));
+        }
+    }
+
+    /**
+     * The questions depending on a static field, as the union of its writers' question bits.
+     *
+     * @param field the field, {@code owner.name}
+     * @return the bits, or {@code null} if none
+     */
+    long[] questionsOfField(String field) {
+        long[] merged = null;
+        for (String w : models.fieldWriters(field)) {
+            final long[] b = questionsOf(w);
+            if (b == null) {
+                continue;
+            }
+            if (merged == null) {
+                merged = b.clone();
+            } else {
+                if (b.length > merged.length) {
+                    merged = Arrays.copyOf(merged, b.length);
+                }
+                for (int i = 0; i < b.length; i++) {
+                    merged[i] |= b[i];
+                }
+            }
+        }
+        return merged;
+    }
+
+    /**
      * The questions depending on a method, as bits.
      *
      * @param method the method, {@code owner.name+descriptor}
@@ -706,6 +816,8 @@ public final class Analyzer {
                     }
                 } else if (kind == EXTERNAL) {
                     externalReturns.request(nameList.get((int) r), b);
+                } else if (kind == EXTERNAL_FIELD) {
+                    externalReturns.requestField(nameList.get((int) r), b);
                 }
             }
         }
@@ -780,6 +892,16 @@ public final class Analyzer {
         if (onExported != null && exported.contains(method) && !pendingReturns.contains(method)) {
             onExported.accept(method);
         }
+        if (onExportedField != null) {
+            final Set<String> expFields = exportedFieldWriters.get(method);
+            if (expFields != null) {
+                for (String field : expFields) {
+                    if (fields.containsKey(field) || allWritersInterpreted(field)) {
+                        onExportedField.accept(field);
+                    }
+                }
+            }
+        }
         worklist.reads(unit, before == null ? NO_READS : before.reads(), reads);
         // what it read and changed after reading it, itself included, makes it stale at once
         for (Map.Entry<Long, Long> e : read.entrySet()) {
@@ -788,6 +910,16 @@ public final class Analyzer {
                 break;
             }
         }
+    }
+
+    /** Whether every writer of a field in this artifact has been interpreted at least once. */
+    private boolean allWritersInterpreted(String field) {
+        for (String w : models.fieldWriters(field)) {
+            if (!memos.containsKey(w)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static final long[] NO_READS = {};
@@ -1271,6 +1403,12 @@ public final class Analyzer {
         }
 
         @Override
+        public AVal.Passed externalField(String fieldKey) {
+            read(key(EXTERNAL_FIELD, fieldKey));
+            return externalReturns.field(fieldKey, current < 0 ? null : worklist.bits(current));
+        }
+
+        @Override
         public int siteId(String method, int index) {
             return Analyzer.this.siteId(method, index);
         }
@@ -1371,6 +1509,12 @@ public final class Analyzer {
         public AVal.Passed externalReturned(String callee) {
             // read with what the analysis found: a summary not made yet isn't waited for
             final AVal.Passed p = externalReturns.returned(callee, null);
+            return p == ExternalReturns.PENDING ? null : p;
+        }
+
+        @Override
+        public AVal.Passed externalField(String fieldKey) {
+            final AVal.Passed p = externalReturns.field(fieldKey, null);
             return p == ExternalReturns.PENDING ? null : p;
         }
 

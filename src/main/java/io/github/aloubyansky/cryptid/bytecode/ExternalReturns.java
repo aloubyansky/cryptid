@@ -40,12 +40,44 @@ public interface ExternalReturns {
     }
 
     /**
-     * Waits until the summaries {@link #returned} gave are final, for an analysis outside the
-     * artifacts' own: the calls whose summaries changed since are to be read again.
+     * What a static field of another analyzed artifact holds, as summarized so far, asking for
+     * its writers to be interpreted for the questions the reading method is interpreted for.
+     *
+     * @param field the field, {@code owner.name}
+     * @param questions the bits of the questions depending on the reader, or {@code null}
+     * @return the field's value, {@link #PENDING} if its writers aren't settled yet, or
+     *         {@code null} if the field isn't in another analyzed artifact or nothing was stored
+     */
+    default AVal.Passed field(String field, long[] questions) {
+        return null;
+    }
+
+    /**
+     * Asks for a static field read before for more questions, those now depending on its reader.
+     *
+     * @param field the field, {@code owner.name}
+     * @param questions question bits
+     */
+    default void requestField(String field, long[] questions) {
+    }
+
+    /**
+     * Waits until the summaries {@link #returned} and {@link #field} gave are final, for an
+     * analysis outside the artifacts' own: the calls whose summaries changed since are returned,
+     * and the fields whose values changed since are available from {@link #changedFields}.
      *
      * @return the calls, {@code owner.name+descriptor} as referenced; empty if none changed
      */
     default Collection<String> settle() {
+        return List.of();
+    }
+
+    /**
+     * The static fields whose values changed in the latest {@link #settle}.
+     *
+     * @return the fields, {@code owner.name}; empty if none changed
+     */
+    default Collection<String> changedFields() {
         return List.of();
     }
 

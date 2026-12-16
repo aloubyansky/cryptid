@@ -678,7 +678,14 @@ final class MethodInterpreter {
                 } else if (namedByField(env, fi)) {
                     s.push(AVal.constant(new StaticField(owner, fieldName)), size);
                 } else {
-                    s.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
+                    final AVal.Passed ext = !models.hasClass(owner) ? env.externalField(key) : null;
+                    if (ext == ExternalReturns.PENDING) {
+                        s.push(AVal.PENDING, size);
+                    } else if (ext != null) {
+                        s.push(AVal.of(ext), size);
+                    } else {
+                        s.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
+                    }
                 }
             }
             case GETFIELD -> {

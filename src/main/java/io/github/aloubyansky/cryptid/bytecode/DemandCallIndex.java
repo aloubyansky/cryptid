@@ -63,6 +63,8 @@ public final class DemandCallIndex implements CallResolver {
     private final Workers workers = new Workers();
     /** method of an artifact -> its summary as published to readers in other artifacts */
     private final Map<Node, Published> published = new ConcurrentHashMap<>();
+    /** static field of an artifact -> its value as published to readers in other artifacts */
+    private final Map<Node, Published> publishedFields = new ConcurrentHashMap<>();
     /** artifact path -> its view of the classes */
     private final Map<String, Hierarchy.View> viewsByArtifact = new ConcurrentHashMap<>();
     private final AtomicLong summarized = new AtomicLong();
@@ -426,6 +428,7 @@ public final class DemandCallIndex implements CallResolver {
             a.externalReturns(new SiteReturns(artifact));
             a.workers(workers);
             a.onExported(method -> publish(artifact, a, method));
+            a.onExportedField(field -> publishField(artifact, a, field));
             analyzers.put(artifact, a);
             artifactsRead.incrementAndGet();
             nanos.addAndGet(System.nanoTime() - t0);
@@ -495,6 +498,11 @@ public final class DemandCallIndex implements CallResolver {
         return published.computeIfAbsent(n, k -> new Published());
     }
 
+    /** The published state of a static field of an artifact. */
+    private Published publishedField(Node n) {
+        return publishedFields.computeIfAbsent(n, k -> new Published());
+    }
+
     /** The method of another analyzed artifact a call from an artifact runs exactly, or {@code null}. */
     private Node node(String from, String call) {
         final int dot = call.indexOf('.');
@@ -511,19 +519,37 @@ public final class DemandCallIndex implements CallResolver {
         return info != null && info.exact().contains(call.substring(dot + 1)) ? new Node(artifact, call) : null;
     }
 
-    /**
-     * Asks for a method's summary for questions it isn't asked for yet: its artifact interprets it,
-     * with what it depends on, for them, and publishes its summary each time it's interpreted.
-     *
-     * @param from the site reading it, or {@code null} if it's read outside the sites
-     */
-    private void request(Node n, Published p, long[] questions, String from) {
-        if (questions == null) {
-            return;
+    /** The static field of another analyzed artifact as seen from {@code from}, or {@code null}. */
+    private Node fieldNode(String from, String field) {
+        final int dot = field.indexOf('.');
+        if (dot < 0) {
+            return null;
         }
-        long[] more = null;
+        final String owner = field.substring(0, dot);
+        if (!analyzedClasses.contains(owner)) {
+            return null;
+        }
+        final String artifact = viewsByArtifact.computeIfAbsent(from, views).artifactOf(owner);
+        if (artifact == null || artifact.equals(from) || !artifacts.containsKey(artifact)) {
+            return null;
+        }
+        return new Node(artifact, field);
+    }
+
+    /**
+     * Records newly requesting question bits on a published place.
+     *
+     * @param p the published place
+     * @param questions the asking question bits, or {@code null}
+     * @return the bits not previously requested on {@code p}, or {@code null} if none
+     */
+    private static long[] freshBits(Published p, long[] questions) {
+        if (questions == null) {
+            return null;
+        }
         synchronized (p) {
             final long[] r = p.requested;
+            long[] more = null;
             for (int i = 0; i < questions.length; i++) {
                 final long w = questions[i] & ~(i < r.length ? r[i] : 0);
                 if (w != 0) {
@@ -534,13 +560,27 @@ public final class DemandCallIndex implements CallResolver {
                 }
             }
             if (more == null) {
-                return;
+                return null;
             }
             final long[] merged = Arrays.copyOf(r, Math.max(r.length, more.length));
             for (int i = 0; i < more.length; i++) {
                 merged[i] |= more[i];
             }
             p.requested = merged;
+            return more;
+        }
+    }
+
+    /**
+     * Asks for a method's summary for questions it isn't asked for yet: its artifact interprets it,
+     * with what it depends on, for them, and publishes its summary each time it's interpreted.
+     *
+     * @param from the site reading it, or {@code null} if it's read outside the sites
+     */
+    private void request(Node n, Published p, long[] questions, String from) {
+        final long[] more = freshBits(p, questions);
+        if (more == null) {
+            return;
         }
         // asked for questions answered already, no one waits for it: a question depending on its
         // reader later asks for it again through what the reader read
@@ -549,10 +589,9 @@ public final class DemandCallIndex implements CallResolver {
             return;
         }
         final Workers.Site site = site(n.artifact());
-        final long[] bits = more;
         workers.post(site, () -> {
             final Analyzer a = site.analyzer;
-            if (!a.ask(List.of(n.method()), bits).isEmpty()) {
+            if (!a.ask(List.of(n.method()), more).isEmpty()) {
                 // nothing to interpret: what it returns isn't known
                 publish(n, null, null);
             } else if (a.export(n.method())) {
@@ -562,9 +601,65 @@ public final class DemandCallIndex implements CallResolver {
             // them: a message after it, counted for them, holds them until the reader has it
             if (from != null && p.made) {
                 workers.post(analyses.get(from), () -> {
-                }, workers.counted(bits));
+                }, workers.counted(more));
             }
         }, counted);
+    }
+
+    /**
+     * Asks for a static field's value for questions it isn't asked for yet: its artifact
+     * interprets its writers and publishes its value as it settles or grows.
+     *
+     * @param n the field's artifact and {@code owner.name}
+     * @param p the field's published state
+     * @param questions the asking question bits, or {@code null}
+     * @param from the site reading it, or {@code null} if read outside the sites
+     */
+    private void requestField(Node n, Published p, long[] questions, String from) {
+        final long[] more = freshBits(p, questions);
+        if (more == null) {
+            return;
+        }
+        final long[] counted = workers.counted(more);
+        if (counted == null) {
+            return;
+        }
+        final Workers.Site site = site(n.artifact());
+        workers.post(site, () -> {
+            final Analyzer a = site.analyzer;
+            if (a.askField(n.method(), more)) {
+                publishField(n, null, null);
+            } else if (a.exportField(n.method())) {
+                publishField(n.artifact(), a, n.method());
+            }
+            if (from != null && p.made) {
+                workers.post(analyses.get(from), () -> {
+                }, workers.counted(more));
+            }
+        }, counted);
+    }
+
+    /** Publishes a static field's value as its artifact left it, holding the analyzer's monitor. */
+    private void publishField(String artifact, Analyzer a, String field) {
+        publishField(new Node(artifact, field), a.fieldSummary(field), a.questionsOfField(field));
+    }
+
+    /**
+     * Publishes a static field's value if it changed, notifying the artifacts reading it for the
+     * questions depending on its writers.
+     */
+    private void publishField(Node n, AVal.Passed value, long[] questions) {
+        final Published p = publishedField(n);
+        if (p.made && Objects.equals(p.value, value)) {
+            return;
+        }
+        p.value = value;
+        p.made = true;
+        final List<String> field = List.of(n.method());
+        for (String reader : p.subscribers) {
+            final Workers.Site site = analyses.get(reader);
+            workers.post(site, () -> site.analyzer.externalFieldsChanged(field), workers.counted(questions));
+        }
     }
 
     /** Publishes a method's summary as its artifact's interpretation left it, holding the analyzer's monitor. */
@@ -659,6 +754,26 @@ public final class DemandCallIndex implements CallResolver {
                 DemandCallIndex.this.request(n, published(n), questions, artifact);
             }
         }
+
+        @Override
+        public AVal.Passed field(String field, long[] questions) {
+            final Node n = fieldNode(artifact, field);
+            if (n == null) {
+                return null;
+            }
+            final Published p = publishedField(n);
+            p.subscribers.add(artifact);
+            DemandCallIndex.this.requestField(n, p, questions, artifact);
+            return p.read();
+        }
+
+        @Override
+        public void requestField(String field, long[] questions) {
+            final Node n = fieldNode(artifact, field);
+            if (n != null) {
+                DemandCallIndex.this.requestField(n, publishedField(n), questions, artifact);
+            }
+        }
     }
 
     /** For an analysis outside the sites, used by one thread: it waits for what it read to be final. */
@@ -670,6 +785,12 @@ public final class DemandCallIndex implements CallResolver {
         /** Calls already settled by an earlier {@link #settle}: re-reading them needs no new question. */
         private final Set<String> settled = new HashSet<>();
         private final Map<String, Node> nodes = new HashMap<>();
+        /** What it read, by static field: the value as last read. */
+        private final Map<String, AVal.Passed> readFields = new HashMap<>();
+        private final Set<String> mixedFields = new HashSet<>();
+        private final Set<String> settledFields = new HashSet<>();
+        private final Map<String, Node> fieldNodes = new HashMap<>();
+        private List<String> lastChangedFields = List.of();
         /** The question asking for what it read, or -1. */
         private int question = -1;
         private long[] bits;
@@ -702,6 +823,29 @@ public final class DemandCallIndex implements CallResolver {
         }
 
         @Override
+        public AVal.Passed field(String field, long[] questions) {
+            final Node n = fieldNode(artifact, field);
+            if (n == null) {
+                return null;
+            }
+            final Published p = publishedField(n);
+            if (!settledFields.contains(field)) {
+                if (question < 0) {
+                    question = workers.open();
+                    bits = Workers.bit(question);
+                }
+                DemandCallIndex.this.requestField(n, p, bits, null);
+            }
+            final AVal.Passed v = p.read();
+            final AVal.Passed before = readFields.put(field, v);
+            if (before != null && differ(before, v)) {
+                mixedFields.add(field);
+            }
+            fieldNodes.put(field, n);
+            return v;
+        }
+
+        @Override
         public Collection<String> settle() {
             if (question >= 0) {
                 try {
@@ -711,7 +855,9 @@ public final class DemandCallIndex implements CallResolver {
                     question = -1;
                 }
                 settled.addAll(read.keySet());
-            } else if (mixed.isEmpty()) {
+                settledFields.addAll(readFields.keySet());
+            } else if (mixed.isEmpty() && mixedFields.isEmpty()) {
+                lastChangedFields = List.of();
                 return List.of();
             }
             final List<String> changed = new ArrayList<>();
@@ -723,7 +869,22 @@ public final class DemandCallIndex implements CallResolver {
                 }
             }
             mixed.clear();
+            final List<String> cf = new ArrayList<>();
+            for (Map.Entry<String, AVal.Passed> e : readFields.entrySet()) {
+                final AVal.Passed now = publishedFields.get(fieldNodes.get(e.getKey())).read();
+                if (mixedFields.contains(e.getKey()) || differ(e.getValue(), now)) {
+                    cf.add(e.getKey());
+                    e.setValue(now);
+                }
+            }
+            mixedFields.clear();
+            lastChangedFields = cf;
             return changed;
+        }
+
+        @Override
+        public Collection<String> changedFields() {
+            return lastChangedFields;
         }
 
         private static boolean differ(AVal.Passed a, AVal.Passed b) {

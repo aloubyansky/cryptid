@@ -34,6 +34,14 @@ interface MethodEnv {
     AVal.Passed externalReturned(String callee);
 
     /**
+     * What a static field of another analyzed artifact holds, recorded as read.
+     *
+     * @param fieldKey {@code owner.name}
+     * @return its value, {@link ExternalReturns#PENDING} if it isn't made yet, or {@code null}
+     */
+    AVal.Passed externalField(String fieldKey);
+
+    /**
      * Returns a stable integer id for an allocation or call site within a method, preserved across
      * fixpoint rounds.
      *
