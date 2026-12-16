@@ -157,6 +157,33 @@ class ExternalOrderTest {
     }
 
     /**
+     * A site asked 25 questions in turn, its method read again for each as another artifact's
+     * summary it reads is said to change, the last time to {@code AES} or {@code DES}: the last
+     * question still gets the method interpreted, the cap counting over each question's analysis,
+     * not over the site's life, or the method would stop at its 20th interpretation and the last
+     * question get its old summary as final.
+     */
+    @Test
+    void manyQuestionsEachGetFinalValue() throws Exception {
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(tmp.resolve("app"));
+        final int questions = 25;
+        final Set<Object>[] alg = new Set[] { Set.of("AES") };
+        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+                ? new ExternalReturns.Summary(new AVal.Passed(alg[0], AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of()))
+                : null);
+        for (int k = 0; k < questions; k++) {
+            if (k == questions - 1) {
+                alg[0] = Set.of("AES", "DES");
+            }
+            analyzer.externalChanged(List.of(ALG));
+            analyzer.ask(List.of(M), Workers.bit(k));
+            analyzer.runQueued();
+        }
+        assertEquals(Set.of("AES", "DES"), analyzer.returnSummary(M).consts());
+    }
+
+    /**
      * A final method in another artifact that returns {@code this} carries {@code returnsReceiver}
      * in its summary, preserving receiver-class dispatch across fluent calls.
      */

@@ -488,11 +488,11 @@ public final class Analyzer {
     }
 
     /**
-     * The number of distinct methods stopped at the cap of {@value #MAX_INTERPRETATIONS}
-     * interpretations in the last {@link #analyze}, or over the life of a site driven by
-     * {@link #ask}.
+     * How many times methods were stopped at the cap of {@value #MAX_INTERPRETATIONS}
+     * interpretations: in the last {@link #analyze}, or over the life of a site driven by
+     * {@link #ask}, where a method stopped in the analyses of two questions counts twice.
      *
-     * @return the number of capped methods
+     * @return the methods stopped at the cap
      */
     public int cappedMethods() {
         return cappedCount;
@@ -554,6 +554,7 @@ public final class Analyzer {
             }
         }
         queueInOrder(fresh, freshUnits);
+        cappedCount = 0;
         startCounting();
         runQueued();
         // what other artifacts' methods return and static fields hold, once final, and their readers again
@@ -600,13 +601,13 @@ public final class Analyzer {
             fp.worklist.addLast(unit);
         }
         fp.capped.clear();
-        cappedCount = 0;
     }
 
     /**
-     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most:
-     * since {@link #analyze} started, or over the life of a site driven by {@link #ask}, so
-     * summaries changing each other across artifacts stop at the cap even as more questions arrive.
+     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most
+     * in the analysis: since {@link #analyze} started, or since {@link #ask} brought questions not
+     * asked before, not counting anew for each message, so summaries changing each other across
+     * artifacts stop at the cap.
      */
     void runQueued() {
         run();
@@ -622,8 +623,9 @@ public final class Analyzer {
             try {
                 if (fp.worklist.count(unit) > MAX_INTERPRETATIONS) {
                     converged = false;
-                    fp.capped.add(unit);
-                    cappedCount = fp.capped.size();
+                    if (fp.capped.add(unit)) {
+                        cappedCount++;
+                    }
                     continue;
                 }
                 if (results.containsKey(fp.worklist.method(unit))) {
@@ -666,6 +668,15 @@ public final class Analyzer {
             }
         }
         queueInOrder(fresh, freshUnits);
+        // The cap counts over the analysis of a question, so counting starts anew here, where
+        // questions not asked of this site before arrive (DemandCallIndex.request asks only for
+        // bits not requested yet), and not for each batch of messages the site handles. Counting
+        // anew per batch let summaries changing each other across artifacts go on without end;
+        // counting over the site's life instead (worklist-improvements, 563f5a0) stopped a method
+        // read by many questions at its 20th interpretation for good, later questions getting its
+        // old summary as final (ExternalOrderTest.manyQuestionsEachGetFinalValue and
+        // changesWithoutEndStopAtTheCap).
+        startCounting();
         List<String> missing = List.of();
         for (String method : methods) {
             final int unit = fp.worklist.id(method);
