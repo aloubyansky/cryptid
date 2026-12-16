@@ -201,7 +201,10 @@ final class Workers {
             final Site site = ready.poll();
             if (site != null) {
                 if (Thread.holdsLock(site.analyzer)) {
-                    // its monitor is held further up this thread, by a reader: not entered again
+                    // its monitor is held further up this thread, by a reader: not entered again. No
+                    // path waits so today: work holds a site's monitor and its messages don't wait, and
+                    // readers holding one (evaluations, specialized returns) ask no question. One that
+                    // did would wait here for good if its question depended on the site
                     ready.add(site);
                 } else {
                     work(site);

@@ -591,6 +591,9 @@ public final class DemandCallIndex implements CallResolver {
         public AVal.Passed evaluated(String call, Object[] bound) {
             final Node n = node(artifact, call);
             final Published p = n == null ? null : published.get(n);
+            // no question for it: a call evaluated is one the method's own interpretation read, which
+            // asked for it with the question its evaluation waited for, so its artifact's analysis of
+            // it is final; the specialized results the analyzer keeps aren't invalidated after
             if (p == null || !p.made || p.value == null) {
                 return null;
             }
