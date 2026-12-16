@@ -135,6 +135,9 @@ final class MethodInterpreter {
         final Worklist work = new Worklist(Math.max(1, elementCount));
         Map<Integer, CallSite> calls;
         AVal returned;
+        // whether some return gives nothing yet, and some gives a value
+        boolean returnsPending;
+        boolean returnsValue;
         for (int pass = 0;; pass++) {
             final State[] states = new State[elementCount];
             states[0] = entry;
@@ -144,6 +147,8 @@ final class MethodInterpreter {
             calls = new LinkedHashMap<>();
             // merged into by every return, from nothing yet
             returned = AVal.NONE;
+            returnsPending = false;
+            returnsValue = false;
             final Map<Integer, Integer> newSites = new HashMap<>();
 
             while (!work.isEmpty()) {
@@ -260,6 +265,13 @@ final class MethodInterpreter {
                         i = elementCount;
                     } else if (el instanceof ReturnInstruction r) {
                         final AVal top = s.sp == 0 ? AVal.UNKNOWN : s.stack[s.sp - 1];
+                        if (r.opcode() != Opcode.RETURN) {
+                            if (top == AVal.PENDING) {
+                                returnsPending = true;
+                            } else {
+                                returnsValue = true;
+                            }
+                        }
                         if (r.opcode() == Opcode.ARETURN && s.sp > 0) {
                             // returns on the sides of a branch on parameters meet at the exit
                             returned = sel.returned(returned, top);
@@ -285,7 +297,8 @@ final class MethodInterpreter {
         if (env.recordGuards()) {
             MethodCfg.guards(elements, labels, handlers, calls);
         }
-        return new Interpretation(new ArrayList<>(calls.values()), returned);
+        // only nothing yet returned: nothing yet, not a value that's none, e.g. of a method that always throws
+        return new Interpretation(new ArrayList<>(calls.values()), returnsPending && !returnsValue ? AVal.PENDING : returned);
     }
 
     /**

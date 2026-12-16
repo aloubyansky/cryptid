@@ -131,6 +131,11 @@ public final class Analyzer {
     private final Worklist worklist = new Worklist();
     /** The unit being interpreted, or -1. */
     private int current = -1;
+    /**
+     * Methods whose latest interpretation returned only nothing yet ({@link AVal#PENDING}): no
+     * summary yet, their readers given nothing yet until it's made.
+     */
+    private final Set<String> pendingReturns = new HashSet<>();
     /** Units left stale by an {@link #analyze} that reached {@link #MAX_INTERPRETATIONS}, for the next one. */
     private final Set<Integer> capped = new HashSet<>();
     /** Counts changes to what interpretations read. */
@@ -575,14 +580,15 @@ public final class Analyzer {
     }
 
     /**
-     * Tells the {@link #onExported} listener each time a method is interpreted from now on.
+     * Tells the {@link #onExported} listener each time a method is interpreted from now on, to a
+     * summary rather than nothing yet.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @return {@code true} if it's interpreted already
+     * @return {@code true} if it's interpreted already, to a summary
      */
     boolean export(String method) {
         exported.add(method);
-        return memos.containsKey(method);
+        return memos.containsKey(method) && !pendingReturns.contains(method);
     }
 
     /**
@@ -701,13 +707,19 @@ public final class Analyzer {
             reading = null;
             current = -1;
         }
-        if (models.isExact(method) || models.isDispatchable(method)) {
-            putReturn(method, returned);
+        if (returned == AVal.PENDING) {
+            // not a summary that's no value: its readers keep reading nothing yet
+            pendingReturns.add(method);
+        } else {
+            pendingReturns.remove(method);
+            if (models.isExact(method) || models.isDispatchable(method)) {
+                putReturn(method, returned);
+            }
         }
         if (returned.mayBeThis() && returnsReceiver.add(method)) {
             changed(key(RETURNS_RECEIVER, method));
         }
-        if (onExported != null && exported.contains(method)) {
+        if (onExported != null && exported.contains(method) && !pendingReturns.contains(method)) {
             onExported.accept(method);
         }
         worklist.reads(unit, before == null ? NO_READS : before.reads(), reads);
@@ -1036,7 +1048,8 @@ public final class Analyzer {
         read(key(RETURN, method));
         final AVal returned = returns.get(method);
         // a method returning a summary that isn't interpreted yet: nothing yet, rather than open
-        final boolean pending = (models.isExact(method) || models.isDispatchable(method)) && pending(method);
+        final boolean pending = (models.isExact(method) || models.isDispatchable(method))
+                && (pending(method) || pendingReturns.contains(method));
         return returned == null && pending ? AVal.PENDING : returned;
     }
 

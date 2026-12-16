@@ -26,6 +26,8 @@ class ExternalOrderTest {
     private static final String Q = "app/App.q()Ljava/lang/String;";
     private static final String TARGET = "app/Impl.name()Ljava/lang/String;";
     private static final String ALG = "lib/Other.alg()Ljava/lang/String;";
+    private static final String M = "app/Prefixed.m()Ljava/lang/String;";
+    private static final String R = "app/Prefixed.r()Ljava/lang/String;";
 
     @TempDir
     static Path tmp;
@@ -43,6 +45,10 @@ class ExternalOrderTest {
                 interface Named { String name(); }
                 class Impl implements Named { public String name() { return lib.Other.alg(); } }
                 final class App { static String q() { Named n = new Impl(); return n.name(); } }
+                final class Prefixed {
+                    static String m() { return lib.Other.alg(); }
+                    static String r() { return "x" + m(); }
+                }
                 """);
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", lib.toString(), "-d", app.toString(),
                 src.toString()));
@@ -90,5 +96,18 @@ class ExternalOrderTest {
         assertEquals(AVal.Completeness.EXACT, first.completeness());
         assertEquals(first, ask(List.of(TARGET, Q), Q));
         assertEquals(ask(List.of(TARGET), TARGET), ask(List.of(Q, TARGET), TARGET));
+    }
+
+    /**
+     * A method returning only what's nothing yet has no summary yet, rather than one that's no
+     * value: its reader keeps no trace of having read it early.
+     */
+    @Test
+    void returningNothingYetIsNoSummaryYet() throws Exception {
+        final AVal.Passed r = ask(List.of(R), R);
+        assertEquals(Set.of("xAES"), r.consts());
+        assertEquals(AVal.Completeness.EXACT, r.completeness());
+        assertEquals(Set.of(), r.causes());
+        assertEquals(r, ask(List.of(M, R), R));
     }
 }
