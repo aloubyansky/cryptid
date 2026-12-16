@@ -1238,10 +1238,10 @@ class BytecodeScannerTest {
             """;
 
     /**
-     * A string field of a class in another analyzed JAR, set in code there: its value isn't
-     * known here, and its name isn't a value, so a digest chosen by it is an unknown one with the
-     * field as its cause, not an algorithm named {@code DIGEST}, the same as were both classes in
-     * one JAR.
+     * A string field of a class in another analyzed JAR, set from {@code System.getProperty} there:
+     * its value is resolved across artifacts rather than taking the field's name as a value, so a
+     * digest chosen by it is unknown with the {@code System.getProperty} call as its cause, the
+     * same as were both classes in one JAR.
      */
     @Test
     void stringFieldsOfOtherAnalyzedJarsAreUnknownNotNames() throws Exception {
@@ -1257,7 +1257,7 @@ class BytecodeScannerTest {
                 "unknown @ org.acme/hashing/1.0/org/acme/app/Hashing.java:8"), names(bom));
         final Component unknown = bom.getComponents().stream().filter(c -> c.getName().equals("unknown")).findFirst()
                 .orElseThrow();
-        assertEquals(List.of("field org/acme/conf/Settings.DIGEST"), unknown.getProperties().stream()
+        assertEquals(List.of("call java/lang/System.getProperty"), unknown.getProperties().stream()
                 .filter(p -> p.getName().equals("cryptid:unresolved"))
                 .map(p -> String.join(" ", List.of(p.getValue().split(" ")).subList(1, 3))).toList());
     }

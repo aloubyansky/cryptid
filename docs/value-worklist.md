@@ -1,6 +1,6 @@
 # One worklist for values, within and across artifacts
 
-A design note, started 2026-12-15, for the roadmap's *One worklist for values* (Performance and operations). Status stays in the [roadmap](roadmap.md); this note records the design, the decisions as they're made, and the measurements that decide them. Nothing here is built yet.
+A design note, started 2026-12-15, for the roadmap's *One worklist for values* (Performance and operations). Status stays in the [roadmap](roadmap.md); this note records the design, the decisions as they're made, and the measurements that decide them. Steps 1 and 2 are built; steps 3–6 were measured and not taken.
 
 ## Why
 
