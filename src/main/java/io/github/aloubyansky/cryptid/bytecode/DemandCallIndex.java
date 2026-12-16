@@ -667,6 +667,8 @@ public final class DemandCallIndex implements CallResolver {
         private final Map<String, AVal.Passed> read = new HashMap<>();
         /** Calls read as different summaries since the last {@link #settle}: some reader has an older one. */
         private final Set<String> mixed = new HashSet<>();
+        /** Calls already settled by an earlier {@link #settle}: re-reading them needs no new question. */
+        private final Set<String> settled = new HashSet<>();
         private final Map<String, Node> nodes = new HashMap<>();
         /** The question asking for what it read, or -1. */
         private int question = -1;
@@ -683,11 +685,13 @@ public final class DemandCallIndex implements CallResolver {
                 return null;
             }
             final Published p = published(n);
-            if (question < 0) {
-                question = workers.open();
-                bits = Workers.bit(question);
+            if (!settled.contains(call)) {
+                if (question < 0) {
+                    question = workers.open();
+                    bits = Workers.bit(question);
+                }
+                DemandCallIndex.this.request(n, p, bits, null);
             }
-            DemandCallIndex.this.request(n, p, bits, null);
             final AVal.Passed v = p.read();
             final AVal.Passed before = read.put(call, v);
             if (before != null && differ(before, v)) {
@@ -699,14 +703,16 @@ public final class DemandCallIndex implements CallResolver {
 
         @Override
         public Collection<String> settle() {
-            if (question < 0) {
+            if (question >= 0) {
+                try {
+                    workers.await(question);
+                } finally {
+                    workers.close(question);
+                    question = -1;
+                }
+                settled.addAll(read.keySet());
+            } else if (mixed.isEmpty()) {
                 return List.of();
-            }
-            try {
-                workers.await(question);
-            } finally {
-                workers.close(question);
-                question = -1;
             }
             final List<String> changed = new ArrayList<>();
             for (Map.Entry<String, AVal.Passed> e : read.entrySet()) {
