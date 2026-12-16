@@ -1,7 +1,15 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.DynamicCallSiteDesc;
+import java.lang.constant.MethodHandleDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -12,6 +20,8 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.smallrye.classfile.ClassFile;
 
 /**
  * A value read before what it depends on is interpreted counts as nothing yet, not open: the
@@ -59,5 +69,52 @@ class WorklistTest {
         assertEquals(AVal.Completeness.EXACT, returned.completeness());
         assertEquals(Set.of(), returned.causes());
         assertEquals(true, alone.converged());
+    }
+
+    /**
+     * A field read as nothing yet, its only writer then failing before storing it: the reader is
+     * interpreted again, reading a field nothing stored into, rather than keeping nothing yet.
+     * The writer calls the reader, so either may be interpreted first.
+     */
+    @Test
+    void fieldWhoseWriterFails(@TempDir Path dir) throws Exception {
+        final Path src = dir.resolve("Reader.java");
+        Files.writeString(src, """
+                package app;
+                class Holder { static String alg; }
+                class Reader { static String r() { return Holder.alg; } }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), src.toString()));
+        // w() calls r(), then concatenates by a recipe naming a constant the call site doesn't have,
+        // failing its interpretation, before storing the field
+        final MethodTypeDesc string = MethodTypeDesc.of(ConstantDescs.CD_String);
+        final DynamicCallSiteDesc concat = DynamicCallSiteDesc.of(
+                MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC,
+                        ClassDesc.of("java.lang.invoke.StringConcatFactory"),
+                        "makeConcatWithConstants",
+                        MethodTypeDesc.of(ConstantDescs.CD_CallSite, ConstantDescs.CD_MethodHandles_Lookup,
+                                ConstantDescs.CD_String, ConstantDescs.CD_MethodType, ConstantDescs.CD_String,
+                                ConstantDescs.CD_Object.arrayType())),
+                "concat", string, "\u0002");
+        final byte[] writer = ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS).build(ClassDesc.of("app.Writer"),
+                cb -> cb.withMethod("w", string, ClassFile.ACC_STATIC, mb -> mb.withCode(c -> c
+                        .invokestatic(ClassDesc.of("app.Reader"), "r", string)
+                        .pop()
+                        .invokedynamic(concat)
+                        .pop()
+                        .ldc("AES").putstatic(ClassDesc.of("app.Holder"), "alg", ConstantDescs.CD_String)
+                        .aconst_null().areturn())));
+        Files.write(dir.resolve("app/Writer.class"), writer);
+        final String r = "app/Reader.r()Ljava/lang/String;";
+        for (String asked : List.of(r, "app/Writer.w()Ljava/lang/String;")) {
+            final Analyzer analyzer = new Analyzer();
+            analyzer.addClasses(dir);
+            analyzer.analyze(analyzer.closure(List.of(asked)));
+            assertTrue(analyzer.failedMethods > 0, "w() fails");
+            final AVal.Passed returned = analyzer.returnSummary(r);
+            assertNotNull(returned, "a summary for " + r + ", asking " + asked);
+            assertEquals(AVal.Completeness.OPEN, returned.completeness(), "asking " + asked);
+            assertEquals(AVal.Cause.FIELD, returned.causes().iterator().next().kind(), "asking " + asked);
+        }
     }
 }

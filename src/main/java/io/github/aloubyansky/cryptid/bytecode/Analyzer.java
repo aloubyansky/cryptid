@@ -136,6 +136,11 @@ public final class Analyzer {
      * summary yet, their readers given nothing yet until it's made.
      */
     private final Set<String> pendingReturns = new HashSet<>();
+    /**
+     * Writer -> fields read as nothing yet while it wasn't interpreted: if it stores nothing into
+     * them, e.g. failing first, their readers are interpreted again, rather than keeping nothing yet.
+     */
+    private final Map<String, Set<String>> awaitedWriters = new HashMap<>();
     /** Units left stale by an {@link #analyze} that reached {@link #MAX_INTERPRETATIONS}, for the next one. */
     private final Set<Integer> capped = new HashSet<>();
     /** Counts changes to what interpretations read. */
@@ -719,6 +724,15 @@ public final class Analyzer {
         if (returned.mayBeThis() && returnsReceiver.add(method)) {
             changed(key(RETURNS_RECEIVER, method));
         }
+        // fields read as nothing yet, waiting for it, that it stored nothing into: read again
+        final Set<String> awaited = awaitedWriters.remove(method);
+        if (awaited != null) {
+            for (String field : awaited) {
+                if (!fields.containsKey(field)) {
+                    changed(key(FIELD, field));
+                }
+            }
+        }
         if (onExported != null && exported.contains(method) && !pendingReturns.contains(method)) {
             onExported.accept(method);
         }
@@ -1039,7 +1053,10 @@ public final class Analyzer {
         }
         boolean any = false;
         for (String writer : models.fieldWriters(key)) {
-            any |= pending(writer);
+            if (pending(writer)) {
+                any = true;
+                awaitedWriters.computeIfAbsent(writer, k -> new HashSet<>()).add(key);
+            }
         }
         return any;
     }
