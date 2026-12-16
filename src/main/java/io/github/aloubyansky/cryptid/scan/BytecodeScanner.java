@@ -236,6 +236,7 @@ public final class BytecodeScanner {
             log.warnf("%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
                     jar.getFileName(), analyzer.cappedMethods());
         }
+        analyzer.releaseFixpoint();
         final List<Analyzer.MethodResult> methods = closure.stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
@@ -290,6 +291,7 @@ public final class BytecodeScanner {
             log.warnf("%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
                     artifact, analyzer.cappedMethods());
         }
+        analyzer.releaseFixpoint();
         return detect(jar, artifact, types, jarCache, callIndex,
                 new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), methods,
                         installs(analyzer)),

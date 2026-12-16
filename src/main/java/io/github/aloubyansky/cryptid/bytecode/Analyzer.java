@@ -65,6 +65,74 @@ public final class Analyzer {
     public record MethodResult(String className, String method, String sourceFile, List<CallSite> calls, AVal returned) {
     }
 
+    /**
+     * Fixpoint-only state of an {@link Analyzer}, separated from settled values so it can be
+     * released for GC once settling is complete.
+     */
+    private static final class Fixpoint {
+        /** The methods interpreted, as units, what each read, and those to interpret again. */
+        final Worklist worklist = new Worklist();
+        /** Per method, the sorted keys its latest interpretation read. */
+        final Map<String, long[]> readsByMethod = new HashMap<>();
+        /** What the interpretation under way reads: key -> version when first read; {@code null} when idle. */
+        Map<Long, Long> reading;
+        /** The unit being interpreted, or -1. */
+        int current = -1;
+        /** Methods whose latest interpretation returned only {@link AVal#PENDING}. */
+        final Set<String> pendingReturns = new HashSet<>();
+        /** Writer -> fields read as pending while it wasn't interpreted yet. */
+        final Map<String, Set<String>> awaitedWriters = new HashMap<>();
+        /** Units stopped at {@link #MAX_INTERPRETATIONS}. */
+        final Set<Integer> capped = new HashSet<>();
+        /** Counts changes to what interpretations read. */
+        long version;
+        /** Key -> version it last changed at. */
+        final Map<Long, Long> changedAt = new HashMap<>();
+        /** Heap keys ({@link Heap#ORIGIN}, {@link Heap#MAP}, {@link Heap#ARRAY}) -> units that wrote them. */
+        final Map<Long, Set<Integer>> heapWriters = new HashMap<>();
+        /** Names of fields and methods, numbered for {@link #key}. */
+        final Map<String, Integer> names = new HashMap<>();
+        /** The names by their ids in {@link #names}. */
+        final List<String> nameList = new ArrayList<>();
+        /** Methods other artifacts read the summaries of, and who's told when one is interpreted. */
+        final Set<String> exported = new HashSet<>();
+        Consumer<String> onExported;
+        /** Static fields other artifacts read, their writer methods -> fields, and who's told when one settles/changes. */
+        final Set<String> exportedFields = new HashSet<>();
+        final Map<String, Set<String>> exportedFieldWriters = new HashMap<>();
+        Consumer<String> onExportedField;
+
+        /** Encodes a named dependency key of the given kind. */
+        long key(int kind, String name) {
+            Integer id = names.get(name);
+            if (id == null) {
+                id = nameList.size();
+                names.put(name, id);
+                nameList.add(name);
+            }
+            return Analyzer.key(kind, id);
+        }
+
+        /** Records that a dependency key changed and queues its readers. */
+        void changed(long key) {
+            if (current >= 0) {
+                final int kind = (int) (key >>> 40);
+                if (kind == Heap.ORIGIN || kind == Heap.MAP || kind == Heap.ARRAY) {
+                    heapWriters.computeIfAbsent(key, k -> new HashSet<>()).add(current);
+                }
+            }
+            changedAt.put(key, ++version);
+            worklist.changed(key);
+        }
+
+        /** Records that the interpretation under way read a dependency key. */
+        void read(long key) {
+            if (reading != null && !reading.containsKey(key)) {
+                reading.put(key, changedAt.getOrDefault(key, 0L));
+            }
+        }
+    }
+
     /** Specializations evaluated for one call at most. */
     static final int MAX_COMBINATIONS = 16;
 
@@ -89,71 +157,43 @@ public final class Analyzer {
     private final Heap heap = new Heap(m -> returnOf(m), new Heap.Tracker() {
         @Override
         public void read(int kind, int id) {
-            Analyzer.this.read(key(kind, id));
+            if (fixpoint != null) {
+                fixpoint.read(key(kind, id));
+            }
         }
 
         @Override
         public void read(int kind, String name) {
-            Analyzer.this.read(key(kind, name));
+            if (fixpoint != null) {
+                fixpoint.read(fixpoint.key(kind, name));
+            }
         }
 
         @Override
         public void changed(int kind, int id) {
-            Analyzer.this.changed(key(kind, id));
+            if (fixpoint != null) {
+                fixpoint.changed(key(kind, id));
+            }
         }
 
         @Override
         public void changed(int kind, String name) {
-            Analyzer.this.changed(key(kind, name));
+            if (fixpoint != null) {
+                fixpoint.changed(fixpoint.key(kind, name));
+            }
         }
     });
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
     /** Methods returning their receiver, as interpreted, e.g. a builder's setters. */
     private final Set<String> returnsReceiver = new HashSet<>();
+    /** Per method, its latest settled interpretation result. */
+    private final Map<String, MethodResult> results = new HashMap<>();
     /**
-     * Per method, its latest interpretation by {@link #analyze}, kept while nothing it read has
-     * changed since: interpreting it again would give the same.
+     * Fixpoint-only state (worklist, read-dependency tables, version maps, export listeners),
+     * created lazily when settling begins and releasable via {@link #releaseFixpoint}.
      */
-    private final Map<String, Memo> memos = new HashMap<>();
-    /**
-     * What the interpretation under way reads, by {@link #key}: the {@link #version} each had
-     * changed at when first read; {@code null} if none is recorded.
-     */
-    private Map<Long, Long> reading;
-    /** The methods interpreted, as units, what each read, and those to interpret again. */
-    private final Worklist worklist = new Worklist();
-    /** The unit being interpreted, or -1. */
-    private int current = -1;
-    /**
-     * Methods whose latest interpretation returned only nothing yet ({@link AVal#PENDING}): no
-     * summary yet, their readers given nothing yet until it's made.
-     */
-    private final Set<String> pendingReturns = new HashSet<>();
-    /**
-     * Writer -> fields read as nothing yet while it wasn't interpreted: if it stores nothing into
-     * them, e.g. failing first, their readers are interpreted again, rather than keeping nothing yet.
-     */
-    private final Map<String, Set<String>> awaitedWriters = new HashMap<>();
-    /** Units left stale by an {@link #analyze} that reached {@link #MAX_INTERPRETATIONS}, for the next one. */
-    private final Set<Integer> capped = new HashSet<>();
-    /** Counts changes to what interpretations read. */
-    private long version;
-    /** What interpretations read, by {@link #key} -> the {@link #version} it last changed at. */
-    private final Map<Long, Long> changedAt = new HashMap<>();
-    /** Heap keys ({@link Heap#ORIGIN}, {@link Heap#MAP}, {@link Heap#ARRAY}) -> units that wrote them. */
-    private final Map<Long, Set<Integer>> heapWriters = new HashMap<>();
-    /** Names of fields and methods, numbered for {@link #key}. */
-    private final Map<String, Integer> names = new HashMap<>();
-    /** The names by their ids in {@link #names}. */
-    private final List<String> nameList = new ArrayList<>();
-    /** Methods other artifacts read the summaries of, and who's told when one is interpreted. */
-    private final Set<String> exported = new HashSet<>();
-    private Consumer<String> onExported;
-    /** Static fields other artifacts read, their writer methods -> fields, and who's told when one settles/changes. */
-    private final Set<String> exportedFields = new HashSet<>();
-    private final Map<String, Set<String>> exportedFieldWriters = new HashMap<>();
-    private Consumer<String> onExportedField;
+    private Fixpoint fixpoint;
     /** Kinds of what interpretations read, besides the heap's ({@link Heap#ORIGIN} and on). */
     private static final int FIELD = 1;
     private static final int RETURN = 2;
@@ -163,21 +203,13 @@ public final class Analyzer {
     /** What a static field of another artifact holds. */
     private static final int EXTERNAL_FIELD = 9;
 
-    /**
-     * A method's latest interpretation.
-     *
-     * @param reads what it read, by {@link #key}, sorted
-     * @param result its call sites and returned value
-     */
-    private record Memo(long[] reads, MethodResult result) {
-    }
-
     private int nextId;
     /** Stable ids for allocation and call sites, by method and element index. */
     private final Map<String, Integer> siteIds = new HashMap<>();
     /** Interpretations again by the last {@link #analyze}, and whether it reached its fixpoint. */
     private int rounds;
     private boolean converged = true;
+    private int cappedCount;
     /** Reusable environment for fixpoint rounds (avoids per-method allocation). */
     private final MethodEnv fixpointEnv = new FixpointEnv();
 
@@ -463,7 +495,25 @@ public final class Analyzer {
      * @return the number of capped methods
      */
     public int cappedMethods() {
-        return capped.size();
+        return cappedCount;
+    }
+
+    /**
+     * Releases fixpoint-only state (worklist, read-dependency tables, version maps, and heap
+     * change-tracking snapshots) for GC while keeping settled values, method results, and
+     * specialization state intact.
+     */
+    public void releaseFixpoint() {
+        fixpoint = null;
+        heap.clearFixpointState();
+    }
+
+    /** Returns the lazy {@link Fixpoint} state, creating it on first use. */
+    private Fixpoint fixpoint() {
+        if (fixpoint == null) {
+            fixpoint = new Fixpoint();
+        }
+        return fixpoint;
     }
 
     /**
@@ -484,6 +534,7 @@ public final class Analyzer {
      */
     public List<MethodResult> analyze(Set<String> methods) {
         models.ensureIndexed();
+        final Fixpoint fp = fixpoint();
         rounds = 0;
         final List<String> keys = new ArrayList<>();
         final List<String> fresh = new ArrayList<>();
@@ -494,8 +545,8 @@ public final class Analyzer {
                 final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
                 if (methods == null || methods.contains(method)) {
                     keys.add(method);
-                    final int unit = worklist.unit(method, cm, mm);
-                    if (!memos.containsKey(method) && !worklist.queued(unit)) {
+                    final int unit = fp.worklist.unit(method, cm, mm);
+                    if (!results.containsKey(method) && !fp.worklist.queued(unit)) {
                         fresh.add(method);
                         freshUnits.add(unit);
                     }
@@ -516,11 +567,11 @@ public final class Analyzer {
             externalFieldsChanged(changedFields);
             runQueued();
         }
-        final List<MethodResult> results = new ArrayList<>(keys.size());
+        final List<MethodResult> out = new ArrayList<>(keys.size());
         for (String method : keys) {
-            results.add(memos.get(method).result());
+            out.add(results.get(method));
         }
-        return results;
+        return out;
     }
 
     /**
@@ -529,6 +580,7 @@ public final class Analyzer {
      * interpreted once.
      */
     private void queueInOrder(List<String> fresh, List<Integer> freshUnits) {
+        final Worklist worklist = fixpoint().worklist;
         DependencyOrder.visit(fresh, models, (group, from, to) -> {
             for (int i = from; i < to; i++) {
                 worklist.addLast(freshUnits.get(group[i]));
@@ -541,12 +593,14 @@ public final class Analyzer {
      * now on, those an earlier analysis stopped at the cap queued again first.
      */
     private void startCounting() {
+        final Fixpoint fp = fixpoint();
         converged = true;
-        worklist.resetCounts();
-        for (int unit : capped) {
-            worklist.addLast(unit);
+        fp.worklist.resetCounts();
+        for (int unit : fp.capped) {
+            fp.worklist.addLast(unit);
         }
-        capped.clear();
+        fp.capped.clear();
+        cappedCount = 0;
     }
 
     /**
@@ -563,19 +617,21 @@ public final class Analyzer {
      * interpretation read changes, a unit read before it's interpreted is queued first.
      */
     private void run() {
-        for (int unit = worklist.poll(); unit >= 0; unit = worklist.poll()) {
+        final Fixpoint fp = fixpoint();
+        for (int unit = fp.worklist.poll(); unit >= 0; unit = fp.worklist.poll()) {
             try {
-                if (worklist.count(unit) > MAX_INTERPRETATIONS) {
+                if (fp.worklist.count(unit) > MAX_INTERPRETATIONS) {
                     converged = false;
-                    capped.add(unit);
+                    fp.capped.add(unit);
+                    cappedCount = fp.capped.size();
                     continue;
                 }
-                if (memos.containsKey(worklist.method(unit))) {
+                if (results.containsKey(fp.worklist.method(unit))) {
                     rounds++;
                 }
                 interpret(unit);
             } finally {
-                worklist.finished(unit);
+                fp.worklist.finished(unit);
             }
         }
     }
@@ -586,7 +642,7 @@ public final class Analyzer {
      * @param workers the questions
      */
     void workers(Workers workers) {
-        worklist.workers(workers);
+        fixpoint().worklist.workers(workers);
     }
 
     /**
@@ -599,11 +655,12 @@ public final class Analyzer {
      */
     List<String> ask(Collection<String> methods, long[] questions) {
         models.ensureIndexed();
+        final Fixpoint fp = fixpoint();
         final List<String> fresh = new ArrayList<>();
         final List<Integer> freshUnits = new ArrayList<>();
         for (String method : models.closure(methods)) {
             final int unit = unitOf(method);
-            if (unit >= 0 && !memos.containsKey(method) && !worklist.queued(unit)) {
+            if (unit >= 0 && !results.containsKey(method) && !fp.worklist.queued(unit)) {
                 fresh.add(method);
                 freshUnits.add(unit);
             }
@@ -611,7 +668,7 @@ public final class Analyzer {
         queueInOrder(fresh, freshUnits);
         List<String> missing = List.of();
         for (String method : methods) {
-            final int unit = worklist.id(method);
+            final int unit = fp.worklist.id(method);
             if (unit < 0) {
                 if (missing.isEmpty()) {
                     missing = new ArrayList<>();
@@ -631,8 +688,7 @@ public final class Analyzer {
      * @return it, or {@code null} if it isn't interpreted
      */
     MethodResult result(String method) {
-        final Memo m = memos.get(method);
-        return m == null ? null : m.result();
+        return results.get(method);
     }
 
     /**
@@ -641,7 +697,7 @@ public final class Analyzer {
      * @param listener takes the method, {@code owner.name+descriptor}
      */
     void onExported(Consumer<String> listener) {
-        this.onExported = listener;
+        fixpoint().onExported = listener;
     }
 
     /**
@@ -652,8 +708,9 @@ public final class Analyzer {
      * @return {@code true} if it's interpreted already, to a summary
      */
     boolean export(String method) {
-        exported.add(method);
-        return memos.containsKey(method) && !pendingReturns.contains(method);
+        final Fixpoint fp = fixpoint();
+        fp.exported.add(method);
+        return results.containsKey(method) && !fp.pendingReturns.contains(method);
     }
 
     /**
@@ -662,8 +719,9 @@ public final class Analyzer {
      * @param calls the called methods, {@code owner.name+descriptor} as referenced
      */
     public void externalChanged(Collection<String> calls) {
+        final Fixpoint fp = fixpoint();
         for (String call : calls) {
-            changed(key(EXTERNAL, call));
+            fp.changed(fp.key(EXTERNAL, call));
         }
     }
 
@@ -674,7 +732,7 @@ public final class Analyzer {
      * @param listener takes the field, {@code owner.name}
      */
     void onExportedField(Consumer<String> listener) {
-        this.onExportedField = listener;
+        fixpoint().onExportedField = listener;
     }
 
     /**
@@ -703,12 +761,13 @@ public final class Analyzer {
      */
     boolean exportField(String field) {
         models.ensureIndexed();
-        exportedFields.add(field);
+        final Fixpoint fp = fixpoint();
+        fp.exportedFields.add(field);
         final List<String> writers = models.fieldWriters(field);
         boolean allInterpreted = true;
         for (String w : writers) {
-            exportedFieldWriters.computeIfAbsent(w, k -> new HashSet<>()).add(field);
-            if (!memos.containsKey(w)) {
+            fp.exportedFieldWriters.computeIfAbsent(w, k -> new HashSet<>()).add(field);
+            if (!results.containsKey(w)) {
                 allInterpreted = false;
             }
         }
@@ -721,8 +780,9 @@ public final class Analyzer {
      * @param fields the fields, {@code owner.name}
      */
     public void externalFieldsChanged(Collection<String> fields) {
+        final Fixpoint fp = fixpoint();
         for (String field : fields) {
-            changed(key(EXTERNAL_FIELD, field));
+            fp.changed(fp.key(EXTERNAL_FIELD, field));
         }
     }
 
@@ -760,13 +820,16 @@ public final class Analyzer {
      * @return the bits, or {@code null} if none: not to be changed
      */
     long[] questionsOf(String method) {
-        final int unit = worklist.id(method);
-        return unit < 0 ? null : worklist.bits(unit);
+        if (fixpoint == null) {
+            return null;
+        }
+        final int unit = fixpoint.worklist.id(method);
+        return unit < 0 ? null : fixpoint.worklist.bits(unit);
     }
 
     /** The unit of a method of the parsed classes, numbered on first use, or -1 if there's none. */
     private int unitOf(String method) {
-        final int unit = worklist.id(method);
+        final int unit = fixpoint().worklist.id(method);
         return unit >= 0 ? unit : newUnit(method);
     }
 
@@ -777,7 +840,8 @@ public final class Analyzer {
      * the questions already isn't followed further.
      */
     private void spread(int start, long[] questions) {
-        final long[] first = questions == null ? null : worklist.spread(start, questions);
+        final Fixpoint fp = fixpoint();
+        final long[] first = questions == null ? null : fp.worklist.spread(start, questions);
         if (first == null) {
             return;
         }
@@ -788,34 +852,33 @@ public final class Analyzer {
         while (!units.isEmpty()) {
             final int unit = units.remove(units.size() - 1);
             final long[] b = bits.remove(bits.size() - 1);
-            final String method = worklist.method(unit);
+            final String method = fp.worklist.method(unit);
             models.dependencies(method, dep -> {
                 final int d = unitOf(dep);
-                final long[] f = d < 0 ? null : worklist.spread(d, b);
+                final long[] f = d < 0 ? null : fp.worklist.spread(d, b);
                 if (f != null) {
                     units.add(d);
                     bits.add(f);
                 }
             });
-            final Memo m = memos.get(method);
-            if (m == null) {
+            final long[] reads = fp.readsByMethod.get(method);
+            if (reads == null) {
                 continue;
             }
-            final long[] reads = m.reads();
             for (long r : reads) {
                 final int kind = (int) (r >>> 40);
                 if (kind == RETURN || kind == RETURNS_RECEIVER || kind == Heap.OBJECTS) {
-                    final int d = unitOf(nameList.get((int) r));
-                    final long[] f = d < 0 ? null : worklist.spread(d, b);
+                    final int d = unitOf(fp.nameList.get((int) r));
+                    final long[] f = d < 0 ? null : fp.worklist.spread(d, b);
                     if (f != null) {
                         units.add(d);
                         bits.add(f);
                     }
                 } else if (kind == Heap.ORIGIN || kind == Heap.MAP || kind == Heap.ARRAY) {
-                    final Set<Integer> writers = heapWriters.get(r);
+                    final Set<Integer> writers = fp.heapWriters.get(r);
                     if (writers != null) {
                         for (int d : writers) {
-                            final long[] f = worklist.spread(d, b);
+                            final long[] f = fp.worklist.spread(d, b);
                             if (f != null) {
                                 units.add(d);
                                 bits.add(f);
@@ -823,9 +886,9 @@ public final class Analyzer {
                         }
                     }
                 } else if (kind == EXTERNAL) {
-                    externalReturns.request(nameList.get((int) r), b);
+                    externalReturns.request(fp.nameList.get((int) r), b);
                 } else if (kind == EXTERNAL_FIELD) {
-                    externalReturns.requestField(nameList.get((int) r), b);
+                    externalReturns.requestField(fp.nameList.get((int) r), b);
                 }
             }
         }
@@ -833,21 +896,22 @@ public final class Analyzer {
 
     /** Interprets a unit, recording what it read. */
     private void interpret(int unit) {
-        final ClassModel cm = worklist.owner(unit);
-        final MethodModel mm = worklist.model(unit);
-        final String method = worklist.method(unit);
+        final Fixpoint fp = fixpoint();
+        final ClassModel cm = fp.worklist.owner(unit);
+        final MethodModel mm = fp.worklist.model(unit);
+        final String method = fp.worklist.method(unit);
         final String className = cm.thisClass().asInternalName();
         final String source = JarModels.sourceFile(cm, className);
         final Map<Long, Long> read = new HashMap<>();
-        reading = read;
-        current = unit;
+        fp.reading = read;
+        fp.current = unit;
         heap.forget(method);
         final List<CallSite> calls = new ArrayList<>();
         // a method without code returns what code outside the analysis gives
         AVal returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL, method, method, -1));
         interpretations++;
         final long[] reads;
-        final Memo before;
+        final long[] beforeReads;
         try {
             if (mm.code().isPresent()) {
                 try {
@@ -871,50 +935,51 @@ public final class Analyzer {
                 }
                 Arrays.sort(reads);
             }
-            before = memos.put(method, new Memo(reads, new MethodResult(className, method, source, calls, returned)));
+            beforeReads = fp.readsByMethod.put(method, reads);
+            results.put(method, new MethodResult(className, method, source, calls, returned));
         } finally {
-            reading = null;
-            current = -1;
+            fp.reading = null;
+            fp.current = -1;
         }
         if (returned == AVal.PENDING) {
             // not a summary that's no value: its readers keep reading nothing yet
-            pendingReturns.add(method);
+            fp.pendingReturns.add(method);
         } else {
-            pendingReturns.remove(method);
+            fp.pendingReturns.remove(method);
             if (models.isExact(method) || models.isDispatchable(method)) {
                 putReturn(method, returned);
             }
         }
         if (returned.mayBeThis() && returnsReceiver.add(method)) {
-            changed(key(RETURNS_RECEIVER, method));
+            fp.changed(fp.key(RETURNS_RECEIVER, method));
         }
         // fields read as nothing yet, waiting for it, that it stored nothing into: read again
-        final Set<String> awaited = awaitedWriters.remove(method);
+        final Set<String> awaited = fp.awaitedWriters.remove(method);
         if (awaited != null) {
             for (String field : awaited) {
                 if (!fields.containsKey(field)) {
-                    changed(key(FIELD, field));
+                    fp.changed(fp.key(FIELD, field));
                 }
             }
         }
-        if (onExported != null && exported.contains(method) && !pendingReturns.contains(method)) {
-            onExported.accept(method);
+        if (fp.onExported != null && fp.exported.contains(method) && !fp.pendingReturns.contains(method)) {
+            fp.onExported.accept(method);
         }
-        if (onExportedField != null) {
-            final Set<String> expFields = exportedFieldWriters.get(method);
+        if (fp.onExportedField != null) {
+            final Set<String> expFields = fp.exportedFieldWriters.get(method);
             if (expFields != null) {
                 for (String field : expFields) {
                     if (fields.containsKey(field) || allWritersInterpreted(field)) {
-                        onExportedField.accept(field);
+                        fp.onExportedField.accept(field);
                     }
                 }
             }
         }
-        worklist.reads(unit, before == null ? NO_READS : before.reads(), reads);
+        fp.worklist.reads(unit, beforeReads == null ? NO_READS : beforeReads, reads);
         // what it read and changed after reading it, itself included, makes it stale at once
         for (Map.Entry<Long, Long> e : read.entrySet()) {
-            if (changedAt.getOrDefault(e.getKey(), 0L) > e.getValue()) {
-                worklist.addLast(unit);
+            if (fp.changedAt.getOrDefault(e.getKey(), 0L) > e.getValue()) {
+                fp.worklist.addLast(unit);
                 break;
             }
         }
@@ -923,7 +988,7 @@ public final class Analyzer {
     /** Whether every writer of a field in this artifact has been interpreted at least once. */
     private boolean allWritersInterpreted(String field) {
         for (String w : models.fieldWriters(field)) {
-            if (!memos.containsKey(w)) {
+            if (!results.containsKey(w)) {
                 return false;
             }
         }
@@ -941,7 +1006,8 @@ public final class Analyzer {
      * @return {@code true} if it's queued, or is the method being interpreted
      */
     private boolean pending(String method) {
-        if (reading == null || heap.frozen > 0) {
+        final Fixpoint fp = fixpoint;
+        if (fp == null || fp.reading == null || heap.frozen > 0) {
             return false;
         }
         final int unit = unitOf(method);
@@ -950,13 +1016,13 @@ public final class Analyzer {
         }
         // the questions depending on the reader depend on what it reads, e.g. a target found by
         // the receiver's class
-        if (unit != current) {
-            spread(unit, worklist.bits(current));
+        if (unit != fp.current) {
+            spread(unit, fp.worklist.bits(fp.current));
         }
-        if (memos.containsKey(method)) {
+        if (results.containsKey(method)) {
             return false;
         }
-        if (unit == current || worklist.queued(unit)) {
+        if (unit == fp.current || fp.worklist.queued(unit)) {
             return true;
         }
         // it and its dependencies not interpreted yet, these first
@@ -966,7 +1032,7 @@ public final class Analyzer {
         seen.add(method);
         for (int i = 0; i < found.size(); i++) {
             models.dependencies(found.get(i), dep -> {
-                if (!memos.containsKey(dep) && seen.add(dep) && unitOf(dep) >= 0) {
+                if (!results.containsKey(dep) && seen.add(dep) && unitOf(dep) >= 0) {
                     found.add(dep);
                 }
             });
@@ -975,12 +1041,12 @@ public final class Analyzer {
         final int[] n = { 0 };
         DependencyOrder.visit(found, models, (group, from, to) -> {
             for (int i = from; i < to; i++) {
-                order[n[0]++] = worklist.id(found.get(group[i]));
+                order[n[0]++] = fp.worklist.id(found.get(group[i]));
             }
         });
         for (int i = n[0] - 1; i >= 0; i--) {
-            if (order[i] != current) {
-                worklist.addFirst(order[i]);
+            if (order[i] != fp.current) {
+                fp.worklist.addFirst(order[i]);
             }
         }
         return true;
@@ -995,7 +1061,7 @@ public final class Analyzer {
         final String owner = method.substring(0, dot);
         final ClassModel cm = models.classModel(owner);
         final MethodModel mm = cm == null ? null : models.findMethod(owner, method.substring(dot + 1));
-        return mm == null ? -1 : worklist.unit(method, cm, mm);
+        return mm == null ? -1 : fixpoint().worklist.unit(method, cm, mm);
     }
 
     /**
@@ -1210,35 +1276,10 @@ public final class Analyzer {
         return (long) kind << 40 | (id & 0xFFFFFFFFL);
     }
 
-    private long key(int kind, String name) {
-        Integer id = names.get(name);
-        if (id == null) {
-            id = nameList.size();
-            names.put(name, id);
-            nameList.add(name);
-        }
-        return key(kind, id);
-    }
-
-    private void changed(long key) {
-        if (current >= 0) {
-            final int kind = (int) (key >>> 40);
-            if (kind == Heap.ORIGIN || kind == Heap.MAP || kind == Heap.ARRAY) {
-                heapWriters.computeIfAbsent(key, k -> new HashSet<>()).add(current);
-            }
-        }
-        changedAt.put(key, ++version);
-        worklist.changed(key);
-    }
-
-    private void read(long key) {
-        if (reading != null && !reading.containsKey(key)) {
-            reading.put(key, changedAt.getOrDefault(key, 0L));
-        }
-    }
-
     private AVal fieldValue(String key) {
-        read(key(FIELD, key));
+        if (fixpoint != null) {
+            fixpoint.read(fixpoint.key(FIELD, key));
+        }
         final AVal v = fields.get(key);
         // nothing stored yet by writers not interpreted yet: nothing yet, rather than open
         return v == null && writersPending(key) ? AVal.PENDING : v;
@@ -1246,30 +1287,35 @@ public final class Analyzer {
 
     /** Whether some of a field's writers in this JAR aren't interpreted yet, queuing them. */
     private boolean writersPending(String key) {
-        if (reading == null || heap.frozen > 0) {
+        final Fixpoint fp = fixpoint;
+        if (fp == null || fp.reading == null || heap.frozen > 0) {
             return false;
         }
         boolean any = false;
         for (String writer : models.fieldWriters(key)) {
             if (pending(writer)) {
                 any = true;
-                awaitedWriters.computeIfAbsent(writer, k -> new HashSet<>()).add(key);
+                fp.awaitedWriters.computeIfAbsent(writer, k -> new HashSet<>()).add(key);
             }
         }
         return any;
     }
 
     private AVal returnOf(String method) {
-        read(key(RETURN, method));
+        if (fixpoint != null) {
+            fixpoint.read(fixpoint.key(RETURN, method));
+        }
         final AVal returned = returns.get(method);
         // a method returning a summary that isn't interpreted yet: nothing yet, rather than open
-        final boolean pending = (models.isExact(method) || models.isDispatchable(method))
-                && (pending(method) || pendingReturns.contains(method));
+        final boolean pending = fixpoint != null && (models.isExact(method) || models.isDispatchable(method))
+                && (pending(method) || fixpoint.pendingReturns.contains(method));
         return returned == null && pending ? AVal.PENDING : returned;
     }
 
     private boolean returnsReceiverRead(String method) {
-        read(key(RETURNS_RECEIVER, method));
+        if (fixpoint != null) {
+            fixpoint.read(fixpoint.key(RETURNS_RECEIVER, method));
+        }
         // String and int methods can't return their receiver (a parsed class isn't java/lang/String)
         if (!method.endsWith(")Ljava/lang/String;") && !method.endsWith(")I")
                 && (models.isExact(method) || models.isDispatchable(method))) {
@@ -1301,7 +1347,9 @@ public final class Analyzer {
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
             fields.put(key, merged);
-            changed(key(FIELD, key));
+            if (fixpoint != null) {
+                fixpoint.changed(fixpoint.key(FIELD, key));
+            }
         }
     }
 
@@ -1313,7 +1361,9 @@ public final class Analyzer {
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
             returns.put(method, merged);
-            changed(key(RETURN, method));
+            if (fixpoint != null) {
+                fixpoint.changed(fixpoint.key(RETURN, method));
+            }
         }
     }
 
@@ -1433,20 +1483,23 @@ public final class Analyzer {
 
         @Override
         public ExternalReturns.Summary externalReturned(String callee) {
-            read(key(EXTERNAL, callee));
-            return externalReturns.returned(callee, current < 0 ? null : worklist.bits(current));
+            final Fixpoint fp = fixpoint();
+            fp.read(fp.key(EXTERNAL, callee));
+            return externalReturns.returned(callee, fp.current < 0 ? null : fp.worklist.bits(fp.current));
         }
 
         @Override
         public ExternalReturns.Summary externalDispatched(String target) {
-            read(key(EXTERNAL, target));
-            return externalReturns.dispatched(target, current < 0 ? null : worklist.bits(current));
+            final Fixpoint fp = fixpoint();
+            fp.read(fp.key(EXTERNAL, target));
+            return externalReturns.dispatched(target, fp.current < 0 ? null : fp.worklist.bits(fp.current));
         }
 
         @Override
         public AVal.Passed externalField(String fieldKey) {
-            read(key(EXTERNAL_FIELD, fieldKey));
-            return externalReturns.field(fieldKey, current < 0 ? null : worklist.bits(current));
+            final Fixpoint fp = fixpoint();
+            fp.read(fp.key(EXTERNAL_FIELD, fieldKey));
+            return externalReturns.field(fieldKey, fp.current < 0 ? null : fp.worklist.bits(fp.current));
         }
 
         @Override

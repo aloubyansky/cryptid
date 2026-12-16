@@ -164,6 +164,12 @@ final class Heap {
         recorded.clear();
     }
 
+    /** Releases fixpoint change-tracking snapshots ({@link #recorded}, {@link #committed}) for GC. */
+    void clearFixpointState() {
+        recorded.clear();
+        committed.clear();
+    }
+
     /** What's recorded about an origin, as a value to compare. */
     private Object recordOf(int id) {
         final AVal[] args = exactCallArgs.get(id);

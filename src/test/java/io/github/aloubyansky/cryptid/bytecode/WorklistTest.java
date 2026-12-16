@@ -148,4 +148,25 @@ class WorklistTest {
         w.finished(u);
         assertFalse(w.queued(u));
     }
+
+    /**
+     * Releasing fixpoint-only state after {@link Analyzer#analyze} keeps settled results, return
+     * and field summaries, convergence flags, and specialization working.
+     */
+    @Test
+    void releaseFixpointPreservesSettledQueries() throws Exception {
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(tmp);
+        analyzer.analyze(analyzer.closure(List.of(Q)));
+        final AVal.Passed before = analyzer.returnSummary(Q);
+        final AVal.Passed fieldBefore = analyzer.fieldSummary("app/Holder.alg");
+        analyzer.releaseFixpoint();
+
+        assertEquals(before, analyzer.returnSummary(Q));
+        assertEquals(fieldBefore, analyzer.fieldSummary("app/Holder.alg"));
+        assertNotNull(analyzer.result(Q));
+        assertTrue(analyzer.converged());
+        assertEquals(0, analyzer.cappedMethods());
+        assertNotNull(analyzer.specializedReturn(Q, new Object[0]));
+    }
 }
