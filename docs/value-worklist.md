@@ -120,6 +120,7 @@ Each step on its own branch, measured against `main` before the next: WildFly me
 4. **Places per object**, with effects on parameters and escape per object, measured on the sites where fields merge values today, and on how many reads on known objects take stores of unknown origin.
 5. **Overwriting stores within a method**, if step 4 leaves defaults reported next to the values replacing them.
 6. **A value graph per method**, if step 1 shows running units again dominating the time.
+   *Not taken, measured 2026-12-16.* Interpreting the 670 WildFly JARs whole takes 1,423,758 interpretations for 967,371 methods: interpretations again are about a third of all, not dominating, and step 2 made the benchmark runs faster than before the worklist. It stays the roadmap's deferred option, for when timings or the precision steps show the interpreter as the limit.
 
 ## Decisions
 
@@ -129,7 +130,7 @@ Each step on its own branch, measured against `main` before the next: WildFly me
 | Telling instances apart, by places per object, effects on parameters and escape per object, after the worklist | agreed 2026-12-15 as the direction |
 | Running a unit behind one interface, interpreting today | agreed 2026-12-15 |
 | Overwriting stores within a method, after places per object | to measure |
-| A value graph per method | after step 1's measurement |
+| A value graph per method | measured 2026-12-16: interpretations again are a third of all, not taken |
 | A queue per artifact, states on the units | proposed 2026-12-15 |
 | How a question waits: a count per question, with bitsets of question ids per unit | agreed 2026-12-15 |
 | Caps choosing deterministically | measured 2026-12-16: they do, except interpretations per method, never reached; nothing to change |
