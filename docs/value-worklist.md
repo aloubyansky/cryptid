@@ -78,6 +78,8 @@ With values only growing and interpretation monotone, any order of work that int
 
 ## Places per object
 
+*Measured 2026-12-16 and not taken: no CBOM entry of the three benchmarks changes, even as an upper bound; see step 4 under* Steps.
+
 The step after the worklist within one artifact, agreed 2026-12-15 as the direction: telling instances apart where it helps accuracy. Today a field is one value for all instances; only a stored parameter is tagged with the objects it was read on (`AVal.StoredParam.objects`), which `ObjectCalls` resolves through the calls on those objects. Constants stored directly merge across instances, and a setter then a getter is a miss (`HeapPrecisionTest`). Merged fields appear at about 70% of the sites reporting several or open values (roadmap, *What widens values*).
 
 - **Objects keep their identities.** Allocation sites with one level of factory context (`AVal.Alloc`), call results, the receiver; no change.
@@ -89,6 +91,8 @@ The step after the worklist within one artifact, agreed 2026-12-15 as the direct
 - **Open:** whether the stored parameters' tags and part of `ObjectCalls` become unnecessary, or stay because they say where a value is chosen; more context for factories only where a measurement shows objects merged.
 
 ## Overwriting stores within a method
+
+*Not taken 2026-12-16, with places per object; see step 5 under* Steps.
 
 The step after places per object. With places per object, `Foo a = new Foo(); a.alg = "AES"; helper.configure(a);`, `configure` storing `"DES"` into its parameter's `alg`, gives `a.alg` both `AES` and `DES`, though read after the call it can only be `DES`. Defaults overwritten are common in crypto code: a field initialized to `SHA-1` then set from configuration, a builder's default algorithm then its setter; today's CBOM reports the default as a possible algorithm too, an over-report rather than a miss.
 
@@ -118,7 +122,9 @@ Each step on its own branch, measured against `main` before the next: WildFly me
 3. **Deterministic caps**, if step 2's measurements show a cap reached where order matters.
    *Not needed, measured 2026-12-16.* The caps on values choose deterministically already: constants past `MAX_CONSTS` become too many, which absorbs whatever came first; causes and stored parameters keep the first in their order, whatever order values merge in (`AVal.causes`, `AVal.union`); parameters are capped by index; combinations past `MAX_COMBINATIONS` aren't evaluated. The one cap where order can matter is `MAX_INTERPRETATIONS`, the 20 interpretations of a method in one analysis: it isn't reached in Keycloak's, Jenkins's or WildFly's runs, nor interpreting the 670 WildFly JARs whole. The 2 WildFly answers asked alone that differ from the whole JAR's, by a cause only, aren't a cap's order: the closure reaches other methods than the whole JAR, giving other causes. To take up if the cap is reached: a unit stopped there could be reported per run.
 4. **Places per object**, with effects on parameters and escape per object, measured on the sites where fields merge values today, and on how many reads on known objects take stores of unknown origin.
+   *Not taken, measured 2026-12-16.* Measured before building, with a scratch build giving an upper bound: a constant stored into a field of `this` became a stored parameter of the storing method, so the machinery resolving stored parameters per object chose it per object, through the receiver at each call (`Heap.onCall`) and the calls on objects of known sites (`ObjectCalls`); an object whose calls here don't reach a storing method didn't take its stores, and escape was ignored, which can only narrow more than step 4 would. A receiver nothing analyzed passes kept every store, as one of unknown origin would. Checked on a case: two objects of one class, one given `SHA-256` by its constructor, the other `MD5` by another constructor and `SHA-1` by a method; today both reads, direct and through a getter, report all three, the scratch build only `SHA-256`. On the benchmarks it tracked 6,951 stores of constants per object in Keycloak, 1,702 in Jenkins and 8,228 in WildFly, and an object left out another's stores 214, 156 and 120 times, yet the CBOMs are identical to step 2's, entry by entry: the values left out aren't at reported sites, or the reported value is precise already (`SSLContextBuilder` left out `SSL` for `SSLContexts.custom()`'s object, where only `TLS` is reported). Not covered by it, objects kept in fields of other objects, which effects on parameters would follow: in the same case, a read through such a field reports `unknown`, today and in the scratch build. The reported values a field read leaves unknown or open are few, Keycloak 17, Jenkins 7, WildFly 70, and none would be resolved by objects per place: provider classes the JDK creates from registrations (Bouncy Castle's `DES$KeyFactory.algName`, provider resolution's), fields set from configuration at runtime (jgroups' `ASYM_ENCRYPT.sym_algorithm`), and WildFly's 54 in bcpg's secret key encryptors, an `int` nothing analyzed sets, which a switch maps to all ten ciphers (chosen at runtime, task 2b's). As the roadmap's *What widens values* found, what fields merge is mostly chosen at runtime. To take up when an application shows values merged across objects of one class at a reported site; the case above is the test to start from.
 5. **Overwriting stores within a method**, if step 4 leaves defaults reported next to the values replacing them.
+   *Not taken, 2026-12-16.* It replaces an object's field, so it needs step 4's places per object, not taken. The defaults seen in the measurements are conditional rather than overwritten: elytron's `PasswordBasedEncryptionUtil.Builder` stores its default key algorithm in `build()` only when none was set.
 6. **A value graph per method**, if step 1 shows running units again dominating the time.
    *Not taken, measured 2026-12-16.* Interpreting the 670 WildFly JARs whole takes 1,423,758 interpretations for 967,371 methods: interpretations again are about a third of all, not dominating, and step 2 made the benchmark runs faster than before the worklist. It stays the roadmap's deferred option, for when timings or the precision steps show the interpreter as the limit.
 
@@ -127,11 +133,11 @@ Each step on its own branch, measured against `main` before the next: WildFly me
 | Decision | Status |
 | --- | --- |
 | Inputs are places, a field's one value the coarsest | agreed 2026-12-15 |
-| Telling instances apart, by places per object, effects on parameters and escape per object, after the worklist | agreed 2026-12-15 as the direction |
+| Telling instances apart, by places per object, effects on parameters and escape per object, after the worklist | agreed 2026-12-15 as the direction; measured 2026-12-16: no CBOM changes on the benchmarks, not taken |
 | Running a unit behind one interface, interpreting today | agreed 2026-12-15 |
-| Overwriting stores within a method, after places per object | to measure |
+| Overwriting stores within a method, after places per object | not taken 2026-12-16, with places per object |
 | A value graph per method | measured 2026-12-16: interpretations again are a third of all, not taken |
 | A queue per artifact, states on the units | proposed 2026-12-15 |
 | How a question waits: a count per question, with bitsets of question ids per unit | agreed 2026-12-15 |
 | Caps choosing deterministically | measured 2026-12-16: they do, except interpretations per method, never reached; nothing to change |
-| Stored parameters' tags with places per object | open, after step 4 |
+| Stored parameters' tags with places per object | moot while step 4 isn't taken |
