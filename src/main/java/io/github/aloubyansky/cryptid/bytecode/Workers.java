@@ -63,6 +63,13 @@ final class Workers {
     /**
      * Opens a question.
      *
+     * <p>
+     * Ids aren't used again: a closed question's bit stays in the units and summaries it reached,
+     * and a new question given its id would find them reached already and not spread to what they
+     * depend on. So bit sets are as long as the highest id reaching them: a run asks 131 questions
+     * on Jenkins, 548 on Keycloak, 772 on WildFly (2026-12-16), 13 words at most. If runs ask far
+     * more, bits relative to the lowest open question would keep them short.
+     *
      * @return its id, not used again
      */
     int open() {
