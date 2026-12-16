@@ -214,18 +214,37 @@ final class Worklist {
      * Records what a unit's latest interpretation read, replacing what the one before read.
      *
      * @param unit the unit
-     * @param before the keys the interpretation before read, in pairs with versions; empty if none
-     * @param now the keys this one read, in pairs with versions
+     * @param before the sorted keys the interpretation before read; empty if none
+     * @param now the sorted keys this one read
      */
     void reads(int unit, long[] before, long[] now) {
-        for (int i = 0; i < before.length; i += 2) {
-            final Units r = readers.get(before[i]);
+        int i = 0;
+        int j = 0;
+        while (i < before.length && j < now.length) {
+            final long b = before[i];
+            final long n = now[j];
+            if (b == n) {
+                i++;
+                j++;
+            } else if (b < n) {
+                final Units r = readers.get(b);
+                if (r != null) {
+                    r.remove(unit);
+                }
+                i++;
+            } else {
+                readers.computeIfAbsent(n, k -> new Units()).add(unit);
+                j++;
+            }
+        }
+        while (i < before.length) {
+            final Units r = readers.get(before[i++]);
             if (r != null) {
                 r.remove(unit);
             }
         }
-        for (int i = 0; i < now.length; i += 2) {
-            readers.computeIfAbsent(now[i], k -> new Units()).add(unit);
+        while (j < now.length) {
+            readers.computeIfAbsent(now[j++], k -> new Units()).add(unit);
         }
     }
 

@@ -164,8 +164,7 @@ public final class Analyzer {
     /**
      * A method's latest interpretation.
      *
-     * @param reads what it read, by {@link #key}, and the {@link #version} each had changed at when
-     *        first read, in pairs
+     * @param reads what it read, by {@link #key}, sorted
      * @param result its call sites and returned value
      */
     private record Memo(long[] reads, MethodResult result) {
@@ -667,17 +666,17 @@ public final class Analyzer {
                 continue;
             }
             final long[] reads = m.reads();
-            for (int i = 0; i < reads.length; i += 2) {
-                final int kind = (int) (reads[i] >>> 40);
+            for (long r : reads) {
+                final int kind = (int) (r >>> 40);
                 if (kind == RETURN || kind == RETURNS_RECEIVER) {
-                    final int d = unitOf(nameList.get((int) reads[i]));
+                    final int d = unitOf(nameList.get((int) r));
                     final long[] f = d < 0 ? null : worklist.spread(d, b);
                     if (f != null) {
                         units.add(d);
                         bits.add(f);
                     }
                 } else if (kind == EXTERNAL) {
-                    externalReturns.request(nameList.get((int) reads[i]), b);
+                    externalReturns.request(nameList.get((int) r), b);
                 }
             }
         }
@@ -690,7 +689,8 @@ public final class Analyzer {
         final String method = worklist.method(unit);
         final String className = cm.thisClass().asInternalName();
         final String source = JarModels.sourceFile(cm, className);
-        reading = new HashMap<>();
+        final Map<Long, Long> read = new HashMap<>();
+        reading = read;
         current = unit;
         heap.forget(method);
         final List<CallSite> calls = new ArrayList<>();
@@ -712,11 +712,15 @@ public final class Analyzer {
                 }
             }
             heap.commit();
-            reads = new long[reading.size() * 2];
-            int i = 0;
-            for (Map.Entry<Long, Long> e : reading.entrySet()) {
-                reads[i++] = e.getKey();
-                reads[i++] = e.getValue();
+            if (read.isEmpty()) {
+                reads = NO_READS;
+            } else {
+                reads = new long[read.size()];
+                int i = 0;
+                for (long k : read.keySet()) {
+                    reads[i++] = k;
+                }
+                Arrays.sort(reads);
             }
             before = memos.put(method, new Memo(reads, new MethodResult(className, method, source, calls, returned)));
         } finally {
@@ -749,8 +753,8 @@ public final class Analyzer {
         }
         worklist.reads(unit, before == null ? NO_READS : before.reads(), reads);
         // what it read and changed after reading it, itself included, makes it stale at once
-        for (int i = 0; i < reads.length; i += 2) {
-            if (changedAt.getOrDefault(reads[i], 0L) > reads[i + 1]) {
+        for (Map.Entry<Long, Long> e : read.entrySet()) {
+            if (changedAt.getOrDefault(e.getKey(), 0L) > e.getValue()) {
                 worklist.addLast(unit);
                 break;
             }

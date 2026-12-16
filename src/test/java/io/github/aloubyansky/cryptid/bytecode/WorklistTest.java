@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -116,5 +117,35 @@ class WorklistTest {
             assertEquals(AVal.Completeness.OPEN, returned.completeness(), "asking " + asked);
             assertEquals(AVal.Cause.FIELD, returned.causes().iterator().next().kind(), "asking " + asked);
         }
+    }
+
+    @Test
+    void readsDiffUpdatesOnlyChangedKeys() {
+        final Worklist w = new Worklist();
+        final int u = w.unit("app/A.m()V", null, null);
+        final long[] first = { 10L, 20L, 30L };
+        w.reads(u, new long[0], first);
+
+        // key 20 stays, 10 and 30 removed, 15 and 40 added
+        final long[] second = { 15L, 20L, 40L };
+        w.reads(u, first, second);
+
+        w.changed(10L);
+        w.changed(30L);
+        assertTrue(w.isEmpty(), "removed keys must not queue the unit");
+
+        w.changed(20L);
+        assertEquals(u, w.poll(), "kept key must still queue the unit");
+        w.finished(u);
+        assertTrue(w.isEmpty(), "kept key must not have registered duplicate reader");
+
+        w.changed(15L);
+        assertEquals(u, w.poll(), "added key 15 must queue the unit");
+        w.finished(u);
+
+        w.changed(40L);
+        assertEquals(u, w.poll(), "added key 40 must queue the unit");
+        w.finished(u);
+        assertFalse(w.queued(u));
     }
 }
