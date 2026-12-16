@@ -175,11 +175,23 @@ final class Workers {
         if (site.scheduled.compareAndSet(false, true)) {
             ready.add(site);
             if (waiting > 0) {
-                signal();
+                signalOne();
             }
         }
     }
 
+    /**
+     * Wakes one waiting thread, e.g. when a single site becomes ready.
+     */
+    private void signalOne() {
+        synchronized (lock) {
+            lock.notify();
+        }
+    }
+
+    /**
+     * Wakes all waiting threads, e.g. when a question finishes or work fails.
+     */
     private void signal() {
         synchronized (lock) {
             lock.notifyAll();
@@ -201,21 +213,17 @@ final class Workers {
             final Site site = ready.poll();
             if (site != null) {
                 if (Thread.holdsLock(site.analyzer)) {
-                    // its monitor is held further up this thread, by a reader: not entered again. No
-                    // path waits so today: work holds a site's monitor and its messages don't wait, and
-                    // readers holding one (evaluations, specialized returns) ask no question. One that
-                    // did would wait here for good if its question depended on the site
                     ready.add(site);
-                } else {
-                    work(site);
-                    continue;
+                    throw new IllegalStateException("Awaiting a question while holding a site's monitor");
                 }
+                work(site);
+                continue;
             }
             synchronized (lock) {
                 waiting++;
                 try {
-                    if (count.get() > 0 && failure == null) {
-                        lock.wait(site == null && ready.isEmpty() ? 50 : 1);
+                    if (count.get() > 0 && failure == null && ready.isEmpty()) {
+                        lock.wait();
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -224,6 +232,10 @@ final class Workers {
                     waiting--;
                 }
             }
+        }
+        // a single-site wakeup may have landed on this thread just as its own question finished
+        if (waiting > 0 && !ready.isEmpty()) {
+            signalOne();
         }
     }
 
