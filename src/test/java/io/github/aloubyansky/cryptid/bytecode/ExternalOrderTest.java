@@ -145,5 +145,6 @@ class ExternalOrderTest {
         });
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> analyzer.analyze(analyzer.closure(List.of(Q))));
         assertFalse(analyzer.converged());
+        assertEquals(1, analyzer.cappedMethods());
     }
 }

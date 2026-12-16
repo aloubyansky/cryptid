@@ -456,6 +456,22 @@ public final class DemandCallIndex implements CallResolver {
         return summarized.get();
     }
 
+    /**
+     * The number of methods across all interpreted artifacts stopped at the interpretation cap,
+     * for logging.
+     *
+     * @return the capped methods
+     */
+    public int cappedMethods() {
+        int total = 0;
+        for (Analyzer a : analyzers.values()) {
+            synchronized (a) {
+                total += a.cappedMethods();
+            }
+        }
+        return total;
+    }
+
     /** A method of an artifact, {@code owner.name+descriptor} as referenced. */
     private record Node(String artifact, String method) {
     }

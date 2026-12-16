@@ -147,6 +147,8 @@ public final class Analyzer {
     private long version;
     /** What interpretations read, by {@link #key} -> the {@link #version} it last changed at. */
     private final Map<Long, Long> changedAt = new HashMap<>();
+    /** Heap keys ({@link Heap#ORIGIN}, {@link Heap#MAP}, {@link Heap#ARRAY}) -> units that wrote them. */
+    private final Map<Long, Set<Integer>> heapWriters = new HashMap<>();
     /** Names of fields and methods, numbered for {@link #key}. */
     private final Map<String, Integer> names = new HashMap<>();
     /** The names by their ids in {@link #names}. */
@@ -175,7 +177,7 @@ public final class Analyzer {
     private final Map<String, Integer> siteIds = new HashMap<>();
     /** Interpretations again by the last {@link #analyze}, and whether it reached its fixpoint. */
     private int rounds;
-    private boolean converged;
+    private boolean converged = true;
     /** Reusable environment for fixpoint rounds (avoids per-method allocation). */
     private final MethodEnv fixpointEnv = new FixpointEnv();
 
@@ -421,6 +423,17 @@ public final class Analyzer {
     }
 
     /**
+     * The number of distinct methods stopped at the cap of {@value #MAX_INTERPRETATIONS}
+     * interpretations in the last {@link #analyze}, or over the life of a site driven by
+     * {@link #ask}.
+     *
+     * @return the number of capped methods
+     */
+    public int cappedMethods() {
+        return capped.size();
+    }
+
+    /**
      * Interprets all methods until field values reach a fixpoint.
      *
      * @return the call sites of every method
@@ -498,10 +511,9 @@ public final class Analyzer {
     }
 
     /**
-     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most
-     * in the analysis: since {@link #analyze} started, or since {@link #ask} brought questions not
-     * asked before, not counting anew for each message, so summaries changing each other across
-     * artifacts stop at the cap.
+     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most:
+     * since {@link #analyze} started, or over the life of a site driven by {@link #ask}, so
+     * summaries changing each other across artifacts stop at the cap even as more questions arrive.
      */
     void runQueued() {
         run();
@@ -558,7 +570,6 @@ public final class Analyzer {
             }
         }
         queueInOrder(fresh, freshUnits);
-        startCounting();
         List<String> missing = List.of();
         for (String method : methods) {
             final int unit = worklist.id(method);
@@ -636,9 +647,9 @@ public final class Analyzer {
 
     /**
      * Adds questions to a unit and to what it depends on, transitively: the methods it depends on
-     * from the instructions, those its latest interpretation read the summaries of, and the
-     * methods of other artifacts it read the summaries of. A unit having the questions already
-     * isn't followed further.
+     * from the instructions, those its latest interpretation read summaries, returned objects or
+     * heap entries from, and the methods of other artifacts it read the summaries of. A unit having
+     * the questions already isn't followed further.
      */
     private void spread(int start, long[] questions) {
         final long[] first = questions == null ? null : worklist.spread(start, questions);
@@ -668,12 +679,23 @@ public final class Analyzer {
             final long[] reads = m.reads();
             for (long r : reads) {
                 final int kind = (int) (r >>> 40);
-                if (kind == RETURN || kind == RETURNS_RECEIVER) {
+                if (kind == RETURN || kind == RETURNS_RECEIVER || kind == Heap.OBJECTS) {
                     final int d = unitOf(nameList.get((int) r));
                     final long[] f = d < 0 ? null : worklist.spread(d, b);
                     if (f != null) {
                         units.add(d);
                         bits.add(f);
+                    }
+                } else if (kind == Heap.ORIGIN || kind == Heap.MAP || kind == Heap.ARRAY) {
+                    final Set<Integer> writers = heapWriters.get(r);
+                    if (writers != null) {
+                        for (int d : writers) {
+                            final long[] f = worklist.spread(d, b);
+                            if (f != null) {
+                                units.add(d);
+                                bits.add(f);
+                            }
+                        }
                     }
                 } else if (kind == EXTERNAL) {
                     externalReturns.request(nameList.get((int) r), b);
@@ -1044,6 +1066,12 @@ public final class Analyzer {
     }
 
     private void changed(long key) {
+        if (current >= 0) {
+            final int kind = (int) (key >>> 40);
+            if (kind == Heap.ORIGIN || kind == Heap.MAP || kind == Heap.ARRAY) {
+                heapWriters.computeIfAbsent(key, k -> new HashSet<>()).add(current);
+            }
+        }
         changedAt.put(key, ++version);
         worklist.changed(key);
     }

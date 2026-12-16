@@ -222,6 +222,11 @@ public final class AnalysisRun {
                                 + " in %d ms over all threads; %d methods summarized for callers in other artifacts",
                         System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
                         callers.artifactsRead(), callers.millis(), callers.methodsSummarized());
+                final int capped = callers.cappedMethods();
+                if (capped > 0) {
+                    log.warnf("Interpretation cap reached for %d methods across caller artifacts; affected values may depend"
+                            + " on analysis order", capped);
+                }
             }
         }
 

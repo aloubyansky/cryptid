@@ -14,6 +14,8 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import org.jboss.logging.Logger;
+
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
@@ -58,6 +60,8 @@ import io.github.aloubyansky.cryptid.spec.RegistryNames;
  * pipeline, so several JARs can be read or scanned concurrently.
  */
 public final class BytecodeScanner {
+
+    private static final Logger log = Logger.getLogger(BytecodeScanner.class);
 
     private final CryptoApiMatcher matcher;
     /** Binary names of the types crypto is implemented through: occurrences in their subtypes are provisions. */
@@ -228,6 +232,10 @@ public final class BytecodeScanner {
         final Set<String> found = calling.getOrDefault(Calls.SPECIFIED, Set.of());
         final Set<String> interpreted = analyzer.closure(found);
         final List<Analyzer.MethodResult> closure = analyzer.analyze(interpreted);
+        if (!analyzer.converged()) {
+            log.warnf("%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
+                    jar.getFileName(), analyzer.cappedMethods());
+        }
         final List<Analyzer.MethodResult> methods = closure.stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
@@ -278,6 +286,10 @@ public final class BytecodeScanner {
         final Types types = types(jar, classpath, jarCache);
         analyzer.recordOrderOf(cs -> !matcher.match(cs, types).isEmpty());
         final List<Analyzer.MethodResult> methods = analyzer.analyze();
+        if (!analyzer.converged()) {
+            log.warnf("%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
+                    artifact, analyzer.cappedMethods());
+        }
         return detect(jar, artifact, types, jarCache, callIndex,
                 new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), methods,
                         installs(analyzer)),
