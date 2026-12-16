@@ -867,6 +867,11 @@ final class MethodInterpreter {
                     : isStatic ? null : models.implementation(owner, name + desc);
             if (implemented != null && env.returnsReceiver(implemented)) {
                 heap.receiverResult(id, cs.receiver);
+            } else if (!isStatic && external != null && external != ExternalReturns.PENDING && external.returnsReceiver()) {
+                heap.receiverResult(id, cs.receiver);
+            }
+            if (external != null && external != ExternalReturns.PENDING) {
+                heap.externalResultTypes(id, external.returnedTypes());
             }
             if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
                 heap.lookup(id, method, cs.receiver, cs.args[contract.key()]);

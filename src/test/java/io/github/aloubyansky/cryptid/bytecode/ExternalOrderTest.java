@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -146,5 +147,122 @@ class ExternalOrderTest {
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> analyzer.analyze(analyzer.closure(List.of(Q))));
         assertFalse(analyzer.converged());
         assertEquals(1, analyzer.cappedMethods());
+    }
+
+    /**
+     * A final method in another artifact that returns {@code this} carries {@code returnsReceiver}
+     * in its summary, preserving receiver-class dispatch across fluent calls.
+     */
+    @Test
+    void returnsReceiverPreservedAcrossArtifacts(@TempDir Path dir) throws Exception {
+        final Path libDir = Files.createDirectories(dir.resolve("lib"));
+        final Path appDir = Files.createDirectories(dir.resolve("app"));
+        final Path baseSrc = dir.resolve("Base.java");
+        Files.writeString(baseSrc, """
+                package lib;
+                public class Base {
+                    public final Base fluent() { return this; }
+                    public String name() { return "NONE"; }
+                }
+                """);
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", libDir.toString(), baseSrc.toString()));
+        final Path subSrc = dir.resolve("Sub.java");
+        Files.writeString(subSrc, """
+                package app;
+                import lib.Base;
+                class Sub extends Base {
+                    @Override public String name() { return "AES"; }
+                    static String q() {
+                        Base s = new Sub();
+                        Base b = s.fluent();
+                        return b.name();
+                    }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", libDir.toString(), "-d",
+                appDir.toString(), subSrc.toString()));
+
+        final Analyzer libAnalyzer = new Analyzer();
+        libAnalyzer.addClasses(libDir);
+        libAnalyzer.analyze();
+        final String fluent = "lib/Base.fluent()Llib/Base;";
+        final AVal.Passed summary = libAnalyzer.returnSummary(fluent);
+        assertTrue(summary.returnsReceiver(), "lib.Base.fluent() must report returnsReceiver");
+
+        final Analyzer appAnalyzer = new Analyzer();
+        appAnalyzer.addClasses(appDir);
+        appAnalyzer.externalReturns((call, bits) -> call.equals(fluent) ? summary : null);
+        final String q = "app/Sub.q()Ljava/lang/String;";
+        appAnalyzer.analyze(appAnalyzer.closure(List.of(q)));
+        final AVal.Passed returned = appAnalyzer.returnSummary(q);
+        assertEquals(Set.of("AES"), returned.consts());
+        assertEquals(AVal.Completeness.EXACT, returned.completeness());
+    }
+
+    /**
+     * A factory method in another artifact carries its known allocated return classes in its
+     * summary, allowing receiver-class dispatch in the caller's artifact.
+     */
+    @Test
+    void returnedTypesPreservedAcrossArtifacts(@TempDir Path dir) throws Exception {
+        final Path apiDir = Files.createDirectories(dir.resolve("api"));
+        final Path libDir = Files.createDirectories(dir.resolve("lib"));
+        final Path appDir = Files.createDirectories(dir.resolve("app"));
+        final Path namedSrc = dir.resolve("Named.java");
+        Files.writeString(namedSrc, "package api; public interface Named { String name(); }");
+        assertEquals(0,
+                ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", apiDir.toString(), namedSrc.toString()));
+        final Path implSrc = dir.resolve("Impl.java");
+        Files.writeString(implSrc, """
+                package app;
+                import api.Named;
+                public class Impl implements Named {
+                    @Override public String name() { return "SHA-256"; }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", apiDir.toString(), "-d",
+                appDir.toString(), implSrc.toString()));
+        final Path factorySrc = dir.resolve("Factory.java");
+        Files.writeString(factorySrc, """
+                package lib;
+                import api.Named;
+                import app.Impl;
+                public final class Factory {
+                    public static Named make() { return new Impl(); }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp",
+                apiDir + ":" + appDir, "-d", libDir.toString(), factorySrc.toString()));
+        final Path callerSrc = dir.resolve("Caller.java");
+        Files.writeString(callerSrc, """
+                package app;
+                import api.Named;
+                import lib.Factory;
+                final class Caller {
+                    static String q() {
+                        Named n = Factory.make();
+                        return n.name();
+                    }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp",
+                apiDir + ":" + libDir + ":" + appDir, "-d", appDir.toString(), callerSrc.toString()));
+
+        final Analyzer libAnalyzer = new Analyzer();
+        libAnalyzer.addClasses(libDir);
+        libAnalyzer.analyze();
+        final String make = "lib/Factory.make()Lapi/Named;";
+        final AVal.Passed summary = libAnalyzer.returnSummary(make);
+        assertEquals(Set.of("app/Impl"), summary.returnedTypes());
+
+        final Analyzer appAnalyzer = new Analyzer();
+        appAnalyzer.addClasses(appDir);
+        appAnalyzer.externalReturns((call, bits) -> call.equals(make) ? summary : null);
+        final String q = "app/Caller.q()Ljava/lang/String;";
+        appAnalyzer.analyze(appAnalyzer.closure(List.of(q)));
+        final AVal.Passed returned = appAnalyzer.returnSummary(q);
+        assertEquals(Set.of("SHA-256"), returned.consts());
+        assertEquals(AVal.Completeness.EXACT, returned.completeness());
     }
 }

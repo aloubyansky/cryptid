@@ -285,7 +285,14 @@ public final class Analyzer {
      */
     public AVal.Passed returnSummary(String method) {
         final AVal returned = models.isExact(method) ? returns.get(method) : null;
-        return returned == null ? null : returned.passed();
+        if (returned == null) {
+            return null;
+        }
+        final boolean recv = returnsReceiver.contains(method);
+        final Set<String> types = !recv && returned.params() == 0 && returned.stored().isEmpty()
+                ? heap.returnedTypes(method)
+                : Set.of();
+        return returned.passed(recv, types);
     }
 
     /**

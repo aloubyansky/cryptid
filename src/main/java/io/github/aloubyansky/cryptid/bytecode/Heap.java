@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -71,6 +72,8 @@ final class Heap {
     private final Map<Integer, Map<Object, AVal>> mapEntries = new HashMap<>();
     /** Map object -> what was stored under keys that aren't known. */
     private final Map<Integer, AVal> mapAnyKey = new HashMap<>();
+    /** Ids of calls to methods of other artifacts -> their known returned allocated classes. */
+    private final Map<Integer, Set<String>> externalResultTypes = new HashMap<>();
     /** Ids of calls to a map's get -> the lookup. */
     private final Map<Integer, Lookup> lookups = new HashMap<>();
     private final Map<Pending, Integer> pendingIds = new HashMap<>();
@@ -166,7 +169,8 @@ final class Heap {
         final AVal[] args = exactCallArgs.get(id);
         return List.of(String.valueOf(exactResults.get(id)), args == null ? List.of() : Arrays.asList(args),
                 opaqueResults.contains(id),
-                Optional.ofNullable(receiverResults.get(id)), Optional.ofNullable(lookups.get(id)));
+                Optional.ofNullable(receiverResults.get(id)), Optional.ofNullable(lookups.get(id)),
+                Optional.ofNullable(externalResultTypes.get(id)));
     }
 
     /**
@@ -330,12 +334,12 @@ final class Heap {
             return null;
         }
         final Set<Ref> found = new HashSet<>();
+        final Set<String> types = new HashSet<>();
         for (Ref o : receiver.objects()) {
-            if (!objects(((AVal.Created) o).site(), found, new HashSet<>(), null, v -> v, -1)) {
+            if (!objects(((AVal.Created) o).site(), found, new HashSet<>(), null, v -> v, -1, types)) {
                 return null;
             }
         }
-        final Set<String> types = new HashSet<>();
         for (Ref o : found) {
             final String t = o instanceof Alloc a ? allocated.get(a.site()) : null;
             if (t == null) {
@@ -344,6 +348,55 @@ final class Heap {
             types.add(t);
         }
         return types.isEmpty() ? null : types;
+    }
+
+    /**
+     * The allocated classes of the objects an exact method returns, when every returned object has
+     * a known allocated class; empty otherwise.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return the internal class names, sorted, or empty if unknown
+     */
+    Set<String> returnedTypes(String method) {
+        final Set<Integer> objs = returnedObjects.get(method);
+        if (objs == null || objs.isEmpty()) {
+            return Set.of();
+        }
+        final Set<Ref> found = new HashSet<>();
+        final Set<String> types = new HashSet<>();
+        for (int o : new ArrayList<>(objs)) {
+            if (!objects(o, found, new HashSet<>(), null, v -> v, -1, types)) {
+                return Set.of();
+            }
+        }
+        for (Ref o : found) {
+            final String t = o instanceof Alloc a ? allocated.get(a.site()) : null;
+            if (t == null) {
+                return Set.of();
+            }
+            types.add(t);
+        }
+        return types.isEmpty() ? Set.of() : OrderedSet.copyOf(types, Comparator.naturalOrder());
+    }
+
+    /**
+     * Records the known allocated classes returned by a call to a method in another artifact.
+     *
+     * @param id the call's site id
+     * @param types the returned internal class names, or empty if unknown
+     */
+    void externalResultTypes(int id, Set<String> types) {
+        if (frozen > 0) {
+            return;
+        }
+        if (types.isEmpty()) {
+            if (externalResultTypes.remove(id) != null) {
+                recorded.add(id);
+            }
+        } else {
+            externalResultTypes.put(id, types);
+            recorded.add(id);
+        }
     }
 
     /**
@@ -603,6 +656,24 @@ final class Heap {
      */
     private boolean objects(int origin, Set<Ref> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn,
             int via) {
+        return objects(origin, found, visited, in, toIn, via, null);
+    }
+
+    /**
+     * Collects the objects an origin may be, optionally also collecting known allocated class names
+     * returned by calls into other artifacts.
+     *
+     * @param origin the origin's site id
+     * @param found allocation sites, and pending keys
+     * @param visited origins already visited
+     * @param in the method whose parameters values are in terms of, after {@code toIn}
+     * @param toIn turns a value of the method the origin is in into one of {@code in}
+     * @param via the exact call returning the origin, -1 for none yet, -2 for no context
+     * @param externalTypes if non-null, receives known class names returned by external calls
+     * @return {@code false} if the origin's objects aren't known
+     */
+    private boolean objects(int origin, Set<Ref> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn,
+            int via, Set<String> externalTypes) {
         if (!visited.add(origin)) {
             return true;
         }
@@ -619,7 +690,7 @@ final class Heap {
             for (Ref o : receiver.objects()) {
                 if (o == AVal.RECEIVER) {
                     found.add(AVal.RECEIVER);
-                } else if (!objects(((AVal.Created) o).site(), found, visited, in, toIn, via)) {
+                } else if (!objects(((AVal.Created) o).site(), found, visited, in, toIn, via, externalTypes)) {
                     return false;
                 }
             }
@@ -628,6 +699,13 @@ final class Heap {
         final Lookup lookup = lookups.get(origin);
         if (lookup != null) {
             lookupObjects(origin, toIn.apply(lookup.key()), found, visited, in);
+            return true;
+        }
+        final Set<String> extTypes = externalResultTypes.get(origin);
+        if (extTypes != null) {
+            if (externalTypes != null) {
+                externalTypes.addAll(extTypes);
+            }
             return true;
         }
         if (opaqueResults.contains(origin)) {
@@ -645,7 +723,7 @@ final class Heap {
         // none yet in this round: later rounds add them
         tracker.read(OBJECTS, callee);
         for (int o : new ArrayList<>(returnedObjects.getOrDefault(callee, Set.of()))) {
-            known &= objects(o, found, visited, in, inCaller, via == -1 ? origin : -2);
+            known &= objects(o, found, visited, in, inCaller, via == -1 ? origin : -2, externalTypes);
         }
         return known;
     }
