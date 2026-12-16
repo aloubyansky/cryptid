@@ -847,7 +847,7 @@ final class MethodInterpreter {
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
             final String target = models.isExact(callee) ? callee : dispatch(env, ii, receiver);
             final AVal.Passed external = target == null && !models.hasClass(owner)
-                    ? env.externalReturns().returned(callee)
+                    ? env.externalReturned(callee)
                     : null;
             heap.callResult(id, target == null ? callee : target, target != null, cs.args);
             final String implemented = target != null ? target
@@ -886,6 +886,9 @@ final class MethodInterpreter {
                         result = result.selectedBy(argumentDependence(receiver, args));
                     }
                 }
+            } else if (external == ExternalReturns.PENDING) {
+                // its caller is interpreted again once its summary is made
+                result = AVal.PENDING;
             } else if (external != null) {
                 final AVal evaluated = external.selectors() != 0
                         ? env.evaluatedExternalReturn(callee, external.selectors(), args)

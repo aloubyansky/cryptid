@@ -1,17 +1,15 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -59,17 +57,17 @@ public final class DemandCallIndex implements CallResolver {
     private final Map<String, Map<String, Analyzer.MethodResult>> interpreted = new ConcurrentHashMap<>();
     /** artifact path -> its classes, read once and kept for further closures */
     private final Map<String, Analyzer> analyzers = new ConcurrentHashMap<>();
-    /** method of an artifact -> what it returns, empty if not known; made once, fixed */
-    private final Map<Node, Optional<AVal.Passed>> summaries = new ConcurrentHashMap<>();
-    /** method of an artifact -> the methods of other artifacts its summary depends on */
-    private final Map<Node, List<Node>> dependencies = new ConcurrentHashMap<>();
+    /** artifact path -> its analyzer, as workers drive it */
+    private final Map<String, Workers.Site> analyses = new ConcurrentHashMap<>();
+    /** Interprets in the sites, and tells questions when they're answered. */
+    private final Workers workers = new Workers();
+    /** method of an artifact -> its summary as published to readers in other artifacts */
+    private final Map<Node, Published> published = new ConcurrentHashMap<>();
     /** artifact path -> its view of the classes */
     private final Map<String, Hierarchy.View> viewsByArtifact = new ConcurrentHashMap<>();
     private final AtomicLong summarized = new AtomicLong();
     /** Held by one evaluation of selected constants at a time, see {@link #evaluate}. */
     private final Object evaluations = new Object();
-    private final AtomicLong inCycles = new AtomicLong();
-    private final AtomicLong methodsInterpreted = new AtomicLong();
     private final AtomicLong artifactsRead = new AtomicLong();
     private final AtomicLong nanos = new AtomicLong();
 
@@ -320,7 +318,7 @@ public final class DemandCallIndex implements CallResolver {
      * @return the methods, counted once per artifact interpreting them
      */
     public long methodsInterpreted() {
-        return methodsInterpreted.get();
+        return workers.interpretations();
     }
 
     /**
@@ -347,7 +345,7 @@ public final class DemandCallIndex implements CallResolver {
      * @return milliseconds, summed over threads
      */
     public long millis() {
-        return nanos.get() / 1_000_000;
+        return nanos.get() / 1_000_000 + workers.millis();
     }
 
     /** The call sites reaching a method, by its declaring key; computed once. */
@@ -374,122 +372,79 @@ public final class DemandCallIndex implements CallResolver {
         return List.copyOf(result);
     }
 
-    /** The interpretations of methods in an artifact, interpreting those not done yet as a closure. */
+    /**
+     * The interpretations of methods in an artifact, those not done yet asked as a question: its
+     * answer comes once nothing they depend on, in any artifact, is left to interpret, so it's
+     * final, and the same whatever was asked before.
+     */
     private Map<String, Analyzer.MethodResult> interpret(String artifact, List<String> methods) {
         final Map<String, Analyzer.MethodResult> done = interpreted.computeIfAbsent(artifact, k -> new ConcurrentHashMap<>());
         final List<String> missing = methods.stream().filter(m -> !done.containsKey(m)).toList();
         if (missing.isEmpty()) {
             return done;
         }
-        final Analyzer analyzer = analyzer(artifact);
-        if (analyzer == null) {
+        final Workers.Site site = site(artifact);
+        if (site == null) {
             return done;
         }
-        // what methods of other artifacts called return, made before taking the locks, since
-        // making it may interpret in other artifacts
-        final Set<String> external;
-        synchronized (analyzer) {
-            external = analyzer.externalCalls(analyzer.closure(missing));
+        final int question = workers.open();
+        try {
+            final long[] bits = Workers.bit(question);
+            workers.post(site, () -> site.analyzer.ask(missing, bits), workers.counted(bits));
+            workers.await(question);
+        } finally {
+            workers.close(question);
         }
-        prepare(artifact, external);
-        synchronized (done) {
-            final List<String> still = missing.stream().filter(m -> !done.containsKey(m)).toList();
-            if (still.isEmpty()) {
-                return done;
-            }
-            final long t0 = System.nanoTime();
-            // a later closure in the same analyzer gets the same values: those of an earlier one
-            // are already the whole artifact's, so they don't change
-            final Map<String, Analyzer.MethodResult> results = new HashMap<>();
-            // under the analyzer's lock too, which questions about receivers take to read its heap
-            final long before;
-            final long after;
-            synchronized (analyzer) {
-                before = analyzer.interpretations;
-                for (Analyzer.MethodResult m : analyzer.analyze(analyzer.closure(still))) {
-                    results.put(m.method(), m);
-                }
-                after = analyzer.interpretations;
-            }
-            methodsInterpreted.addAndGet(after - before);
+        synchronized (site.analyzer) {
             // a method the JAR doesn't have, e.g. of a copy the class table didn't keep, has no result
-            for (String m : still) {
-                done.put(m, results.getOrDefault(m, EMPTY));
+            for (String m : missing) {
+                final Analyzer.MethodResult r = site.analyzer.result(m);
+                done.putIfAbsent(m, r == null ? EMPTY : r);
             }
-            results.forEach(done::putIfAbsent);
-            nanos.addAndGet(System.nanoTime() - t0);
+            // and the closure's, final too: what's kept doesn't depend on what other questions
+            // interpreted in the meantime, e.g. the calls setting up objects (ObjectCalls)
+            for (String m : site.analyzer.closure(missing)) {
+                final Analyzer.MethodResult r = site.analyzer.result(m);
+                if (r != null) {
+                    done.putIfAbsent(m, r);
+                }
+            }
         }
         return done;
     }
 
-    /** An artifact's classes, read once, with the summaries of other artifacts' methods; {@code null} if it isn't analyzed. */
-    private Analyzer analyzer(String artifact) {
+    /** An artifact's site: its classes, read once, interpreted by {@link #workers}; {@code null} if it isn't analyzed. */
+    private Workers.Site site(String artifact) {
         final Source src = artifacts.get(artifact);
         if (src == null) {
             return null;
         }
-        return analyzers.computeIfAbsent(artifact, k -> {
+        return analyses.computeIfAbsent(artifact, k -> {
             final long t0 = System.nanoTime();
             final Analyzer a = new Analyzer();
             a.addJar(src.jar(), jarCache);
-            a.externalReturns(returns(artifact));
+            a.externalReturns(new SiteReturns(artifact));
+            a.workers(workers);
+            a.onExported(method -> publish(artifact, a, method));
+            analyzers.put(artifact, a);
             artifactsRead.incrementAndGet();
             nanos.addAndGet(System.nanoTime() - t0);
-            return a;
+            return new Workers.Site(a);
         });
     }
 
     /**
-     * What methods of other analyzed artifacts return, for interpreting an artifact: a method a
-     * call runs exactly, as the artifact sees the classes, summarized by interpreting it in its
-     * own artifact, with what the methods of other artifacts it calls return, and so on. Methods
-     * whose summaries depend on each other across artifacts, a cycle of such calls, have none,
-     * whichever is asked about first, so that answers don't depend on the order of questions.
+     * What methods of other analyzed artifacts return, for an analysis of an artifact outside the
+     * artifacts' own, e.g. finding a JAR's candidates: a method a call runs exactly, as the
+     * artifact sees the classes, summarized by interpreting it in its own artifact; read as made so
+     * far, and {@linkplain ExternalReturns#settle settled} by waiting for them to be final.
      *
      * @param artifact the artifact interpreted, by path
-     * @return the summaries
+     * @return the summaries, for one thread
      */
     @Override
     public ExternalReturns returns(String artifact) {
-        return new ExternalReturns() {
-            @Override
-            public void prepare(Collection<String> calls) {
-                DemandCallIndex.this.prepare(artifact, calls);
-            }
-
-            @Override
-            public AVal.Passed evaluated(String call, Object[] bound) {
-                final Node n = node(artifact, call);
-                final Optional<AVal.Passed> s = n == null ? null : summaries.get(n);
-                if (s == null || s.isEmpty()) {
-                    return null;
-                }
-                interpret(n.artifact(), List.of(n.method()));
-                final Analyzer analyzer = analyzers.get(n.artifact());
-                if (analyzer == null) {
-                    return null;
-                }
-                synchronized (analyzer) {
-                    return analyzer.specializedReturn(n.method(), bound);
-                }
-            }
-
-            @Override
-            public AVal.Passed returned(String call) {
-                final Node n = node(artifact, call);
-                final Optional<AVal.Passed> s = n == null ? null : summaries.get(n);
-                return s == null ? null : s.orElse(null);
-            }
-
-            @Override
-            public boolean inOtherArtifact(String internalName) {
-                if (!analyzedClasses.contains(internalName)) {
-                    return false;
-                }
-                final String owner = viewsByArtifact.computeIfAbsent(artifact, views).artifactOf(internalName);
-                return owner != null && !owner.equals(artifact);
-            }
-        };
+        return new ClientReturns(artifact);
     }
 
     /**
@@ -501,18 +456,27 @@ public final class DemandCallIndex implements CallResolver {
         return summarized.get();
     }
 
-    /**
-     * The number of methods without a summary for being in a cycle of calls across artifacts, for
-     * logging.
-     *
-     * @return the methods
-     */
-    public long methodsInCycles() {
-        return inCycles.get();
-    }
-
     /** A method of an artifact, {@code owner.name+descriptor} as referenced. */
     private record Node(String artifact, String method) {
+    }
+
+    /** The summary of a method of an artifact, as published to readers in other artifacts. */
+    private static final class Published {
+        /** Whether it's made, and what it is: {@code null} if what the method returns isn't known. */
+        private volatile boolean made;
+        private volatile AVal.Passed value;
+        /** The artifacts whose interpretations read it, to be told when it changes. */
+        private final Set<String> subscribers = ConcurrentHashMap.newKeySet();
+        /** The questions it's asked for, as bits. Guarded by itself. */
+        private long[] requested = {};
+
+        AVal.Passed read() {
+            return made ? value : ExternalReturns.PENDING;
+        }
+    }
+
+    private Published published(Node n) {
+        return published.computeIfAbsent(n, k -> new Published());
     }
 
     /** The method of another analyzed artifact a call from an artifact runs exactly, or {@code null}. */
@@ -531,107 +495,214 @@ public final class DemandCallIndex implements CallResolver {
         return info != null && info.exact().contains(call.substring(dot + 1)) ? new Node(artifact, call) : null;
     }
 
-    /** Makes the summaries of the methods of other artifacts that calls from an artifact run exactly. */
-    private void prepare(String from, Collection<String> calls) {
-        Cycles cycles = null;
-        for (String call : calls) {
-            final Node n = node(from, call);
-            if (n != null && !summaries.containsKey(n)) {
-                if (cycles == null) {
-                    cycles = new Cycles();
-                }
-                cycles.visit(n);
-            }
+    /**
+     * Asks for a method's summary for questions it isn't asked for yet: its artifact interprets it,
+     * with what it depends on, for them, and publishes its summary each time it's interpreted.
+     *
+     * @param from the site reading it, or {@code null} if it's read outside the sites
+     */
+    private void request(Node n, Published p, long[] questions, String from) {
+        if (questions == null) {
+            return;
         }
+        long[] more = null;
+        synchronized (p) {
+            final long[] r = p.requested;
+            for (int i = 0; i < questions.length; i++) {
+                final long w = questions[i] & ~(i < r.length ? r[i] : 0);
+                if (w != 0) {
+                    if (more == null) {
+                        more = new long[questions.length];
+                    }
+                    more[i] = w;
+                }
+            }
+            if (more == null) {
+                return;
+            }
+            final long[] merged = Arrays.copyOf(r, Math.max(r.length, more.length));
+            for (int i = 0; i < more.length; i++) {
+                merged[i] |= more[i];
+            }
+            p.requested = merged;
+        }
+        // asked for questions answered already, no one waits for it: a question depending on its
+        // reader later asks for it again through what the reader read
+        final long[] counted = workers.counted(more);
+        if (counted == null) {
+            return;
+        }
+        final Workers.Site site = site(n.artifact());
+        final long[] bits = more;
+        workers.post(site, () -> {
+            final Analyzer a = site.analyzer;
+            if (!a.ask(List.of(n.method()), bits).isEmpty()) {
+                // nothing to interpret: what it returns isn't known
+                publish(n, null, null);
+            } else if (a.export(n.method())) {
+                publish(n.artifact(), a, n.method());
+            }
+            // a change published before these questions depended on the method isn't counted for
+            // them: a message after it, counted for them, holds them until the reader has it
+            if (from != null && p.made) {
+                workers.post(analyses.get(from), () -> {
+                }, workers.counted(bits));
+            }
+        }, counted);
     }
 
-    /** The methods of other artifacts a method's summary depends on: those its closure calls exactly. */
-    private List<Node> dependencies(Node n) {
-        final List<Node> known = dependencies.get(n);
-        if (known != null) {
-            return known;
-        }
-        final Analyzer analyzer = analyzer(n.artifact());
-        final List<Node> found = new ArrayList<>();
-        if (analyzer != null) {
-            final Set<String> calls;
-            synchronized (analyzer) {
-                calls = analyzer.externalCalls(analyzer.closure(List.of(n.method())));
-            }
-            for (String call : new TreeSet<>(calls)) {
-                final Node d = node(n.artifact(), call);
-                if (d != null) {
-                    found.add(d);
-                }
-            }
-        }
-        final List<Node> raced = dependencies.putIfAbsent(n, List.copyOf(found));
-        return raced == null ? List.copyOf(found) : raced;
+    /** Publishes a method's summary as its artifact's interpretation left it, holding the analyzer's monitor. */
+    private void publish(String artifact, Analyzer a, String method) {
+        publish(new Node(artifact, method), a.returnSummary(method), a.questionsOf(method));
     }
 
     /**
-     * Summarizes methods after those they depend on, finding the cycles among them as strongly
-     * connected components (Tarjan), over all methods reached, summarized or not, so that whether a
-     * method is in a cycle doesn't depend on what another thread summarized first.
+     * Publishes a summary if it changed, telling the artifacts reading it, for the questions
+     * depending on the method, before the interpretation or message publishing it stops counting.
      */
-    private final class Cycles {
-        private final Map<Node, Integer> index = new HashMap<>();
-        private final Map<Node, Integer> low = new HashMap<>();
-        private final Deque<Node> stack = new ArrayDeque<>();
-        private final Set<Node> onStack = new HashSet<>();
+    private void publish(Node n, AVal.Passed summary, long[] questions) {
+        final Published p = published(n);
+        if (p.made && Objects.equals(p.value, summary)) {
+            return;
+        }
+        p.value = summary;
+        if (!p.made) {
+            p.made = true;
+            if (summary != null) {
+                summarized.incrementAndGet();
+            }
+        }
+        final List<String> call = List.of(n.method());
+        for (String reader : p.subscribers) {
+            final Workers.Site site = analyses.get(reader);
+            workers.post(site, () -> site.analyzer.externalChanged(call), workers.counted(questions));
+        }
+    }
 
-        void visit(Node v) {
-            if (index.containsKey(v)) {
-                return;
+    /** What methods of other artifacts return, as an artifact reads them. */
+    private abstract class Returns implements ExternalReturns {
+        final String artifact;
+
+        Returns(String artifact) {
+            this.artifact = artifact;
+        }
+
+        @Override
+        public AVal.Passed evaluated(String call, Object[] bound) {
+            final Node n = node(artifact, call);
+            final Published p = n == null ? null : published.get(n);
+            if (p == null || !p.made || p.value == null) {
+                return null;
             }
-            final int i = index.size();
-            index.put(v, i);
-            low.put(v, i);
-            stack.push(v);
-            onStack.add(v);
-            boolean selfLoop = false;
-            for (Node w : dependencies(v)) {
-                selfLoop |= w.equals(v);
-                if (!index.containsKey(w)) {
-                    visit(w);
-                    low.put(v, Math.min(low.get(v), low.get(w)));
-                } else if (onStack.contains(w)) {
-                    low.put(v, Math.min(low.get(v), index.get(w)));
-                }
+            final Analyzer analyzer = analyzers.get(n.artifact());
+            if (analyzer == null) {
+                return null;
             }
-            if (low.get(v) == i) {
-                final List<Node> component = new ArrayList<>();
-                Node w;
-                do {
-                    w = stack.pop();
-                    onStack.remove(w);
-                    component.add(w);
-                } while (!w.equals(v));
-                if (component.size() > 1 || selfLoop) {
-                    for (Node c : component) {
-                        if (summaries.putIfAbsent(c, Optional.empty()) == null) {
-                            inCycles.incrementAndGet();
-                        }
-                    }
-                } else if (!summaries.containsKey(v)) {
-                    final AVal.Passed s = summarize(v);
-                    if (summaries.putIfAbsent(v, Optional.ofNullable(s)) == null) {
-                        summarized.incrementAndGet();
-                    }
-                }
+            synchronized (analyzer) {
+                return analyzer.specializedReturn(n.method(), bound);
+            }
+        }
+
+        @Override
+        public boolean inOtherArtifact(String internalName) {
+            if (!analyzedClasses.contains(internalName)) {
+                return false;
+            }
+            final String owner = viewsByArtifact.computeIfAbsent(artifact, views).artifactOf(internalName);
+            return owner != null && !owner.equals(artifact);
+        }
+    }
+
+    /** For an artifact's site: a reader is told of a summary's changes by a message to the site. */
+    private final class SiteReturns extends Returns {
+
+        SiteReturns(String artifact) {
+            super(artifact);
+        }
+
+        @Override
+        public AVal.Passed returned(String call, long[] questions) {
+            final Node n = node(artifact, call);
+            if (n == null) {
+                return null;
+            }
+            final Published p = published(n);
+            // before reading it: told of a change made after the read
+            p.subscribers.add(artifact);
+            DemandCallIndex.this.request(n, p, questions, artifact);
+            return p.read();
+        }
+
+        @Override
+        public void request(String call, long[] questions) {
+            final Node n = node(artifact, call);
+            if (n != null) {
+                DemandCallIndex.this.request(n, published(n), questions, artifact);
             }
         }
     }
 
-    /** Interprets a method in its artifact, the summaries it depends on made, for what it returns. */
-    private AVal.Passed summarize(Node n) {
-        interpret(n.artifact(), List.of(n.method()));
-        final Analyzer analyzer = analyzers.get(n.artifact());
-        if (analyzer == null) {
-            return null;
+    /** For an analysis outside the sites, used by one thread: it waits for what it read to be final. */
+    private final class ClientReturns extends Returns {
+        /** What it read, by call: the summary as last read. */
+        private final Map<String, AVal.Passed> read = new HashMap<>();
+        /** Calls read as different summaries since the last {@link #settle}: some reader has an older one. */
+        private final Set<String> mixed = new HashSet<>();
+        private final Map<String, Node> nodes = new HashMap<>();
+        /** The question asking for what it read, or -1. */
+        private int question = -1;
+        private long[] bits;
+
+        ClientReturns(String artifact) {
+            super(artifact);
         }
-        synchronized (analyzer) {
-            return analyzer.returnSummary(n.method());
+
+        @Override
+        public AVal.Passed returned(String call, long[] questions) {
+            final Node n = node(artifact, call);
+            if (n == null) {
+                return null;
+            }
+            final Published p = published(n);
+            if (question < 0) {
+                question = workers.open();
+                bits = Workers.bit(question);
+            }
+            DemandCallIndex.this.request(n, p, bits, null);
+            final AVal.Passed v = p.read();
+            final AVal.Passed before = read.put(call, v);
+            if (before != null && differ(before, v)) {
+                mixed.add(call);
+            }
+            nodes.put(call, n);
+            return v;
+        }
+
+        @Override
+        public Collection<String> settle() {
+            if (question < 0) {
+                return List.of();
+            }
+            try {
+                workers.await(question);
+            } finally {
+                workers.close(question);
+                question = -1;
+            }
+            final List<String> changed = new ArrayList<>();
+            for (Map.Entry<String, AVal.Passed> e : read.entrySet()) {
+                final AVal.Passed now = published.get(nodes.get(e.getKey())).read();
+                if (mixed.contains(e.getKey()) || differ(e.getValue(), now)) {
+                    changed.add(e.getKey());
+                    e.setValue(now);
+                }
+            }
+            mixed.clear();
+            return changed;
+        }
+
+        private static boolean differ(AVal.Passed a, AVal.Passed b) {
+            return a != b && (a == PENDING || b == PENDING || !Objects.equals(a, b));
         }
     }
 

@@ -227,7 +227,6 @@ public final class BytecodeScanner {
                 Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT, ProviderInstall::isInsert));
         final Set<String> found = calling.getOrDefault(Calls.SPECIFIED, Set.of());
         final Set<String> interpreted = analyzer.closure(found);
-        returns.prepare(analyzer.externalCalls(interpreted));
         final List<Analyzer.MethodResult> closure = analyzer.analyze(interpreted);
         final List<Analyzer.MethodResult> methods = closure.stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))

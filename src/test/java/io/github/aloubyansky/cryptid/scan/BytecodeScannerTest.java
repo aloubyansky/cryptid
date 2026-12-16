@@ -1468,7 +1468,6 @@ class BytecodeScannerTest {
         // evaluated on the caller's "RS256": not the other algorithm the mapping may return
         assertTrue(found.stream().noneMatch(n -> n.contains("ECDSA")), found.toString());
         assertEquals(1, callers.methodsSummarized());
-        assertEquals(0, callers.methodsInCycles());
     }
 
     private static final String ENUM_MAPPING = """
@@ -1603,20 +1602,68 @@ class BytecodeScannerTest {
             """;
 
     /**
-     * Methods whose summaries depend on each other across JARs have none, whichever is asked
-     * about first, and asking ends.
+     * Methods whose summaries depend on each other across JARs get them, their values reaching
+     * their fixpoint together, and asking ends.
      */
     @Test
-    void returnedValuesInCyclesAcrossJarsAreNotSummarized() throws Exception {
+    void returnedValuesInCyclesAcrossJarsAreSummarized() throws Exception {
         final Path stub = compile("stub", "org/acme/app/B.java", CYCLE_STUB, null);
         final Path lib = compile("cyclelib", "org/acme/lib/A.java", CYCLE_LIB, stub);
         final Path app = compile("cycleapp", "org/acme/app/B.java", CYCLE_APP, lib);
+        final Bom bom;
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates c = coords("org.acme/cycleapp/1.0");
             final Analysis a = read(jars, Map.of(coords("org.acme/cyclelib/1.0"), lib, c, app));
-            a.scan(new BytecodeScanner(), app, c, jars);
-            assertEquals(0, a.callers().methodsSummarized());
-            assertEquals(2, a.callers().methodsInCycles());
+            bom = bom(a.scan(new BytecodeScanner(), app, c, jars));
+            assertEquals(2, a.callers().methodsSummarized());
+        }
+        final List<String> found = names(bom);
+        assertTrue(found.stream().anyMatch(n -> n.contains("SHA-256")), found.toString());
+    }
+
+    /**
+     * Questions asked from two threads at once, about the same methods across JARs, get the
+     * answers one thread asking alone gets.
+     */
+    @Test
+    void questionsFromTwoThreadsGetTheSameAnswers() throws Exception {
+        final Path stub = compile("stub2", "org/acme/app/B.java", CYCLE_STUB, null);
+        final Path lib = compile("cyclelib2", "org/acme/lib/A.java", CYCLE_LIB, stub);
+        final Path app = compile("cycleapp2", "org/acme/app/B.java", CYCLE_APP, lib);
+        final Path names = compile("names2", "org/acme/names/Names.java", NAMES, null);
+        final Path verifier = compile("verify2", "org/acme/verify/Verifier.java", NAMES_CALLER, names);
+        final ArtifactCoordinates c = coords("org.acme/cycleapp/1.0");
+        final ArtifactCoordinates v = coords("org.acme/verify/1.0");
+        final Map<ArtifactCoordinates, Path> artifacts = Map.of(coords("org.acme/cyclelib/1.0"), lib, c, app,
+                coords("org.acme/names/1.0"), names, v, verifier);
+        try (JarCache jars = new JarCache()) {
+            final Analysis alone = read(jars, artifacts);
+            final List<String> expected = new ArrayList<>(names(bom(alone.scan(new BytecodeScanner(), app, c, jars))));
+            expected.addAll(names(bom(alone.scan(new BytecodeScanner(), verifier, v, jars))));
+            for (int run = 0; run < 5; run++) {
+                final Analysis shared = read(jars, artifacts);
+                final List<List<String>> found = Collections.synchronizedList(new ArrayList<>());
+                final List<Throwable> failed = Collections.synchronizedList(new ArrayList<>());
+                final List<Thread> threads = new ArrayList<>();
+                for (int t = 0; t < 2; t++) {
+                    threads.add(new Thread(() -> {
+                        try {
+                            final List<String> n = new ArrayList<>(
+                                    names(bom(shared.scan(new BytecodeScanner(), app, c, jars))));
+                            n.addAll(names(bom(shared.scan(new BytecodeScanner(), verifier, v, jars))));
+                            found.add(n);
+                        } catch (Throwable e) {
+                            failed.add(e);
+                        }
+                    }));
+                }
+                threads.forEach(Thread::start);
+                for (Thread t : threads) {
+                    t.join();
+                }
+                assertEquals(List.of(), failed);
+                assertEquals(List.of(expected, expected), found);
+            }
         }
     }
 

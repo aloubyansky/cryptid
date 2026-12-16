@@ -26,6 +26,14 @@ interface MethodEnv {
     ExternalReturns externalReturns();
 
     /**
+     * What a call to a method of another analyzed artifact returns, recorded as read.
+     *
+     * @param callee the called method, {@code owner.name+descriptor} as referenced
+     * @return its summary, {@link ExternalReturns#PENDING} if it isn't made yet, or {@code null}
+     */
+    AVal.Passed externalReturned(String callee);
+
+    /**
      * Returns a stable integer id for an allocation or call site within a method, preserved across
      * fixpoint rounds.
      *

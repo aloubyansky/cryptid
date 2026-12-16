@@ -145,7 +145,6 @@ class DemandCallIndexEquivalenceTest {
                 analyzer.addJar(e.getValue(), cache);
                 final ExternalReturns returns = demand.returns(c.path());
                 analyzer.externalReturns(returns);
-                returns.prepare(analyzer.externalCalls());
                 final List<Analyzer.MethodResult> all = analyzer.analyze();
                 index.addCalls(all, c, c.path(), analyzer);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR

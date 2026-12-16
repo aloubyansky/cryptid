@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import io.smallrye.classfile.ClassModel;
@@ -138,10 +139,17 @@ public final class Analyzer {
     private final Map<Long, Long> changedAt = new HashMap<>();
     /** Names of fields and methods, numbered for {@link #key}. */
     private final Map<String, Integer> names = new HashMap<>();
+    /** The names by their ids in {@link #names}. */
+    private final List<String> nameList = new ArrayList<>();
+    /** Methods other artifacts read the summaries of, and who's told when one is interpreted. */
+    private final Set<String> exported = new HashSet<>();
+    private Consumer<String> onExported;
     /** Kinds of what interpretations read, besides the heap's ({@link Heap#ORIGIN} and on). */
     private static final int FIELD = 1;
     private static final int RETURN = 2;
     private static final int RETURNS_RECEIVER = 3;
+    /** What a method of another artifact returns; {@link Heap}'s kinds follow {@link #RETURNS_RECEIVER}. */
+    private static final int EXTERNAL = 8;
 
     /**
      * A method's latest interpretation.
@@ -226,8 +234,9 @@ public final class Analyzer {
 
     /**
      * Has calls to methods of other artifacts that a call runs exactly return what their summaries
-     * there say, instead of nothing known. The summaries of the calls an {@link #analyze} makes
-     * must be {@linkplain ExternalReturns#prepare prepared} before it, from {@link #externalCalls}.
+     * there say, instead of nothing known: a summary not made yet gives no value yet, and its
+     * readers are interpreted again when it changes ({@link #externalChanged}), by
+     * {@link #analyze} once {@link ExternalReturns#settle} says so.
      *
      * @param returns the summaries
      */
@@ -237,7 +246,7 @@ public final class Analyzer {
 
     /**
      * The calls all methods make to methods of classes this analyzer hasn't read that return a
-     * value: what {@link ExternalReturns#prepare} is given before {@link #analyze()}.
+     * value.
      *
      * @return the called methods, {@code owner.name+descriptor} as referenced
      */
@@ -247,8 +256,7 @@ public final class Analyzer {
 
     /**
      * The calls some methods make to methods of classes this analyzer hasn't read that return a
-     * value, from the instructions alone: what {@link ExternalReturns#prepare} is given before
-     * interpreting the methods.
+     * value, from the instructions alone.
      *
      * @param methods methods, {@code owner.name+descriptor}, e.g. a {@link #closure}
      * @return the called methods, {@code owner.name+descriptor} as referenced
@@ -421,9 +429,7 @@ public final class Analyzer {
      */
     public List<MethodResult> analyze(Set<String> methods) {
         models.ensureIndexed();
-        converged = true;
         rounds = 0;
-        worklist.resetCounts();
         final List<String> keys = new ArrayList<>();
         final List<String> fresh = new ArrayList<>();
         final List<Integer> freshUnits = new ArrayList<>();
@@ -441,19 +447,13 @@ public final class Analyzer {
                 }
             }
         }
-        // what an analysis that reached the cap left stale
-        for (int unit : capped) {
-            worklist.addLast(unit);
+        queueInOrder(fresh, freshUnits);
+        runQueued();
+        // what other artifacts' methods return, once final, and their readers again
+        for (Collection<String> changed = externalReturns.settle(); !changed.isEmpty(); changed = externalReturns.settle()) {
+            externalChanged(changed);
+            runQueued();
         }
-        capped.clear();
-        // values only grow, so a method interpreted after what it depends on is interpreted once:
-        // methods are queued in the order of their dependencies, groups depending on each other together
-        DependencyOrder.visit(fresh, models, (group, from, to) -> {
-            for (int i = from; i < to; i++) {
-                worklist.addLast(freshUnits.get(group[i]));
-            }
-        });
-        run();
         final List<MethodResult> results = new ArrayList<>(keys.size());
         for (String method : keys) {
             results.add(memos.get(method).result());
@@ -462,20 +462,202 @@ public final class Analyzer {
     }
 
     /**
+     * Queues methods not interpreted yet, in the order of their dependencies, groups depending on
+     * each other together: values only grow, so a method interpreted after what it depends on is
+     * interpreted once.
+     */
+    private void queueInOrder(List<String> fresh, List<Integer> freshUnits) {
+        DependencyOrder.visit(fresh, models, (group, from, to) -> {
+            for (int i = from; i < to; i++) {
+                worklist.addLast(freshUnits.get(group[i]));
+            }
+        });
+    }
+
+    /**
+     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most,
+     * those an earlier run stopped at the cap queued again first.
+     */
+    void runQueued() {
+        converged = true;
+        worklist.resetCounts();
+        for (int unit : capped) {
+            worklist.addLast(unit);
+        }
+        capped.clear();
+        run();
+    }
+
+    /**
      * Interprets the queued units until none is: a unit is queued again when something its latest
      * interpretation read changes, a unit read before it's interpreted is queued first.
      */
     private void run() {
         for (int unit = worklist.poll(); unit >= 0; unit = worklist.poll()) {
-            if (worklist.count(unit) > MAX_INTERPRETATIONS) {
-                converged = false;
-                capped.add(unit);
+            try {
+                if (worklist.count(unit) > MAX_INTERPRETATIONS) {
+                    converged = false;
+                    capped.add(unit);
+                    continue;
+                }
+                if (memos.containsKey(worklist.method(unit))) {
+                    rounds++;
+                }
+                interpret(unit);
+            } finally {
+                worklist.finished(unit);
+            }
+        }
+    }
+
+    /**
+     * Has the units of an analysis counted for the questions waiting on them.
+     *
+     * @param workers the questions
+     */
+    void workers(Workers workers) {
+        worklist.workers(workers);
+    }
+
+    /**
+     * Queues methods for questions, with what they depend on not interpreted yet, as
+     * {@link #analyze} does without interpreting them: {@link #runQueued} does.
+     *
+     * @param methods the methods, {@code owner.name+descriptor}
+     * @param questions the bits of the questions asking, or {@code null}
+     * @return the methods there's nothing to interpret for, e.g. not of the parsed classes
+     */
+    List<String> ask(Collection<String> methods, long[] questions) {
+        models.ensureIndexed();
+        final List<String> fresh = new ArrayList<>();
+        final List<Integer> freshUnits = new ArrayList<>();
+        for (String method : models.closure(methods)) {
+            final int unit = unitOf(method);
+            if (unit >= 0 && !memos.containsKey(method) && !worklist.queued(unit)) {
+                fresh.add(method);
+                freshUnits.add(unit);
+            }
+        }
+        queueInOrder(fresh, freshUnits);
+        List<String> missing = List.of();
+        for (String method : methods) {
+            final int unit = worklist.id(method);
+            if (unit < 0) {
+                if (missing.isEmpty()) {
+                    missing = new ArrayList<>();
+                }
+                missing.add(method);
+            } else {
+                spread(unit, questions);
+            }
+        }
+        return missing;
+    }
+
+    /**
+     * The interpretation of a method so far.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return it, or {@code null} if it isn't interpreted
+     */
+    MethodResult result(String method) {
+        final Memo m = memos.get(method);
+        return m == null ? null : m.result();
+    }
+
+    /**
+     * Has a listener told when a method other artifacts read the summary of is interpreted.
+     *
+     * @param listener takes the method, {@code owner.name+descriptor}
+     */
+    void onExported(Consumer<String> listener) {
+        this.onExported = listener;
+    }
+
+    /**
+     * Tells the {@link #onExported} listener each time a method is interpreted from now on.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return {@code true} if it's interpreted already
+     */
+    boolean export(String method) {
+        exported.add(method);
+        return memos.containsKey(method);
+    }
+
+    /**
+     * Queues the readers of what methods of other artifacts return, their summaries having changed.
+     *
+     * @param calls the called methods, {@code owner.name+descriptor} as referenced
+     */
+    public void externalChanged(Collection<String> calls) {
+        for (String call : calls) {
+            changed(key(EXTERNAL, call));
+        }
+    }
+
+    /**
+     * The questions depending on a method, as bits.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return the bits, or {@code null} if none: not to be changed
+     */
+    long[] questionsOf(String method) {
+        final int unit = worklist.id(method);
+        return unit < 0 ? null : worklist.bits(unit);
+    }
+
+    /** The unit of a method of the parsed classes, numbered on first use, or -1 if there's none. */
+    private int unitOf(String method) {
+        final int unit = worklist.id(method);
+        return unit >= 0 ? unit : newUnit(method);
+    }
+
+    /**
+     * Adds questions to a unit and to what it depends on, transitively: the methods it depends on
+     * from the instructions, those its latest interpretation read the summaries of, and the
+     * methods of other artifacts it read the summaries of. A unit having the questions already
+     * isn't followed further.
+     */
+    private void spread(int start, long[] questions) {
+        final long[] first = questions == null ? null : worklist.spread(start, questions);
+        if (first == null) {
+            return;
+        }
+        final List<Integer> units = new ArrayList<>();
+        final List<long[]> bits = new ArrayList<>();
+        units.add(start);
+        bits.add(first);
+        while (!units.isEmpty()) {
+            final int unit = units.remove(units.size() - 1);
+            final long[] b = bits.remove(bits.size() - 1);
+            final String method = worklist.method(unit);
+            models.dependencies(method, dep -> {
+                final int d = unitOf(dep);
+                final long[] f = d < 0 ? null : worklist.spread(d, b);
+                if (f != null) {
+                    units.add(d);
+                    bits.add(f);
+                }
+            });
+            final Memo m = memos.get(method);
+            if (m == null) {
                 continue;
             }
-            if (memos.containsKey(worklist.method(unit))) {
-                rounds++;
+            final long[] reads = m.reads();
+            for (int i = 0; i < reads.length; i += 2) {
+                final int kind = (int) (reads[i] >>> 40);
+                if (kind == RETURN || kind == RETURNS_RECEIVER) {
+                    final int d = unitOf(nameList.get((int) reads[i]));
+                    final long[] f = d < 0 ? null : worklist.spread(d, b);
+                    if (f != null) {
+                        units.add(d);
+                        bits.add(f);
+                    }
+                } else if (kind == EXTERNAL) {
+                    externalReturns.request(nameList.get((int) reads[i]), b);
+                }
             }
-            interpret(unit);
         }
     }
 
@@ -525,6 +707,9 @@ public final class Analyzer {
         if (returned.mayBeThis() && returnsReceiver.add(method)) {
             changed(key(RETURNS_RECEIVER, method));
         }
+        if (onExported != null && exported.contains(method)) {
+            onExported.accept(method);
+        }
         worklist.reads(unit, before == null ? NO_READS : before.reads(), reads);
         // what it read and changed after reading it, itself included, makes it stale at once
         for (int i = 0; i < reads.length; i += 2) {
@@ -546,15 +731,20 @@ public final class Analyzer {
      * @return {@code true} if it's queued, or is the method being interpreted
      */
     private boolean pending(String method) {
-        if (reading == null || heap.frozen > 0 || memos.containsKey(method)) {
+        if (reading == null || heap.frozen > 0) {
             return false;
         }
-        int unit = worklist.id(method);
+        final int unit = unitOf(method);
         if (unit < 0) {
-            unit = newUnit(method);
-            if (unit < 0) {
-                return false;
-            }
+            return false;
+        }
+        // the questions depending on the reader depend on what it reads, e.g. a target found by
+        // the receiver's class
+        if (unit != current) {
+            spread(unit, worklist.bits(current));
+        }
+        if (memos.containsKey(method)) {
+            return false;
         }
         if (unit == current || worklist.queued(unit)) {
             return true;
@@ -566,7 +756,7 @@ public final class Analyzer {
         seen.add(method);
         for (int i = 0; i < found.size(); i++) {
             models.dependencies(found.get(i), dep -> {
-                if (!memos.containsKey(dep) && seen.add(dep) && (worklist.id(dep) >= 0 || newUnit(dep) >= 0)) {
+                if (!memos.containsKey(dep) && seen.add(dep) && unitOf(dep) >= 0) {
                     found.add(dep);
                 }
             });
@@ -803,7 +993,13 @@ public final class Analyzer {
     }
 
     private long key(int kind, String name) {
-        return key(kind, names.computeIfAbsent(name, k -> names.size()));
+        Integer id = names.get(name);
+        if (id == null) {
+            id = nameList.size();
+            names.put(name, id);
+            nameList.add(name);
+        }
+        return key(kind, id);
     }
 
     private void changed(long key) {
@@ -840,9 +1036,8 @@ public final class Analyzer {
         read(key(RETURN, method));
         final AVal returned = returns.get(method);
         // a method returning a summary that isn't interpreted yet: nothing yet, rather than open
-        return returned == null && (models.isExact(method) || models.isDispatchable(method)) && pending(method)
-                ? AVal.PENDING
-                : returned;
+        final boolean pending = (models.isExact(method) || models.isDispatchable(method)) && pending(method);
+        return returned == null && pending ? AVal.PENDING : returned;
     }
 
     private boolean returnsReceiverRead(String method) {
@@ -990,6 +1185,12 @@ public final class Analyzer {
         }
 
         @Override
+        public AVal.Passed externalReturned(String callee) {
+            read(key(EXTERNAL, callee));
+            return externalReturns.returned(callee, current < 0 ? null : worklist.bits(current));
+        }
+
+        @Override
         public int siteId(String method, int index) {
             return Analyzer.this.siteId(method, index);
         }
@@ -1084,6 +1285,13 @@ public final class Analyzer {
         @Override
         public ExternalReturns externalReturns() {
             return externalReturns;
+        }
+
+        @Override
+        public AVal.Passed externalReturned(String callee) {
+            // read with what the analysis found: a summary not made yet isn't waited for
+            final AVal.Passed p = externalReturns.returned(callee, null);
+            return p == ExternalReturns.PENDING ? null : p;
         }
 
         @Override

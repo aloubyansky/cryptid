@@ -12,7 +12,9 @@ import io.smallrye.classfile.MethodModel;
 /**
  * The methods an {@link Analyzer} interprets, numbered as units, with what each one's latest
  * interpretation read and the queue of those to interpret again: a unit is queued when something it
- * read changes, rather than found by scanning what each read.
+ * read changes, rather than found by scanning what each read. With {@link Workers}, each unit
+ * carries the bits of the questions depending on it, and counts for them while it's queued or
+ * being interpreted.
  */
 final class Worklist {
 
@@ -29,6 +31,12 @@ final class Worklist {
     private int head;
     private int size;
     private boolean[] queued = new boolean[64];
+    /** Whether each unit is being interpreted, between {@link #poll} and {@link #finished}. */
+    private boolean[] running = new boolean[64];
+    /** Per unit, the bits of the questions depending on it, or {@code null}. */
+    private long[][] bits = new long[64][];
+    /** Counts units for questions, or {@code null} if no question waits on them. */
+    private Workers workers;
 
     /** Interpretations of each unit since {@link #resetCounts}, and the units counted. */
     private int[] counts = new int[64];
@@ -52,6 +60,8 @@ final class Worklist {
         models.add(model);
         if (id == queued.length) {
             queued = Arrays.copyOf(queued, id * 2);
+            running = Arrays.copyOf(running, id * 2);
+            bits = Arrays.copyOf(bits, id * 2);
             counts = Arrays.copyOf(counts, id * 2);
         }
         return id;
@@ -83,12 +93,20 @@ final class Worklist {
         return queued[unit];
     }
 
+    /** Has units counted for the questions waiting on them. */
+    void workers(Workers w) {
+        this.workers = w;
+    }
+
     /** Queues a unit last, unless queued already. */
     void addLast(int unit) {
         if (!queued[unit]) {
             grow();
             queue[(head + size++) % queue.length] = unit;
             queued[unit] = true;
+            if (workers != null) {
+                workers.count(bits[unit], 1);
+            }
         }
     }
 
@@ -97,6 +115,8 @@ final class Worklist {
         if (queued[unit]) {
             // its place further back is skipped when reached: see poll
             queued[unit] = false;
+        } else if (workers != null) {
+            workers.count(bits[unit], 1);
         }
         grow();
         head = (head - 1 + queue.length) % queue.length;
@@ -118,10 +138,65 @@ final class Worklist {
             // a unit moved first is in the ring twice: the first taken is the one that counts
             if (queued[unit]) {
                 queued[unit] = false;
+                running[unit] = true;
                 return unit;
             }
         }
         return -1;
+    }
+
+    /** Ends the interpretation of a unit {@link #poll} gave, whether it ran or not. */
+    void finished(int unit) {
+        running[unit] = false;
+        if (workers != null) {
+            workers.count(bits[unit], -1);
+        }
+    }
+
+    /** The bits of the questions depending on a unit, or {@code null}: not to be changed. */
+    long[] bits(int unit) {
+        return bits[unit];
+    }
+
+    /**
+     * Adds questions depending on a unit, counting them while it's queued or being interpreted.
+     *
+     * @param unit the unit
+     * @param add question bits
+     * @return the bits it didn't have, or {@code null} if none
+     */
+    long[] spread(int unit, long[] add) {
+        if (add == null) {
+            return null;
+        }
+        final long[] b = bits[unit];
+        long[] fresh = null;
+        for (int i = 0; i < add.length; i++) {
+            final long w = add[i] & ~(b == null || i >= b.length ? 0 : b[i]);
+            if (w != 0) {
+                if (fresh == null) {
+                    fresh = new long[add.length];
+                }
+                fresh[i] = w;
+            }
+        }
+        if (fresh == null) {
+            return null;
+        }
+        final long[] merged = b == null ? new long[fresh.length] : Arrays.copyOf(b, Math.max(b.length, fresh.length));
+        for (int i = 0; i < fresh.length; i++) {
+            merged[i] |= fresh[i];
+        }
+        bits[unit] = merged;
+        if (workers != null) {
+            if (queued[unit]) {
+                workers.count(fresh, 1);
+            }
+            if (running[unit]) {
+                workers.count(fresh, 1);
+            }
+        }
+        return fresh;
     }
 
     private void grow() {
