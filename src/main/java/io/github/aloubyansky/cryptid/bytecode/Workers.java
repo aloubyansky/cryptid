@@ -25,6 +25,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * what an interpretation or a message queues is counted before its own count drops.
  *
  * <p>
+ * Work on a site failing fails the thread doing it, and every question waiting from then on: what
+ * the site had queued stays counted, so no count it's in would reach zero.
+ *
+ * <p>
  * Thread-safe.
  */
 final class Workers {
@@ -53,6 +57,8 @@ final class Workers {
     private final ConcurrentLinkedQueue<Site> ready = new ConcurrentLinkedQueue<>();
     private final AtomicLong nanos = new AtomicLong();
     private final AtomicLong interpretations = new AtomicLong();
+    /** The first failure of work on a site, or {@code null}. */
+    private volatile Throwable failure;
 
     /**
      * Opens a question.
@@ -177,10 +183,14 @@ final class Workers {
      * Works on sites with work until a question is answered.
      *
      * @param id the question
+     * @throws IllegalStateException if work on a site failed, here or in another thread
      */
     void await(int id) {
         final AtomicInteger count = counts[id];
         while (count.get() > 0) {
+            if (failure != null) {
+                throw new IllegalStateException("Work on another artifact failed", failure);
+            }
             final Site site = ready.poll();
             if (site != null) {
                 if (Thread.holdsLock(site.analyzer)) {
@@ -194,7 +204,7 @@ final class Workers {
             synchronized (lock) {
                 waiting++;
                 try {
-                    if (count.get() > 0) {
+                    if (count.get() > 0 && failure == null) {
                         lock.wait(site == null && ready.isEmpty() ? 50 : 1);
                     }
                 } catch (InterruptedException e) {
@@ -224,6 +234,12 @@ final class Workers {
                     interpretations.addAndGet(site.analyzer.interpretations - before);
                 }
             }
+        } catch (RuntimeException | Error e) {
+            if (failure == null) {
+                failure = e;
+            }
+            signal();
+            throw e;
         } finally {
             site.scheduled.set(false);
             nanos.addAndGet(System.nanoTime() - t0);
