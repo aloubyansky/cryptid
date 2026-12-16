@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.constant.ClassDesc;
@@ -218,5 +219,20 @@ class WorklistTest {
         assertTrue(analyzer.converged());
         assertEquals(0, analyzer.cappedMethods());
         assertNotNull(analyzer.specializedReturn(Q, new Object[0]));
+    }
+
+    /**
+     * Released is final: settling again would start from empty state, without the questions or the
+     * listeners other artifacts gave, and give wrong values quietly.
+     */
+    @Test
+    void analyzeAfterReleaseFails() throws Exception {
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(tmp);
+        final Set<String> closure = analyzer.closure(Set.of(Q));
+        analyzer.analyze(closure);
+        analyzer.releaseFixpoint();
+        assertThrows(IllegalStateException.class, () -> analyzer.analyze(closure));
+        assertNotNull(analyzer.returnSummary(Q));
     }
 }

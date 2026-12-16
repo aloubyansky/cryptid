@@ -94,13 +94,11 @@ public final class Analyzer {
         final Map<String, Integer> names = new HashMap<>();
         /** The names by their ids in {@link #names}. */
         final List<String> nameList = new ArrayList<>();
-        /** Methods other artifacts read the summaries of, and who's told when one is interpreted. */
+        /** Methods other artifacts read the summaries of. */
         final Set<String> exported = new HashSet<>();
-        Consumer<String> onExported;
-        /** Static fields other artifacts read, their writer methods -> fields, and who's told when one settles/changes. */
+        /** Static fields other artifacts read, and their writer methods -> fields. */
         final Set<String> exportedFields = new HashSet<>();
         final Map<String, Set<String>> exportedFieldWriters = new HashMap<>();
-        Consumer<String> onExportedField;
 
         /** Encodes a named dependency key of the given kind. */
         long key(int kind, String name) {
@@ -194,6 +192,15 @@ public final class Analyzer {
      * created lazily when settling begins and releasable via {@link #releaseFixpoint}.
      */
     private Fixpoint fixpoint;
+    /** Whether {@link #releaseFixpoint} ran: settling can't start again from empty state. */
+    private boolean released;
+    /**
+     * Configuration, kept out of {@link Fixpoint}: the questions the units are counted for, and who's
+     * told when a method other artifacts read is interpreted, or a static field they read settles.
+     */
+    private Workers workers;
+    private Consumer<String> onExported;
+    private Consumer<String> onExportedField;
     /** Kinds of what interpretations read, besides the heap's ({@link Heap#ORIGIN} and on). */
     private static final int FIELD = 1;
     private static final int RETURN = 2;
@@ -501,17 +508,31 @@ public final class Analyzer {
     /**
      * Releases fixpoint-only state (worklist, read-dependency tables, version maps, and heap
      * change-tracking snapshots) for GC while keeping settled values, method results, and
-     * specialization state intact.
+     * specialization state intact. It's final: settling, asking or exporting afterwards throws
+     * {@link IllegalStateException}.
      */
     public void releaseFixpoint() {
         fixpoint = null;
+        released = true;
         heap.clearFixpointState();
     }
 
-    /** Returns the lazy {@link Fixpoint} state, creating it on first use. */
+    /**
+     * Returns the lazy {@link Fixpoint} state, creating it on first use.
+     *
+     * @throws IllegalStateException once released: state created anew would be empty, every method
+     *         seen as not interpreted and nothing other artifacts asked for known, and what settling
+     *         gave then would be wrong without saying so
+     */
     private Fixpoint fixpoint() {
         if (fixpoint == null) {
+            if (released) {
+                throw new IllegalStateException("Fixpoint released");
+            }
             fixpoint = new Fixpoint();
+            if (workers != null) {
+                fixpoint.worklist.workers(workers);
+            }
         }
         return fixpoint;
     }
@@ -644,7 +665,10 @@ public final class Analyzer {
      * @param workers the questions
      */
     void workers(Workers workers) {
-        fixpoint().worklist.workers(workers);
+        this.workers = workers;
+        if (fixpoint != null) {
+            fixpoint.worklist.workers(workers);
+        }
     }
 
     /**
@@ -708,7 +732,7 @@ public final class Analyzer {
      * @param listener takes the method, {@code owner.name+descriptor}
      */
     void onExported(Consumer<String> listener) {
-        fixpoint().onExported = listener;
+        onExported = listener;
     }
 
     /**
@@ -743,7 +767,7 @@ public final class Analyzer {
      * @param listener takes the field, {@code owner.name}
      */
     void onExportedField(Consumer<String> listener) {
-        fixpoint().onExportedField = listener;
+        onExportedField = listener;
     }
 
     /**
@@ -973,15 +997,15 @@ public final class Analyzer {
                 }
             }
         }
-        if (fp.onExported != null && fp.exported.contains(method) && !fp.pendingReturns.contains(method)) {
-            fp.onExported.accept(method);
+        if (onExported != null && fp.exported.contains(method) && !fp.pendingReturns.contains(method)) {
+            onExported.accept(method);
         }
-        if (fp.onExportedField != null) {
+        if (onExportedField != null) {
             final Set<String> expFields = fp.exportedFieldWriters.get(method);
             if (expFields != null) {
                 for (String field : expFields) {
                     if (fields.containsKey(field) || allWritersInterpreted(field)) {
-                        fp.onExportedField.accept(field);
+                        onExportedField.accept(field);
                     }
                 }
             }
