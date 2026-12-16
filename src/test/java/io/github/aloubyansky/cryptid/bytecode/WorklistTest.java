@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.constant.ClassDesc;
@@ -147,6 +148,55 @@ class WorklistTest {
         assertEquals(u, w.poll(), "added key 40 must queue the unit");
         w.finished(u);
         assertFalse(w.queued(u));
+    }
+
+    /**
+     * A call on what a method calling only itself returns: no call of it returns, so the call on
+     * its result is never made, and the caller gets no value, not an open one.
+     */
+    @Test
+    void receiverNeverReturningGivesNoValue(@TempDir Path dir) throws Exception {
+        final Analyzer analyzer = recursiveReceiver(dir, "self(n + 1)");
+        assertNull(analyzer.returnSummary(RECURSIVE_Q));
+        final AVal returned = analyzer.result(RECURSIVE_Q).returned();
+        assertEquals(Set.of(), returned.consts());
+        assertEquals(AVal.Completeness.EXACT, returned.completeness());
+        assertEquals(Set.of(), returned.causes());
+    }
+
+    /**
+     * A call on what a recursive method returns, a {@code new K()} once it stops: the receiver,
+     * nothing yet while the method is interpreted, is then its objects, so {@code toString()} is
+     * dispatched on {@code K} and gives exactly {@code AES}, nothing of the passes before kept.
+     */
+    @Test
+    void recursiveReceiverDispatchedOnceKnown(@TempDir Path dir) throws Exception {
+        final Analyzer analyzer = recursiveReceiver(dir, "new K()");
+        final AVal.Passed returned = analyzer.returnSummary(RECURSIVE_Q);
+        assertNotNull(returned, "a summary for " + RECURSIVE_Q);
+        assertEquals(Set.of("AES"), returned.consts());
+        assertEquals(AVal.Completeness.EXACT, returned.completeness());
+        assertEquals(Set.of(), returned.causes());
+    }
+
+    private static final String RECURSIVE_Q = "app/P.q()Ljava/lang/String;";
+
+    /** {@code P.q()} calls {@code toString()} on {@code self(1)}, which returns {@code stop} when {@code n} isn't positive. */
+    private static Analyzer recursiveReceiver(Path dir, String stop) throws Exception {
+        final Path src = dir.resolve("P.java");
+        Files.writeString(src, """
+                package app;
+                class K { public String toString() { return "AES"; } }
+                class P {
+                    static Object self(int n) { return n > 0 ? self(n - 1) : %s; }
+                    static String q() { return self(1).toString(); }
+                }
+                """.formatted(stop));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), src.toString()));
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(dir);
+        analyzer.analyze(analyzer.closure(List.of(RECURSIVE_Q)));
+        return analyzer;
     }
 
     /**
