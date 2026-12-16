@@ -879,13 +879,10 @@ public final class DemandCallIndex implements CallResolver {
         private final Map<String, ExternalReturns.Summary> read = new HashMap<>();
         /** Calls read as different summaries since the last {@link #settle}: some reader has an older one. */
         private final Set<String> mixed = new HashSet<>();
-        /** Calls already settled by an earlier {@link #settle}: re-reading them needs no new question. */
-        private final Set<String> settled = new HashSet<>();
         private final Map<String, Node> nodes = new HashMap<>();
         /** What it read, by static field: the value as last read. */
         private final Map<String, AVal.Passed> readFields = new HashMap<>();
         private final Set<String> mixedFields = new HashSet<>();
-        private final Set<String> settledFields = new HashSet<>();
         private final Map<String, Node> fieldNodes = new HashMap<>();
         private List<String> lastChangedFields = List.of();
         /** The question asking for what it read, or -1. */
@@ -908,16 +905,20 @@ public final class DemandCallIndex implements CallResolver {
             return n == null ? null : readMethod(target, n);
         }
 
-        /** Requests {@code n} if not yet settled and records the read value for {@link #settle}. */
+        /** Requests {@code n} for this round's question and records the read value for {@link #settle}. */
         private ExternalReturns.Summary readMethod(String call, Node n) {
             final Published<ExternalReturns.Summary> p = published(n);
-            if (!settled.contains(call)) {
-                if (question < 0) {
-                    question = workers.open();
-                    bits = Workers.bit(question);
-                }
-                DemandCallIndex.this.request(n, p, bits, null);
+            // Every read asks under this round's question, also of a summary an earlier round
+            // waited for: another JAR's question may be changing it now, through what a question
+            // doesn't reach (writers of map and array entries not interpreted yet), and asking
+            // waits for that work. Skipping the question for summaries settled once (worklist-
+            // improvements, bd070e0) read them mid-change; asking again costs no measurable time on
+            // Keycloak, Jenkins and WildFly (2026-12-16). Fields below do the same.
+            if (question < 0) {
+                question = workers.open();
+                bits = Workers.bit(question);
             }
+            DemandCallIndex.this.request(n, p, bits, null);
             final ExternalReturns.Summary v = p.read(PENDING_SUMMARY);
             final ExternalReturns.Summary before = read.put(call, v);
             if (before != null && differ(before, v, PENDING_SUMMARY)) {
@@ -934,13 +935,11 @@ public final class DemandCallIndex implements CallResolver {
                 return null;
             }
             final Published<AVal.Passed> p = publishedField(n);
-            if (!settledFields.contains(field)) {
-                if (question < 0) {
-                    question = workers.open();
-                    bits = Workers.bit(question);
-                }
-                DemandCallIndex.this.requestField(n, p, bits, null);
+            if (question < 0) {
+                question = workers.open();
+                bits = Workers.bit(question);
             }
+            DemandCallIndex.this.requestField(n, p, bits, null);
             final AVal.Passed v = p.read(PENDING);
             final AVal.Passed before = readFields.put(field, v);
             if (before != null && differ(before, v, PENDING)) {
@@ -952,18 +951,15 @@ public final class DemandCallIndex implements CallResolver {
 
         @Override
         public Collection<String> settle() {
-            if (question >= 0) {
-                try {
-                    workers.await(question);
-                } finally {
-                    workers.close(question);
-                    question = -1;
-                }
-                settled.addAll(read.keySet());
-                settledFields.addAll(readFields.keySet());
-            } else if (mixed.isEmpty() && mixedFields.isEmpty()) {
+            if (question < 0) {
                 lastChangedFields = List.of();
                 return List.of();
+            }
+            try {
+                workers.await(question);
+            } finally {
+                workers.close(question);
+                question = -1;
             }
             final List<String> changed = new ArrayList<>();
             for (Map.Entry<String, ExternalReturns.Summary> e : read.entrySet()) {
