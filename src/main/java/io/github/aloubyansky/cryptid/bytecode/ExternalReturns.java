@@ -1,19 +1,52 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 /**
- * What methods of other analyzed artifacts return, for an {@link Analyzer} interpreting one
- * artifact: the summary of a method a call runs exactly (static, private, final, or of a final
- * class), as interpreting the method in its own artifact gives it. A summary not made yet is
- * {@link #PENDING}, and a summary only grows: a reader is interpreted again when it does, so
- * that what it gives doesn't depend on the order questions are asked in.
+ * What methods and static fields of other analyzed artifacts produce, for an {@link Analyzer}
+ * interpreting one artifact: the summary of a method a call runs (exact or dispatched by receiver
+ * class), and the value of a static field, as interpreting them in their own artifact gives. A
+ * summary or field not made yet is {@link #PENDING_SUMMARY} / {@link #PENDING}, and values only
+ * grow: a reader is interpreted again when they do, so that what it gives doesn't depend on the
+ * order questions are asked in.
  */
 public interface ExternalReturns {
 
-    /** A summary not made yet, told apart by identity: its call gives no value yet. */
+    /**
+     * What a method of another analyzed artifact returns: its value without local objects, whether
+     * it may return its receiver ({@code this}), and the known allocated classes of its returned
+     * objects.
+     *
+     * @param value the returned value
+     * @param returnsReceiver whether the method may return its receiver ({@code this})
+     * @param returnedTypes internal class names of allocated objects returned when all have known
+     *        allocated classes; empty otherwise
+     */
+    record Summary(AVal.Passed value, boolean returnsReceiver, Set<String> returnedTypes) {
+
+        /** Canonicalizes {@code returnedTypes} in natural order. */
+        public Summary {
+            returnedTypes = OrderedSet.copyOf(returnedTypes, Comparator.naturalOrder());
+        }
+
+        /**
+         * Creates a summary carrying only a value, without receiver-return or returned-type facts.
+         *
+         * @param value the returned value
+         */
+        public Summary(AVal.Passed value) {
+            this(value, false, Set.of());
+        }
+    }
+
+    /** A field value not made yet, told apart by identity: its read gives no value yet. */
     AVal.Passed PENDING = AVal.PENDING.passed();
+
+    /** A method summary not made yet, told apart by identity: its call gives no value yet. */
+    Summary PENDING_SUMMARY = new Summary(PENDING);
 
     /** No other artifacts: calls into them return what nothing is known about. */
     ExternalReturns NONE = (call, questions) -> null;
@@ -24,11 +57,11 @@ public interface ExternalReturns {
      *
      * @param call the called method, {@code owner.name+descriptor} as referenced
      * @param questions the bits of the questions depending on the reader, or {@code null}
-     * @return the summary, {@link #PENDING} if it isn't made yet, or {@code null} if the call
-     *         doesn't run exactly one method of another analyzed artifact, or what it returns
+     * @return the summary, {@link #PENDING_SUMMARY} if it isn't made yet, or {@code null} if the
+     *         call doesn't run exactly one method of another analyzed artifact, or what it returns
      *         isn't known
      */
-    AVal.Passed returned(String call, long[] questions);
+    Summary returned(String call, long[] questions);
 
     /**
      * Asks for a summary read before for more questions, those now depending on its reader.
@@ -58,9 +91,9 @@ public interface ExternalReturns {
      *
      * @param target the resolved method, {@code owner.name+descriptor}
      * @param questions the bits of the questions depending on the reader, or {@code null}
-     * @return the summary, {@link #PENDING} if it isn't made yet, or {@code null}
+     * @return the summary, {@link #PENDING_SUMMARY} if it isn't made yet, or {@code null}
      */
-    default AVal.Passed dispatched(String target, long[] questions) {
+    default Summary dispatched(String target, long[] questions) {
         return null;
     }
 

@@ -290,7 +290,8 @@ public final class Analyzer {
      * @return its summary, or {@code null} if no call runs it exactly or it wasn't interpreted
      */
     public AVal.Passed returnSummary(String method) {
-        return models.isExact(method) ? summaryOf(method) : null;
+        final AVal returned = models.isExact(method) ? returns.get(method) : null;
+        return returned == null ? null : returned.passed();
     }
 
     /**
@@ -299,12 +300,10 @@ public final class Analyzer {
      * @param method the method, {@code owner.name+descriptor}
      * @return its summary, or {@code null} if it wasn't summarized
      */
-    AVal.Passed exportedSummary(String method) {
-        return models.isExact(method) || models.isDispatchable(method) ? summaryOf(method) : null;
-    }
-
-    /** Builds the {@link AVal.Passed} summary of a method from its recorded return value and heap facts. */
-    private AVal.Passed summaryOf(String method) {
+    ExternalReturns.Summary exportedSummary(String method) {
+        if (!models.isExact(method) && !models.isDispatchable(method)) {
+            return null;
+        }
         final AVal returned = returns.get(method);
         if (returned == null) {
             return null;
@@ -313,7 +312,7 @@ public final class Analyzer {
         final Set<String> types = !recv && returned.params() == 0 && returned.stored().isEmpty()
                 ? heap.returnedTypes(method)
                 : Set.of();
-        return returned.passed(recv, types);
+        return new ExternalReturns.Summary(returned.passed(), recv, types);
     }
 
     /**
@@ -1412,13 +1411,13 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal.Passed externalReturned(String callee) {
+        public ExternalReturns.Summary externalReturned(String callee) {
             read(key(EXTERNAL, callee));
             return externalReturns.returned(callee, current < 0 ? null : worklist.bits(current));
         }
 
         @Override
-        public AVal.Passed externalDispatched(String target) {
+        public ExternalReturns.Summary externalDispatched(String target) {
             read(key(EXTERNAL, target));
             return externalReturns.dispatched(target, current < 0 ? null : worklist.bits(current));
         }
@@ -1527,16 +1526,16 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal.Passed externalReturned(String callee) {
+        public ExternalReturns.Summary externalReturned(String callee) {
             // read with what the analysis found: a summary not made yet isn't waited for
-            final AVal.Passed p = externalReturns.returned(callee, null);
-            return p == ExternalReturns.PENDING ? null : p;
+            final ExternalReturns.Summary s = externalReturns.returned(callee, null);
+            return s == ExternalReturns.PENDING_SUMMARY ? null : s;
         }
 
         @Override
-        public AVal.Passed externalDispatched(String target) {
-            final AVal.Passed p = externalReturns.dispatched(target, null);
-            return p == ExternalReturns.PENDING ? null : p;
+        public ExternalReturns.Summary externalDispatched(String target) {
+            final ExternalReturns.Summary s = externalReturns.dispatched(target, null);
+            return s == ExternalReturns.PENDING_SUMMARY ? null : s;
         }
 
         @Override

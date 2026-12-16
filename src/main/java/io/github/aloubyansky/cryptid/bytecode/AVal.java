@@ -398,39 +398,20 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *        each read on {@link #RECEIVER} or {@link #ANY_OBJECT}
      * @param selectors the method's parameters choosing it, see {@link AVal#selectors()}
      * @param causes why it may be something nothing is known about, see {@link AVal#causes()}
-     * @param returnsReceiver whether the summarized method may return its receiver ({@code this})
-     * @param returnedTypes internal class names of the allocated objects the summarized method
-     *        returns when all returned objects have known allocated classes; empty otherwise
      */
     public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
-            Set<Unknown> causes, boolean returnsReceiver, Set<String> returnedTypes) {
+            Set<Unknown> causes) {
 
         /** Checks that no object of an analysis is left. */
         public Passed {
             consts = OrderedSet.copyOf(consts, ORDER);
             stored = OrderedSet.copyOf(stored, STORED_ORDER);
             causes = OrderedSet.copyOf(causes, CAUSE_ORDER);
-            returnedTypes = OrderedSet.copyOf(returnedTypes, Comparator.naturalOrder());
             for (StoredParam sp : stored) {
                 if (!sp.anyObject() && !sp.objects().equals(List.of(RECEIVER))) {
                     throw new IllegalArgumentException("objects of an analysis: " + sp);
                 }
             }
-        }
-
-        /**
-         * Creates a passed value without receiver-return or returned-type facts.
-         *
-         * @param consts constants it may be
-         * @param completeness whether those and the sources are all it may be
-         * @param params the method's parameters it may be passed through from
-         * @param stored parameters of other methods it may be passed through from
-         * @param selectors the method's parameters choosing it
-         * @param causes why it may be something nothing is known about
-         */
-        public Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
-                Set<Unknown> causes) {
-            this(consts, completeness, params, stored, selectors, causes, false, Set.of());
         }
 
         /**
@@ -713,18 +694,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return the value without objects
      */
     public Passed passed() {
-        return passed(mayBeThis(), Set.of());
-    }
-
-    /**
-     * The value without the objects of its analysis, carrying whether the method returns its
-     * receiver and the known allocated classes of its returned objects.
-     *
-     * @param returnsReceiver whether the method may return its receiver ({@code this})
-     * @param returnedTypes internal class names of allocated objects returned, or empty if unknown
-     * @return the passed value
-     */
-    public Passed passed(boolean returnsReceiver, Set<String> returnedTypes) {
         Set<StoredParam> s = stored;
         for (StoredParam sp : stored) {
             if (!sp.anyObject() && !sp.objects().equals(List.of(RECEIVER))) {
@@ -736,7 +705,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                 break;
             }
         }
-        return new Passed(consts, completeness, params, s, selectors, causes, returnsReceiver, returnedTypes);
+        return new Passed(consts, completeness, params, s, selectors, causes);
     }
 
     /**

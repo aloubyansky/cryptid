@@ -62,9 +62,9 @@ public final class DemandCallIndex implements CallResolver {
     /** Interprets in the sites, and tells questions when they're answered. */
     private final Workers workers = new Workers();
     /** method of an artifact -> its summary as published to readers in other artifacts */
-    private final Map<Node, Published> published = new ConcurrentHashMap<>();
+    private final Map<Node, Published<ExternalReturns.Summary>> published = new ConcurrentHashMap<>();
     /** static field of an artifact -> its value as published to readers in other artifacts */
-    private final Map<Node, Published> publishedFields = new ConcurrentHashMap<>();
+    private final Map<Node, Published<AVal.Passed>> publishedFields = new ConcurrentHashMap<>();
     /** artifact path -> its view of the classes */
     private final Map<String, Hierarchy.View> viewsByArtifact = new ConcurrentHashMap<>();
     private final AtomicLong summarized = new AtomicLong();
@@ -479,28 +479,29 @@ public final class DemandCallIndex implements CallResolver {
     private record Node(String artifact, String method) {
     }
 
-    /** The summary of a method of an artifact, as published to readers in other artifacts. */
-    private static final class Published {
-        /** Whether it's made, and what it is: {@code null} if what the method returns isn't known. */
+    /** A published value of a method or static field of an artifact, as read from other artifacts. */
+    private static final class Published<T> {
+        /** Whether it's made, and what it is: {@code null} if nothing is known. */
         private volatile boolean made;
-        private volatile AVal.Passed value;
+        private volatile T value;
         /** The artifacts whose interpretations read it, to be told when it changes. */
         private final Set<String> subscribers = ConcurrentHashMap.newKeySet();
         /** The questions it's asked for, as bits. Guarded by itself. */
         private long[] requested = {};
 
-        AVal.Passed read() {
-            return made ? value : ExternalReturns.PENDING;
+        /** Returns the published value, or {@code pending} if not made yet. */
+        T read(T pending) {
+            return made ? value : pending;
         }
     }
 
-    private Published published(Node n) {
-        return published.computeIfAbsent(n, k -> new Published());
+    private Published<ExternalReturns.Summary> published(Node n) {
+        return published.computeIfAbsent(n, k -> new Published<>());
     }
 
     /** The published state of a static field of an artifact. */
-    private Published publishedField(Node n) {
-        return publishedFields.computeIfAbsent(n, k -> new Published());
+    private Published<AVal.Passed> publishedField(Node n) {
+        return publishedFields.computeIfAbsent(n, k -> new Published<>());
     }
 
     /** The method of another analyzed artifact a call from an artifact runs exactly, or {@code null}. */
@@ -600,7 +601,7 @@ public final class DemandCallIndex implements CallResolver {
      * @param questions the asking question bits, or {@code null}
      * @return the bits not previously requested on {@code p}, or {@code null} if none
      */
-    private static long[] freshBits(Published p, long[] questions) {
+    private static long[] freshBits(Published<?> p, long[] questions) {
         if (questions == null) {
             return null;
         }
@@ -634,7 +635,7 @@ public final class DemandCallIndex implements CallResolver {
      *
      * @param from the site reading it, or {@code null} if it's read outside the sites
      */
-    private void request(Node n, Published p, long[] questions, String from) {
+    private void request(Node n, Published<ExternalReturns.Summary> p, long[] questions, String from) {
         final long[] more = freshBits(p, questions);
         if (more == null) {
             return;
@@ -672,7 +673,7 @@ public final class DemandCallIndex implements CallResolver {
      * @param questions the asking question bits, or {@code null}
      * @param from the site reading it, or {@code null} if read outside the sites
      */
-    private void requestField(Node n, Published p, long[] questions, String from) {
+    private void requestField(Node n, Published<AVal.Passed> p, long[] questions, String from) {
         final long[] more = freshBits(p, questions);
         if (more == null) {
             return;
@@ -706,7 +707,7 @@ public final class DemandCallIndex implements CallResolver {
      * questions depending on its writers.
      */
     private void publishField(Node n, AVal.Passed value, long[] questions) {
-        final Published p = publishedField(n);
+        final Published<AVal.Passed> p = publishedField(n);
         if (p.made && Objects.equals(p.value, value)) {
             return;
         }
@@ -728,8 +729,8 @@ public final class DemandCallIndex implements CallResolver {
      * Publishes a summary if it changed, telling the artifacts reading it, for the questions
      * depending on the method, before the interpretation or message publishing it stops counting.
      */
-    private void publish(Node n, AVal.Passed summary, long[] questions) {
-        final Published p = published(n);
+    private void publish(Node n, ExternalReturns.Summary summary, long[] questions) {
+        final Published<ExternalReturns.Summary> p = published(n);
         if (p.made && Objects.equals(p.value, summary)) {
             return;
         }
@@ -763,7 +764,7 @@ public final class DemandCallIndex implements CallResolver {
         @Override
         public AVal.Passed evaluated(String call, Object[] bound) {
             final Node n = methodNode(artifact, call);
-            final Published p = n == null ? null : published.get(n);
+            final Published<ExternalReturns.Summary> p = n == null ? null : published.get(n);
             // no question for it: a call evaluated is one the method's own interpretation read, which
             // asked for it with the question its evaluation waited for, so its artifact's analysis of
             // it is final; the specialized results the analyzer keeps aren't invalidated after
@@ -797,24 +798,24 @@ public final class DemandCallIndex implements CallResolver {
         }
 
         @Override
-        public AVal.Passed returned(String call, long[] questions) {
+        public ExternalReturns.Summary returned(String call, long[] questions) {
             final Node n = node(artifact, call);
             return n == null ? null : readMethod(n, questions);
         }
 
         @Override
-        public AVal.Passed dispatched(String target, long[] questions) {
+        public ExternalReturns.Summary dispatched(String target, long[] questions) {
             final Node n = methodNode(artifact, target);
             return n == null ? null : readMethod(n, questions);
         }
 
         /** Subscribes this site to {@code n}, requests it for {@code questions}, and returns its current value. */
-        private AVal.Passed readMethod(Node n, long[] questions) {
-            final Published p = published(n);
+        private ExternalReturns.Summary readMethod(Node n, long[] questions) {
+            final Published<ExternalReturns.Summary> p = published(n);
             // before reading it: told of a change made after the read
             p.subscribers.add(artifact);
             DemandCallIndex.this.request(n, p, questions, artifact);
-            return p.read();
+            return p.read(PENDING_SUMMARY);
         }
 
         @Override
@@ -831,10 +832,10 @@ public final class DemandCallIndex implements CallResolver {
             if (n == null) {
                 return null;
             }
-            final Published p = publishedField(n);
+            final Published<AVal.Passed> p = publishedField(n);
             p.subscribers.add(artifact);
             DemandCallIndex.this.requestField(n, p, questions, artifact);
-            return p.read();
+            return p.read(PENDING);
         }
 
         @Override
@@ -849,7 +850,7 @@ public final class DemandCallIndex implements CallResolver {
     /** For an analysis outside the sites, used by one thread: it waits for what it read to be final. */
     private final class ClientReturns extends Returns {
         /** What it read, by call: the summary as last read. */
-        private final Map<String, AVal.Passed> read = new HashMap<>();
+        private final Map<String, ExternalReturns.Summary> read = new HashMap<>();
         /** Calls read as different summaries since the last {@link #settle}: some reader has an older one. */
         private final Set<String> mixed = new HashSet<>();
         /** Calls already settled by an earlier {@link #settle}: re-reading them needs no new question. */
@@ -870,20 +871,20 @@ public final class DemandCallIndex implements CallResolver {
         }
 
         @Override
-        public AVal.Passed returned(String call, long[] questions) {
+        public ExternalReturns.Summary returned(String call, long[] questions) {
             final Node n = node(artifact, call);
             return n == null ? null : readMethod(call, n);
         }
 
         @Override
-        public AVal.Passed dispatched(String target, long[] questions) {
+        public ExternalReturns.Summary dispatched(String target, long[] questions) {
             final Node n = methodNode(artifact, target);
             return n == null ? null : readMethod(target, n);
         }
 
         /** Requests {@code n} if not yet settled and records the read value for {@link #settle}. */
-        private AVal.Passed readMethod(String call, Node n) {
-            final Published p = published(n);
+        private ExternalReturns.Summary readMethod(String call, Node n) {
+            final Published<ExternalReturns.Summary> p = published(n);
             if (!settled.contains(call)) {
                 if (question < 0) {
                     question = workers.open();
@@ -891,9 +892,9 @@ public final class DemandCallIndex implements CallResolver {
                 }
                 DemandCallIndex.this.request(n, p, bits, null);
             }
-            final AVal.Passed v = p.read();
-            final AVal.Passed before = read.put(call, v);
-            if (before != null && differ(before, v)) {
+            final ExternalReturns.Summary v = p.read(PENDING_SUMMARY);
+            final ExternalReturns.Summary before = read.put(call, v);
+            if (before != null && differ(before, v, PENDING_SUMMARY)) {
                 mixed.add(call);
             }
             nodes.put(call, n);
@@ -906,7 +907,7 @@ public final class DemandCallIndex implements CallResolver {
             if (n == null) {
                 return null;
             }
-            final Published p = publishedField(n);
+            final Published<AVal.Passed> p = publishedField(n);
             if (!settledFields.contains(field)) {
                 if (question < 0) {
                     question = workers.open();
@@ -914,9 +915,9 @@ public final class DemandCallIndex implements CallResolver {
                 }
                 DemandCallIndex.this.requestField(n, p, bits, null);
             }
-            final AVal.Passed v = p.read();
+            final AVal.Passed v = p.read(PENDING);
             final AVal.Passed before = readFields.put(field, v);
-            if (before != null && differ(before, v)) {
+            if (before != null && differ(before, v, PENDING)) {
                 mixedFields.add(field);
             }
             fieldNodes.put(field, n);
@@ -939,9 +940,9 @@ public final class DemandCallIndex implements CallResolver {
                 return List.of();
             }
             final List<String> changed = new ArrayList<>();
-            for (Map.Entry<String, AVal.Passed> e : read.entrySet()) {
-                final AVal.Passed now = published.get(nodes.get(e.getKey())).read();
-                if (mixed.contains(e.getKey()) || differ(e.getValue(), now)) {
+            for (Map.Entry<String, ExternalReturns.Summary> e : read.entrySet()) {
+                final ExternalReturns.Summary now = published.get(nodes.get(e.getKey())).read(PENDING_SUMMARY);
+                if (mixed.contains(e.getKey()) || differ(e.getValue(), now, PENDING_SUMMARY)) {
                     changed.add(e.getKey());
                     e.setValue(now);
                 }
@@ -949,8 +950,8 @@ public final class DemandCallIndex implements CallResolver {
             mixed.clear();
             final List<String> cf = new ArrayList<>();
             for (Map.Entry<String, AVal.Passed> e : readFields.entrySet()) {
-                final AVal.Passed now = publishedFields.get(fieldNodes.get(e.getKey())).read();
-                if (mixedFields.contains(e.getKey()) || differ(e.getValue(), now)) {
+                final AVal.Passed now = publishedFields.get(fieldNodes.get(e.getKey())).read(PENDING);
+                if (mixedFields.contains(e.getKey()) || differ(e.getValue(), now, PENDING)) {
                     cf.add(e.getKey());
                     e.setValue(now);
                 }
@@ -965,8 +966,9 @@ public final class DemandCallIndex implements CallResolver {
             return lastChangedFields;
         }
 
-        private static boolean differ(AVal.Passed a, AVal.Passed b) {
-            return a != b && (a == PENDING || b == PENDING || !Objects.equals(a, b));
+        /** Whether two read values differ, treating {@code pending} by identity. */
+        private static <T> boolean differ(T a, T b, T pending) {
+            return a != b && (a == pending || b == pending || !Objects.equals(a, b));
         }
     }
 

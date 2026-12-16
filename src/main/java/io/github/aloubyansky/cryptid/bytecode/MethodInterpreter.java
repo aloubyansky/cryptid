@@ -897,7 +897,7 @@ final class MethodInterpreter {
             final String target = models.isExact(callee) ? callee : dispatch(env, ii, receiver);
             final String extDispatched = target == null ? externalDispatch(env, ii, receiver) : null;
             final String externalTarget = extDispatched != null ? extDispatched : callee;
-            final AVal.Passed external = target != null ? null
+            final ExternalReturns.Summary external = target != null ? null
                     : extDispatched != null ? env.externalDispatched(extDispatched)
                             : !models.hasClass(owner) ? env.externalReturned(callee)
                                     : null;
@@ -906,10 +906,11 @@ final class MethodInterpreter {
                     : isStatic ? null : models.implementation(owner, name + desc);
             if (implemented != null && env.returnsReceiver(implemented)) {
                 heap.receiverResult(id, cs.receiver);
-            } else if (!isStatic && external != null && external != ExternalReturns.PENDING && external.returnsReceiver()) {
+            } else if (!isStatic && external != null && external != ExternalReturns.PENDING_SUMMARY
+                    && external.returnsReceiver()) {
                 heap.receiverResult(id, cs.receiver);
             }
-            if (external != null && external != ExternalReturns.PENDING) {
+            if (external != null && external != ExternalReturns.PENDING_SUMMARY) {
                 heap.externalResultTypes(id, external.returnedTypes());
             }
             if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
@@ -943,15 +944,16 @@ final class MethodInterpreter {
                         result = result.selectedBy(argumentDependence(receiver, args));
                     }
                 }
-            } else if (external == ExternalReturns.PENDING) {
+            } else if (external == ExternalReturns.PENDING_SUMMARY) {
                 // its caller is interpreted again once its summary is made
                 result = AVal.PENDING;
             } else if (external != null) {
-                final AVal evaluated = external.selectors() != 0
-                        ? env.evaluatedExternalReturn(externalTarget, external.selectors(), args)
+                final AVal.Passed extVal = external.value();
+                final AVal evaluated = extVal.selectors() != 0
+                        ? env.evaluatedExternalReturn(externalTarget, extVal.selectors(), args)
                         : null;
-                result = (evaluated == null ? AVal.of(external) : evaluated).inCaller(args).withObject(new AVal.Result(id));
-                if (external.completeness() != AVal.Completeness.EXACT) {
+                result = (evaluated == null ? AVal.of(extVal) : evaluated).inCaller(args).withObject(new AVal.Result(id));
+                if (extVal.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else if (union != null) {

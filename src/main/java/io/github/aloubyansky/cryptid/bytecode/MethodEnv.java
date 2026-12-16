@@ -29,18 +29,18 @@ interface MethodEnv {
      * What a call to a method of another analyzed artifact returns, recorded as read.
      *
      * @param callee the called method, {@code owner.name+descriptor} as referenced
-     * @return its summary, {@link ExternalReturns#PENDING} if it isn't made yet, or {@code null}
+     * @return its summary, {@link ExternalReturns#PENDING_SUMMARY} if it isn't made yet, or {@code null}
      */
-    AVal.Passed externalReturned(String callee);
+    ExternalReturns.Summary externalReturned(String callee);
 
     /**
      * What a dispatched call to a resolved method of another analyzed artifact returns, recorded
      * as read.
      *
      * @param target the resolved method, {@code owner.name+descriptor}
-     * @return its summary, {@link ExternalReturns#PENDING} if it isn't made yet, or {@code null}
+     * @return its summary, {@link ExternalReturns#PENDING_SUMMARY} if it isn't made yet, or {@code null}
      */
-    AVal.Passed externalDispatched(String target);
+    ExternalReturns.Summary externalDispatched(String target);
 
     /**
      * What a static field of another analyzed artifact holds, recorded as read.

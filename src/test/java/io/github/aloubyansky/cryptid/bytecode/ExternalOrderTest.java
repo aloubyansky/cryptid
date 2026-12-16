@@ -72,14 +72,14 @@ class ExternalOrderTest {
         final Set<String> made = new HashSet<>();
         analyzer.externalReturns(new ExternalReturns() {
             @Override
-            public AVal.Passed returned(String call, long[] bits) {
+            public Summary returned(String call, long[] bits) {
                 if (!call.equals(ALG)) {
                     return null;
                 }
                 asked.add(call);
                 return made.contains(call)
-                        ? new AVal.Passed(Set.of("AES"), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of())
-                        : PENDING;
+                        ? new Summary(new AVal.Passed(Set.of("AES"), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of()))
+                        : PENDING_SUMMARY;
             }
 
             @Override
@@ -135,12 +135,13 @@ class ExternalOrderTest {
             private boolean read;
 
             @Override
-            public AVal.Passed returned(String call, long[] bits) {
+            public Summary returned(String call, long[] bits) {
                 if (!call.equals(ALG)) {
                     return null;
                 }
                 read = true;
-                return new AVal.Passed(Set.of("AES" + reads++ % 2), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of());
+                return new Summary(
+                        new AVal.Passed(Set.of("AES" + reads++ % 2), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of()));
             }
 
             @Override
@@ -193,7 +194,7 @@ class ExternalOrderTest {
         libAnalyzer.addClasses(libDir);
         libAnalyzer.analyze();
         final String fluent = "lib/Base.fluent()Llib/Base;";
-        final AVal.Passed summary = libAnalyzer.returnSummary(fluent);
+        final ExternalReturns.Summary summary = libAnalyzer.exportedSummary(fluent);
         assertTrue(summary.returnsReceiver(), "lib.Base.fluent() must report returnsReceiver");
 
         final Analyzer appAnalyzer = new Analyzer();
@@ -259,7 +260,7 @@ class ExternalOrderTest {
         libAnalyzer.addClasses(libDir);
         libAnalyzer.analyze();
         final String make = "lib/Factory.make()Lapi/Named;";
-        final AVal.Passed summary = libAnalyzer.returnSummary(make);
+        final ExternalReturns.Summary summary = libAnalyzer.exportedSummary(make);
         assertEquals(Set.of("app/Impl"), summary.returnedTypes());
 
         final Analyzer appAnalyzer = new Analyzer();
