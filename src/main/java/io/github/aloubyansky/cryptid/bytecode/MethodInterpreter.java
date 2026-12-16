@@ -792,6 +792,35 @@ final class MethodInterpreter {
         return target != null && (models.isDispatchable(target) || models.isExact(target)) ? target : null;
     }
 
+    /**
+     * Resolves a virtual or interface call on a receiver whose concrete allocated class(es) all
+     * resolve to the same method in another analyzed artifact, or {@code null}.
+     *
+     * @param env the method environment
+     * @param ii the invoke instruction
+     * @param receiver the call's receiver value
+     * @return the resolved target method {@code owner.name+descriptor} in another artifact, or {@code null}
+     */
+    private static String externalDispatch(MethodEnv env, InvokeInstruction ii, AVal receiver) {
+        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
+            return null;
+        }
+        final Set<String> types = env.heap().allocatedTypes(receiver);
+        if (types == null) {
+            return null;
+        }
+        final String member = ii.name().stringValue() + ii.type().stringValue();
+        String target = null;
+        for (String type : types) {
+            final String m = env.externalReturns().dispatchTarget(type, member);
+            if (m == null || (target != null && !target.equals(m))) {
+                return null;
+            }
+            target = m;
+        }
+        return target;
+    }
+
     private static JarModels.Overrides union(MethodEnv env, InvokeInstruction ii, AVal receiver, String callee) {
         if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
             return null;
@@ -866,9 +895,12 @@ final class MethodInterpreter {
             final String callee = owner + "." + name + desc;
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
             final String target = models.isExact(callee) ? callee : dispatch(env, ii, receiver);
-            final AVal.Passed external = target == null && !models.hasClass(owner)
-                    ? env.externalReturned(callee)
-                    : null;
+            final String extDispatched = target == null ? externalDispatch(env, ii, receiver) : null;
+            final String externalTarget = extDispatched != null ? extDispatched : callee;
+            final AVal.Passed external = target != null ? null
+                    : extDispatched != null ? env.externalDispatched(extDispatched)
+                            : !models.hasClass(owner) ? env.externalReturned(callee)
+                                    : null;
             heap.callResult(id, target == null ? callee : target, target != null, cs.args);
             final String implemented = target != null ? target
                     : isStatic ? null : models.implementation(owner, name + desc);
@@ -916,7 +948,7 @@ final class MethodInterpreter {
                 result = AVal.PENDING;
             } else if (external != null) {
                 final AVal evaluated = external.selectors() != 0
-                        ? env.evaluatedExternalReturn(callee, external.selectors(), args)
+                        ? env.evaluatedExternalReturn(externalTarget, external.selectors(), args)
                         : null;
                 result = (evaluated == null ? AVal.of(external) : evaluated).inCaller(args).withObject(new AVal.Result(id));
                 if (external.completeness() != AVal.Completeness.EXACT) {
@@ -953,6 +985,9 @@ final class MethodInterpreter {
     /** Why a call's result isn't known, or {@code null} if it's computed from no value yet ({@link AVal#PENDING}). */
     private static Set<AVal.Unknown> opaqueCause(InvokeInstruction ii, MapContracts.Method contract, AVal receiver, AVal[] args,
             String method, int line) {
+        if (ii.opcode() != Opcode.INVOKESTATIC && receiver == AVal.PENDING) {
+            return null;
+        }
         final String owner = ii.owner().asInternalName();
         final String detail = owner + "." + ii.name().stringValue();
         if (contract != null && contract.kind() == MapContracts.Kind.get) {

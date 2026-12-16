@@ -345,6 +345,101 @@ class ExternalOrderTest {
         }
     }
 
+    /**
+     * A non-final virtual/interface method in another artifact is resolved across artifacts when
+     * the receiver's concrete class is known (both from {@code new} and from a cross-artifact
+     * factory's {@code returnedTypes}).
+     */
+    @Test
+    void dispatchedCallResolvedAcrossArtifacts(@TempDir Path dir) throws Exception {
+        final Path libDir = Files.createDirectories(dir.resolve("lib"));
+        final Path appDir = Files.createDirectories(dir.resolve("app"));
+        final Path libSrc = dir.resolve("Named.java");
+        Files.writeString(libSrc, """
+                package lib;
+                public interface Named { String name(); }
+                """);
+        final Path implSrc = dir.resolve("Impl.java");
+        Files.writeString(implSrc, """
+                package lib;
+                public class Impl implements Named {
+                    @Override public String name() { return "AES-GCM"; }
+                }
+                """);
+        final Path factorySrc = dir.resolve("Factory.java");
+        Files.writeString(factorySrc, """
+                package lib;
+                public final class Factory {
+                    public static Named make() { return new Impl(); }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", libDir.toString(),
+                libSrc.toString(), implSrc.toString(), factorySrc.toString()));
+        final Path appSrc = dir.resolve("Caller.java");
+        Files.writeString(appSrc, """
+                package app;
+                import lib.Factory;
+                import lib.Impl;
+                import lib.Named;
+                public final class Caller {
+                    static void sink(String s) {}
+                    public static String direct() {
+                        Named n = new Impl();
+                        return n.name();
+                    }
+                    public static String viaFactory() {
+                        Named n = Factory.make();
+                        sink(n.name());
+                        return n.name();
+                    }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", libDir.toString(), "-d",
+                appDir.toString(), appSrc.toString()));
+
+        final Path libJar = dir.resolve("lib.jar");
+        final Path appJar = dir.resolve("app.jar");
+        packJar(libDir, libJar);
+        packJar(appDir, appJar);
+
+        try (JarCache cache = new JarCache()) {
+            final ArtifactCoordinates libCoords = new ArtifactCoordinates("g", "lib", null, "jar", "1");
+            final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
+            final List<String> order = List.of(appCoords.path(), libCoords.path());
+            final Hierarchy hierarchy = new Hierarchy(order);
+            final Set<String> classes = new HashSet<>();
+            classes.addAll(cache.classNames(libJar));
+            classes.addAll(cache.classNames(appJar));
+            final CallGraph graph = new CallGraph(classes, hierarchy);
+            final BytecodeScanner reader = new BytecodeScanner();
+            reader.read(libJar, libCoords, cache, hierarchy, graph);
+            reader.read(appJar, appCoords, cache, hierarchy, graph);
+            graph.finish();
+            final Map<String, DemandCallIndex.Source> sources = Map.of(
+                    libCoords.path(), new DemandCallIndex.Source(libCoords, libJar),
+                    appCoords.path(), new DemandCallIndex.Source(appCoords, appJar));
+            final DemandCallIndex index = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
+
+            // ClientReturns path: both direct new and cross-artifact factory
+            final Analyzer client = new Analyzer();
+            client.addJar(appJar, cache);
+            client.externalReturns(index.returns(appCoords.path()));
+            final String direct = "app/Caller.direct()Ljava/lang/String;";
+            final String viaFactory = "app/Caller.viaFactory()Ljava/lang/String;";
+            client.analyze(client.closure(List.of(direct, viaFactory)));
+            assertEquals(Set.of("AES-GCM"), client.returnSummary(direct).consts());
+            assertEquals(AVal.Completeness.EXACT, client.returnSummary(direct).completeness());
+            assertEquals(Set.of("AES-GCM"), client.returnSummary(viaFactory).consts());
+            assertEquals(AVal.Completeness.EXACT, client.returnSummary(viaFactory).completeness());
+
+            // SiteReturns path
+            final List<Callers.Hit> hits = index.resolve("app/Caller.sink(Ljava/lang/String;)V", 1L, null);
+            assertEquals(1, hits.size());
+            assertEquals("AES-GCM", hits.get(0).value());
+            assertFalse(hits.get(0).open());
+        }
+    }
+
     /** Packs all {@code .class} files under {@code root} into {@code jar}. */
     private static void packJar(Path root, Path jar) throws Exception {
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {

@@ -519,6 +519,63 @@ public final class DemandCallIndex implements CallResolver {
         return info != null && info.exact().contains(call.substring(dot + 1)) ? new Node(artifact, call) : null;
     }
 
+    /**
+     * Any declared method (exact or dispatchable) of another analyzed artifact, or {@code null}.
+     *
+     * @param from the calling artifact
+     * @param call {@code owner.name+descriptor}
+     * @return the target node in another artifact, or {@code null}
+     */
+    private Node methodNode(String from, String call) {
+        final int dot = call.indexOf('.');
+        if (dot < 0) {
+            return null;
+        }
+        final String owner = call.substring(0, dot);
+        if (!analyzedClasses.contains(owner)) {
+            return null;
+        }
+        final Hierarchy.View view = viewsByArtifact.computeIfAbsent(from, views);
+        final String artifact = view.artifactOf(owner);
+        if (artifact == null || artifact.equals(from) || !artifacts.containsKey(artifact)) {
+            return null;
+        }
+        final ClassInfo info = view.get(owner);
+        return info != null && info.methods().contains(call.substring(dot + 1)) ? new Node(artifact, call) : null;
+    }
+
+    /**
+     * Resolves a virtual or interface call on a concrete receiver class to the implementing method
+     * in another analyzed artifact, or {@code null}.
+     *
+     * @param from the calling artifact
+     * @param receiverType internal name of the receiver's concrete class
+     * @param member {@code name+descriptor}
+     * @return the implementing method {@code owner.name+descriptor} in another artifact, or {@code null}
+     */
+    private String resolveDispatch(String from, String receiverType, String member) {
+        final Hierarchy.View view = viewsByArtifact.computeIfAbsent(from, views);
+        String type = receiverType;
+        final Set<String> seen = new HashSet<>();
+        while (type != null && seen.add(type)) {
+            if (!analyzedClasses.contains(type)) {
+                return null;
+            }
+            final ClassInfo info = view.get(type);
+            if (info == null) {
+                return null;
+            }
+            if (info.methods().contains(member)) {
+                final String artifact = view.artifactOf(type);
+                return artifact != null && !artifact.equals(from) && artifacts.containsKey(artifact)
+                        ? type + "." + member
+                        : null;
+            }
+            type = info.superclass();
+        }
+        return null;
+    }
+
     /** The static field of another analyzed artifact as seen from {@code from}, or {@code null}. */
     private Node fieldNode(String from, String field) {
         final int dot = field.indexOf('.');
@@ -664,7 +721,7 @@ public final class DemandCallIndex implements CallResolver {
 
     /** Publishes a method's summary as its artifact's interpretation left it, holding the analyzer's monitor. */
     private void publish(String artifact, Analyzer a, String method) {
-        publish(new Node(artifact, method), a.returnSummary(method), a.questionsOf(method));
+        publish(new Node(artifact, method), a.exportedSummary(method), a.questionsOf(method));
     }
 
     /**
@@ -699,8 +756,13 @@ public final class DemandCallIndex implements CallResolver {
         }
 
         @Override
+        public String dispatchTarget(String receiverType, String member) {
+            return resolveDispatch(artifact, receiverType, member);
+        }
+
+        @Override
         public AVal.Passed evaluated(String call, Object[] bound) {
-            final Node n = node(artifact, call);
+            final Node n = methodNode(artifact, call);
             final Published p = n == null ? null : published.get(n);
             // no question for it: a call evaluated is one the method's own interpretation read, which
             // asked for it with the question its evaluation waited for, so its artifact's analysis of
@@ -737,9 +799,17 @@ public final class DemandCallIndex implements CallResolver {
         @Override
         public AVal.Passed returned(String call, long[] questions) {
             final Node n = node(artifact, call);
-            if (n == null) {
-                return null;
-            }
+            return n == null ? null : readMethod(n, questions);
+        }
+
+        @Override
+        public AVal.Passed dispatched(String target, long[] questions) {
+            final Node n = methodNode(artifact, target);
+            return n == null ? null : readMethod(n, questions);
+        }
+
+        /** Subscribes this site to {@code n}, requests it for {@code questions}, and returns its current value. */
+        private AVal.Passed readMethod(Node n, long[] questions) {
             final Published p = published(n);
             // before reading it: told of a change made after the read
             p.subscribers.add(artifact);
@@ -749,7 +819,7 @@ public final class DemandCallIndex implements CallResolver {
 
         @Override
         public void request(String call, long[] questions) {
-            final Node n = node(artifact, call);
+            final Node n = methodNode(artifact, call);
             if (n != null) {
                 DemandCallIndex.this.request(n, published(n), questions, artifact);
             }
@@ -802,9 +872,17 @@ public final class DemandCallIndex implements CallResolver {
         @Override
         public AVal.Passed returned(String call, long[] questions) {
             final Node n = node(artifact, call);
-            if (n == null) {
-                return null;
-            }
+            return n == null ? null : readMethod(call, n);
+        }
+
+        @Override
+        public AVal.Passed dispatched(String target, long[] questions) {
+            final Node n = methodNode(artifact, target);
+            return n == null ? null : readMethod(target, n);
+        }
+
+        /** Requests {@code n} if not yet settled and records the read value for {@link #settle}. */
+        private AVal.Passed readMethod(String call, Node n) {
             final Published p = published(n);
             if (!settled.contains(call)) {
                 if (question < 0) {

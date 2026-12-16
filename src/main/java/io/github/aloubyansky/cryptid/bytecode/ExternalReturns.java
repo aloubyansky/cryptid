@@ -40,6 +40,31 @@ public interface ExternalReturns {
     }
 
     /**
+     * Resolves a virtual or interface call on a known concrete receiver class to the implementing
+     * method in another analyzed artifact, or {@code null} if not in another analyzed artifact.
+     *
+     * @param receiverType internal name of the receiver's concrete class
+     * @param member {@code name+descriptor}
+     * @return the implementing method {@code owner.name+descriptor} in another artifact, or {@code null}
+     */
+    default String dispatchTarget(String receiverType, String member) {
+        return null;
+    }
+
+    /**
+     * What a resolved method of another analyzed artifact returns (from {@link #dispatchTarget}),
+     * as summarized so far, asking for its summary for the questions the reading method is
+     * interpreted for.
+     *
+     * @param target the resolved method, {@code owner.name+descriptor}
+     * @param questions the bits of the questions depending on the reader, or {@code null}
+     * @return the summary, {@link #PENDING} if it isn't made yet, or {@code null}
+     */
+    default AVal.Passed dispatched(String target, long[] questions) {
+        return null;
+    }
+
+    /**
      * What a static field of another analyzed artifact holds, as summarized so far, asking for
      * its writers to be interpreted for the questions the reading method is interpreted for.
      *

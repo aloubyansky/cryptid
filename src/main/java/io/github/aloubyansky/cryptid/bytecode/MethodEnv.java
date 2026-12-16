@@ -34,6 +34,15 @@ interface MethodEnv {
     AVal.Passed externalReturned(String callee);
 
     /**
+     * What a dispatched call to a resolved method of another analyzed artifact returns, recorded
+     * as read.
+     *
+     * @param target the resolved method, {@code owner.name+descriptor}
+     * @return its summary, {@link ExternalReturns#PENDING} if it isn't made yet, or {@code null}
+     */
+    AVal.Passed externalDispatched(String target);
+
+    /**
      * What a static field of another analyzed artifact holds, recorded as read.
      *
      * @param fieldKey {@code owner.name}

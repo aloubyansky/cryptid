@@ -290,7 +290,22 @@ public final class Analyzer {
      * @return its summary, or {@code null} if no call runs it exactly or it wasn't interpreted
      */
     public AVal.Passed returnSummary(String method) {
-        final AVal returned = models.isExact(method) ? returns.get(method) : null;
+        return models.isExact(method) ? summaryOf(method) : null;
+    }
+
+    /**
+     * What an exact or dispatchable method returns, for publishing to callers in other artifacts.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return its summary, or {@code null} if it wasn't summarized
+     */
+    AVal.Passed exportedSummary(String method) {
+        return models.isExact(method) || models.isDispatchable(method) ? summaryOf(method) : null;
+    }
+
+    /** Builds the {@link AVal.Passed} summary of a method from its recorded return value and heap facts. */
+    private AVal.Passed summaryOf(String method) {
+        final AVal returned = returns.get(method);
         if (returned == null) {
             return null;
         }
@@ -1403,6 +1418,12 @@ public final class Analyzer {
         }
 
         @Override
+        public AVal.Passed externalDispatched(String target) {
+            read(key(EXTERNAL, target));
+            return externalReturns.dispatched(target, current < 0 ? null : worklist.bits(current));
+        }
+
+        @Override
         public AVal.Passed externalField(String fieldKey) {
             read(key(EXTERNAL_FIELD, fieldKey));
             return externalReturns.field(fieldKey, current < 0 ? null : worklist.bits(current));
@@ -1509,6 +1530,12 @@ public final class Analyzer {
         public AVal.Passed externalReturned(String callee) {
             // read with what the analysis found: a summary not made yet isn't waited for
             final AVal.Passed p = externalReturns.returned(callee, null);
+            return p == ExternalReturns.PENDING ? null : p;
+        }
+
+        @Override
+        public AVal.Passed externalDispatched(String target) {
+            final AVal.Passed p = externalReturns.dispatched(target, null);
             return p == ExternalReturns.PENDING ? null : p;
         }
 
