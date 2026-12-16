@@ -274,6 +274,126 @@ class ExternalOrderTest {
     }
 
     /**
+     * A method's returned classes are published only when every object it may return is an
+     * allocation of a known class: one returning a field nothing is known about, or an object made
+     * by reflection, besides {@code new Sha()} publishes none, or a caller would dispatch on
+     * {@code Sha} alone.
+     */
+    @Test
+    void returnedTypesNeedEveryReturnKnown(@TempDir Path dir) throws Exception {
+        final Path apiDir = Files.createDirectories(dir.resolve("api"));
+        final Path appDir = Files.createDirectories(dir.resolve("app"));
+        final Path libDir = Files.createDirectories(dir.resolve("lib"));
+        compilePartlyKnown(dir, apiDir, appDir, libDir);
+        final Analyzer lib = new Analyzer();
+        lib.addClasses(libDir);
+        lib.analyze();
+        assertEquals(Set.of(), lib.exportedSummary(VIA_FIELD).returnedTypes());
+        assertEquals(Set.of(), lib.exportedSummary(VIA_PROPERTY).returnedTypes());
+        assertEquals(Set.of("app/Sha"), lib.exportedSummary(MAKE_SHA).returnedTypes());
+    }
+
+    /**
+     * A call on what another artifact's method returns, a field nothing is known about or a
+     * {@code new Sha()}, isn't dispatched on {@code Sha} alone: its result stays open.
+     */
+    @Test
+    void dispatchOnPartlyKnownReturnStaysOpen(@TempDir Path dir) throws Exception {
+        final Path apiDir = Files.createDirectories(dir.resolve("api"));
+        final Path appDir = Files.createDirectories(dir.resolve("app"));
+        final Path libDir = Files.createDirectories(dir.resolve("lib"));
+        compilePartlyKnown(dir, apiDir, appDir, libDir);
+        final Analyzer lib = new Analyzer();
+        lib.addClasses(libDir);
+        lib.analyze();
+        final ExternalReturns.Summary summary = lib.exportedSummary(VIA_FIELD);
+        final Analyzer app = new Analyzer();
+        app.addClasses(appDir);
+        app.externalReturns((call, bits) -> call.equals(VIA_FIELD) ? summary : null);
+        final String c = "app/Caller.c()Ljava/lang/String;";
+        app.analyze(app.closure(List.of(c)));
+        final AVal.Passed returned = app.returnSummary(c);
+        assertEquals(AVal.Completeness.OPEN, returned.completeness());
+        assertFalse(returned.causes().isEmpty());
+    }
+
+    /**
+     * Within one artifact too: a receiver that may be a field nothing is known about or a
+     * {@code new Sha()} isn't dispatched on {@code Sha} alone, the field possibly holding the
+     * other implementation, {@code Md}, which nothing here creates.
+     */
+    @Test
+    void localDispatchOnPartlyKnownReceiverStaysOpen(@TempDir Path dir) throws Exception {
+        final Path src = dir.resolve("L.java");
+        Files.writeString(src, """
+                package app;
+                interface Digest { String alg(); }
+                class Sha implements Digest { public String alg() { return "SHA-256"; } }
+                class Md implements Digest { public String alg() { return "MD5"; } }
+                final class L {
+                    static Digest cached;
+                    static String d(boolean b) { Digest x = b ? cached : new Sha(); return x.alg(); }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), src.toString()));
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(dir);
+        final String d = "app/L.d(Z)Ljava/lang/String;";
+        analyzer.analyze(analyzer.closure(List.of(d)));
+        final AVal.Passed returned = analyzer.returnSummary(d);
+        assertTrue(returned.completeness() == AVal.Completeness.OPEN || returned.consts().contains("MD5"),
+                "not SHA-256 alone: " + returned);
+    }
+
+    private static final String VIA_FIELD = "lib/F.viaField()Lapi/Digest;";
+    private static final String VIA_PROPERTY = "lib/F.viaProperty()Lapi/Digest;";
+    private static final String MAKE_SHA = "lib/F.make()Lapi/Digest;";
+
+    /** api: {@code Digest}; app: {@code Sha} and {@code Caller.c()}; lib: {@code F}'s factories. */
+    private static void compilePartlyKnown(Path dir, Path apiDir, Path appDir, Path libDir) throws Exception {
+        final Path digest = dir.resolve("Digest.java");
+        Files.writeString(digest, "package api; public interface Digest { String alg(); }");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", apiDir.toString(), digest.toString()));
+        final Path sha = dir.resolve("Sha.java");
+        Files.writeString(sha, """
+                package app;
+                public class Sha implements api.Digest { public String alg() { return "SHA-256"; } }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", apiDir.toString(), "-d",
+                appDir.toString(), sha.toString()));
+        final Path f = dir.resolve("F.java");
+        Files.writeString(f, """
+                package lib;
+                import api.Digest;
+                import app.Sha;
+                public final class F {
+                    public static Digest cached;
+                    public static Digest viaField() { return cached != null ? cached : new Sha(); }
+                    public static Digest viaProperty() { return System.getProperty("d") != null ? (Digest) load() : new Sha(); }
+                    public static Digest make() { return new Sha(); }
+                    static Object load() {
+                        try {
+                            return Class.forName(System.getProperty("d")).getDeclaredConstructor().newInstance();
+                        } catch (Exception e) {
+                            return null;
+                        }
+                    }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", apiDir + ":" + appDir, "-d",
+                libDir.toString(), f.toString()));
+        final Path caller = dir.resolve("Caller.java");
+        Files.writeString(caller, """
+                package app;
+                final class Caller {
+                    static String c() { return lib.F.viaField().alg(); }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp",
+                apiDir + ":" + libDir + ":" + appDir, "-d", appDir.toString(), caller.toString()));
+    }
+
+    /**
      * A static String field computed in another artifact's {@code <clinit>} is resolved across
      * artifacts through {@link DemandCallIndex}, both for {@code ClientReturns} and for sites.
      */

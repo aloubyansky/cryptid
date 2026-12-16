@@ -335,7 +335,7 @@ public final class Analyzer {
             return null;
         }
         final boolean recv = returnsReceiver.contains(method);
-        final Set<String> types = !recv && returned.params() == 0 && returned.stored().isEmpty()
+        final Set<String> types = !recv && Heap.onlyAllocations(returned)
                 ? heap.returnedTypes(method)
                 : Set.of();
         return new ExternalReturns.Summary(returned.passed(), recv, types);

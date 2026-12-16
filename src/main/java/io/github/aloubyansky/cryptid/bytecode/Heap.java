@@ -336,7 +336,7 @@ final class Heap {
      * @return the allocated classes, or {@code null} if any of its objects isn't known
      */
     Set<String> allocatedTypes(AVal receiver) {
-        if (receiver.mayBeThis() || receiver.params() != 0 || !receiver.stored().isEmpty() || !receiver.hasCreated()) {
+        if (receiver.mayBeThis() || !receiver.hasCreated() || !onlyAllocations(receiver)) {
             return null;
         }
         final Set<Ref> found = new HashSet<>();
@@ -354,6 +354,30 @@ final class Heap {
             types.add(t);
         }
         return types.isEmpty() ? null : types;
+    }
+
+    /**
+     * Whether a value is only objects the heap follows: no constant, parameter or stored
+     * parameter, and no cause but an object created by {@code new}, or a receiver ({@code this}),
+     * which receiver results follow and callers rule out where it's their own. The objects
+     * followed from it tell what it may be only then: a field, a call, a lookup, a caught
+     * exception or a lambda it may also be adds no object to follow, so its classes taken from
+     * the allocations alone would leave out what those may be.
+     *
+     * @param v the value
+     * @return {@code true} if every way it's known is an object the heap follows
+     */
+    static boolean onlyAllocations(AVal v) {
+        if (!v.consts().isEmpty() || v.params() != 0 || !v.stored().isEmpty()) {
+            return false;
+        }
+        for (AVal.Unknown u : v.causes()) {
+            if (u.kind() != AVal.Cause.OBJECT || u.detail() == null
+                    || !u.detail().startsWith("new ") && !u.detail().equals("this")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
