@@ -55,8 +55,8 @@ public final class DemandCallIndex implements CallResolver {
     private final Map<String, List<Callers.Call>> calls = new ConcurrentHashMap<>();
     /** artifact path -> method key -> its interpretation there */
     private final Map<String, Map<String, Analyzer.MethodResult>> interpreted = new ConcurrentHashMap<>();
-    /** artifact path -> its classes, read once and kept for further closures */
-    private final Map<String, Analyzer> analyzers = new ConcurrentHashMap<>();
+    /** artifact path -> latest {@link ObjectCalls} built over its interpreted methods */
+    private final Map<String, CachedObjects> objectCalls = new ConcurrentHashMap<>();
     /** artifact path -> its analyzer, as workers drive it */
     private final Map<String, Workers.Site> analyses = new ConcurrentHashMap<>();
     /** Interprets in the sites, and tells questions when they're answered. */
@@ -141,7 +141,7 @@ public final class DemandCallIndex implements CallResolver {
                 return null;
             }
             final Analyzer.MethodResult caller = interpret(topArtifact, List.of(top.callerMethod())).get(top.callerMethod());
-            final Analyzer topAnalyzer = analyzers.get(topArtifact);
+            final Analyzer topAnalyzer = analyzerOf(topArtifact);
             final CallSite topCall = caller == null ? null
                     : caller.calls().stream().filter(c -> c.index == top.index()).findFirst().orElse(null);
             if (topAnalyzer == null || topCall == null) {
@@ -169,7 +169,7 @@ public final class DemandCallIndex implements CallResolver {
                 return null;
             }
             interpret(inArtifact, List.of(in));
-            final Analyzer analyzer = analyzers.get(inArtifact);
+            final Analyzer analyzer = analyzerOf(inArtifact);
             if (analyzer == null) {
                 return null;
             }
@@ -270,14 +270,11 @@ public final class DemandCallIndex implements CallResolver {
         callerKeysByArtifact(source).forEach((artifact, callers) -> {
             final Source src = artifacts.get(artifact);
             final Map<String, Analyzer.MethodResult> results = interpret(artifact, callers);
-            final Analyzer analyzer = analyzers.get(artifact);
+            final Analyzer analyzer = analyzerOf(artifact);
             if (analyzer == null) {
                 return;
             }
-            final ObjectCalls objects;
-            synchronized (results) {
-                objects = new ObjectCalls(List.copyOf(results.values()));
-            }
+            final ObjectCalls objects = objectsFor(artifact, results);
             for (String key : callers) {
                 final Analyzer.MethodResult m = results.get(key);
                 if (m == null) {
@@ -429,11 +426,40 @@ public final class DemandCallIndex implements CallResolver {
             a.workers(workers);
             a.onExported(method -> publish(artifact, a, method));
             a.onExportedField(field -> publishField(artifact, a, field));
-            analyzers.put(artifact, a);
             artifactsRead.incrementAndGet();
             nanos.addAndGet(System.nanoTime() - t0);
             return new Workers.Site(a);
         });
+    }
+
+    /** Returns the analyzer of an already-loaded artifact site, or {@code null}. */
+    private Analyzer analyzerOf(String artifact) {
+        final Workers.Site s = analyses.get(artifact);
+        return s == null ? null : s.analyzer;
+    }
+
+    /**
+     * Returns a shared {@link ObjectCalls} over an artifact's interpreted methods, rebuilding it
+     * only when additional methods have been interpreted since the last snapshot.
+     *
+     * @param artifact the artifact's path
+     * @param results the artifact's interpreted methods so far
+     * @return the shared {@link ObjectCalls}
+     */
+    private ObjectCalls objectsFor(String artifact, Map<String, Analyzer.MethodResult> results) {
+        final int size = results.size();
+        final CachedObjects cached = objectCalls.get(artifact);
+        if (cached != null && cached.size() == size) {
+            return cached.calls();
+        }
+        final List<Analyzer.MethodResult> snapshot = List.copyOf(results.values());
+        final ObjectCalls built = new ObjectCalls(snapshot);
+        objectCalls.put(artifact, new CachedObjects(snapshot.size(), built));
+        return built;
+    }
+
+    /** An {@link ObjectCalls} snapshot paired with the number of methods it was built over. */
+    private record CachedObjects(int size, ObjectCalls calls) {
     }
 
     /**
@@ -467,9 +493,9 @@ public final class DemandCallIndex implements CallResolver {
      */
     public int cappedMethods() {
         int total = 0;
-        for (Analyzer a : analyzers.values()) {
-            synchronized (a) {
-                total += a.cappedMethods();
+        for (Workers.Site s : analyses.values()) {
+            synchronized (s.analyzer) {
+                total += s.analyzer.cappedMethods();
             }
         }
         return total;
@@ -771,7 +797,7 @@ public final class DemandCallIndex implements CallResolver {
             if (p == null || !p.made || p.value == null) {
                 return null;
             }
-            final Analyzer analyzer = analyzers.get(n.artifact());
+            final Analyzer analyzer = analyzerOf(n.artifact());
             if (analyzer == null) {
                 return null;
             }

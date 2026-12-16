@@ -79,16 +79,10 @@ public final class Analyzer {
     private boolean guards;
     /** What methods of other artifacts return. */
     private ExternalReturns externalReturns = ExternalReturns.NONE;
-    /** method and constants bound -> its interpretation specialized on them, {@code null} if it can't be */
-    private final Map<String, MethodInterpreter.Interpretation> specialized = new HashMap<>();
-    /** The specializations being made, for recursion. */
-    private final Set<String> specializingNow = new HashSet<>();
+    /** Constant-bound specialization caches and enum/switch tables, created lazily on first use. */
+    private Specializer specializer;
     /** allocation site -> the enum constant its object is, stored into its field by the enum's static initializer */
     private final Map<Integer, StaticField> enumObjects = new HashMap<>();
-    /** enum class -> its constants' ordinals, by name, read from its static initializer */
-    private final Map<String, Map<String, Integer>> ordinals = new HashMap<>();
-    /** switch map field, {@code owner.name} -> per ordinal of the enum it maps, the case */
-    private final Map<String, Map<Integer, Integer>> switchMaps = new HashMap<>();
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
     // a lambda, not this.returns::get: a method reference would read the field now, before it's assigned below
@@ -1103,6 +1097,14 @@ public final class Analyzer {
         return named;
     }
 
+    /** Returns the lazy {@link Specializer}, creating it on first use. */
+    private Specializer specializer() {
+        if (specializer == null) {
+            specializer = new Specializer();
+        }
+        return specializer;
+    }
+
     /**
      * The call sites of a method interpreted with constants for some of its parameters, without
      * mutating fields, the heap, or return summaries.
@@ -1114,7 +1116,7 @@ public final class Analyzer {
      *         interpreted
      */
     public List<CallSite> specializedCalls(String method, Object[] bound) {
-        final MethodInterpreter.Interpretation in = specialized(method, bound, null, null);
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, bound, null, null);
         return in == null ? null : in.calls();
     }
 
@@ -1131,7 +1133,7 @@ public final class Analyzer {
         if (storedIn == null) {
             return specializedCalls(method, bound);
         }
-        final MethodInterpreter.Interpretation in = specialized(method, null, storedIn, bound);
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, null, storedIn, bound);
         return in == null ? null : in.calls();
     }
 
@@ -1143,7 +1145,7 @@ public final class Analyzer {
      * @return what it returns, or {@code null} if it can't be interpreted
      */
     public AVal.Passed specializedReturn(String method, Object[] bound) {
-        final MethodInterpreter.Interpretation in = specialized(method, bound, null, null);
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, bound, null, null);
         return in == null ? null : in.returned().passed();
     }
 
@@ -1315,81 +1317,100 @@ public final class Analyzer {
         }
     }
 
-    private Map<String, Integer> enumOrdinals(String owner) {
-        return ordinals.computeIfAbsent(owner, k -> {
-            final Map<String, Integer> result = new HashMap<>();
-            final List<CodeElement> code = models.staticInitializer(owner);
-            String name = null;
-            boolean afterNew = false;
-            for (CodeElement el : code) {
-                if (el instanceof NewObjectInstruction n) {
-                    final String alloc = n.className().asInternalName();
-                    afterNew = alloc.equals(owner) || models.subclassOf(alloc, owner);
-                    name = null;
-                } else if (afterNew && el instanceof ConstantInstruction ci) {
-                    if (name == null && ci.constantValue() instanceof String str) {
-                        name = str;
-                    } else if (name != null && ci.constantValue() instanceof Integer i) {
-                        result.putIfAbsent(name, i);
-                        afterNew = false;
+    /**
+     * Lazy constant-bound specialization cache and enum/switch lookup tables, allocated only when
+     * specialization or enum-ordinal inspection is requested on this artifact.
+     */
+    private final class Specializer {
+        /** method and constants bound -> its interpretation specialized on them, {@code null} if it can't be */
+        private final Map<String, MethodInterpreter.Interpretation> cache = new HashMap<>();
+        /** keys being specialized on the call stack, to break cycles without storing a partial result */
+        private final Set<String> inProgress = new HashSet<>();
+        /** enum class -> its constants' ordinals, by name, read from its static initializer */
+        private final Map<String, Map<String, Integer>> ordinals = new HashMap<>();
+        /** switch map field, {@code owner.name} -> per ordinal of the enum it maps, the case */
+        private final Map<String, Map<Integer, Integer>> switchMaps = new HashMap<>();
+
+        /** Reads enum constant ordinals from {@code owner}'s static initializer, cached per enum class. */
+        Map<String, Integer> enumOrdinals(String owner) {
+            return ordinals.computeIfAbsent(owner, k -> {
+                final Map<String, Integer> result = new HashMap<>();
+                final List<CodeElement> code = models.staticInitializer(owner);
+                String name = null;
+                boolean afterNew = false;
+                for (CodeElement el : code) {
+                    if (el instanceof NewObjectInstruction n) {
+                        final String alloc = n.className().asInternalName();
+                        afterNew = alloc.equals(owner) || models.subclassOf(alloc, owner);
+                        name = null;
+                    } else if (afterNew && el instanceof ConstantInstruction ci) {
+                        if (name == null && ci.constantValue() instanceof String str) {
+                            name = str;
+                        } else if (name != null && ci.constantValue() instanceof Integer i) {
+                            result.putIfAbsent(name, i);
+                            afterNew = false;
+                        }
                     }
                 }
-            }
-            return result;
-        });
-    }
+                return result;
+            });
+        }
 
-    private Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
-        return switchMaps.computeIfAbsent(mapOwner + "." + mapName, k -> {
-            final Map<Integer, Integer> cases = new HashMap<>();
-            final List<CodeElement> code = models.staticInitializer(mapOwner);
-            for (int i = 0; i + 4 < code.size(); i++) {
-                if (code.get(i) instanceof FieldInstruction m && m.opcode() == Opcode.GETSTATIC
-                        && m.name().stringValue().equals(mapName)
-                        && code.get(i + 1) instanceof FieldInstruction e && e.opcode() == Opcode.GETSTATIC
-                        && code.get(i + 2) instanceof InvokeInstruction o && o.name().stringValue().equals("ordinal")
-                        && code.get(i + 3) instanceof ConstantInstruction ci && ci.constantValue() instanceof Integer value
-                        && code.get(i + 4) instanceof ArrayStoreInstruction) {
-                    final Integer of = enumOrdinals(e.owner().asInternalName()).get(e.name().stringValue());
-                    if (of != null) {
-                        cases.putIfAbsent(of, value);
+        /** Maps an enum ordinal to its synthetic switch case number, cached per switch map field. */
+        Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
+            return switchMaps.computeIfAbsent(mapOwner + "." + mapName, k -> {
+                final Map<Integer, Integer> cases = new HashMap<>();
+                final List<CodeElement> code = models.staticInitializer(mapOwner);
+                for (int i = 0; i + 4 < code.size(); i++) {
+                    if (code.get(i) instanceof FieldInstruction m && m.opcode() == Opcode.GETSTATIC
+                            && m.name().stringValue().equals(mapName)
+                            && code.get(i + 1) instanceof FieldInstruction e && e.opcode() == Opcode.GETSTATIC
+                            && code.get(i + 2) instanceof InvokeInstruction o && o.name().stringValue().equals("ordinal")
+                            && code.get(i + 3) instanceof ConstantInstruction ci
+                            && ci.constantValue() instanceof Integer value
+                            && code.get(i + 4) instanceof ArrayStoreInstruction) {
+                        final Integer of = enumOrdinals(e.owner().asInternalName()).get(e.name().stringValue());
+                        if (of != null) {
+                            cases.putIfAbsent(of, value);
+                        }
                     }
                 }
-            }
-            return cases;
-        }).get(ordinal);
-    }
+                return cases;
+            }).get(ordinal);
+        }
 
-    private MethodInterpreter.Interpretation specialized(String method, Object[] bound, String storedIn, Object[] storedBound) {
-        final String key = method + Arrays.toString(bound)
-                + (storedIn == null ? "" : storedIn + Arrays.toString(storedBound));
-        if (specialized.containsKey(key)) {
-            return specialized.get(key);
-        }
-        if (!specializingNow.add(key)) {
-            // a cycle: its value over all paths
-            return null;
-        }
-        MethodInterpreter.Interpretation in = null;
-        final int dot = method.indexOf('.');
-        final String owner = method.substring(0, dot);
-        final String member = method.substring(dot + 1);
-        final ClassModel cm = models.classModel(owner);
-        final MethodModel mm = models.findMethod(owner, member);
-        if (cm != null && mm != null && mm.code().isPresent()) {
-            final MethodEnv env = new SpecializingEnv(storedIn, storedBound);
-            heap.frozen++;
-            try {
-                in = MethodInterpreter.interpret(env, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(), bound);
-            } catch (RuntimeException e) {
-                in = null;
-            } finally {
-                heap.frozen--;
+        /** Interprets {@code method} once with constant bindings over the frozen fixpoint state, cached. */
+        MethodInterpreter.Interpretation interpret(String method, Object[] bound, String storedIn, Object[] storedBound) {
+            final String key = method + Arrays.toString(bound)
+                    + (storedIn == null ? "" : storedIn + Arrays.toString(storedBound));
+            if (cache.containsKey(key)) {
+                return cache.get(key);
             }
+            if (!inProgress.add(key)) {
+                // a cycle: its value over all paths
+                return null;
+            }
+            MethodInterpreter.Interpretation in = null;
+            final int dot = method.indexOf('.');
+            final String owner = method.substring(0, dot);
+            final String member = method.substring(dot + 1);
+            final ClassModel cm = models.classModel(owner);
+            final MethodModel mm = models.findMethod(owner, member);
+            if (cm != null && mm != null && mm.code().isPresent()) {
+                final MethodEnv env = new SpecializingEnv(storedIn, storedBound);
+                heap.frozen++;
+                try {
+                    in = MethodInterpreter.interpret(env, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(), bound);
+                } catch (RuntimeException e) {
+                    in = null;
+                } finally {
+                    heap.frozen--;
+                }
+            }
+            inProgress.remove(key);
+            cache.put(key, in);
+            return in;
         }
-        specializingNow.remove(key);
-        specialized.put(key, in);
-        return in;
     }
 
     /** Mutable {@link MethodEnv} used during fixpoint rounds. */
@@ -1460,12 +1481,12 @@ public final class Analyzer {
 
         @Override
         public Map<String, Integer> enumOrdinals(String enumOwner) {
-            return Analyzer.this.enumOrdinals(enumOwner);
+            return specializer().enumOrdinals(enumOwner);
         }
 
         @Override
         public Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
-            return Analyzer.this.switchMapCase(mapOwner, mapName, ordinal);
+            return specializer().switchMapCase(mapOwner, mapName, ordinal);
         }
 
         @Override
@@ -1576,12 +1597,12 @@ public final class Analyzer {
 
         @Override
         public Map<String, Integer> enumOrdinals(String enumOwner) {
-            return Analyzer.this.enumOrdinals(enumOwner);
+            return specializer().enumOrdinals(enumOwner);
         }
 
         @Override
         public Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
-            return Analyzer.this.switchMapCase(mapOwner, mapName, ordinal);
+            return specializer().switchMapCase(mapOwner, mapName, ordinal);
         }
 
         @Override
@@ -1622,7 +1643,7 @@ public final class Analyzer {
             }
             AVal result = AVal.NONE;
             for (Object[] bound : combinations) {
-                final MethodInterpreter.Interpretation in = specialized(target, bound, storedIn, storedBound);
+                final MethodInterpreter.Interpretation in = specializer().interpret(target, bound, storedIn, storedBound);
                 if (in == null) {
                     return null;
                 }
