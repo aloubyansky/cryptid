@@ -1240,8 +1240,8 @@ class BytecodeScannerTest {
     /**
      * A string field of a class in another analyzed JAR, set from {@code System.getProperty} there:
      * its value is resolved across artifacts rather than taking the field's name as a value, so a
-     * digest chosen by it is unknown with the {@code System.getProperty} call as its cause, the
-     * same as were both classes in one JAR.
+     * digest chosen by it is unknown, its cause the read of the field in the JAR choosing the
+     * digest, through the {@code System.getProperty} call in the other.
      */
     @Test
     void stringFieldsOfOtherAnalyzedJarsAreUnknownNotNames() throws Exception {
@@ -1257,9 +1257,12 @@ class BytecodeScannerTest {
                 "unknown @ org.acme/hashing/1.0/org/acme/app/Hashing.java:8"), names(bom));
         final Component unknown = bom.getComponents().stream().filter(c -> c.getName().equals("unknown")).findFirst()
                 .orElseThrow();
-        assertEquals(List.of("call java/lang/System.getProperty"), unknown.getProperties().stream()
-                .filter(p -> p.getName().equals("cryptid:unresolved"))
-                .map(p -> String.join(" ", List.of(p.getValue().split(" ")).subList(1, 3))).toList());
+        // said where this JAR reads the field, then where the other set it
+        assertEquals(List.of("field org/acme/conf/Settings.DIGEST org/acme/app/Hashing.run()V:8"
+                + " via call java/lang/System.getProperty org/acme/conf/Settings.<clinit>()V:4"),
+                unknown.getProperties().stream()
+                        .filter(p -> p.getName().equals("cryptid:unresolved"))
+                        .map(p -> p.getValue().substring(p.getValue().indexOf(' ') + 1)).toList());
     }
 
     private static final String FIELD_CALLER = """

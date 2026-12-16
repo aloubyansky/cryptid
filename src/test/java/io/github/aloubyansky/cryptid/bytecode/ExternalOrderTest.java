@@ -184,6 +184,73 @@ class ExternalOrderTest {
     }
 
     /**
+     * A value lost inside another artifact's method is reported where this artifact calls it, the
+     * place in its own code, with the place inside the other artifact as what it was lost through.
+     */
+    @Test
+    void causesInsideAnotherArtifactAreReportedAtTheCall() throws Exception {
+        final AVal.Unknown inner = AVal.Unknown.of(AVal.Cause.CALL, "java/lang/System.getenv", ALG, 3);
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(tmp.resolve("app"));
+        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+                ? new ExternalReturns.Summary(new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, Set.of(inner)))
+                : null);
+        analyzer.analyze(analyzer.closure(List.of(M)));
+        final AVal.Unknown u = analyzer.returnSummary(M).causes().iterator().next();
+        assertEquals(1, analyzer.returnSummary(M).causes().size());
+        assertEquals(AVal.Cause.CALL, u.kind());
+        assertEquals("lib/Other.alg", u.detail());
+        assertEquals(M, u.method());
+        assertTrue(u.line() > 0);
+        assertEquals(inner, u.via());
+    }
+
+    /**
+     * A static field of another artifact whose value was lost there is reported where this
+     * artifact reads it, with the place in the other artifact as what it was lost through.
+     */
+    @Test
+    void causesOfAnotherArtifactsFieldAreReportedAtTheRead(@TempDir Path dir) throws Exception {
+        final Path lib = Files.createDirectories(dir.resolve("lib"));
+        final Path app = Files.createDirectories(dir.resolve("app"));
+        final Path conf = dir.resolve("Conf.java");
+        Files.writeString(conf, "package lib; public class Conf { public static String configured; }");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", lib.toString(), conf.toString()));
+        final Path reader = dir.resolve("Reader.java");
+        Files.writeString(reader, "package app; class Reader { static String r() { return lib.Conf.configured; } }");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", lib.toString(), "-d", app.toString(),
+                reader.toString()));
+        final AVal.Unknown inner = AVal.Unknown.of(AVal.Cause.CALL, "java/lang/System.getenv", "lib/Conf.<clinit>()V", 1);
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(app);
+        analyzer.externalReturns(new ExternalReturns() {
+            @Override
+            public Summary returned(String call, long[] bits) {
+                return null;
+            }
+
+            @Override
+            public boolean inOtherArtifact(String internalName) {
+                return internalName.equals("lib/Conf");
+            }
+
+            @Override
+            public AVal.Passed field(String field, long[] questions) {
+                return field.equals("lib/Conf.configured")
+                        ? new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, Set.of(inner))
+                        : null;
+            }
+        });
+        final String r = "app/Reader.r()Ljava/lang/String;";
+        analyzer.analyze(analyzer.closure(List.of(r)));
+        final AVal.Unknown u = analyzer.returnSummary(r).causes().iterator().next();
+        assertEquals(AVal.Cause.FIELD, u.kind());
+        assertEquals("lib/Conf.configured", u.detail());
+        assertEquals(r, u.method());
+        assertEquals(inner, u.via());
+    }
+
+    /**
      * A final method in another artifact that returns {@code this} carries {@code returnsReceiver}
      * in its summary, preserving receiver-class dispatch across fluent calls.
      */

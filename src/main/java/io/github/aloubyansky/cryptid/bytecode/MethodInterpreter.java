@@ -175,7 +175,7 @@ final class MethodInterpreter {
                     } else if (el instanceof ConstantInstruction ci) {
                         final AVal c = constant(ci);
                         s.push(c == AVal.UNKNOWN ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
-                                ci.opcode() == Opcode.ACONST_NULL ? "null" : "constant", method, lines[i])) : c,
+                                ci.opcode() == Opcode.ACONST_NULL ? "null literal" : "constant", method, lines[i])) : c,
                                 ci.typeKind().slotSize());
                     } else if (el instanceof OperatorInstruction oi) {
                         operator(s, oi, method, lines[i]);
@@ -682,7 +682,7 @@ final class MethodInterpreter {
                     if (ext == ExternalReturns.PENDING) {
                         s.push(AVal.PENDING, size);
                     } else if (ext != null) {
-                        s.push(AVal.of(ext), size);
+                        s.push(AVal.of(ext).reportedAt(AVal.Cause.FIELD, key, method, line), size);
                     } else {
                         s.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
                     }
@@ -952,7 +952,10 @@ final class MethodInterpreter {
                 final AVal evaluated = extVal.selectors() != 0
                         ? env.evaluatedExternalReturn(externalTarget, extVal.selectors(), args)
                         : null;
-                result = (evaluated == null ? AVal.of(extVal) : evaluated).inCaller(args).withObject(new AVal.Result(id));
+                // before the arguments go in: only what's lost in the other artifact is reported here
+                result = (evaluated == null ? AVal.of(extVal) : evaluated)
+                        .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line)
+                        .inCaller(args).withObject(new AVal.Result(id));
                 if (extVal.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
@@ -1154,8 +1157,22 @@ final class MethodInterpreter {
         return from;
     }
 
+    /**
+     * The constant a value is, if it's exactly that one: a string operation folds on it only then.
+     * A value that's one constant or something nothing is known about isn't folded on the
+     * constant, or the result would be exactly what the constant gives, dropping what else it may
+     * be, e.g. {@code "otp-" + drainToString()} where the summary is {@code ""} or unknown.
+     *
+     * @param v the value
+     * @return its constant, or {@code null} if it isn't exactly one
+     */
+    private static Object exactSingle(AVal v) {
+        final Set<Object> consts = Analyzer.exactConsts(v);
+        return consts != null && consts.size() == 1 && v.causes().isEmpty() ? consts.iterator().next() : null;
+    }
+
     private static AVal stringResult(CallSite cs, AVal receiver, AVal[] args) {
-        final String str = cs.owner.equals("java/lang/String") ? AVal.text(receiver.single()) : null;
+        final String str = cs.owner.equals("java/lang/String") ? AVal.text(exactSingle(receiver)) : null;
         if (str != null) {
             switch (cs.name) {
                 case "toUpperCase", "toLowerCase", "trim", "intern", "toString" -> {
@@ -1173,8 +1190,9 @@ final class MethodInterpreter {
                 }
             }
         }
-        if (cs.owner.equals("java/lang/String") && cs.name.equals("valueOf") && args.length == 1 && args[0].single() != null) {
-            return AVal.constant(String.valueOf(args[0].single()));
+        final Object single = args.length == 1 ? exactSingle(args[0]) : null;
+        if (cs.owner.equals("java/lang/String") && cs.name.equals("valueOf") && single != null) {
+            return AVal.constant(String.valueOf(single));
         }
         return null;
     }
@@ -1207,7 +1225,7 @@ final class MethodInterpreter {
             for (int r = 0; r < recipe.length(); r++) {
                 final char ch = recipe.charAt(r);
                 if (ch == '\u0001') {
-                    final Object v = arg < args.length ? args[arg++].single() : null;
+                    final Object v = arg < args.length ? exactSingle(args[arg++]) : null;
                     if (v == null) {
                         ok = false;
                         break;

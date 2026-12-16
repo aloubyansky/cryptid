@@ -127,6 +127,10 @@ class AnalyzerTest {
                 MessageDigest element(String[] names) throws Exception { return MessageDigest.getInstance(names[0]); }
                 MessageDigest partly(boolean b) throws Exception { return MessageDigest.getInstance(b ? "SHA-256" : System.getenv("ALG")); }
                 MessageDigest constant() throws Exception { return MessageDigest.getInstance("SHA-256"); }
+                MessageDigest nullName() throws Exception { return MessageDigest.getInstance((String) null); }
+                MessageDigest partlyConcatenated(boolean b) throws Exception { return MessageDigest.getInstance("SHA-" + (b ? "256" : System.getenv("BITS"))); }
+                MessageDigest partlyUpperCased(boolean b) throws Exception { return MessageDigest.getInstance((b ? "sha-256" : System.getenv("ALG")).toUpperCase()); }
+                MessageDigest partlyValueOf(boolean b) throws Exception { return MessageDigest.getInstance(String.valueOf((Object) (b ? "SHA-256" : System.getenv("ALG")))); }
                 MessageDigest built(int bits) throws Exception { return MessageDigest.getInstance(new StringBuilder("SHA-").append(bits).toString()); }
                 MessageDigest filled() throws Exception {
                     final String[] names = new String[1];
@@ -154,6 +158,8 @@ class AnalyzerTest {
         assertCauses(methods, "concatenationOfCall", "call java/lang/System.getenv");
         assertCauses(methods, "stringOperation", "call java/lang/System.getenv");
         assertCauses(methods, "element", "array element");
+        // null says it's the null literal: a reader finds that at the line, e.g. a return for no algorithm
+        assertCauses(methods, "nullName", "computed null literal");
         // a value partly known is open, and says what else it may be
         assertCauses(methods, "partly", "call java/lang/System.getenv");
         assertEquals(Set.of("SHA-256"), arg(methods, "partly", "getInstance"));
@@ -175,6 +181,19 @@ class AnalyzerTest {
         final AVal.Unknown u = call(methods, "call", "getInstance").args()[0].causes().iterator().next();
         assertEquals("org/acme/Causes.call()Ljava/security/MessageDigest;", u.method());
         assertTrue(u.line() > 0);
+    }
+
+    /**
+     * A string operation on a value that's one constant or something nothing is known about isn't
+     * folded on the constant alone: that would leave the result exactly what the constant gives,
+     * and drop what else it may be.
+     */
+    @Test
+    void partlyKnownValuesStayOpenThroughStringOperations() throws Exception {
+        final List<Analyzer.MethodResult> methods = analyze("org/acme/Causes.java", CAUSES);
+        assertCauses(methods, "partlyConcatenated", "call java/lang/System.getenv");
+        assertCauses(methods, "partlyUpperCased", "call java/lang/System.getenv");
+        assertCauses(methods, "partlyValueOf", "call java/lang/System.getenv");
     }
 
     private static void assertCauses(List<Analyzer.MethodResult> methods, String caller, String... expected) {

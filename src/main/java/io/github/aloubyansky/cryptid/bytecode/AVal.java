@@ -96,14 +96,17 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *        the value is reported, e.g. for a limit reached merging
      * @param line the source line of the instruction there, 0 if the method has no line table,
      *        -1 if none
+     * @param via where it was lost inside another artifact's method or field this one reads, for a
+     *        cause reported at that call or read; {@code null} if it was lost here
      */
-    public record Unknown(Cause kind, String detail, String method, int line) implements Comparable<Unknown> {
+    public record Unknown(Cause kind, String detail, String method, int line, Unknown via) implements Comparable<Unknown> {
 
         private static final Map<Unknown, Unknown> INTERNED = new ConcurrentHashMap<>();
         private static final Comparator<Unknown> ORDER = Comparator.comparing(Unknown::kind)
                 .thenComparing(Unknown::detail)
                 .thenComparing(Unknown::method, Comparator.nullsFirst(Comparator.naturalOrder()))
-                .thenComparingInt(Unknown::line);
+                .thenComparingInt(Unknown::line)
+                .thenComparing(Unknown::via, Comparator.nullsFirst(Comparator.naturalOrder()));
 
         /**
          * A cause, the same instance for equal causes, so that values hold one copy of each.
@@ -115,7 +118,22 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
          * @return the cause
          */
         public static Unknown of(Cause kind, String detail, String method, int line) {
-            final Unknown u = new Unknown(kind, detail, method, line);
+            return of(kind, detail, method, line, null);
+        }
+
+        /**
+         * A cause reported at a call or read of another artifact's, the same instance for equal
+         * causes.
+         *
+         * @param kind how it was lost
+         * @param detail what it was lost to: the method called or the field read
+         * @param method where, the calling or reading method
+         * @param line the instruction's source line there, -1 if none
+         * @param via where it was lost in the other artifact, {@code null} if here
+         * @return the cause
+         */
+        public static Unknown of(Cause kind, String detail, String method, int line, Unknown via) {
+            final Unknown u = new Unknown(kind, detail, method, line, via);
             final Unknown known = INTERNED.putIfAbsent(u, u);
             return known == null ? u : known;
         }
@@ -715,6 +733,40 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param ref the object
      * @return the value with the object
      */
+    /**
+     * The value read from another artifact, its causes where a value was lost there reported at
+     * the call or read in this one, through what they were lost to there: the place in this
+     * artifact's code is what its reader can act on. Objects created there stay as they are.
+     *
+     * @param kind how it's reported here, {@link Cause#CALL} or {@link Cause#FIELD}
+     * @param detail the method called or the field read
+     * @param method the calling or reading method
+     * @param line the instruction's source line
+     * @return the value, {@code this} if no cause is lost there
+     */
+    AVal reportedAt(Cause kind, String detail, String method, int line) {
+        List<Unknown> mapped = null;
+        int i = 0;
+        for (Unknown u : causes) {
+            if (u.kind() != Cause.OBJECT && mapped == null) {
+                mapped = new ArrayList<>(causes.size());
+                int j = 0;
+                for (Unknown k : causes) {
+                    if (j++ == i) {
+                        break;
+                    }
+                    mapped.add(k);
+                }
+            }
+            if (mapped != null) {
+                mapped.add(u.kind() == Cause.OBJECT ? u : Unknown.of(kind, detail, method, line, u));
+            }
+            i++;
+        }
+        return mapped == null ? this
+                : new AVal(consts, completeness, params, stored, objects, selectors, OrderedSet.copyOf(mapped, CAUSE_ORDER));
+    }
+
     AVal withObject(Ref ref) {
         return objects.contains(ref) ? this
                 : new AVal(consts, completeness, params, stored,

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.ibm.mapper.model.INode;
 
+import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Types;
@@ -58,6 +59,23 @@ class CryptoDetectorTest {
     Path tmp;
 
     /** An argument that is one of several objects gives one finding per object, as for values. */
+    /**
+     * A cause lost in another artifact is said where the occurrence's artifact calls or reads it,
+     * then where it was lost: the first place that artifact's code made the call, through any
+     * artifacts in between.
+     */
+    @Test
+    void causesLostInAnotherArtifactSayWhereTheyAreReachedAndLost() {
+        final AVal.Unknown lost = AVal.Unknown.of(AVal.Cause.CALL, "lib/It.drainTo", "lib/It.drainToString()Ljava/lang/String;",
+                253);
+        final AVal.Unknown between = AVal.Unknown.of(AVal.Cause.CALL, "lib/It.drainToString", "mid/M.m()Ljava/lang/String;", 7,
+                lost);
+        final AVal.Unknown here = AVal.Unknown.of(AVal.Cause.CALL, "mid/M.m", "app/A.a()V", 176, between);
+        assertEquals("call mid/M.m app/A.a()V:176 via call lib/It.drainTo lib/It.drainToString()Ljava/lang/String;:253",
+                CryptoDetector.render(here));
+        assertEquals("call lib/It.drainTo lib/It.drainToString()Ljava/lang/String;:253", CryptoDetector.render(lost));
+    }
+
     @Test
     void oneFindingPerPossibleObject() throws Exception {
         final List<Analyzer.MethodResult> methods = analyze("org/acme/Pss.java", ONE_OF_SEVERAL);

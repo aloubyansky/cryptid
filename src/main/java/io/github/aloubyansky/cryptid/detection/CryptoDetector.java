@@ -241,16 +241,33 @@ public final class CryptoDetector {
         return sites;
     }
 
-    /** A cause as the CBOM says it: {@code <kind> <detail> <method>:<line>}, the place left out where there's none. */
-    private static String render(AVal.Unknown u) {
-        final StringBuilder sb = new StringBuilder(u.kind().label()).append(' ').append(u.detail());
+    /**
+     * A cause as the CBOM says it: {@code <kind> <detail> <method>:<line>}, the place left out where
+     * there's none. One lost in another artifact is said where the occurrence's artifact calls or
+     * reads it, the place in its own code, then {@code via} where it was lost, the place in the
+     * artifact it was lost in; the artifacts in between are left out.
+     */
+    static String render(AVal.Unknown u) {
+        final StringBuilder sb = new StringBuilder();
+        append(sb, u);
+        if (u.via() != null) {
+            AVal.Unknown lost = u.via();
+            while (lost.via() != null) {
+                lost = lost.via();
+            }
+            append(sb.append(" via "), lost);
+        }
+        return sb.toString();
+    }
+
+    private static void append(StringBuilder sb, AVal.Unknown u) {
+        sb.append(u.kind().label()).append(' ').append(u.detail());
         if (u.method() != null && !u.method().equals(u.detail())) {
             sb.append(' ').append(u.method());
             if (u.line() > 0) {
                 sb.append(':').append(u.line());
             }
         }
-        return sb.toString();
     }
 
     /** Records a call to a JCA engine class's getInstance, with the names and providers it may take. */
