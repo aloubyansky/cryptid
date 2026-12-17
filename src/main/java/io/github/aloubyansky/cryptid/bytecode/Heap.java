@@ -739,7 +739,11 @@ final class Heap {
             return true;
         }
         if (opaqueResults.contains(origin)) {
-            return true;
+            // Must be here, after the classes another artifact's summary names: when classes are
+            // asked for, a call whose objects' classes nothing names leaves them unknown. Its value
+            // can carry no cause but an object made there ("new lib/Md", which onlyAllocations
+            // lets through), so this is the one place that sees those classes aren't known.
+            return externalTypes == null;
         }
         final String callee = exactResults.get(origin);
         if (callee == null) {

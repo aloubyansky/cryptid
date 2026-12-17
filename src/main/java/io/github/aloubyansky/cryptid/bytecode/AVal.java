@@ -7,6 +7,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -972,10 +973,25 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         final boolean markA = a.contains(TOO_MANY_CAUSES);
         final Set<Unknown> ra = markA ? without(a, TOO_MANY_CAUSES) : a;
         final Set<Unknown> rb = b.contains(TOO_MANY_CAUSES) ? without(b, TOO_MANY_CAUSES) : b;
-        final boolean mark = markA || rb != b || OrderedSet.exceeds(ra, rb, MAX_CAUSES);
-        final Set<Unknown> u = OrderedSet.union(OrderedSet.copyOf(ra, CAUSE_ORDER), rb, CAUSE_ORDER, MAX_CAUSES);
-        if (u == ra && mark == markA) {
-            return a;
+        final boolean mark;
+        final Set<Unknown> u;
+        if (samePlaceOtherVia(ra, rb)) {
+            // Must be here, where every merge of causes passes: a value lost in another artifact
+            // is one cause at the call, through every place it was lost there (reportedAt), and a
+            // method's summary joins what each interpretation saw, so a cause made while the other
+            // artifact's summary was smaller would otherwise stay beside the one made after.
+            final Set<Unknown> f = foldVia(ra, rb);
+            mark = markA || rb != b || f.size() > MAX_CAUSES;
+            u = f.size() > MAX_CAUSES ? OrderedSet.copyOf(new ArrayList<>(f).subList(0, MAX_CAUSES), CAUSE_ORDER) : f;
+            if (u.equals(ra) && mark == markA) {
+                return a;
+            }
+        } else {
+            mark = markA || rb != b || OrderedSet.exceeds(ra, rb, MAX_CAUSES);
+            u = OrderedSet.union(OrderedSet.copyOf(ra, CAUSE_ORDER), rb, CAUSE_ORDER, MAX_CAUSES);
+            if (u == ra && mark == markA) {
+                return a;
+            }
         }
         if (!mark) {
             return u;
@@ -983,6 +999,48 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         final List<Unknown> kept = new ArrayList<>(u);
         kept.add(TOO_MANY_CAUSES);
         return OrderedSet.copyOf(kept, CAUSE_ORDER);
+    }
+
+    /** Whether a cause of {@code b} is at the place of one of {@code a}, lost through other places. */
+    private static boolean samePlaceOtherVia(Set<Unknown> a, Set<Unknown> b) {
+        for (Unknown y : b) {
+            if (y.via() != null) {
+                for (Unknown x : a) {
+                    if (x.via() != null && x != y && samePlace(x, y)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean samePlace(Unknown x, Unknown y) {
+        return x.kind() == y.kind() && x.line() == y.line() && Objects.equals(x.detail(), y.detail())
+                && Objects.equals(x.method(), y.method());
+    }
+
+    /** The union of two sets of causes, those at one place lost through others made one, through all. */
+    private static Set<Unknown> foldVia(Set<Unknown> a, Set<Unknown> b) {
+        final List<Unknown> out = new ArrayList<>(a);
+        for (Unknown y : b) {
+            int k = -1;
+            if (y.via() != null) {
+                for (int i = 0; i < out.size() && k < 0; i++) {
+                    if (out.get(i).via() != null && samePlace(out.get(i), y)) {
+                        k = i;
+                    }
+                }
+            }
+            if (k < 0) {
+                out.add(y);
+            } else {
+                final Unknown x = out.get(k);
+                out.set(k, Unknown.of(x.kind(), x.detail(), x.method(), x.line(),
+                        OrderedSet.union(x.via(), y.via(), CAUSE_ORDER, Integer.MAX_VALUE)));
+            }
+        }
+        return OrderedSet.copyOf(out, CAUSE_ORDER);
     }
 
     private static Set<Unknown> without(Set<Unknown> s, Unknown u) {

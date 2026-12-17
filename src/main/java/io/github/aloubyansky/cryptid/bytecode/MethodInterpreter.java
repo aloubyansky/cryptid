@@ -991,6 +991,12 @@ final class MethodInterpreter {
     private static Set<AVal.Unknown> opaqueCause(InvokeInstruction ii, MapContracts.Method contract, AVal receiver, AVal[] args,
             String method, int line) {
         if (ii.opcode() != Opcode.INVOKESTATIC && receiver == AVal.PENDING) {
+            // Must be here, before any cause is made for the call: a receiver with no value yet is
+            // made later (dispatchedCallResolvedAcrossArtifacts), and a cause made now would stay
+            // in the result after it's dispatched on what it's made as. One still pending when
+            // the analysis settles comes from code that never returns, where no value is right
+            // (receiverNeverReturningGivesNoValue), or from a method stopped at the cap before its
+            // first summary, which gives no value here rather than an open one.
             return null;
         }
         final String owner = ii.owner().asInternalName();

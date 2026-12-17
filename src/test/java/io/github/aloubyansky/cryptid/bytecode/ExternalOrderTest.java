@@ -228,6 +228,33 @@ class ExternalOrderTest {
     }
 
     /**
+     * When the places another artifact's method loses a value in grow between questions, the call
+     * is still one cause, through all of them: what an earlier interpretation saw, merged into the
+     * method's summary, isn't kept beside it as a cause of its own.
+     */
+    @Test
+    void placesLostInAnotherArtifactGrowingStayOneCauseAtTheCall() throws Exception {
+        final AVal.Unknown env = AVal.Unknown.of(AVal.Cause.CALL, "java/lang/System.getenv", ALG, 3);
+        final AVal.Unknown nul = AVal.Unknown.of(AVal.Cause.COMPUTED, "null literal", ALG, 4);
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(tmp.resolve("app"));
+        final Set<AVal.Unknown>[] lost = new Set[] { Set.of(env) };
+        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+                ? new ExternalReturns.Summary(new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, lost[0]))
+                : null);
+        for (int k = 0; k < 2; k++) {
+            if (k == 1) {
+                lost[0] = Set.of(env, nul);
+            }
+            analyzer.externalChanged(List.of(ALG));
+            analyzer.ask(List.of(M), Workers.bit(k));
+            analyzer.runQueued();
+        }
+        assertEquals(1, analyzer.returnSummary(M).causes().size(), analyzer.returnSummary(M).causes().toString());
+        assertEquals(List.of(env, nul), List.copyOf(analyzer.returnSummary(M).causes().iterator().next().via()));
+    }
+
+    /**
      * A static field of another artifact whose value was lost there is reported where this
      * artifact reads it, with the place in the other artifact as what it was lost through.
      */
@@ -457,6 +484,59 @@ class ExternalOrderTest {
         final String d = "app/L.d(Z)Ljava/lang/String;";
         analyzer.analyze(analyzer.closure(List.of(d)));
         final AVal.Passed returned = analyzer.returnSummary(d);
+        assertTrue(returned.completeness() == AVal.Completeness.OPEN || returned.consts().contains("MD5"),
+                "not SHA-256 alone: " + returned);
+    }
+
+    /**
+     * A receiver that may be a {@code new Sha()} or what another artifact's method returns, an
+     * object it made whose class its summary doesn't name, {@code Md} passed through a method of
+     * its own, isn't dispatched on {@code Sha} alone: the summary's cause, an object made there,
+     * says nothing of its class here.
+     */
+    @Test
+    void localDispatchOnAnotherArtifactsObjectOfUnnamedClassStaysOpen(@TempDir Path dir) throws Exception {
+        final Path apiDir = Files.createDirectories(dir.resolve("api"));
+        final Path appDir = Files.createDirectories(dir.resolve("app"));
+        final Path libDir = Files.createDirectories(dir.resolve("lib"));
+        final Path digest = dir.resolve("Digest.java");
+        Files.writeString(digest, "package api; public interface Digest { String alg(); }");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", apiDir.toString(), digest.toString()));
+        final Path f = dir.resolve("F.java");
+        Files.writeString(f, """
+                package lib;
+                import api.Digest;
+                class Md implements Digest { public String alg() { return "MD5"; } }
+                public final class F {
+                    static Digest id(Digest d) { return d; }
+                    public static Digest wrapped() { return id(new Md()); }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", apiDir.toString(), "-d",
+                libDir.toString(), f.toString()));
+        final Path c = dir.resolve("C.java");
+        Files.writeString(c, """
+                package app;
+                import api.Digest;
+                class Sha implements Digest { public String alg() { return "SHA-256"; } }
+                final class C {
+                    static String c(boolean b) { Digest x = b ? new Sha() : lib.F.wrapped(); return x.alg(); }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-cp", apiDir + ":" + libDir, "-d",
+                appDir.toString(), c.toString()));
+        final Analyzer lib = new Analyzer();
+        lib.addClasses(libDir);
+        lib.analyze();
+        final String wrapped = "lib/F.wrapped()Lapi/Digest;";
+        final ExternalReturns.Summary summary = lib.exportedSummary(wrapped);
+        assertEquals(Set.of(), summary.returnedTypes());
+        final Analyzer app = new Analyzer();
+        app.addClasses(appDir);
+        app.externalReturns((call, bits) -> call.equals(wrapped) ? summary : null);
+        final String cm = "app/C.c(Z)Ljava/lang/String;";
+        app.analyze(app.closure(List.of(cm)));
+        final AVal.Passed returned = app.returnSummary(cm);
         assertTrue(returned.completeness() == AVal.Completeness.OPEN || returned.consts().contains("MD5"),
                 "not SHA-256 alone: " + returned);
     }
