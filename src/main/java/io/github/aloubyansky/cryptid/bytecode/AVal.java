@@ -102,11 +102,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     public record Unknown(Cause kind, String detail, String method, int line, Unknown via) implements Comparable<Unknown> {
 
         private static final Map<Unknown, Unknown> INTERNED = new ConcurrentHashMap<>();
-        private static final Comparator<Unknown> ORDER = Comparator.comparing(Unknown::kind)
-                .thenComparing(Unknown::detail)
-                .thenComparing(Unknown::method, Comparator.nullsFirst(Comparator.naturalOrder()))
-                .thenComparingInt(Unknown::line)
-                .thenComparing(Unknown::via, Comparator.nullsFirst(Comparator.naturalOrder()));
 
         /**
          * A cause, the same instance for equal causes, so that values hold one copy of each.
@@ -138,9 +133,43 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             return known == null ? u : known;
         }
 
+        /**
+         * By kind, detail, method (none first), line, then what it was lost through (none first).
+         * Written out rather than as a chain of {@link Comparator}s: values merge causes all the
+         * time, and each link of a chain is a call of its own (measured 2026-12-17: adding
+         * {@link #via} as a link cost WildFly about a second). Causes are interned, so the same
+         * instance is equal at once.
+         */
         @Override
         public int compareTo(Unknown o) {
-            return ORDER.compare(this, o);
+            if (this == o) {
+                return 0;
+            }
+            int c = kind.compareTo(o.kind);
+            if (c != 0) {
+                return c;
+            }
+            c = detail.compareTo(o.detail);
+            if (c != 0) {
+                return c;
+            }
+            if (method != o.method) {
+                if (method == null) {
+                    return -1;
+                }
+                if (o.method == null) {
+                    return 1;
+                }
+                c = method.compareTo(o.method);
+                if (c != 0) {
+                    return c;
+                }
+            }
+            c = Integer.compare(line, o.line);
+            if (c != 0 || via == o.via) {
+                return c;
+            }
+            return via == null ? -1 : o.via == null ? 1 : via.compareTo(o.via);
         }
     }
 
