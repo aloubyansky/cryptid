@@ -24,7 +24,8 @@ class AValTest {
 
     /**
      * Causes are ordered by kind, detail, method (none first), line, then what they were lost
-     * through (none first): the order the CBOM lists them in and keeps the first 8 by.
+     * through (none first), place by place, a set ahead of a longer one it starts: the order the
+     * CBOM lists them in and keeps the first 8 by.
      */
     @Test
     void causesOrderByKindDetailMethodLineThenVia() {
@@ -34,8 +35,9 @@ class AValTest {
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", null, -1),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 1),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2),
-                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, inner),
-                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, inner2),
+                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, Set.of(inner)),
+                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, Set.of(inner, inner2)),
+                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, Set.of(inner2)),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.n()V", 1),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.d", null, -1),
                 AVal.Unknown.of(AVal.Cause.FIELD, "a/B.c", null, -1));

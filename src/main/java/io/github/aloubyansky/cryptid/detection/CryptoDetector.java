@@ -244,20 +244,34 @@ public final class CryptoDetector {
     /**
      * A cause as the CBOM says it: {@code <kind> <detail> <method>:<line>}, the place left out where
      * there's none. One lost in another artifact is said where the occurrence's artifact calls or
-     * reads it, the place in its own code, then {@code via} where it was lost, the place in the
-     * artifact it was lost in; the artifacts in between are left out.
+     * reads it, the place in its own code, then {@code via} every place it was lost, in the
+     * artifacts it was lost in, in the order causes have, separated by {@code ;}; the artifacts in
+     * between are left out.
      */
     static String render(AVal.Unknown u) {
         final StringBuilder sb = new StringBuilder();
         append(sb, u);
         if (u.via() != null) {
-            AVal.Unknown lost = u.via();
-            while (lost.via() != null) {
-                lost = lost.via();
+            final Set<AVal.Unknown> lost = new TreeSet<>();
+            lostIn(u.via(), lost);
+            String sep = " via ";
+            for (AVal.Unknown l : lost) {
+                append(sb.append(sep), l);
+                sep = "; ";
             }
-            append(sb.append(" via "), lost);
         }
         return sb.toString();
+    }
+
+    /** The places causes were lost, through the artifacts in between. */
+    private static void lostIn(Set<AVal.Unknown> via, Set<AVal.Unknown> lost) {
+        for (AVal.Unknown v : via) {
+            if (v.via() == null) {
+                lost.add(v);
+            } else {
+                lostIn(v.via(), lost);
+            }
+        }
     }
 
     private static void append(StringBuilder sb, AVal.Unknown u) {

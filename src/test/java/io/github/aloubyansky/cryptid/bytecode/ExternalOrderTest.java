@@ -202,7 +202,29 @@ class ExternalOrderTest {
         assertEquals("lib/Other.alg", u.detail());
         assertEquals(M, u.method());
         assertTrue(u.line() > 0);
-        assertEquals(inner, u.via());
+        assertEquals(Set.of(inner), u.via());
+    }
+
+    /**
+     * A value lost in several places in another artifact is one cause at the call, through all of
+     * them: the call is what the cap on causes counts, so the calls in this artifact's code aren't
+     * crowded out by each pairing with every place in the other.
+     */
+    @Test
+    void severalPlacesLostInAnotherArtifactAreOneCauseAtTheCall() throws Exception {
+        final AVal.Unknown env = AVal.Unknown.of(AVal.Cause.CALL, "java/lang/System.getenv", ALG, 3);
+        final AVal.Unknown nul = AVal.Unknown.of(AVal.Cause.COMPUTED, "null literal", ALG, 4);
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(tmp.resolve("app"));
+        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+                ? new ExternalReturns.Summary(
+                        new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, Set.of(env, nul)))
+                : null);
+        analyzer.analyze(analyzer.closure(List.of(M)));
+        assertEquals(1, analyzer.returnSummary(M).causes().size());
+        final AVal.Unknown u = analyzer.returnSummary(M).causes().iterator().next();
+        assertEquals(M, u.method());
+        assertEquals(List.of(env, nul), List.copyOf(u.via()));
     }
 
     /**
@@ -247,7 +269,7 @@ class ExternalOrderTest {
         assertEquals(AVal.Cause.FIELD, u.kind());
         assertEquals("lib/Conf.configured", u.detail());
         assertEquals(r, u.method());
-        assertEquals(inner, u.via());
+        assertEquals(Set.of(inner), u.via());
     }
 
     /**

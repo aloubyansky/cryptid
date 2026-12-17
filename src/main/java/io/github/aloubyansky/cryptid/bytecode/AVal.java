@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -96,10 +97,14 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *        the value is reported, e.g. for a limit reached merging
      * @param line the source line of the instruction there, 0 if the method has no line table,
      *        -1 if none
-     * @param via where it was lost inside another artifact's method or field this one reads, for a
-     *        cause reported at that call or read; {@code null} if it was lost here
+     * @param via where it was lost inside another artifact's method or field this one reads, every
+     *        place, in their order, for a cause reported at that call or read: one cause per call,
+     *        so the cap on causes counts the places in this artifact's code; {@code null} if it was
+     *        lost here
      */
-    public record Unknown(Cause kind, String detail, String method, int line, Unknown via) implements Comparable<Unknown> {
+    public record Unknown(Cause kind, String detail, String method, int line, Set<Unknown> via)
+            implements
+                Comparable<Unknown> {
 
         private static final Map<Unknown, Unknown> INTERNED = new ConcurrentHashMap<>();
 
@@ -124,17 +129,19 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
          * @param detail what it was lost to: the method called or the field read
          * @param method where, the calling or reading method
          * @param line the instruction's source line there, -1 if none
-         * @param via where it was lost in the other artifact, {@code null} if here
+         * @param via where it was lost in the other artifact, {@code null} or empty if here
          * @return the cause
          */
-        public static Unknown of(Cause kind, String detail, String method, int line, Unknown via) {
-            final Unknown u = new Unknown(kind, detail, method, line, via);
+        public static Unknown of(Cause kind, String detail, String method, int line, Collection<Unknown> via) {
+            final Unknown u = new Unknown(kind, detail, method, line,
+                    via == null || via.isEmpty() ? null : OrderedSet.copyOf(via, Comparator.naturalOrder()));
             final Unknown known = INTERNED.putIfAbsent(u, u);
             return known == null ? u : known;
         }
 
         /**
-         * By kind, detail, method (none first), line, then what it was lost through (none first).
+         * By kind, detail, method (none first), line, then what it was lost through (none first),
+         * place by place, a set ahead of a longer one it starts.
          * Written out rather than as a chain of {@link Comparator}s: values merge causes all the
          * time, and each link of a chain is a call of its own (measured 2026-12-17: adding
          * {@link #via} as a link cost WildFly about a second). Causes are interned, so the same
@@ -169,7 +176,18 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             if (c != 0 || via == o.via) {
                 return c;
             }
-            return via == null ? -1 : o.via == null ? 1 : via.compareTo(o.via);
+            if (via == null || o.via == null) {
+                return via == null ? -1 : 1;
+            }
+            final Iterator<Unknown> a = via.iterator();
+            final Iterator<Unknown> b = o.via.iterator();
+            while (a.hasNext() && b.hasNext()) {
+                c = a.next().compareTo(b.next());
+                if (c != 0) {
+                    return c;
+                }
+            }
+            return Integer.compare(via.size(), o.via.size());
         }
     }
 
@@ -763,8 +781,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return the value with the object
      */
     /**
-     * The value read from another artifact, its causes where a value was lost there reported at
-     * the call or read in this one, through what they were lost to there: the place in this
+     * The value read from another artifact, its causes where a value was lost there reported as one
+     * at the call or read in this one, through all of them: the place in this
      * artifact's code is what its reader can act on. Objects created there stay as they are.
      *
      * @param kind how it's reported here, {@link Cause#CALL} or {@link Cause#FIELD}
@@ -774,26 +792,26 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return the value, {@code this} if no cause is lost there
      */
     AVal reportedAt(Cause kind, String detail, String method, int line) {
-        List<Unknown> mapped = null;
-        int i = 0;
+        List<Unknown> lost = null;
         for (Unknown u : causes) {
-            if (u.kind() != Cause.OBJECT && mapped == null) {
-                mapped = new ArrayList<>(causes.size());
-                int j = 0;
-                for (Unknown k : causes) {
-                    if (j++ == i) {
-                        break;
-                    }
-                    mapped.add(k);
+            if (u.kind() != Cause.OBJECT) {
+                if (lost == null) {
+                    lost = new ArrayList<>(causes.size());
                 }
+                lost.add(u);
             }
-            if (mapped != null) {
-                mapped.add(u.kind() == Cause.OBJECT ? u : Unknown.of(kind, detail, method, line, u));
-            }
-            i++;
         }
-        return mapped == null ? this
-                : new AVal(consts, completeness, params, stored, objects, selectors, OrderedSet.copyOf(mapped, CAUSE_ORDER));
+        if (lost == null) {
+            return this;
+        }
+        final List<Unknown> reported = new ArrayList<>(causes.size() - lost.size() + 1);
+        for (Unknown u : causes) {
+            if (u.kind() == Cause.OBJECT) {
+                reported.add(u);
+            }
+        }
+        reported.add(Unknown.of(kind, detail, method, line, lost));
+        return new AVal(consts, completeness, params, stored, objects, selectors, OrderedSet.copyOf(reported, CAUSE_ORDER));
     }
 
     AVal withObject(Ref ref) {
