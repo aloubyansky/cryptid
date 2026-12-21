@@ -14,7 +14,7 @@
 
         <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
-        <quarkus.platform.version>3.40.1.1</quarkus.platform.version>
+        <quarkus.platform.version>4.0.2.1</quarkus.platform.version>
 
         <quarkus-maven-resolver.version>0.0.5</quarkus-maven-resolver.version>
         <!-- sonar-cryptography's CBOM model, translators and output (Apache-2.0); not published to
@@ -33,7 +33,7 @@
         <license-plugin.version>2.7.1</license-plugin.version>
         <version.formatter.plugin>2.29.0</version.formatter.plugin>
         <version.impsort.plugin>1.13.0</version.impsort.plugin>
-        <quarkus-ide-config.version>4.0.0</quarkus-ide-config.version>
+        <quarkus-ide-config.version>4.0.2.1</quarkus-ide-config.version>
         <format.skip>false</format.skip>
         <!-- maven.build.timestamp isn't resolved by the templating plugin directly -->
         <cryptid.build.time>${maven.build.timestamp}</cryptid.build.time>
