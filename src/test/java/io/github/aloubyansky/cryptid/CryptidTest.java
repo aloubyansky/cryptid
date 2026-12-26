@@ -97,6 +97,71 @@ class CryptidTest {
         assertTrue(fourth.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), fourth.artifacts().toString());
     }
 
+    /** Reachability isn't kept with an artifact's result: it's computed again, also with no artifact of the application. */
+    @Test
+    void cachedResultsKeepReachability(@TempDir Path cache) {
+        final Cryptid cached = Cryptid.builder().cacheDirectory(cache).build();
+        final AnalysisInput input = AnalysisInput.builder()
+                .artifacts(inputs().artifacts())
+                .entryPoint(EntryPoint.builder(new MethodId("org.acme.app.App", "run", "()V"), EntryPoint.HTTP).build())
+                .instantiatedClass("org.acme.app.App")
+                .build();
+        final CryptoInventory first = cached.analyze(input, AnalysisOptions.defaults());
+        final CryptoInventory second = cached.analyze(input, AnalysisOptions.defaults());
+        assertTrue(second.artifacts().stream().allMatch(a -> a.outcome() == Outcome.CACHED), second.artifacts().toString());
+        // each of them, as occurrences are equal by location alone
+        for (CryptoInventory inventory : List.of(first, second)) {
+            final List<AssetOccurrence> occurrences = occurrences(inventory);
+            assertEquals(1, occurrences.size(), occurrences.toString());
+            final AssetOccurrence o = occurrences.get(0);
+            assertEquals(AssetOccurrence.Reachability.REACHED, o.reachability());
+            assertEquals(input.entryPoints(), o.reachedBy());
+            assertEquals(List.of(new MethodId("org.acme.app.App", "run", "()V")), o.path());
+        }
+        assertEquals(first.entryPoints(), second.entryPoints());
+    }
+
+    /** Finding no entry point fails an analysis of cached results as it does a first one. */
+    @Test
+    void cachedResultsWithoutEntryPointsFail(@TempDir Path cache) {
+        final Cryptid cached = Cryptid.builder().cacheDirectory(cache).build();
+        cached.analyze(inputs(), PRESENCE);
+        assertThrows(NoEntryPointsException.class, () -> cached.analyze(inputs(), AnalysisOptions.defaults()));
+    }
+
+    /** What can't run because classes are missing isn't kept with an artifact's result either. */
+    @Test
+    void cachedResultsKeepWhatIsUnavailable(@TempDir Path dir, @TempDir Path cache) throws Exception {
+        final Path gone = TestJars.compile(dir, "gone", Map.of("org/acme/gone/Base.java", """
+                package org.acme.gone;
+                public class Base {
+                }
+                """), null);
+        final Path user = TestJars.compile(dir, "user", Map.of("org/acme/user/User.java", """
+                package org.acme.user;
+                import java.security.MessageDigest;
+                public class User extends org.acme.gone.Base {
+                    public MessageDigest digest() throws Exception {
+                        return MessageDigest.getInstance("SHA-256");
+                    }
+                }
+                """), gone);
+        final AnalysisInput input = input(
+                InputArtifact.builder(ArtifactCoordinates.jar("org.acme", "user", "1.0"), user).build());
+        final Cryptid cached = Cryptid.builder().cacheDirectory(cache).build();
+        final CryptoInventory first = cached.analyze(input, PRESENCE);
+        final CryptoInventory second = cached.analyze(input, PRESENCE);
+        assertEquals(Outcome.CACHED, second.artifacts().get(0).outcome());
+        assertEquals(List.of(List.of("org.acme.gone.Base")),
+                occurrences(first).stream().map(AssetOccurrence::unavailable).toList());
+        assertEquals(occurrences(first).stream().map(AssetOccurrence::unavailable).toList(),
+                occurrences(second).stream().map(AssetOccurrence::unavailable).toList());
+    }
+
+    private static List<AssetOccurrence> occurrences(CryptoInventory inventory) {
+        return inventory.assets().stream().flatMap(a -> a.occurrences().stream()).toList();
+    }
+
     @Test
     void reportsAFailedArtifact(@TempDir Path dir) throws Exception {
         final Path broken = Files.writeString(dir.resolve("broken.jar"), "not a JAR");

@@ -65,8 +65,9 @@ import io.github.aloubyansky.cryptid.spec.RegistryNames;
  * without interpreting them. Phase B prepares and detects each JAR in parallel, interpreting only
  * its candidate methods and what their values depend on, and the callers that questions about
  * values passed in are asked about. The scans are merged into the inventory in the order of the
- * artifacts. Scans kept in the cache directory are reused, and phase A is skipped when every
- * artifact's scan is there.
+ * artifacts. Scans kept in the cache directory are reused; phase A runs also when every artifact's
+ * scan is there, since what is reached and what can't run depend on all artifacts and aren't kept
+ * with them.
  */
 public final class AnalysisRun {
 
@@ -171,10 +172,10 @@ public final class AnalysisRun {
         Set<String> servedClasses = null;
         try (JarCache jarCache = new JarCache()) {
             // phase A: read all artifacts into the class table and the call graph, for matching
-            // specs, resolving values passed in from callers and finding entry points; skipped when
-            // every artifact's scan is cached and none is the application's
-            final boolean application = artifacts.stream().anyMatch(InputArtifact::application);
-            final DemandCallIndex callers = cached.size() < artifacts.size() || application ? read(jarCache) : null;
+            // specs, resolving values passed in from callers and finding entry points. Never skipped,
+            // also when every scan is cached: reachability, availability and failing without entry
+            // points come from it and aren't in the scans, so a cached run would differ from a first one
+            final DemandCallIndex callers = read(jarCache);
 
             // phase B: detect per artifact, interpreting its candidate methods and the callers asked about,
             // with names of registries read from the copy of their class each artifact sees
@@ -182,7 +183,8 @@ public final class AnalysisRun {
             artifacts.forEach(a -> jarsByPath.put(a.coordinates().path(), a.jar()));
             // providers' registrations, read once: for the names of JCA services in detection, and provider resolution
             final Function<Path, ProviderRegistrations.Registrations> registrations = registrations(jarCache);
-            final RegistryTables registries = callers == null ? null
+            // only scanning needs the names
+            final RegistryTables registries = cached.size() == artifacts.size() ? null
                     : new RegistryTables(scanner.registries(), hierarchy, jarsByPath::get, jarCache,
                             serviceNames(jarsByPath, registrations));
             final long t1 = System.currentTimeMillis();
@@ -216,17 +218,15 @@ public final class AnalysisRun {
             log.infof("Field reads on objects of unknown origin, which give nothing: %d in %d artifacts scanned in this run",
                     unknownOrigin, withUnknownOrigin);
             servedClasses = resolveProviders(scans, jarsByPath, registrations);
-            if (callers != null) {
-                log.infof(
-                        "Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
-                                + " in %d ms over all threads; %d methods summarized for callers in other artifacts",
-                        System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
-                        callers.artifactsRead(), callers.millis(), callers.methodsSummarized());
-                final int capped = callers.cappedMethods();
-                if (capped > 0) {
-                    log.warnf("Interpretation cap reached for %d methods across caller artifacts; affected values may depend"
-                            + " on analysis order", capped);
-                }
+            log.infof(
+                    "Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
+                            + " in %d ms over all threads; %d methods summarized for callers in other artifacts",
+                    System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
+                    callers.artifactsRead(), callers.millis(), callers.methodsSummarized());
+            final int capped = callers.cappedMethods();
+            if (capped > 0) {
+                log.warnf("Interpretation cap reached for %d methods across caller artifacts; affected values may depend"
+                        + " on analysis order", capped);
             }
         }
 
@@ -237,14 +237,12 @@ public final class AnalysisRun {
             inventory.reachability(reachability);
         } else {
             input.entryPoints().forEach(inventory::entryPoint);
-            if (entryPoints != null) {
-                entryPoints.entryPoints().forEach(inventory::entryPoint);
-            }
+            entryPoints.entryPoints().forEach(inventory::entryPoint);
         }
         if (providerJdk != null) {
             inventory.providerJdk(providerJdk);
         }
-        if (availability != null && availability.any()) {
+        if (availability.any()) {
             final Availability a = availability;
             inventory.availability(l -> unavailable(a, l));
         }
