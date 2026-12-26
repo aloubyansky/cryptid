@@ -17,6 +17,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.TestJars;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.MethodFacts;
+import io.github.aloubyansky.cryptid.program.Types;
 import io.smallrye.classfile.ClassFile;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;

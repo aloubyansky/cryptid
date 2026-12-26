@@ -17,6 +17,8 @@ import org.bouncycastle.crypto.engines.AESEngine;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 

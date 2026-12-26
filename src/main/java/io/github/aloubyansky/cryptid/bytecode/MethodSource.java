@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.program.Types;
 
 /**
  * Interpreted methods by id, for following objects between them: the methods a graph is built

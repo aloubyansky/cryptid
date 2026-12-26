@@ -4,6 +4,8 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
 
+import io.github.aloubyansky.cryptid.program.CalledMethod;
+
 /**
  * A method or constructor invocation found in the bytecode, with the abstract values of its
  * receiver and arguments.

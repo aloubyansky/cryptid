@@ -19,6 +19,11 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.program.CallGraph;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.MethodFacts;
+
 /** Checks the call graph built from method facts and the class hierarchy. */
 class CallGraphTest {
 

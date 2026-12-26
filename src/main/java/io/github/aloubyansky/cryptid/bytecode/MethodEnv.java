@@ -3,6 +3,8 @@ package io.github.aloubyansky.cryptid.bytecode;
 import java.util.Map;
 import java.util.function.Predicate;
 
+import io.github.aloubyansky.cryptid.program.JarModels;
+
 /**
  * The interprocedural environment a {@link MethodInterpreter} reads from and (in fixpoint mode)
  * writes to while interpreting a single method.

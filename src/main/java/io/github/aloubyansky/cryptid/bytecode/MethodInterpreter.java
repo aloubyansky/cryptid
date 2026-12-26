@@ -14,6 +14,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.JarModels;
+import io.github.aloubyansky.cryptid.program.MapContracts;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.CodeModel;
 import io.smallrye.classfile.Label;

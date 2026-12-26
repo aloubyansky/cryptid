@@ -13,9 +13,9 @@ import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
 
 /**
  * Which of the analyzed providers' classes serve the reached JCA uses (roadmap 3b, approach 5): a

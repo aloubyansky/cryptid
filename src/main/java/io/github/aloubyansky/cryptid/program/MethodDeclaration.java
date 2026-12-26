@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.program;
 
 import java.lang.reflect.Modifier;
 import java.util.List;

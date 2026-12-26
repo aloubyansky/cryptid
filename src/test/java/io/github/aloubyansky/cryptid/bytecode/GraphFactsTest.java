@@ -13,8 +13,9 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
+import io.github.aloubyansky.cryptid.program.MethodFacts;
+import io.github.aloubyansky.cryptid.program.MethodFacts.Call;
+import io.github.aloubyansky.cryptid.program.MethodFacts.Kind;
 
 /** Checks the calls, instantiations and method handles read from a method's instructions. */
 class GraphFactsTest {

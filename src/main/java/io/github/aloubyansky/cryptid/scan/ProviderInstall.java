@@ -2,7 +2,7 @@ package io.github.aloubyansky.cryptid.scan;
 
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.CalledMethod;
+import io.github.aloubyansky.cryptid.program.CalledMethod;
 
 /**
  * A method installing a security provider, which sets up the order providers serve uses in

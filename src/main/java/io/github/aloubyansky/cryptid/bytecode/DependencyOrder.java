@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import io.github.aloubyansky.cryptid.program.JarModels;
+
 /**
  * Orders methods by what their values depend on ({@link JarModels#dependencies}): groups of methods
  * depending on each other, the strongly connected components of the dependencies (Tarjan), each

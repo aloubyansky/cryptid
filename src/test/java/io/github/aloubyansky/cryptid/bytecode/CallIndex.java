@@ -10,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Site;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
 
 /**
  * The reference for {@link DemandCallIndex}, in the tests only: the index of the calls into the

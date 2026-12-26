@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.program;
 
 /**
  * The method a call names, as its instruction has it: all that finding calls of an API needs,

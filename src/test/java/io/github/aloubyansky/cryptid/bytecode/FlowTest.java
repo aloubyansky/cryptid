@@ -13,6 +13,8 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+
 /** Checks where an answer's values and gaps are located. */
 class FlowTest {
 

@@ -19,9 +19,9 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.program.JarCache;
 
 /**
  * Providers' registrations kept in the cache directory, by the content of the JAR they're read

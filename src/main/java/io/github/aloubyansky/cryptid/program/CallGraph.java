@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.program;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -13,8 +13,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
+import io.github.aloubyansky.cryptid.program.MethodFacts.Call;
+import io.github.aloubyansky.cryptid.program.MethodFacts.Kind;
 
 /**
  * The calls between the methods of the analyzed classes of all artifacts: for every method, the

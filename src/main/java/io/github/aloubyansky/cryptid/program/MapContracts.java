@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.program;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -57,7 +57,7 @@ public record MapContracts(int specVersion, List<String> owners, List<Method> me
      * @param descriptor the method descriptor
      * @return the method, or {@code null} if the call isn't one
      */
-    Method match(String owner, String name, String descriptor) {
+    public Method match(String owner, String name, String descriptor) {
         if (!owners.contains(owner)) {
             return null;
         }

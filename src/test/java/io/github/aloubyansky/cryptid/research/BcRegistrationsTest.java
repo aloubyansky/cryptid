@@ -24,9 +24,9 @@ import org.junit.jupiter.api.Test;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.ClassInfo;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.JarCache;
 
 /**
  * Research, roadmap step 3b, approach 2: Bouncy Castle's provider registrations read from bcprov's

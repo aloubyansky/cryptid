@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import io.github.aloubyansky.cryptid.bytecode.CalledMethod;
 import io.github.aloubyansky.cryptid.bytecode.StaticField;
-import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 
 /**

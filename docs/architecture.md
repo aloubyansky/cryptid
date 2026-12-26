@@ -52,16 +52,18 @@ cryptid.reach       EntryPointDetector: entry points and instantiated classes, f
 cryptid.spec        CryptoApiSpecs, CryptoApiMatcher: the specs and matching calls to them;
                     RegistryNames: a registry's names as one JAR sees them;
                     EntryPointSpecs: the entry-point and instantiation specs
-cryptid.bytecode    Analyzer, AVal, CallSite, JarCache: the analysis core; Heap, ObjectCalls:
+cryptid.bytecode    Analyzer, AVal, CallSite: the analysis core; Heap, ObjectCalls:
                     objects, fields per object, maps by contract (map-contracts.yaml);
                     Flow: the values of arguments detection asks for; DemandCallIndex,
                     Callers: values passed in from callers, interpreted on demand;
-                    Hierarchy: the class table; Types: an artifact's view of it, and the JDK;
-                    CallGraph, MethodFacts: the calls between all methods;
                     ProviderRegistrations, JdkProviders: providers' JCA registrations, read
                     from the analyzed JARs and from a JDK's runtime image
+cryptid.program     the program as read, without interpreting it: JarCache, JarModels: the class
+                    files; Hierarchy: the class table; Types: an artifact's view of it, and the
+                    JDK; CallGraph, MethodFacts: the calls between all methods; CalledMethod:
+                    the method a call names
 
-cli -> cryptid (API), cryptid.cyclonedx (API) -> analysis -> scan -> model -> detection -> spec -> bytecode
+cli -> cryptid (API), cryptid.cyclonedx (API) -> analysis -> scan -> model -> detection -> spec -> bytecode -> program
 cli -> cyclonedx
 ```
 

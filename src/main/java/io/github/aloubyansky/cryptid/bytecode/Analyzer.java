@@ -17,6 +17,12 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.ClassDeclaration;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.JarModels;
+import io.github.aloubyansky.cryptid.program.MethodFacts;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.MethodModel;

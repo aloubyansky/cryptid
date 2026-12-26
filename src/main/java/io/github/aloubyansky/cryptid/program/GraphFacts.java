@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.program;
 
 import java.lang.constant.ConstantDesc;
 import java.lang.constant.DirectMethodHandleDesc;
@@ -6,8 +6,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Call;
-import io.github.aloubyansky.cryptid.bytecode.MethodFacts.Kind;
+import io.github.aloubyansky.cryptid.program.MethodFacts.Call;
+import io.github.aloubyansky.cryptid.program.MethodFacts.Kind;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.instruction.ConstantInstruction;

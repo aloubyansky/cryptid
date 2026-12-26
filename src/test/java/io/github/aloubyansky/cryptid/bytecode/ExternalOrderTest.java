@@ -24,6 +24,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.program.CallGraph;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
 import io.github.aloubyansky.cryptid.spec.Specs;
 

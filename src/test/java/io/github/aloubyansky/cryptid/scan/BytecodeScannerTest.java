@@ -45,12 +45,12 @@ import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
+import io.github.aloubyansky.cryptid.program.CallGraph;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.Specs;
 
 class BytecodeScannerTest {

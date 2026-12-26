@@ -3,6 +3,8 @@ package io.github.aloubyansky.cryptid.bytecode;
 import java.util.List;
 import java.util.Set;
 
+import io.github.aloubyansky.cryptid.program.Hierarchy;
+
 /** Resolves the values of a method's parameters from its callers, possibly in other artifacts. */
 public interface CallResolver {
 

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.program.Types;
 
 /**
  * A JAR's interpreted methods and, reached from them, the methods of other JARs calling them,

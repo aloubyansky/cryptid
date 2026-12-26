@@ -17,11 +17,11 @@ import java.util.TreeSet;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.AnnotationInstance;
-import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
-import io.github.aloubyansky.cryptid.bytecode.ClassDeclaration;
-import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
-import io.github.aloubyansky.cryptid.bytecode.MethodDeclaration;
+import io.github.aloubyansky.cryptid.program.AnnotationInstance;
+import io.github.aloubyansky.cryptid.program.ArtifactDeclarations;
+import io.github.aloubyansky.cryptid.program.ClassDeclaration;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.MethodDeclaration;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs.EntryPointSpec;
 

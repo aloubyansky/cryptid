@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 import com.ibm.engine.detection.MethodMatcher;
 import com.ibm.engine.rule.IDetectionRule;
 
-import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
+import io.github.aloubyansky.cryptid.program.Types;
 
 /**
  * Checks that {@link RuleTable} returns exactly the root rules the brute-force search returns:

@@ -23,9 +23,9 @@ import com.ibm.engine.rule.Parameter;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
-import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
+import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.reference.RuleSpecExporter;
 import io.github.aloubyansky.cryptid.reference.RuleTable;
 import io.github.aloubyansky.cryptid.reference.RuleTypes;

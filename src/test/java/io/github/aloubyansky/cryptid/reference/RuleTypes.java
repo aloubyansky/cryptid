@@ -7,7 +7,7 @@ import java.util.List;
 
 import com.ibm.engine.detection.IType;
 
-import io.github.aloubyansky.cryptid.bytecode.Types;
+import io.github.aloubyansky.cryptid.program.Types;
 
 /**
  * sonar-cryptography's {@link IType} predicates over the class hierarchy of {@link Types}, which

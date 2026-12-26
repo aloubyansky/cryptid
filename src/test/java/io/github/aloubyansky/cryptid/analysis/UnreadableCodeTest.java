@@ -25,7 +25,7 @@ import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.TestJars;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.spec.Specs;
 
 /** A JAR with a method whose code can't be read fails alone, not the artifacts calling its methods. */

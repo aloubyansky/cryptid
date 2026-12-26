@@ -13,6 +13,9 @@ import java.util.Set;
 import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.Types;
 
 /**
  * Resolving the values of a method's parameters from its callers: the call sites passing them,

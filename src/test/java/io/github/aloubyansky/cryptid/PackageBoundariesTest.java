@@ -27,18 +27,21 @@ class PackageBoundariesTest {
     private static final Pattern IMPORT = Pattern.compile(
             "^import\\s+(?:static\\s+)?io\\.github\\.aloubyansky\\.(cryptid(?:\\.[a-z0-9_]+)*)\\.");
 
-    private static final Map<String, Set<String>> ALLOWED = Map.of(
-            "cryptid", Set.of("cryptid.analysis", "cryptid.spec"),
-            "cryptid.cli", Set.of("cryptid", "cryptid.cyclonedx"),
-            "cryptid.cyclonedx", Set.of("cryptid", "cryptid.spec"),
-            "cryptid.analysis", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.reach",
-                    "cryptid.scan", "cryptid.spec"),
-            "cryptid.scan", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.model", "cryptid.spec"),
-            "cryptid.model", Set.of("cryptid", "cryptid.detection", "cryptid.spec"),
-            "cryptid.detection", Set.of("cryptid", "cryptid.bytecode", "cryptid.spec"),
-            "cryptid.reach", Set.of("cryptid", "cryptid.bytecode", "cryptid.spec"),
-            "cryptid.spec", Set.of("cryptid", "cryptid.bytecode"),
-            "cryptid.bytecode", Set.of("cryptid"));
+    private static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
+            Map.entry("cryptid", Set.of("cryptid.analysis", "cryptid.spec")),
+            Map.entry("cryptid.cli", Set.of("cryptid", "cryptid.cyclonedx")),
+            Map.entry("cryptid.cyclonedx", Set.of("cryptid", "cryptid.spec")),
+            Map.entry("cryptid.analysis", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.program",
+                    "cryptid.reach", "cryptid.scan", "cryptid.spec")),
+            Map.entry("cryptid.scan", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.model",
+                    "cryptid.program", "cryptid.spec")),
+            Map.entry("cryptid.model", Set.of("cryptid", "cryptid.detection", "cryptid.spec")),
+            Map.entry("cryptid.detection", Set.of("cryptid", "cryptid.bytecode", "cryptid.program", "cryptid.spec")),
+            Map.entry("cryptid.reach", Set.of("cryptid", "cryptid.bytecode", "cryptid.program", "cryptid.spec")),
+            Map.entry("cryptid.spec", Set.of("cryptid", "cryptid.bytecode", "cryptid.program")),
+            Map.entry("cryptid.bytecode", Set.of("cryptid", "cryptid.program")),
+            // read without interpreting: nothing of the values
+            Map.entry("cryptid.program", Set.of("cryptid")));
 
     @Test
     void packageDependenciesRespectLayering() throws IOException {

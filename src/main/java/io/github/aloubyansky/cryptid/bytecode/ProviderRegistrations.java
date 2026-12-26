@@ -16,6 +16,10 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
+import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.JarCache;
+
 /**
  * A provider's JCA registrations, read from its JAR's bytecode, never run: the services it
  * registers, key to class names, and its aliases (roadmap 3b, approaches 2 and 5).

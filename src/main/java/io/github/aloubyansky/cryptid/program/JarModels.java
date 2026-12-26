@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.program;
 
 import java.io.IOException;
 import java.lang.constant.DirectMethodHandleDesc;
@@ -48,7 +48,7 @@ import io.smallrye.classfile.instruction.InvokeInstruction;
  * <p>
  * Separates classfile parsing and Phase A structural extraction ({@link #classInfos},
  * {@link #declarations}, {@link #missingReferences}, {@link #graphFacts}, {@link #methodsCalling})
- * from {@link Analyzer}'s mutable fixpoint state. The heavier instruction-level index needed for
+ * from interpretation's mutable state. The heavier instruction-level index needed for
  * closures and interpretation ({@code fieldsRead}, {@code fieldWriters}, {@code methodsCalled},
  * {@code leaves}, {@code mapPutters}) is built lazily on first use, so Phase A pays zero indexing
  * or allocation cost for it.
@@ -57,7 +57,7 @@ public final class JarModels {
 
     private static final ClassFile CLASS_FILE = ClassFile.of();
     /** The contracts of the JDK's maps. */
-    static final MapContracts MAPS = MapContracts.load();
+    public static final MapContracts MAPS = MapContracts.load();
 
     /**
      * The methods a virtual call may run among the parsed classes.
@@ -66,7 +66,7 @@ public final class JarModels {
      * @param complete whether each class the call may run on resolves to one of them, so that
      *        nothing else runs among the parsed classes
      */
-    record Overrides(List<String> methods, boolean complete) {
+    public record Overrides(List<String> methods, boolean complete) {
     }
 
     private final List<ClassModel> classes = new ArrayList<>();
@@ -152,17 +152,17 @@ public final class JarModels {
     }
 
     /** The parsed classes in the order added. */
-    List<ClassModel> classes() {
+    public List<ClassModel> classes() {
         return classes;
     }
 
     /** Returns the parsed model of a class, or {@code null} if not read. */
-    ClassModel classModel(String internalName) {
+    public ClassModel classModel(String internalName) {
         return classModels.get(internalName);
     }
 
     /** Whether a class (by internal name) is among the parsed classes. */
-    boolean hasClass(String internalName) {
+    public boolean hasClass(String internalName) {
         return classModels.containsKey(internalName);
     }
 
@@ -328,7 +328,7 @@ public final class JarModels {
     }
 
     /** Strips leading {@code L} and trailing {@code ;} from an object descriptor if present. */
-    static String stripDescriptor(String descriptor) {
+    public static String stripDescriptor(String descriptor) {
         return descriptor.startsWith("L") && descriptor.endsWith(";")
                 ? descriptor.substring(1, descriptor.length() - 1)
                 : descriptor;
@@ -336,8 +336,8 @@ public final class JarModels {
 
     /**
      * Returns the classes the classes read reference, in their constant pools, that are neither
-     * among them nor known, e.g. in no analyzed artifact and not the JDK's: where {@link
-     * Availability} starts.
+     * among them nor known, e.g. in no analyzed artifact and not the JDK's: where finding
+     * what can't run starts.
      *
      * @param known whether a class is known to exist, by internal name; asked once per name
      * @return internal name of a class read -> the unknown classes it references, sorted; empty if
@@ -457,7 +457,7 @@ public final class JarModels {
     }
 
     /** Lazily indexes any newly added classes for closures and interpretation. */
-    void ensureIndexed() {
+    public void ensureIndexed() {
         while (indexedCount < classes.size()) {
             indexClass(classes.get(indexedCount));
             indexedCount++;
@@ -557,43 +557,43 @@ public final class JarModels {
     }
 
     /** Whether {@code method} can only be executed by a single implementation (static, private, final, or final class). */
-    boolean isExact(String method) {
+    public boolean isExact(String method) {
         ensureIndexed();
         return exactMethods.contains(method);
     }
 
     /** Whether {@code method} is a non-exact String/int/builder method dispatchable by receiver class. */
-    boolean isDispatchable(String method) {
+    public boolean isDispatchable(String method) {
         ensureIndexed();
         return dispatchable.contains(method);
     }
 
     /** Whether {@code method} reads no field and invokes nothing. */
-    boolean isLeaf(String method) {
+    public boolean isLeaf(String method) {
         ensureIndexed();
         return leaves.contains(method);
     }
 
     /** Whether {@code fieldKey} ({@code owner.name}) is an enum constant field. */
-    boolean isEnumConstantField(String fieldKey) {
+    public boolean isEnumConstantField(String fieldKey) {
         ensureIndexed();
         return enumConstantFields.contains(fieldKey);
     }
 
     /** Whether {@code fieldKey} ({@code owner.name}) is a private array field. */
-    boolean isPrivateArrayField(String fieldKey) {
+    public boolean isPrivateArrayField(String fieldKey) {
         ensureIndexed();
         return privateArrayFields.contains(fieldKey);
     }
 
     /** Methods reading {@code fieldKey} ({@code owner.name}) that put entries into maps. */
-    List<String> mapPutters(String fieldKey) {
+    public List<String> mapPutters(String fieldKey) {
         ensureIndexed();
         return mapPutters.getOrDefault(fieldKey, List.of());
     }
 
     /** Methods storing into {@code fieldKey} ({@code owner.name}). */
-    List<String> fieldWriters(String fieldKey) {
+    public List<String> fieldWriters(String fieldKey) {
         ensureIndexed();
         return fieldWriters.getOrDefault(fieldKey, List.of());
     }
@@ -661,7 +661,7 @@ public final class JarModels {
      * @param method the method, {@code owner.name+descriptor}
      * @param to takes the methods
      */
-    void dependencies(String method, Consumer<String> to) {
+    public void dependencies(String method, Consumer<String> to) {
         final Set<String> reads = fieldsRead.get(method);
         if (reads != null) {
             for (String field : reads) {
@@ -736,7 +736,7 @@ public final class JarModels {
      * Resolves the concrete implementation of {@code member} ({@code name+descriptor}) on
      * {@code type} or its analyzed superclasses, or {@code null} if abstract or not found.
      */
-    String implementation(String type, String member) {
+    public String implementation(String type, String member) {
         for (String t = type; t != null;) {
             final ClassModel cm = classModels.get(t);
             if (cm == null) {
@@ -764,7 +764,7 @@ public final class JarModels {
      * @param callee the method as referenced, {@code owner.name+descriptor}
      * @return the overrides, or {@code null} if none
      */
-    Overrides overrides(String callee) {
+    public Overrides overrides(String callee) {
         if (!callee.endsWith(")Ljava/lang/String;") && !callee.endsWith(")I")) {
             return null;
         }
@@ -821,13 +821,13 @@ public final class JarModels {
     }
 
     /** Whether a class's direct superclass is {@code superclass}, e.g. an enum constant with a body. */
-    boolean subclassOf(String type, String superclass) {
+    public boolean subclassOf(String type, String superclass) {
         final ClassModel cm = classModels.get(type);
         return cm != null && cm.superclass().map(ClassEntry::asInternalName).orElse("").equals(superclass);
     }
 
     /** A class's static initializer's code elements, empty if it has none or isn't read. */
-    List<CodeElement> staticInitializer(String owner) {
+    public List<CodeElement> staticInitializer(String owner) {
         final ClassModel cm = classModels.get(owner);
         if (cm != null) {
             for (MethodModel mm : cm.methods()) {
@@ -840,7 +840,7 @@ public final class JarModels {
     }
 
     /** Finds a method model by internal owner and {@code name+descriptor}, or {@code null}. */
-    MethodModel findMethod(String owner, String member) {
+    public MethodModel findMethod(String owner, String member) {
         final ClassModel cm = classModels.get(owner);
         if (cm == null) {
             return null;
@@ -859,7 +859,7 @@ public final class JarModels {
     }
 
     /** The class's source file, with its package path, or derived from the internal class name. */
-    static String sourceFile(ClassModel cm, String className) {
+    public static String sourceFile(ClassModel cm, String className) {
         final int slash = className.lastIndexOf('/');
         final String pkg = slash < 0 ? "" : className.substring(0, slash + 1);
         final String sf = cm.findAttribute(Attributes.sourceFile())
@@ -876,7 +876,7 @@ public final class JarModels {
      * @param method the enclosing method, {@code owner.name+descriptor}
      * @return the method, or {@code null}
      */
-    static CalledMethod referencedMethod(InvokeDynamicInstruction id, String method) {
+    public static CalledMethod referencedMethod(InvokeDynamicInstruction id, String method) {
         final DirectMethodHandleDesc bootstrap = id.bootstrapMethod();
         if (!bootstrap.owner().descriptorString().equals("Ljava/lang/invoke/LambdaMetafactory;")
                 || !bootstrap.methodName().equals("metafactory") && !bootstrap.methodName().equals("altMetafactory")
