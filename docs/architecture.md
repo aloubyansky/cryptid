@@ -42,11 +42,9 @@ cryptid.analysis    AnalysisRun: phases A and B over all artifacts, the merge, t
                     (CacheKey, InventoryJson), BuildInfo
 cryptid.cyclonedx   API too: CbomWriter, writing an inventory as a CycloneDX CBOM
 cryptid.scan        BytecodeScanner: phases A and B for one JAR; AssetCollector: sonar-cryptography's
-                    output to the result model; ArtifactScan, the result of one JAR;
-                    RegistryTables: the specs' registries read from the analyzed JARs;
-                    ProviderResolution: reached JCA uses resolved to providers' classes
+                    output to the result model; ArtifactScan, the result of one JAR
 cryptid.model       CryptoAssetModeler, AssetAssembler: event trees to asset trees
-cryptid.detection   CryptoEventDetector, CryptoEvent, CryptoObjectGraph, Finding, Loc, JcaUse,
+cryptid.detection   CryptoEventDetector, CryptoEvent, CryptoObjectGraph, Finding, Loc,
                     ValueFactories, CryptoContexts, KnownClasses
 cryptid.reach       ProgramReach: what of a program can run; Availability: code missing classes
                     stop; ReachabilityWalk; EntryPointDetector: entry points and instantiated classes, from the declarations
@@ -56,9 +54,13 @@ cryptid.spec        CryptoApiSpecs, CryptoApiMatcher: the specs and matching cal
 cryptid.bytecode    Analyzer, AVal, CallSite: the analysis core; Heap, ObjectCalls:
                     objects, fields per object, maps by contract (map-contracts.yaml);
                     Flow: the values of arguments detection asks for; DemandCallIndex,
-                    Callers: values passed in from callers, interpreted on demand;
-                    ProviderRegistrations, JdkProviders: providers' JCA registrations, read
-                    from the analyzed JARs and from a JDK's runtime image
+                    Callers: values passed in from callers, interpreted on demand
+cryptid.jca         Providers: a program's security providers, the names they register services by
+                    (ServiceNames) and which of their classes serve the reached uses (Served);
+                    ProviderRegistrations, JdkProviders: their registrations, read from the
+                    analyzed JARs and from a JDK's runtime image; JcaUse, ProviderInstall: what
+                    detection records for ProviderResolution; RegistryTables: the specs'
+                    registries read from the analyzed JARs
 cryptid.program     Program: the program as read, without interpreting it; JarCache, JarModels: the
                     class files; Hierarchy: the class table; Types: an artifact's view of it, and the
                     JDK; CallGraph, MethodFacts: the calls between all methods; CalledMethod:
@@ -125,7 +127,7 @@ Green: this project. Blue: sonar-cryptography modules (Apache-2.0). Beige: other
 | 5. Detection | `CryptoEventDetector` matches the kept methods' calls against the crypto API specs (`CryptoApiMatcher`), builds each method's `CryptoObjectGraph`, and turns every call to a root API into a tree of `CryptoEvent`s (see below). | findings: location, call site, event tree |
 | 6. Translation | `AssetAssembler` walks each event tree (attach and merge rules in its javadoc); the context translator for its type (cipher, digest, key, signature, MAC, …) turns each value into `INode`s with the string mappers of `com.ibm:mapper`, e.g. `JcaCipherMapper` for `"AES/GCM/NoPadding"`. Then the 19 Java reorganizer rules merge and move nodes, and the 17 enrichers add OIDs, default key sizes and functions. This is the order of sonar-cryptography's `JavaTranslationProcess`. | `INode` trees |
 | 7. Artifact inventory | `FindingParts` makes each finding's nodes the parts sonar-cryptography's `CBOMOutputFile` made components of (since 2026-12-05, without CycloneDX's model, random bom-refs or UUIDs), and `AssetCollector` converts them into the result model: `CryptoAsset`s identified by name and properties (within a finding, algorithms of equal name are one part, keeping the first's properties, so each finding's parts are made on their own), with each occurrence mapped back to its `CodeLocation` (artifact, source file, enclosing method, line, called method), which the modeler records for every detection location it creates. The JAR's `ArtifactScan` is written atomically to `<cache directory>/<key>/<g>/<a>/<v>[/<classifier>].json` (`InventoryJson`), which later analyses reuse unless `rescan` is set; the CLI's `--work-dir` is the cache directory. The key (`CacheKey`) is a digest of everything a per-artifact result depends on beyond its JAR: cryptid's version, build time and specs, the classpath scope, and the coordinates, path, size, modification time and dependencies of every artifact, since callers in other JARs pass values in and other JARs resolve supertypes. A run with any of them changed analyzes everything again, in a directory of its own; nothing is deleted. | per-artifact scans |
-| 8. Provider resolution | `AnalysisRun`, once every JAR is scanned: the JCA uses detection recorded (`JcaUse`: a `getInstance` call's service type, the names and providers it may be given) that are reached are looked up, as the JCA looks them up, in the registrations of the providers whose classes the scans ask about, read from their JARs (`ProviderRegistrations`). An occurrence that only a JDK callback on a registered class reads, e.g. a key generator's algorithm name read in `engineGenerateKey`, is kept if its class serves a reached use; without entry points, all are kept. See [provider-resolution.md](provider-resolution.md). | the classes serving reached uses |
+| 8. Provider resolution | `Providers.resolve`, called by `AnalysisRun` once every JAR is scanned: the JCA uses detection recorded (`JcaUse`: a `getInstance` call's service type, the names and providers it may be given) that are reached are looked up, as the JCA looks them up, in the registrations of the providers whose classes the scans ask about, read from their JARs (`ProviderRegistrations`). An occurrence that only a JDK callback on a registered class reads, e.g. a key generator's algorithm name read in `engineGenerateKey`, is kept if its class serves a reached use; without entry points, all are kept. See [provider-resolution.md](provider-resolution.md). | the classes serving reached uses |
 | 9. Assembly | `AnalysisRun` merges the per-artifact scans in artifact order into one `CryptoInventory`, with an `ArtifactAnalysis` per artifact (analyzed, cached or failed): one asset per content, with all its occurrences and the union of its dependencies. `CbomAssembler` writes it with `CryptoAssetComponents`: bom-refs derived from content, the same in every run; occurrences with `location` and `line`, the enclosing method as `symbol` and the called method as `additionalContext`. Each asset is linked from the components sharing an artifact its occurrences are in, so a value resolved at a caller is linked to the caller's component: `dependsOn` where the occurrence is a use, `provides` where it is a provision (`AssetOccurrence.role()`: the occurrence's class implements a type of `crypto-implementation-specs.yaml`, a JCA SPI or a Bouncy Castle primitive or provider type, or the occurrence calls a specified crypto API of its own artifact). Adds library components, links and metadata, and writes the CBOM atomically. | the CBOM |
 
 ### Bytecode interpretation

@@ -8,13 +8,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
 import org.jboss.logging.Logger;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
-import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Registry;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
@@ -28,9 +27,7 @@ public final class RegistryTables {
     private static final Logger log = Logger.getLogger(RegistryTables.class);
 
     private final Map<String, Registry> registries;
-    private final Hierarchy hierarchy;
-    private final Function<String, Path> jars;
-    private final JarCache jarCache;
+    private final Program program;
     private final ServiceNames services;
     /** artifact path and table -> names */
     private final Map<String, Map<String, String>> read = new ConcurrentHashMap<>();
@@ -39,18 +36,13 @@ public final class RegistryTables {
      * Reads registries from a run's artifacts.
      *
      * @param registries the specs' registries, by table name
-     * @param hierarchy the class table
-     * @param jars the JAR of an artifact, by artifact path; {@code null} if not analyzed
-     * @param jarCache the JAR cache
+     * @param program the program, open for as long as names are asked for
      * @param services the names of JCA services the providers register, the same for every artifact
      */
-    public RegistryTables(Map<String, Registry> registries, Hierarchy hierarchy, Function<String, Path> jars, JarCache jarCache,
-            ServiceNames services) {
+    public RegistryTables(Map<String, Registry> registries, Program program, ServiceNames services) {
         this.services = services;
         this.registries = registries;
-        this.hierarchy = hierarchy;
-        this.jars = jars;
-        this.jarCache = jarCache;
+        this.program = program;
     }
 
     /**
@@ -68,7 +60,7 @@ public final class RegistryTables {
                     return Map.of();
                 }
                 final String artifact = view.artifactOf(owner(r.map()));
-                final Path jar = artifact == null ? null : jars.apply(artifact);
+                final Path jar = artifact == null ? null : program.artifact(artifact).jar();
                 if (jar == null) {
                     return Map.of();
                 }
@@ -88,7 +80,7 @@ public final class RegistryTables {
 
     private Map<String, String> read(Path jar, Registry r) {
         final Analyzer analyzer = new Analyzer();
-        analyzer.addJar(jar, jarCache);
+        analyzer.addJar(jar, program.jars());
         final List<String> fields = new ArrayList<>(List.of(field(r.name())));
         if (r.keySize() != null) {
             fields.add(field(r.keySize()));

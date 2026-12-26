@@ -103,7 +103,7 @@ public final class ProviderRegistrations {
      */
     public static Registrations read(Analyzer analyzer) {
         analyzer.recordGuards();
-        final Program types = new Program(List.of(), analyzer.classInfos());
+        final Interpreted types = new Interpreted(List.of(), analyzer.classInfos());
         final Set<String> sinks = analyzer.methodsCalling(cs -> isPut(cs, types) || isService(cs));
         if (sinks.isEmpty()) {
             return read(List.of(), analyzer.classInfos());
@@ -120,7 +120,7 @@ public final class ProviderRegistrations {
      * @return the registrations
      */
     public static Registrations read(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
-        final Program program = new Program(results, classes);
+        final Interpreted program = new Interpreted(results, classes);
         int sinks = 0;
         final Set<String> keys = new TreeSet<>();
         final Set<String> partial = new TreeSet<>();
@@ -144,7 +144,7 @@ public final class ProviderRegistrations {
     }
 
     /** A legacy registration: {@code Provider.put(key, className)} on a provider. */
-    private static boolean isPut(CalledMethod cs, Program program) {
+    private static boolean isPut(CalledMethod cs, Interpreted program) {
         return cs.name().equals("put") && cs.descriptor().equals("(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
                 && program.isSubtype(cs.owner(), "java/security/Provider");
     }
@@ -180,7 +180,7 @@ public final class ProviderRegistrations {
     }
 
     /** The analyzed JAR's call sites, indexed, and the registrations evaluated from them. */
-    private static final class Program {
+    private static final class Interpreted {
 
         final List<CallSite> calls = new ArrayList<>();
         final Map<Integer, CallSite> creators = new HashMap<>();
@@ -196,7 +196,7 @@ public final class ProviderRegistrations {
         /** Service key -> registered class names. */
         final Map<String, Set<String>> services = new TreeMap<>();
 
-        Program(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
+        Interpreted(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
             this.classes = classes;
             for (Analyzer.MethodResult m : results) {
                 for (CallSite cs : m.calls()) {
