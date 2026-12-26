@@ -47,9 +47,9 @@ import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
-import io.github.aloubyansky.cryptid.program.CallGraph;
-import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Program;
+import io.github.aloubyansky.cryptid.program.Programs;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.Specs;
 
@@ -1734,25 +1734,6 @@ class BytecodeScannerTest {
         assertTrue(byLine.getOrDefault(8, "").contains("AES"), byLine.toString());
     }
 
-    /** Asset names with their occurrences, for comparing CBOMs. */
-    @Test
-    void readingFillsTheCallGraph() throws Exception {
-        final Path jar = compile("org/acme/sample/Sample.java", SOURCE);
-        final BytecodeScanner scanner = new BytecodeScanner(SPECS);
-        try (JarCache jars = new JarCache()) {
-            final Set<String> classes = new HashSet<>(jars.classNames(jar));
-            final Hierarchy hierarchy = new Hierarchy();
-            final CallGraph graph = new CallGraph(classes, hierarchy);
-            scanner.read(jar, coords("org.acme/sample/1.0"), jars, hierarchy, graph);
-            graph.finish();
-            assertEquals(2, graph.methodCount()); // <init> and run
-            final int init = graph.method("org/acme/sample/Sample.<init>()V");
-            assertTrue(init >= 0);
-            // everything Sample calls is in the JDK
-            assertEquals(0, graph.edgeCount());
-        }
-    }
-
     private static final String DIGEST_NEW = """
             package org.acme.hash;
 
@@ -1925,15 +1906,15 @@ class BytecodeScannerTest {
     }
 
     /**
-     * JARs read into a class table and call graph, as phase A reads them.
+     * JARs read into a program.
      *
-     * @param hierarchy the class table
+     * @param program the program
      * @param callers resolves values passed in from callers, interpreting them on demand
      */
-    private record Analysis(Hierarchy hierarchy, DemandCallIndex callers) {
+    private record Analysis(Program program, DemandCallIndex callers) {
 
         Types types(ArtifactCoordinates c) {
-            return Types.of(hierarchy.view(List.of(c.path())));
+            return program.artifact(c.path()).types();
         }
 
         ArtifactScan scan(BytecodeScanner scanner, Path jar, ArtifactCoordinates c, JarCache jars) {
@@ -1941,22 +1922,12 @@ class BytecodeScannerTest {
         }
     }
 
-    /** Reads JARs into a class table and call graph, in the order of their coordinates. */
+    /** Reads JARs, in the order of their coordinates, into a program using a JAR cache the caller closes. */
     private static Analysis read(JarCache jars, Map<ArtifactCoordinates, Path> artifacts) {
-        final List<ArtifactCoordinates> order = artifacts.keySet().stream()
-                .sorted(Comparator.comparing(ArtifactCoordinates::path)).toList();
-        final Hierarchy hierarchy = new Hierarchy(order.stream().map(ArtifactCoordinates::path).toList());
-        final Set<String> classes = new HashSet<>();
-        order.forEach(c -> classes.addAll(jars.classNames(artifacts.get(c))));
-        final CallGraph graph = new CallGraph(classes, hierarchy);
-        final BytecodeScanner reader = new BytecodeScanner(SPECS);
-        final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
-        for (ArtifactCoordinates c : order) {
-            reader.read(artifacts.get(c), c, jars, hierarchy, graph);
-            sources.put(c.path(), new DemandCallIndex.Source(c, artifacts.get(c)));
-        }
-        graph.finish();
-        return new Analysis(hierarchy, new DemandCallIndex(classes, hierarchy, graph, sources, jars));
+        final Program program = Programs.read(jars, artifacts.keySet().stream()
+                .sorted(Comparator.comparing(ArtifactCoordinates::path))
+                .map(c -> InputArtifact.builder(c, artifacts.get(c)).build()).toList());
+        return new Analysis(program, new DemandCallIndex(program));
     }
 
     private Path compile(String path, String source) throws IOException {

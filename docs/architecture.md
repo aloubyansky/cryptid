@@ -58,10 +58,11 @@ cryptid.bytecode    Analyzer, AVal, CallSite: the analysis core; Heap, ObjectCal
                     Callers: values passed in from callers, interpreted on demand;
                     ProviderRegistrations, JdkProviders: providers' JCA registrations, read
                     from the analyzed JARs and from a JDK's runtime image
-cryptid.program     the program as read, without interpreting it: JarCache, JarModels: the class
-                    files; Hierarchy: the class table; Types: an artifact's view of it, and the
+cryptid.program     Program: the program as read, without interpreting it; JarCache, JarModels: the
+                    class files; Hierarchy: the class table; Types: an artifact's view of it, and the
                     JDK; CallGraph, MethodFacts: the calls between all methods; CalledMethod:
                     the method a call names
+cryptid.util        Parallel: tasks applied to inputs in parallel; nothing of cryptid
 
 cli -> cryptid (API), cryptid.cyclonedx (API) -> analysis -> scan -> model -> detection -> spec -> bytecode -> program
 cli -> cyclonedx

@@ -29,10 +29,10 @@ class PackageBoundariesTest {
 
     private static final Map<String, Set<String>> ALLOWED = Map.ofEntries(
             Map.entry("cryptid", Set.of("cryptid.analysis", "cryptid.spec")),
-            Map.entry("cryptid.cli", Set.of("cryptid", "cryptid.cyclonedx")),
+            Map.entry("cryptid.cli", Set.of("cryptid", "cryptid.cyclonedx", "cryptid.util")),
             Map.entry("cryptid.cyclonedx", Set.of("cryptid", "cryptid.spec")),
             Map.entry("cryptid.analysis", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.program",
-                    "cryptid.reach", "cryptid.scan", "cryptid.spec")),
+                    "cryptid.reach", "cryptid.scan", "cryptid.spec", "cryptid.util")),
             Map.entry("cryptid.scan", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.model",
                     "cryptid.program", "cryptid.spec")),
             Map.entry("cryptid.model", Set.of("cryptid", "cryptid.detection", "cryptid.spec")),
@@ -41,7 +41,9 @@ class PackageBoundariesTest {
             Map.entry("cryptid.spec", Set.of("cryptid", "cryptid.bytecode", "cryptid.program")),
             Map.entry("cryptid.bytecode", Set.of("cryptid", "cryptid.program")),
             // read without interpreting: nothing of the values
-            Map.entry("cryptid.program", Set.of("cryptid")));
+            Map.entry("cryptid.program", Set.of("cryptid", "cryptid.util")),
+            // of use to any package, so nothing of cryptid
+            Map.entry("cryptid.util", Set.of()));
 
     @Test
     void packageDependenciesRespectLayering() throws IOException {

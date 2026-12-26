@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -15,13 +14,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
-import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Program;
 
 /**
  * Resolves the values of a method's parameters from its callers, finding the callers in the call
@@ -37,21 +34,10 @@ import io.github.aloubyansky.cryptid.program.JarCache;
  */
 public final class DemandCallIndex implements CallResolver {
 
-    /**
-     * An analyzed artifact.
-     *
-     * @param coordinates its coordinates
-     * @param jar its JAR
-     */
-    public record Source(ArtifactCoordinates coordinates, Path jar) {
-    }
-
+    private final Program program;
     private final Set<String> analyzedClasses;
     private final Hierarchy hierarchy;
     private final CallGraph graph;
-    private final Map<String, Source> artifacts;
-    private final JarCache jarCache;
-    private final Function<String, Hierarchy.View> views;
 
     /** declaring method key -> the call sites reaching it, in {@link Callers#SITE_ORDER} */
     private final Map<String, List<Callers.Site>> sites = new ConcurrentHashMap<>();
@@ -69,8 +55,6 @@ public final class DemandCallIndex implements CallResolver {
     private final Map<Node, Published<ExternalReturns.Summary>> published = new ConcurrentHashMap<>();
     /** static field of an artifact -> its value as published to readers in other artifacts */
     private final Map<Node, Published<AVal.Passed>> publishedFields = new ConcurrentHashMap<>();
-    /** artifact path -> its view of the classes */
-    private final Map<String, Hierarchy.View> viewsByArtifact = new ConcurrentHashMap<>();
     private final AtomicLong summarized = new AtomicLong();
     /** Held by one evaluation of selected constants at a time, see {@link #evaluate}. */
     private final Object evaluations = new Object();
@@ -78,39 +62,15 @@ public final class DemandCallIndex implements CallResolver {
     private final AtomicLong nanos = new AtomicLong();
 
     /**
-     * Creates an index over a finished call graph.
+     * Creates an index over a program.
      *
-     * @param analyzedClasses internal names of all classes of all artifacts
-     * @param hierarchy the class table, complete
-     * @param graph the call graph, finished
-     * @param artifacts the analyzed artifacts by path, e.g. {@code g/a/v}, as the class table
-     *        and the call graph name them
-     * @param jarCache the JAR cache
+     * @param program the program, open for as long as the index is asked
      */
-    public DemandCallIndex(Set<String> analyzedClasses, Hierarchy hierarchy, CallGraph graph, Map<String, Source> artifacts,
-            JarCache jarCache) {
-        this(analyzedClasses, hierarchy, graph, artifacts, jarCache, artifact -> hierarchy.view(List.of(artifact)));
-    }
-
-    /**
-     * Creates an index over a finished call graph, with how each artifact sees the class table.
-     *
-     * @param analyzedClasses internal names of all classes of all artifacts
-     * @param hierarchy the class table, complete
-     * @param graph the call graph, finished
-     * @param artifacts the analyzed artifacts by path
-     * @param jarCache the JAR cache
-     * @param views how each artifact, by path, sees the classes: which copy of a class in several
-     *        artifacts it gets, as for the call graph
-     */
-    public DemandCallIndex(Set<String> analyzedClasses, Hierarchy hierarchy, CallGraph graph, Map<String, Source> artifacts,
-            JarCache jarCache, Function<String, Hierarchy.View> views) {
-        this.views = views;
-        this.analyzedClasses = analyzedClasses;
-        this.hierarchy = hierarchy;
-        this.graph = graph;
-        this.artifacts = Map.copyOf(artifacts);
-        this.jarCache = jarCache;
+    public DemandCallIndex(Program program) {
+        this.program = program;
+        this.analyzedClasses = program.classNames();
+        this.hierarchy = program.classes();
+        this.graph = program.calls();
     }
 
     @Override
@@ -223,15 +183,8 @@ public final class DemandCallIndex implements CallResolver {
 
     /** The path of a site's artifact, or {@code null} if it isn't analyzed. */
     private String pathOf(Callers.Site site) {
-        if (site.artifact() == null) {
-            return null;
-        }
-        for (Map.Entry<String, Source> e : artifacts.entrySet()) {
-            if (site.artifact().equals(e.getValue().coordinates())) {
-                return e.getKey();
-            }
-        }
-        return null;
+        final Program.Artifact a = site.artifact() == null ? null : program.artifact(site.artifact().path());
+        return a == null ? null : a.path();
     }
 
     @Override
@@ -261,7 +214,7 @@ public final class DemandCallIndex implements CallResolver {
      */
     @Override
     public Hierarchy.View view(String artifact) {
-        return views.apply(artifact);
+        return program.artifact(artifact).view();
     }
 
     /** The calls reaching a method, by its declaring key, with their callers' analyses; computed once. */
@@ -272,7 +225,7 @@ public final class DemandCallIndex implements CallResolver {
         }
         final List<Callers.Call> found = new ArrayList<>();
         callerKeysByArtifact(source).forEach((artifact, callers) -> {
-            final Source src = artifacts.get(artifact);
+            final Program.Artifact src = program.artifact(artifact);
             final Map<String, Analyzer.MethodResult> results = interpret(artifact, callers);
             final Analyzer analyzer = analyzerOf(artifact);
             if (analyzer == null) {
@@ -418,14 +371,14 @@ public final class DemandCallIndex implements CallResolver {
 
     /** An artifact's site: its classes, read once, interpreted by {@link #workers}; {@code null} if it isn't analyzed. */
     private Workers.Site site(String artifact) {
-        final Source src = artifacts.get(artifact);
+        final Program.Artifact src = program.artifact(artifact);
         if (src == null) {
             return null;
         }
         return analyses.computeIfAbsent(artifact, k -> {
             final long t0 = System.nanoTime();
             final Analyzer a = new Analyzer();
-            a.addJar(src.jar(), jarCache);
+            a.addJar(src.jar(), program.jars());
             a.externalReturns(new SiteReturns(artifact));
             a.workers(workers);
             a.onExported(method -> publish(artifact, a, method));
@@ -541,9 +494,9 @@ public final class DemandCallIndex implements CallResolver {
         if (!analyzedClasses.contains(owner)) {
             return null;
         }
-        final Hierarchy.View view = viewsByArtifact.computeIfAbsent(from, views);
+        final Hierarchy.View view = view(from);
         final String artifact = view.artifactOf(owner);
-        if (artifact == null || artifact.equals(from) || !artifacts.containsKey(artifact)) {
+        if (artifact == null || artifact.equals(from) || program.artifact(artifact) == null) {
             return null;
         }
         final ClassInfo info = view.get(owner);
@@ -566,9 +519,9 @@ public final class DemandCallIndex implements CallResolver {
         if (!analyzedClasses.contains(owner)) {
             return null;
         }
-        final Hierarchy.View view = viewsByArtifact.computeIfAbsent(from, views);
+        final Hierarchy.View view = view(from);
         final String artifact = view.artifactOf(owner);
-        if (artifact == null || artifact.equals(from) || !artifacts.containsKey(artifact)) {
+        if (artifact == null || artifact.equals(from) || program.artifact(artifact) == null) {
             return null;
         }
         final ClassInfo info = view.get(owner);
@@ -585,7 +538,7 @@ public final class DemandCallIndex implements CallResolver {
      * @return the implementing method {@code owner.name+descriptor} in another artifact, or {@code null}
      */
     private String resolveDispatch(String from, String receiverType, String member) {
-        final Hierarchy.View view = viewsByArtifact.computeIfAbsent(from, views);
+        final Hierarchy.View view = view(from);
         String type = receiverType;
         final Set<String> seen = new HashSet<>();
         while (type != null && seen.add(type)) {
@@ -598,7 +551,7 @@ public final class DemandCallIndex implements CallResolver {
             }
             if (info.methods().contains(member)) {
                 final String artifact = view.artifactOf(type);
-                return artifact != null && !artifact.equals(from) && artifacts.containsKey(artifact)
+                return artifact != null && !artifact.equals(from) && program.artifact(artifact) != null
                         ? type + "." + member
                         : null;
             }
@@ -617,8 +570,8 @@ public final class DemandCallIndex implements CallResolver {
         if (!analyzedClasses.contains(owner)) {
             return null;
         }
-        final String artifact = viewsByArtifact.computeIfAbsent(from, views).artifactOf(owner);
-        if (artifact == null || artifact.equals(from) || !artifacts.containsKey(artifact)) {
+        final String artifact = view(from).artifactOf(owner);
+        if (artifact == null || artifact.equals(from) || program.artifact(artifact) == null) {
             return null;
         }
         return new Node(artifact, field);
@@ -815,7 +768,7 @@ public final class DemandCallIndex implements CallResolver {
             if (!analyzedClasses.contains(internalName)) {
                 return false;
             }
-            final String owner = viewsByArtifact.computeIfAbsent(artifact, views).artifactOf(internalName);
+            final String owner = view(artifact).artifactOf(internalName);
             return owner != null && !owner.equals(artifact);
         }
     }

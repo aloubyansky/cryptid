@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 import org.jboss.logging.Logger;
 
@@ -30,13 +29,8 @@ import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.model.ModeledFinding;
-import io.github.aloubyansky.cryptid.program.ArtifactDeclarations;
-import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
-import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
-import io.github.aloubyansky.cryptid.program.JarModels;
-import io.github.aloubyansky.cryptid.program.MethodFacts;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -49,9 +43,8 @@ import io.github.aloubyansky.cryptid.spec.Specs;
  * ArtifactScan}. No source code and no SonarSource analyzer is involved.
  *
  * <p>
- * When values passed between artifacts are to be resolved, first {@link #read} every JAR into a
- * shared class table and call graph, then {@link #scan} each JAR with a {@link CallResolver} over
- * them, such as {@code DemandCallIndex}.
+ * Values passed between artifacts are resolved with a {@link CallResolver} over the program the
+ * JARs were read into, such as {@code DemandCallIndex}.
  *
  * <p>
  * Thread-safe: specs are immutable and shared, and each thread uses its own translation
@@ -111,68 +104,6 @@ public final class BytecodeScanner {
                 List<Analyzer.MethodResult> closure) {
             this(methods, failedMethods, unknownOriginReads, closure, Map.of());
         }
-    }
-
-    /**
-     * Records a JAR's classes in the class table and, optionally, its methods' calls in the call
-     * graph, read from the class files without interpreting them. The class table must hold every
-     * JAR's classes before any JAR is {@linkplain #prepare prepared}, since spec matching
-     * resolves supertypes through it.
-     *
-     * @param jar the JAR
-     * @param artifact the JAR's artifact
-     * @param jarCache the shared JAR cache
-     * @param hierarchy the class table to fill
-     * @param callGraph the call graph to fill, or {@code null}
-     */
-    public void read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy, CallGraph callGraph) {
-        read(jar, artifact, jarCache, hierarchy, callGraph, Set.of(), false);
-    }
-
-    /**
-     * Records a JAR's classes in the class table and its methods' calls in the call graph, and
-     * returns what it declares that entry points and instantiation need.
-     *
-     * @param jar the JAR
-     * @param artifact the JAR's artifact
-     * @param jarCache the shared JAR cache
-     * @param hierarchy the class table to fill
-     * @param callGraph the call graph to fill, or {@code null}
-     * @param annotationTypes the annotation types of interest, binary names
-     * @param allMethods whether to declare every class and method, as for an artifact of the
-     *        application, searched for entry points; otherwise only those with an annotation of
-     *        interest
-     * @return the declarations
-     */
-    public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
-            CallGraph callGraph, Set<String> annotationTypes, boolean allMethods) {
-        return read(jar, artifact, jarCache, hierarchy, callGraph, annotationTypes, allMethods, null);
-    }
-
-    /**
-     * Records a JAR's classes and calls as {@link #read(Path, ArtifactCoordinates, JarCache, Hierarchy,
-     * CallGraph, Set, boolean)} does, with the classes they reference that are missing.
-     *
-     * @param known whether a class exists, e.g. is in an analyzed artifact or the JDK; {@code null}
-     *        to leave missing references out
-     * @return the declarations, with the missing references
-     */
-    public ArtifactDeclarations read(Path jar, ArtifactCoordinates artifact, JarCache jarCache, Hierarchy hierarchy,
-            CallGraph callGraph, Set<String> annotationTypes, boolean allMethods, Predicate<String> known) {
-        final String locationPrefix = artifact.path();
-        final JarModels models = JarModels.of(jar, jarCache);
-        // read before anything is recorded: a JAR with code that can't be read must not be in the class table
-        final List<MethodFacts> facts = callGraph == null ? null : models.graphFacts();
-        hierarchy.add(locationPrefix, models.classInfos());
-        if (facts != null) {
-            callGraph.addMethods(locationPrefix, facts);
-        }
-        final Map<String, Set<String>> missing = known == null ? Map.of() : models.missingReferences(known);
-        if (annotationTypes.isEmpty() && !allMethods) {
-            return ArtifactDeclarations.NONE.withMissingReferences(missing);
-        }
-        return new ArtifactDeclarations(models.declarations(annotationTypes::contains, allMethods), jarCache.services(jar),
-                jarCache.mainClass(jar), missing);
     }
 
     /**

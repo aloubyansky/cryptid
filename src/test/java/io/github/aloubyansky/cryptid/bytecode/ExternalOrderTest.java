@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -24,11 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.program.CallGraph;
-import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.program.JarCache;
-import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
-import io.github.aloubyansky.cryptid.spec.Specs;
+import io.github.aloubyansky.cryptid.program.Programs;
 
 /**
  * A method found by the receiver's class, which no closure has, calls another artifact's method:
@@ -633,20 +630,8 @@ class ExternalOrderTest {
         try (JarCache cache = new JarCache()) {
             final ArtifactCoordinates libCoords = new ArtifactCoordinates("g", "lib", null, "jar", "1");
             final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
-            final List<String> order = List.of(appCoords.path(), libCoords.path());
-            final Hierarchy hierarchy = new Hierarchy(order);
-            final Set<String> classes = new HashSet<>();
-            classes.addAll(cache.classNames(libJar));
-            classes.addAll(cache.classNames(appJar));
-            final CallGraph graph = new CallGraph(classes, hierarchy);
-            final BytecodeScanner reader = new BytecodeScanner(Specs.load());
-            reader.read(libJar, libCoords, cache, hierarchy, graph);
-            reader.read(appJar, appCoords, cache, hierarchy, graph);
-            graph.finish();
-            final Map<String, DemandCallIndex.Source> sources = Map.of(
-                    libCoords.path(), new DemandCallIndex.Source(libCoords, libJar),
-                    appCoords.path(), new DemandCallIndex.Source(appCoords, appJar));
-            final DemandCallIndex index = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
+            final DemandCallIndex index = new DemandCallIndex(Programs.read(cache, List.of(
+                    InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())));
 
             // ClientReturns path (Phase B)
             final Analyzer client = new Analyzer();
@@ -726,20 +711,8 @@ class ExternalOrderTest {
         try (JarCache cache = new JarCache()) {
             final ArtifactCoordinates libCoords = new ArtifactCoordinates("g", "lib", null, "jar", "1");
             final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
-            final List<String> order = List.of(appCoords.path(), libCoords.path());
-            final Hierarchy hierarchy = new Hierarchy(order);
-            final Set<String> classes = new HashSet<>();
-            classes.addAll(cache.classNames(libJar));
-            classes.addAll(cache.classNames(appJar));
-            final CallGraph graph = new CallGraph(classes, hierarchy);
-            final BytecodeScanner reader = new BytecodeScanner(Specs.load());
-            reader.read(libJar, libCoords, cache, hierarchy, graph);
-            reader.read(appJar, appCoords, cache, hierarchy, graph);
-            graph.finish();
-            final Map<String, DemandCallIndex.Source> sources = Map.of(
-                    libCoords.path(), new DemandCallIndex.Source(libCoords, libJar),
-                    appCoords.path(), new DemandCallIndex.Source(appCoords, appJar));
-            final DemandCallIndex index = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
+            final DemandCallIndex index = new DemandCallIndex(Programs.read(cache, List.of(
+                    InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())));
 
             // ClientReturns path: both direct new and cross-artifact factory
             final Analyzer client = new Analyzer();

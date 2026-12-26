@@ -18,9 +18,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -45,6 +42,7 @@ import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.NoEntryPointsException;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
+import io.github.aloubyansky.cryptid.util.Parallel;
 import io.quarkus.picocli.runtime.annotations.TopCommand;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -269,8 +267,7 @@ public class GenerateCbomCommand implements Callable<Integer> {
         final Distribution d = distribution;
         final List<String> mismatched = Collections.synchronizedList(new ArrayList<>());
         final AtomicInteger bundled = new AtomicInteger();
-        final List<ArtifactGroup> groups = parallel(
-                threadCount,
+        final List<ArtifactGroup> groups = new Parallel(threadCount).apply(
                 new ArrayList<>(byArtifact.values()),
                 members -> {
                     final String sha = members.stream().map(c -> shaByRef.get(c.bomRef())).filter(x -> x != null).findFirst()
@@ -526,46 +523,5 @@ public class GenerateCbomCommand implements Callable<Integer> {
                     .build());
         }
         return inputs;
-    }
-
-    /** A task applied to each input element. */
-    @FunctionalInterface
-    private interface Task<I, O> {
-        O apply(I input) throws Exception;
-    }
-
-    /**
-     * Applies a task to all inputs in parallel, logging progress every 100 inputs.
-     *
-     * @param threads the number of threads
-     * @param inputs the inputs
-     * @param task the task
-     * @param verb describes the task in progress messages
-     * @return the results, in the order of the inputs
-     * @throws Exception if a task fails
-     */
-    private static <I, O> List<O> parallel(int threads, List<I> inputs, Task<I, O> task, String verb) throws Exception {
-        final AtomicInteger progress = new AtomicInteger();
-        final ExecutorService pool = Executors.newFixedThreadPool(threads);
-        try {
-            final List<Future<O>> futures = new ArrayList<>(inputs.size());
-            for (I input : inputs) {
-                futures.add(pool.submit(() -> {
-                    final O out = task.apply(input);
-                    final int n = progress.incrementAndGet();
-                    if (n % 100 == 0) {
-                        log.infof("%s %d/%d", verb, n, inputs.size());
-                    }
-                    return out;
-                }));
-            }
-            final List<O> results = new ArrayList<>(inputs.size());
-            for (Future<O> f : futures) {
-                results.add(f.get());
-            }
-            return results;
-        } finally {
-            pool.shutdownNow();
-        }
     }
 }

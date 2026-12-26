@@ -18,13 +18,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.TestJars;
-import io.github.aloubyansky.cryptid.program.ArtifactDeclarations;
-import io.github.aloubyansky.cryptid.program.Hierarchy;
-import io.github.aloubyansky.cryptid.program.JarCache;
-import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
+import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
-import io.github.aloubyansky.cryptid.spec.Specs;
+import io.github.aloubyansky.cryptid.util.Parallel;
 
 class EntryPointDetectorTest {
 
@@ -135,18 +133,12 @@ class EntryPointDetectorTest {
         jars.put(TOOL, toolJar);
         jars.put(LIB, libJar);
         jars.put(ArtifactCoordinates.jar("org.acme", "api", "1"), api);
-        final Hierarchy hierarchy = new Hierarchy(jars.keySet().stream().map(ArtifactCoordinates::path).toList());
-        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
-        try (JarCache cache = new JarCache()) {
-            final List<EntryPointDetector.Artifact> artifacts = new ArrayList<>();
-            for (Map.Entry<ArtifactCoordinates, Path> e : jars.entrySet()) {
-                final boolean application = e.getKey().groupId().equals("org.acme") && !e.getKey().artifactId().equals("api");
-                final ArtifactDeclarations d = scanner.read(e.getValue(), e.getKey(), cache, hierarchy, null,
-                        specs.annotationTypes(),
-                        application);
-                artifacts.add(new EntryPointDetector.Artifact(e.getKey(), application, d));
-            }
-            result = new EntryPointDetector(specs, hierarchy).detect(artifacts);
+        final List<InputArtifact> inputs = new ArrayList<>();
+        jars.forEach((c, jar) -> inputs.add(InputArtifact.builder(c, jar)
+                .application(c.groupId().equals("org.acme") && !c.artifactId().equals("api")).build()));
+        try (Program program = Program.read(inputs, specs.annotationTypes(), new Parallel(1))) {
+            result = new EntryPointDetector(specs, program.classes()).detect(program.artifacts().stream()
+                    .map(a -> new EntryPointDetector.Artifact(a.coordinates(), a.application(), a.declarations())).toList());
         }
     }
 

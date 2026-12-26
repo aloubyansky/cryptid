@@ -4,13 +4,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -18,11 +14,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import org.jboss.logging.Logger;
@@ -43,11 +34,10 @@ import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
-import io.github.aloubyansky.cryptid.program.ArtifactDeclarations;
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
-import io.github.aloubyansky.cryptid.program.Types;
+import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
 import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
@@ -59,13 +49,14 @@ import io.github.aloubyansky.cryptid.scan.ServiceNames;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import io.github.aloubyansky.cryptid.spec.Specs;
+import io.github.aloubyansky.cryptid.util.Parallel;
 
 /**
- * One analysis of a set of artifacts. Phase A reads all JARs into one class table and call graph,
- * without interpreting them. Phase B prepares and detects each JAR in parallel, interpreting only
+ * One analysis of a set of artifacts. Their {@link Program} is read without interpreting it, and
+ * what of it can run is found. Then each JAR is prepared and detected in parallel, interpreting only
  * its candidate methods and what their values depend on, and the callers that questions about
  * values passed in are asked about. The scans are merged into the inventory in the order of the
- * artifacts. Scans kept in the cache directory are reused; phase A runs also when every artifact's
+ * artifacts. Scans kept in the cache directory are reused; the program is read also when every artifact's
  * scan is there, since what is reached and what can't run depend on all artifacts and aren't kept
  * with them.
  */
@@ -78,7 +69,7 @@ public final class AnalysisRun {
     private final AnalysisOptions options;
     private final AnalysisInput input;
     private final EntryPointSpecs entryPointSpecs;
-    /** The entry points and instantiated classes found, once phase A has run. */
+    /** The entry points and instantiated classes found, once searched for. */
     private EntryPointDetector.Result entryPoints;
     /** The number of application artifacts searched for entry points. */
     private int applicationArtifacts;
@@ -86,12 +77,10 @@ public final class AnalysisRun {
     private List<EntryPoint> reachableEntryPoints;
     /** How each location is reached, once the walk has run. */
     private Function<CodeLocation, AssetOccurrence.Reach> reachability;
-    /** What can't run because classes it needs are missing; known once phase A has read every artifact. */
+    /** What can't run because classes it needs are missing; known once the program is read. */
     private Availability availability;
     private final List<InputArtifact> artifacts;
-    private final Map<ArtifactCoordinates, InputArtifact> byCoordinates = new HashMap<>();
-    private final List<Path> allJars;
-    private final Hierarchy hierarchy;
+    private final Parallel parallel;
     /** The cache of providers' registrations, or {@code null} without a cache directory. */
     private RegistrationsCache registrationsCache;
     /** The running JDK's providers' registrations, once read. */
@@ -116,13 +105,13 @@ public final class AnalysisRun {
         this.options = options;
         this.input = input;
         this.artifacts = input.artifacts();
+        final Set<ArtifactCoordinates> distinct = new HashSet<>();
         for (InputArtifact a : this.artifacts) {
-            if (byCoordinates.putIfAbsent(a.coordinates(), a) != null) {
+            if (!distinct.add(a.coordinates())) {
                 throw new IllegalArgumentException("Artifact given twice: " + a.coordinates());
             }
         }
-        this.allJars = this.artifacts.stream().map(InputArtifact::jar).distinct().toList();
-        this.hierarchy = new Hierarchy(this.artifacts.stream().map(a -> a.coordinates().path()).toList());
+        this.parallel = new Parallel(options.threads());
     }
 
     /**
@@ -138,8 +127,8 @@ public final class AnalysisRun {
         }
         final Map<ArtifactCoordinates, ArtifactScan> cached = new ConcurrentHashMap<>();
         if (resultsDir != null && !options.rescan()) {
-            parallel(artifacts, a -> {
-                final Path file = resultFile(resultsDir, a);
+            parallel.apply(artifacts, a -> {
+                final Path file = resultFile(resultsDir, a.coordinates());
                 if (Files.exists(file)) {
                     try {
                         cached.put(a.coordinates(), InventoryJson.read(file));
@@ -154,35 +143,36 @@ public final class AnalysisRun {
         final List<ArtifactScan> scans;
         // which occurrences of providers' classes reached uses resolve to, once the scans are in
         Set<String> servedClasses = null;
-        try (JarCache jarCache = new JarCache()) {
-            // phase A: read all artifacts into the class table and the call graph, for matching
-            // specs, resolving values passed in from callers and finding entry points. Never skipped,
-            // also when every scan is cached: reachability, availability and failing without entry
-            // points come from it and aren't in the scans, so a cached run would differ from a first one
-            final DemandCallIndex callers = read(jarCache);
+        try (Program program = Program.read(artifacts, entryPointSpecs.annotationTypes(), parallel)) {
+            // the program is read also when every scan is cached: reachability, availability and
+            // failing without entry points come from it and aren't in the scans, so a cached run would
+            // differ from a first one
+            detectEntryPoints(program);
+            availability = availability(program);
+            walk(program);
+            final DemandCallIndex callers = new DemandCallIndex(program);
 
-            // phase B: detect per artifact, interpreting its candidate methods and the callers asked about,
+            // detect per artifact, interpreting its candidate methods and the callers asked about,
             // with names of registries read from the copy of their class each artifact sees
-            final Map<String, Path> jarsByPath = new HashMap<>();
-            artifacts.forEach(a -> jarsByPath.put(a.coordinates().path(), a.jar()));
+            final Function<String, Path> jarsByPath = path -> program.artifact(path).jar();
             // providers' registrations, read once: for the names of JCA services in detection, and provider resolution
-            final Function<Path, ProviderRegistrations.Registrations> registrations = registrations(jarCache);
+            final Function<Path, ProviderRegistrations.Registrations> registrations = registrations(program.jars());
             // only scanning needs the names
             final RegistryTables registries = cached.size() == artifacts.size() ? null
-                    : new RegistryTables(scanner.registries(), hierarchy, jarsByPath::get, jarCache,
-                            serviceNames(jarsByPath, registrations));
+                    : new RegistryTables(scanner.registries(), program.classes(), jarsByPath, program.jars(),
+                            serviceNames(program, registrations));
             final long t1 = System.currentTimeMillis();
-            scans = parallel(artifacts, a -> {
+            scans = parallel.apply(program.artifacts(), a -> {
                 final ArtifactScan reused = cached.get(a.coordinates());
                 if (reused != null) {
                     return new ArtifactScan(reused.analysis().withOutcome(ArtifactAnalysis.Outcome.CACHED), reused.assets(), 0,
                             reused.uses(), reused.served(), reused.installs());
                 }
                 try {
-                    final ArtifactScan scan = scanner.scan(a.jar(), a.coordinates(), types(a), jarCache, callers, null,
-                            registries == null ? RegistryNames.NONE : registries.of(hierarchy.view(preference(a))));
+                    final ArtifactScan scan = scanner.scan(a.jar(), a.coordinates(), a.types(), program.jars(), callers, null,
+                            registries == null ? RegistryNames.NONE : registries.of(a.view()));
                     if (resultsDir != null) {
-                        InventoryJson.write(scan, resultFile(resultsDir, a));
+                        InventoryJson.write(scan, resultFile(resultsDir, a.coordinates()));
                     }
                     if (scan.analysis().failedMethods() > 0) {
                         log.debugf("%s: %d methods couldn't be analyzed", a.coordinates(), scan.analysis().failedMethods());
@@ -201,7 +191,7 @@ public final class AnalysisRun {
             }
             log.infof("Field reads on objects of unknown origin, which give nothing: %d in %d artifacts scanned in this run",
                     unknownOrigin, withUnknownOrigin);
-            servedClasses = resolveProviders(scans, jarsByPath, registrations);
+            servedClasses = resolveProviders(scans, program, registrations);
             log.infof(
                     "Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
                             + " in %d ms over all threads; %d methods summarized for callers in other artifacts",
@@ -248,7 +238,7 @@ public final class AnalysisRun {
      *
      * @return the classes, or {@code null} if reachability isn't known, and nothing is left out
      */
-    private Set<String> resolveProviders(List<ArtifactScan> scans, Map<String, Path> jarsByPath,
+    private Set<String> resolveProviders(List<ArtifactScan> scans, Program program,
             Function<Path, ProviderRegistrations.Registrations> registrations) {
         final Set<String> asked = new TreeSet<>();
         final List<JcaUse> uses = new ArrayList<>();
@@ -273,7 +263,8 @@ public final class AnalysisRun {
         if (jdk != null) {
             providerJdk = JdkProviders.describe(null);
         }
-        final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, hierarchy, jarsByPath::get,
+        final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, program.classes(),
+                path -> program.artifact(path).jar(),
                 registrations, jdkProviderNames(), jdk);
         log.infof("Provider order: %s (%d of %d provider installs reached, %d inserting)",
                 inserts ? "not known, any provider registering a name may serve it" : "the JDK's providers first",
@@ -316,16 +307,16 @@ public final class AnalysisRun {
      * {@code java.security.Provider} subclass's, register them: for a name the translators don't
      * read, another name of its service they do.
      */
-    private ServiceNames serviceNames(Map<String, Path> jarsByPath,
+    private ServiceNames serviceNames(Program program,
             Function<Path, ProviderRegistrations.Registrations> registrations)
             throws IOException {
         final long t0 = System.currentTimeMillis();
         // the JDK's read while the artifacts' are
         final CompletableFuture<List<ProviderRegistrations.Registrations>> jdk = CompletableFuture
                 .supplyAsync(this::jdkRegistrations);
-        final List<Path> jars = hierarchy.artifactsWithSubtypes("java/security/Provider").stream()
-                .map(jarsByPath::get).filter(j -> j != null).toList();
-        final List<ProviderRegistrations.Registrations> artifacts = parallel(jars, j -> {
+        final List<Path> jars = program.classes().artifactsWithSubtypes("java/security/Provider").stream()
+                .map(path -> program.artifact(path).jar()).toList();
+        final List<ProviderRegistrations.Registrations> artifacts = parallel.apply(jars, j -> {
             final long t = System.currentTimeMillis();
             final ProviderRegistrations.Registrations r = registrations.apply(j);
             log.debugf("Registrations of %s: %d services, %d aliases, in %d ms", j.getFileName(), r.services().size(),
@@ -355,66 +346,18 @@ public final class AnalysisRun {
         return names;
     }
 
-    /**
-     * Phase A: reads every JAR's classes into the class table and its methods' calls into the
-     * call graph, without interpreting anything.
-     *
-     * @return the index answering questions about callers over them
-     */
-    private DemandCallIndex read(JarCache jarCache) throws IOException {
-        final long t0 = System.currentTimeMillis();
-        final Set<String> allClasses = new HashSet<>();
-        for (Path j : allJars) {
-            // an unreadable JAR fails its own analysis in phase B, not the whole analysis
-            try {
-                allClasses.addAll(jarCache.classNames(j));
-            } catch (RuntimeException e) {
-                log.warnf("Can't read %s: %s", j, e.getMessage());
-            }
-        }
-        final CallGraph callGraph = new CallGraph(allClasses, hierarchy);
-        final Set<String> annotationTypes = entryPointSpecs.annotationTypes();
-        final List<ArtifactDeclarations> declared = parallel(artifacts, a -> {
-            try {
-                return scanner.read(a.jar(), a.coordinates(), jarCache, hierarchy, callGraph, annotationTypes, a.application(),
-                        c -> allClasses.contains(c) || Types.isJdkClass(c));
-            } catch (Exception | LinkageError e) {
-                log.warnf(e, "Failed to read %s", a.coordinates());
-                return ArtifactDeclarations.NONE;
-            }
-        }, "Read");
-        detectEntryPoints(declared);
-        // each artifact's calls reach the copies of classes it sees, as spec matching does
-        final Map<String, InputArtifact> byPath = new HashMap<>();
-        artifacts.forEach(a -> byPath.put(a.coordinates().path(), a));
-        final Function<String, Hierarchy.View> views = path -> {
-            final InputArtifact a = byPath.get(path);
-            return hierarchy.view(a == null ? List.of(path) : preference(a));
-        };
-        callGraph.finish(views);
-        log.infof("Read %d classes in %d ms, %d of them in several artifacts with different contents; call graph: %d methods,"
-                + " %d calls (%d through method handles), %d instantiations",
-                allClasses.size(), System.currentTimeMillis() - t0, hierarchy.ambiguousClasses(), callGraph.methodCount(),
-                callGraph.edgeCount(), callGraph.handleEdgeCount(), callGraph.instantiationCount());
-        final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
-        for (InputArtifact a : artifacts) {
-            sources.put(a.coordinates().path(), new DemandCallIndex.Source(a.coordinates(), a.jar()));
-        }
-        availability = availability(declared, allClasses, callGraph, byPath, jarCache);
-        walk(callGraph);
-        return new DemandCallIndex(allClasses, hierarchy, callGraph, sources, jarCache, views);
-    }
-
-    /** What can't run because classes it needs are missing, from the missing references phase A found. */
-    private Availability availability(List<ArtifactDeclarations> declared, Set<String> allClasses, CallGraph callGraph,
-            Map<String, InputArtifact> byPath, JarCache jarCache) {
+    /** What can't run because classes it needs are missing, from the missing references the artifacts declare. */
+    private static Availability availability(Program program) {
         final long t0 = System.currentTimeMillis();
         final Set<String> referencing = new TreeSet<>();
         final Set<String> missing = new HashSet<>();
-        for (ArtifactDeclarations d : declared) {
-            referencing.addAll(d.missingReferences().keySet());
-            d.missingReferences().values().forEach(missing::addAll);
+        for (Program.Artifact a : program.artifacts()) {
+            final Map<String, Set<String>> references = a.declarations().missingReferences();
+            referencing.addAll(references.keySet());
+            references.values().forEach(missing::addAll);
         }
+        final CallGraph callGraph = program.calls();
+        final Hierarchy hierarchy = program.classes();
         final Function<String, Collection<String>> callers = key -> {
             final Set<String> classes = new TreeSet<>();
             for (int m : callGraph.methods(key)) {
@@ -426,15 +369,11 @@ public final class AnalysisRun {
             return classes;
         };
         final Function<String, byte[]> read = c -> {
-            for (String path : hierarchy.artifacts(c)) {
-                final InputArtifact a = byPath.get(path);
-                if (a != null) {
-                    return jarCache.read(a.jar(), c);
-                }
-            }
-            return null;
+            final List<String> in = hierarchy.artifacts(c);
+            return in.isEmpty() ? null : program.jars().read(program.artifact(in.get(0)).jar(), c);
         };
-        final Availability result = Availability.compute(referencing, missing, hierarchy::get, allClasses, hierarchy::declaring,
+        final Availability result = Availability.compute(referencing, missing, hierarchy::get, program.classNames(),
+                hierarchy::declaring,
                 callers, read);
         final int[] counts = result.counts();
         log.infof("Availability: %d classes missing, referenced by %d classes; %d classes walked, %d can't be used,"
@@ -461,7 +400,7 @@ public final class AnalysisRun {
      * callbacks of the classes that become instantiated. With reachability turned off, it stays
      * unknown; turned on, finding no entry point fails the analysis.
      */
-    private void walk(CallGraph callGraph) {
+    private void walk(Program program) {
         if (!options.reachability()) {
             return;
         }
@@ -473,7 +412,8 @@ public final class AnalysisRun {
         final long t0 = System.currentTimeMillis();
         final Set<String> runtimeInstantiated = new HashSet<>(entryPoints.instantiated());
         input.instantiatedClasses().forEach(c -> runtimeInstantiated.add(c.replace('.', '/')));
-        final ReachabilityWalk walk = new ReachabilityWalk(callGraph, hierarchy, roots, entryPoints.callbacks())
+        final CallGraph callGraph = program.calls();
+        final ReachabilityWalk walk = new ReachabilityWalk(callGraph, program.classes(), roots, entryPoints.callbacks())
                 .skipping(availability == null ? Availability.ALL : availability);
         final Availability unavailable = availability;
         final ReachabilityWalk.Summary summary = walk.walk(runtimeInstantiated);
@@ -495,7 +435,7 @@ public final class AnalysisRun {
     }
 
     /** Finds the entry points in the application's artifacts, and the classes instantiated without a visible {@code new}. */
-    private void detectEntryPoints(List<ArtifactDeclarations> declared) {
+    private void detectEntryPoints(Program program) {
         if (!options.reachability()) {
             log.infof("Reachability turned off: entry points aren't searched for, and every finding is reported as unknown");
             entryPoints = new EntryPointDetector.Result(List.of(), Map.of(), Set.of());
@@ -503,9 +443,8 @@ public final class AnalysisRun {
         }
         final List<EntryPointDetector.Artifact> inputs = new ArrayList<>(artifacts.size());
         int application = 0;
-        for (int i = 0; i < artifacts.size(); i++) {
-            final InputArtifact a = artifacts.get(i);
-            inputs.add(new EntryPointDetector.Artifact(a.coordinates(), a.application(), declared.get(i)));
+        for (Program.Artifact a : program.artifacts()) {
+            inputs.add(new EntryPointDetector.Artifact(a.coordinates(), a.application(), a.declarations()));
             if (a.application()) {
                 application++;
             }
@@ -516,7 +455,7 @@ public final class AnalysisRun {
             entryPoints = new EntryPointDetector.Result(List.of(), Map.of(), Set.of());
             return;
         }
-        entryPoints = new EntryPointDetector(entryPointSpecs, hierarchy).detect(inputs);
+        entryPoints = new EntryPointDetector(entryPointSpecs, program.classes()).detect(inputs);
         if (log.isDebugEnabled()) {
             for (EntryPoint e : entryPoints.entryPoints()) {
                 log.debugf("Entry point %s %s %s %s, authenticated: %s", e.kind(), e.exposure(), e.address().orElse("-"),
@@ -529,38 +468,6 @@ public final class AnalysisRun {
                         + " without a visible new",
                 entryPoints.entryPoints().size(), application, EntryPointDetector.summary(entryPoints.entryPoints()),
                 entryPoints.callbackCount(), entryPoints.callbacks().size(), entryPoints.instantiated().size());
-    }
-
-    /** The class table as an artifact sees it, for matching specs. */
-    private Types types(InputArtifact a) {
-        return Types.of(hierarchy.view(preference(a)));
-    }
-
-    /**
-     * The artifacts whose copy of a class an artifact prefers, where copies differ: its own,
-     * then its dependencies, transitively and breadth first in the order they are listed. Classes
-     * in no preferred artifact resolve to the first artifact's copy in the order of the
-     * analysis, and then to the JDK.
-     *
-     * @param a the artifact
-     * @return artifact paths, the artifact's own first
-     */
-    List<String> preference(InputArtifact a) {
-        final Set<ArtifactCoordinates> visited = new LinkedHashSet<>();
-        visited.add(a.coordinates());
-        a.dependencies().ifPresent(direct -> {
-            final Deque<ArtifactCoordinates> todo = new ArrayDeque<>(direct);
-            while (!todo.isEmpty()) {
-                final ArtifactCoordinates next = todo.pop();
-                if (visited.add(next)) {
-                    final InputArtifact dep = byCoordinates.get(next);
-                    if (dep != null) {
-                        dep.dependencies().ifPresent(todo::addAll);
-                    }
-                }
-            }
-        });
-        return visited.stream().filter(byCoordinates::containsKey).map(ArtifactCoordinates::path).toList();
     }
 
     /**
@@ -578,48 +485,7 @@ public final class AnalysisRun {
         return Files.createDirectories(cacheDir).toRealPath().resolve(CacheKey.of(CacheKey.build(), ids));
     }
 
-    private static Path resultFile(Path resultsDir, InputArtifact a) {
-        return resultsDir.resolve(a.coordinates().path() + ".json");
-    }
-
-    /** A task applied to each input element. */
-    @FunctionalInterface
-    private interface Task<I, O> {
-        O apply(I input) throws Exception;
-    }
-
-    /**
-     * Applies a task to all inputs in parallel, logging progress every 100 inputs.
-     *
-     * @return the results, in the order of the inputs
-     */
-    private <I, O> List<O> parallel(List<I> inputs, Task<I, O> task, String verb) throws IOException {
-        final AtomicInteger progress = new AtomicInteger();
-        final ExecutorService pool = Executors.newFixedThreadPool(options.threads());
-        try {
-            final List<Future<O>> futures = new ArrayList<>(inputs.size());
-            for (I input : inputs) {
-                futures.add(pool.submit(() -> {
-                    final O out = task.apply(input);
-                    final int n = progress.incrementAndGet();
-                    if (n % 100 == 0) {
-                        log.infof("%s %d/%d", verb, n, inputs.size());
-                    }
-                    return out;
-                }));
-            }
-            final List<O> results = new ArrayList<>(inputs.size());
-            for (Future<O> f : futures) {
-                results.add(f.get());
-            }
-            return results;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted", e);
-        } catch (ExecutionException e) {
-            throw new IOException(e.getCause());
-        } finally {
-            pool.shutdownNow();
-        }
+    private static Path resultFile(Path resultsDir, ArtifactCoordinates a) {
+        return resultsDir.resolve(a.path() + ".json");
     }
 }

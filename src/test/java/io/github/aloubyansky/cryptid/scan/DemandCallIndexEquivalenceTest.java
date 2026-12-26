@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
@@ -34,9 +35,10 @@ import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
-import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Program;
+import io.github.aloubyansky.cryptid.program.Programs;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -115,8 +117,6 @@ class DemandCallIndexEquivalenceTest {
 
     private static Result compare(Map<ArtifactCoordinates, Path> jars) throws Exception {
         final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
-        final List<String> paths = jars.keySet().stream().map(ArtifactCoordinates::path).toList();
-        final Hierarchy hierarchy = new Hierarchy(paths);
         final List<String> mismatches = new ArrayList<>();
         try (JarCache cache = new JarCache()) {
             final Set<String> classes = new HashSet<>();
@@ -129,12 +129,10 @@ class DemandCallIndexEquivalenceTest {
                     // unreadable: not analyzed
                 }
             });
-            final CallGraph graph = new CallGraph(classes, hierarchy);
-            readable.forEach((c, jar) -> scanner.read(jar, c, cache, hierarchy, graph));
-            graph.finish();
-            final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
-            readable.forEach((c, jar) -> sources.put(c.path(), new DemandCallIndex.Source(c, jar)));
-            final DemandCallIndex demand = new DemandCallIndex(classes, hierarchy, graph, sources, cache);
+            final Program program = Programs.read(cache, readable.entrySet().stream()
+                    .map(e -> InputArtifact.builder(e.getKey(), e.getValue()).build()).toList());
+            final Hierarchy hierarchy = program.classes();
+            final DemandCallIndex demand = new DemandCallIndex(program);
             // the reference: every method of every JAR interpreted, its calls indexed, with what
             // the methods of other JARs it calls exactly return, as the demand index has them
             final CallIndex index = new CallIndex(classes, hierarchy);
