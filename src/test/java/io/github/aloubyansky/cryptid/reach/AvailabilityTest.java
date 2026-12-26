@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.reach;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.TestJars;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;

@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.reach;
 
 import java.lang.constant.ClassDesc;
 import java.util.ArrayDeque;
@@ -114,7 +114,7 @@ public final class Availability {
      * Computes what can't run.
      *
      * @param referencing the classes referencing missing classes, internal names, e.g. as read
-     *        with {@link Analyzer#missingReferences}, where the walk starts
+     *        from the artifacts' declarations, where the walk starts
      * @param missing the missing classes, internal names
      * @param classes the analyzed classes' supertypes, e.g. {@link Hierarchy#get}; {@code null}
      *        for a class that isn't analyzed

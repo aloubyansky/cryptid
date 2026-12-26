@@ -15,7 +15,6 @@ import java.util.TreeSet;
 
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.Availability;
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;

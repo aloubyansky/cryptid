@@ -413,8 +413,8 @@ public final class Analyzer {
 
     /**
      * Returns the classes the classes read reference, in their constant pools, that are neither
-     * among them nor known, e.g. in no analyzed artifact and not the JDK's: where {@link
-     * Availability} starts.
+     * among them nor known, e.g. in no analyzed artifact and not the JDK's: where
+     * finding what can't run starts.
      *
      * @param known whether a class is known to exist, by internal name; asked once per name
      * @return internal name of a class read -> the unknown classes it references, sorted; empty if
