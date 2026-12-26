@@ -269,9 +269,20 @@ The adapter to sonar-cryptography's translators, reorganizer and enricher. The s
 **Observations**
 
 - These are about which code may run, which providers serve it, and which names services have. They're spread over `bytecode` (`Availability`, `ProviderRegistrations`, `JdkProviders`, `MapContracts`), `scan` (`ProviderResolution`, `ServiceNames`, `RegistryTables`, `ProviderInstall`) and `reach`. They use bytecode but aren't bytecode analysis.
-- Candidate: `reach` (reachability and availability) and a `jca` or `providers` package (registrations, resolution, service names). `bytecode` would then keep only program reading and value analysis.
+- The layout, checked against the references between classes (2026-12-26), is nearly free of cycles:
 
-**Status**: open, packaging only (D7).
+| Package | Holds |
+| --- | --- |
+| `program` | `JarCache`, `JarModels`, `Hierarchy`, `Types`, `CallGraph`, the declarations; new: `Program` |
+| `values` | the rest of `bytecode`: `Analyzer`, `Heap`, `AVal`, `CallSite`, `DemandCallIndex`… |
+| `reach` | what it has, and `Availability`; new: `ProgramReach` |
+| `jca` | provider registrations, installs and resolution, service names, registries, `JcaUse` |
+| `detection`, `model`, `scan`, `spec`, `analysis` | mostly what they have |
+
+- What stands in the way is `JarModels` using `CallSite` and `AVal`: `methodsCalling` tests instructions as `CallSite`s, and `methodReference` creates one with a value. The first needs only the called method's owner, name and descriptor, so a small type for that in `program` does; the second belongs to `values`. `CryptoApiMatcher` could match on the same type, but still needs `Types`: `spec` is free of analysis code only once the matcher moves to `detection`, and `Specs` then holds the specs alone.
+- Existing classes move group by group, when the step that needs them comes, each move a commit of its own: `program` before `Program` is written, `reach` and `jca` during D2, and what's left of `bytecode` becomes `values` at the end. Moving all at once would be one large diff, including classes D3 and D4 reshape or remove; moving all last would have `Program` move too.
+
+**Status**: decided (D7), packaging only.
 
 ## Cross-cutting
 
@@ -297,7 +308,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
 | D6 | One `scan` path, tests run it; screen as a matcher predicate | 3.4 | open |
-| D7 | Packages: `program`, `values`, `reach`, `jca`; `spec` free of `bytecode` | 3.5, 3.7 | open |
+| D7 | Packages: `program`, `values`, `reach`, `jca`; `spec` free of `bytecode` | 3.5, 3.7 | decided 2026-12-26: moved group by group, as steps need them |
 
 D3 and D6 come first in value: they remove a second way of doing the same thing, and with it a gap between what the tests check and what production runs. D2 is the cheapest and makes every later step easier to read. Working order, revised 2026-12-26:
 
@@ -316,3 +327,4 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 - 2026-12-26: rebased on `main` at `74cc386` and checked against the code; corrected D1 (who uses the builder), D2 (when reading is skipped), D3 (up to four analyzers, the memory `releaseFixpoint` saves), D6 (test uses) and X5. D0 decided: *reach* added as the sixth noun, since reachability had no concept behind it while D2 needed one; keeping five nouns was the alternative.
 - 2026-12-26: D2 decided: always read the program. Fixed the cached-run bug it uncovered.
 - 2026-12-26: D1 decided and split; `AnalysisEngine` dropped for `Specs`. Working order revised: what `Program` depends on is settled on paper before D2, and D3 is measured right after it.
+- 2026-12-26: D7 decided: the layout, and moving group by group.
