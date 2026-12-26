@@ -13,11 +13,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Function;
-import java.util.function.UnaryOperator;
 
+import org.jboss.logging.Logger;
+
+import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.Program;
 import io.smallrye.classfile.ClassFile;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
@@ -72,6 +76,8 @@ import io.smallrye.classfile.instruction.ThrowInstruction;
  */
 public final class Availability {
 
+    private static final Logger log = Logger.getLogger(Availability.class);
+
     /** Catch types a handler takes the errors of resolution and initialization with; {@code null} for any. */
     private static final Set<String> LINKAGE_CATCHES = Set.of("java/lang/Throwable", "java/lang/Error",
             "java/lang/LinkageError",
@@ -111,35 +117,39 @@ public final class Availability {
     }
 
     /**
-     * Computes what can't run.
+     * Finds what can't run in a program: the walk starts at the classes referencing missing ones,
+     * as the artifacts declare.
      *
-     * @param referencing the classes referencing missing classes, internal names, e.g. as read
-     *        from the artifacts' declarations, where the walk starts
-     * @param missing the missing classes, internal names
-     * @param classes the analyzed classes' supertypes, e.g. {@link Hierarchy#get}; {@code null}
-     *        for a class that isn't analyzed
-     * @param analyzed the internal names of all analyzed classes
-     * @param declaring resolves a method key to the class declaring it, e.g. {@link
-     *        Hierarchy#declaring(String)}
-     * @param callers the classes whose methods call a method, by its declaring key, internal names
-     * @param read a class's class file, by internal name; {@code null} if it can't be read
+     * @param program the program
      * @return what can't run
      */
-    public static Availability compute(Collection<String> referencing, Set<String> missing, Function<String, ClassInfo> classes,
-            Collection<String> analyzed, UnaryOperator<String> declaring, Function<String, Collection<String>> callers,
-            Function<String, byte[]> read) {
-        if (missing.isEmpty()) {
-            return ALL;
+    public static Availability of(Program program) {
+        final long t0 = System.currentTimeMillis();
+        final Set<String> referencing = new TreeSet<>();
+        final Set<String> missing = new HashSet<>();
+        for (Program.Artifact a : program.artifacts()) {
+            final Map<String, Set<String>> references = a.declarations().missingReferences();
+            referencing.addAll(references.keySet());
+            references.values().forEach(missing::addAll);
         }
-        return new Computation(missing, classes, declaring, callers, read).run(referencing, analyzed);
+        final Availability result = missing.isEmpty() ? ALL
+                : new Computation(missing, program).run(referencing, program.classNames());
+        log.infof("Availability: %d classes missing, referenced by %d classes; %d classes walked, %d can't be used,"
+                + " %d methods of classes without instances, %d methods with calls that can't run, in %d ms",
+                missing.size(), referencing.size(), result.walked, result.unusable.size(), result.methods.size(),
+                result.gaps.size(), System.currentTimeMillis() - t0);
+        return result;
+    }
+
+    /** A method as the class table and the call graph name it: {@code owner.name+descriptor}, internal names. */
+    static String key(MethodId m) {
+        return m.className().replace('.', '/') + "." + m.name() + m.descriptor();
     }
 
     /** The fixpoint over the classes walked. */
     private static final class Computation {
-        private final Function<String, ClassInfo> classes;
-        private final UnaryOperator<String> declaring;
-        private final Function<String, Collection<String>> callers;
-        private final Function<String, byte[]> read;
+        private final Program program;
+        private final Hierarchy classes;
         /** internal class name -> the missing classes, internal names, it can't be used without; the missing ones themselves */
         private final Map<String, Set<String>> dead = new HashMap<>();
         /** method key -> the missing classes it never returns normally without */
@@ -152,16 +162,32 @@ public final class Availability {
         private Collection<String> analyzed;
         private int walked;
 
-        Computation(Set<String> missing, Function<String, ClassInfo> classes, UnaryOperator<String> declaring,
-                Function<String, Collection<String>> callers, Function<String, byte[]> read) {
+        Computation(Set<String> missing, Program program) {
             this.missing = missing;
-            this.classes = classes;
-            this.declaring = declaring;
-            this.callers = callers;
-            this.read = read;
+            this.program = program;
+            this.classes = program.classes();
             for (String m : missing) {
                 dead.put(m, Set.of(m));
             }
+        }
+
+        /** The classes whose methods call a method, by its declaring key, internal names. */
+        private Collection<String> callers(String key) {
+            final CallGraph calls = program.calls();
+            final Set<String> result = new TreeSet<>();
+            for (int m : calls.methods(key)) {
+                for (int caller : calls.callers(m)) {
+                    final String k = calls.methodKey(caller);
+                    result.add(k.substring(0, k.indexOf('.')));
+                }
+            }
+            return result;
+        }
+
+        /** A class's class file, of its first copy; {@code null} if it can't be read. */
+        private byte[] read(String c) {
+            final List<String> in = classes.artifacts(c);
+            return in.isEmpty() ? null : program.jars().read(program.artifact(in.get(0)).jar(), c);
         }
 
         Availability run(Collection<String> referencing, Collection<String> analyzed) {
@@ -208,7 +234,7 @@ public final class Availability {
             if (missing.contains(c)) {
                 return Set.of(c);
             }
-            final ClassInfo info = classes.apply(c);
+            final ClassInfo info = classes.get(c);
             if (info == null || !visiting.add(c)) {
                 return Set.of();
             }
@@ -229,7 +255,7 @@ public final class Availability {
 
         /** Walks a class's methods; returns the classes to walk again for what became dead. */
         private Set<String> walk(String c) {
-            final byte[] bytes = read.apply(c);
+            final byte[] bytes = read(c);
             if (bytes == null) {
                 return Set.of();
             }
@@ -293,7 +319,7 @@ public final class Availability {
                 }
             }
             for (String k : newlyNever) {
-                next.addAll(callers.apply(k));
+                next.addAll(callers(k));
             }
             next.remove(c);
             return next;
@@ -305,10 +331,10 @@ public final class Availability {
                 return;
             }
             dead.put(c, roots);
-            final ClassInfo info = classes.apply(c);
+            final ClassInfo info = classes.get(c);
             if (info != null) {
                 for (String m : info.methods()) {
-                    next.addAll(callers.apply(c + "." + m));
+                    next.addAll(callers(c + "." + m));
                 }
             }
             for (String s : subclasses().getOrDefault(c, List.of())) {
@@ -321,7 +347,7 @@ public final class Availability {
             if (subclasses == null) {
                 subclasses = new HashMap<>();
                 for (String c : analyzed) {
-                    final ClassInfo info = classes.apply(c);
+                    final ClassInfo info = classes.get(c);
                     if (info == null) {
                         continue;
                     }
@@ -444,7 +470,8 @@ public final class Availability {
                     return d;
                 }
                 return never.get(
-                        declaring.apply(ii.owner().asInternalName() + "." + ii.name().stringValue() + ii.type().stringValue()));
+                        classes.declaring(
+                                ii.owner().asInternalName() + "." + ii.name().stringValue() + ii.type().stringValue()));
             } else if (el instanceof ConstantInstruction ci && ci.constantValue() instanceof ClassDesc cd) {
                 final String d = cd.descriptorString();
                 return d.startsWith("L") || d.startsWith("[") ? dead(element(d)) : null;
@@ -527,6 +554,22 @@ public final class Availability {
     }
 
     /**
+     * The missing classes the code at a location can't run without: its method's, and those of the
+     * call there if it is one.
+     *
+     * @param location the location
+     * @return the missing classes, binary names, sorted; {@code null} if the code may run
+     */
+    public List<String> stops(CodeLocation location) {
+        if (!any()) {
+            return null;
+        }
+        final String method = key(location.method());
+        final MethodId invoked = location.invokedMethod();
+        return invoked == null ? stops(method) : stops(method, location.line(), key(invoked));
+    }
+
+    /**
      * Whether a class may have instances.
      *
      * @param internalName the class's internal name
@@ -553,15 +596,5 @@ public final class Availability {
      */
     public boolean any() {
         return !unusable.isEmpty() || !methods.isEmpty() || !gaps.isEmpty();
-    }
-
-    /**
-     * Counts, for logging.
-     *
-     * @return classes walked, classes that can't be used, methods that can't run, methods with
-     *         calls that can't
-     */
-    public int[] counts() {
-        return new int[] { walked, unusable.size(), methods.size(), gaps.size() };
     }
 }

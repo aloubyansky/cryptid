@@ -5,9 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,13 +14,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.TestJars;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
-import io.github.aloubyansky.cryptid.program.ClassInfo;
-import io.github.aloubyansky.cryptid.program.Hierarchy;
-import io.github.aloubyansky.cryptid.program.JarCache;
-import io.github.aloubyansky.cryptid.program.MethodFacts;
-import io.github.aloubyansky.cryptid.program.Types;
+import io.github.aloubyansky.cryptid.program.Program;
+import io.github.aloubyansky.cryptid.util.Parallel;
 import io.smallrye.classfile.ClassFile;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
@@ -125,31 +121,14 @@ class AvailabilityTest {
     static void analyze() throws Exception {
         final Path lib = TestJars.compile(tmp, "lib", LIBRARY, null);
         final Path app = TestJars.compile(tmp, "app", APP, lib);
-        try (JarCache jarCache = new JarCache()) {
-            final Analyzer analyzer = new Analyzer();
-            analyzer.addJar(app, jarCache);
-            final Hierarchy hierarchy = new Hierarchy();
-            final Map<String, ClassInfo> infos = analyzer.classInfos();
-            hierarchy.add(infos);
-            // the library isn't in the distribution
-            final Map<String, Set<String>> referencing = analyzer.missingReferences(Types::isJdkClass);
-            final Set<String> missing = new HashSet<>();
-            referencing.values().forEach(missing::addAll);
-            final Map<String, Collection<String>> callers = new HashMap<>();
-            for (MethodFacts m : analyzer.graphFacts()) {
-                for (MethodFacts.Call c : m.calls()) {
-                    callers.computeIfAbsent(hierarchy.declaring(c.owner() + "." + c.name() + c.descriptor()),
-                            k -> new HashSet<>())
-                            .add(m.method().substring(0, m.method().indexOf('.')));
-                }
-            }
+        // the library isn't in the distribution
+        try (Program program = Program.read(List.of(InputArtifact
+                .builder(ArtifactCoordinates.jar("org.acme", "app", "1.0"), app).build()), Set.of(), new Parallel(1))) {
+            availability = Availability.of(program);
             classFiles = new HashMap<>();
-            for (String c : infos.keySet()) {
-                classFiles.put(c, jarCache.read(app, c));
+            for (String c : program.classNames()) {
+                classFiles.put(c, program.jars().read(app, c));
             }
-            availability = Availability.compute(referencing.keySet(), missing, hierarchy::get, infos.keySet(),
-                    hierarchy::declaring,
-                    k -> callers.getOrDefault(k, List.of()), classFiles::get);
         }
     }
 

@@ -135,7 +135,9 @@ Costs: a fully cached run with no application artifact, `--no-reachability` incl
 
 `Program` is done, 2026-12-26. `Program.read` takes over from `AnalysisRun.read` and `BytecodeScanner.read`, whose overloads are gone; `DemandCallIndex` is given a `Program` rather than its parts, and the tests that read JARs read programs too. Running a step over the artifacts in parallel is `Parallel`, in a package of its own, `util`, which depends on nothing of cryptid: the CLI, allowed only the API otherwise, had a copy of it. The CBOMs of Jenkins, Keycloak and WildFly are identical to those before. Artifacts are a list, since `ArtifactCoordinates.path()` leaves the type out: a WAR and a JAR of one name share a path, and `Program.artifact(path)` gives the last, as the maps it replaces did.
 
-**Status**: decided (D2). The bug is fixed and `Program` is done; `ProgramReach`, the scans, `Served` and the merge are to do, without changing behaviour.
+`ProgramReach` is done, 2026-12-26: `ProgramReach.of(program, input, options, specs)` takes over entry points, availability and the walk from `AnalysisRun`, five of whose mutable fields are gone. It answers by location, `at` (how the code is reached) and `missingFor` (the missing classes it can't run without), after the program is closed too. With reachability turned off, `at` says unknown and `isKnown()` is false, which provider resolution asks. `Availability` moved to `reach`, which no longer depends on `bytecode`, and is found with `Availability.of(program)`; `EntryPointDetector` takes the program's artifacts.
+
+**Status**: decided (D2). The bug is fixed, `Program` and `ProgramReach` are done; the scans, `Served` and the merge are to do, without changing behaviour.
 
 ## Level 3: the subsystems
 
@@ -283,14 +285,14 @@ The adapter to sonar-cryptography's translators, reorganizer and enricher. The s
 
 **Observations**
 
-- These are about which code may run, which providers serve it, and which names services have. They're spread over `bytecode` (`Availability`, `ProviderRegistrations`, `JdkProviders`, `MapContracts`), `scan` (`ProviderResolution`, `ServiceNames`, `RegistryTables`, `ProviderInstall`) and `reach`. They use bytecode but aren't bytecode analysis.
+- These are about which code may run, which providers serve it, and which names services have. They're spread over `bytecode` (`ProviderRegistrations`, `JdkProviders`, `MapContracts`), `scan` (`ProviderResolution`, `ServiceNames`, `RegistryTables`, `ProviderInstall`) and `reach`. They use bytecode but aren't bytecode analysis.
 - The layout, checked against the references between classes (2026-12-26), is nearly free of cycles:
 
 | Package | Holds |
 | --- | --- |
 | `program` | `JarCache`, `JarModels`, `Hierarchy`, `Types`, `CallGraph`, the declarations; new: `Program` |
 | `values` | the rest of `bytecode`: `Analyzer`, `Heap`, `AVal`, `CallSite`, `DemandCallIndex`… |
-| `reach` | what it has, and `Availability`; new: `ProgramReach` |
+| `reach` | what it has, `Availability` and `ProgramReach` |
 | `jca` | provider registrations, installs and resolution, service names, registries, `JcaUse` |
 | `detection`, `model`, `scan`, `spec`, `analysis` | mostly what they have |
 
@@ -324,7 +326,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | --- | --- | --- | --- |
 | D0 | The vocabulary: program, reach, values, finding, asset, inventory; an event is part of a finding | 0 | decided 2026-12-26 |
 | D1 | API: drop `AnalysisEngine`, hide `CryptoInventory.Builder`, report limit counts | 1 | decided 2026-12-26; `AnalysisEngine` dropped, builder with D2 and D6, counts after D3 |
-| D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; bug fixed, `Program` done |
+| D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; bug fixed, `Program` and `ProgramReach` done |
 | D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | open, measure first |
 | D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
@@ -351,3 +353,4 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 - 2026-12-26: D7 decided: the layout, and moving group by group.
 - 2026-12-26: D6 decided: one scanner per run. `CallGraph`'s method ids are `Program`'s. The `program` classes moved to their package.
 - 2026-12-26: `Program` written, with the run, the call index and the tests on it. Asked whether the ClassFile API could replace our own types: mostly not, since `ClassInfo`, `MethodFacts` and the declarations are what's kept of the whole program, where class models would keep every class file's bytes; it did give the two improvements listed.
+- 2026-12-26: `ProgramReach` written, `Availability` moved to `reach`.

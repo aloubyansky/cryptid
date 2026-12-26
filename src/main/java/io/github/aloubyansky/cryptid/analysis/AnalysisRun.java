@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -23,23 +22,15 @@ import io.github.aloubyansky.cryptid.AnalysisOptions;
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
-import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.InputArtifact;
-import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.NoEntryPointsException;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
 import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.detection.JcaUse;
-import io.github.aloubyansky.cryptid.program.CallGraph;
-import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Program;
-import io.github.aloubyansky.cryptid.reach.Availability;
-import io.github.aloubyansky.cryptid.reach.EntryPointDetector;
-import io.github.aloubyansky.cryptid.reach.ReachabilityWalk;
+import io.github.aloubyansky.cryptid.reach.ProgramReach;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
 import io.github.aloubyansky.cryptid.scan.ProviderInstall;
@@ -69,16 +60,6 @@ public final class AnalysisRun {
     private final AnalysisOptions options;
     private final AnalysisInput input;
     private final EntryPointSpecs entryPointSpecs;
-    /** The entry points and instantiated classes found, once searched for. */
-    private EntryPointDetector.Result entryPoints;
-    /** The number of application artifacts searched for entry points. */
-    private int applicationArtifacts;
-    /** The entry points of the walk, roots and callbacks, once it has run. */
-    private List<EntryPoint> reachableEntryPoints;
-    /** How each location is reached, once the walk has run. */
-    private Function<CodeLocation, AssetOccurrence.Reach> reachability;
-    /** What can't run because classes it needs are missing; known once the program is read. */
-    private Availability availability;
     private final List<InputArtifact> artifacts;
     private final Parallel parallel;
     /** The cache of providers' registrations, or {@code null} without a cache directory. */
@@ -140,6 +121,7 @@ public final class AnalysisRun {
             }, "Read");
         }
 
+        final ProgramReach reach;
         final List<ArtifactScan> scans;
         // which occurrences of providers' classes reached uses resolve to, once the scans are in
         Set<String> servedClasses = null;
@@ -147,9 +129,7 @@ public final class AnalysisRun {
             // the program is read also when every scan is cached: reachability, availability and
             // failing without entry points come from it and aren't in the scans, so a cached run would
             // differ from a first one
-            detectEntryPoints(program);
-            availability = availability(program);
-            walk(program);
+            reach = ProgramReach.of(program, input, options, entryPointSpecs);
             final DemandCallIndex callers = new DemandCallIndex(program);
 
             // detect per artifact, interpreting its candidate methods and the callers asked about,
@@ -191,7 +171,7 @@ public final class AnalysisRun {
             }
             log.infof("Field reads on objects of unknown origin, which give nothing: %d in %d artifacts scanned in this run",
                     unknownOrigin, withUnknownOrigin);
-            servedClasses = resolveProviders(scans, program, registrations);
+            servedClasses = resolveProviders(scans, program, reach, registrations);
             log.infof(
                     "Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
                             + " in %d ms over all threads; %d methods summarized for callers in other artifacts",
@@ -206,19 +186,11 @@ public final class AnalysisRun {
 
         // merge, in the order of the artifacts, so that the inventory is the same in every run
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
-        if (reachableEntryPoints != null) {
-            reachableEntryPoints.forEach(inventory::entryPoint);
-            inventory.reachability(reachability);
-        } else {
-            input.entryPoints().forEach(inventory::entryPoint);
-            entryPoints.entryPoints().forEach(inventory::entryPoint);
-        }
+        reach.entryPoints().forEach(inventory::entryPoint);
+        inventory.reachability(reach::at);
+        inventory.availability(reach::missingFor);
         if (providerJdk != null) {
             inventory.providerJdk(providerJdk);
-        }
-        if (availability.any()) {
-            final Availability a = availability;
-            inventory.availability(l -> unavailable(a, l));
         }
         final Set<String> served = servedClasses;
         for (ArtifactScan s : scans) {
@@ -238,7 +210,7 @@ public final class AnalysisRun {
      *
      * @return the classes, or {@code null} if reachability isn't known, and nothing is left out
      */
-    private Set<String> resolveProviders(List<ArtifactScan> scans, Program program,
+    private Set<String> resolveProviders(List<ArtifactScan> scans, Program program, ProgramReach reach,
             Function<Path, ProviderRegistrations.Registrations> registrations) {
         final Set<String> asked = new TreeSet<>();
         final List<JcaUse> uses = new ArrayList<>();
@@ -250,20 +222,20 @@ public final class AnalysisRun {
             installs.addAll(s.installs());
             conditional += s.served().size();
         }
-        if (asked.isEmpty() || reachability == null) {
+        if (asked.isEmpty() || !reach.isKnown()) {
             return null;
         }
         final long t0 = System.currentTimeMillis();
         // the order providers serve in: the JDK's first, unless reached code inserts one, e.g. before them
         final List<ProviderInstall> reached = installs.stream()
-                .filter(i -> reachability.apply(i.at()).reachability() == AssetOccurrence.Reachability.REACHED)
+                .filter(i -> reach.at(i.at()).reachability() == AssetOccurrence.Reachability.REACHED)
                 .toList();
         final boolean inserts = reached.stream().anyMatch(ProviderInstall::inserts);
         final List<ProviderRegistrations.Registrations> jdk = inserts ? null : jdkRegistrations();
         if (jdk != null) {
             providerJdk = JdkProviders.describe(null);
         }
-        final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reachability, program.classes(),
+        final ProviderResolution.Result r = ProviderResolution.resolve(uses, asked, reach::at, program.classes(),
                 path -> program.artifact(path).jar(),
                 registrations, jdkProviderNames(), jdk);
         log.infof("Provider order: %s (%d of %d provider installs reached, %d inserting)",
@@ -344,130 +316,6 @@ public final class AnalysisRun {
             names.add(p.getProperty("security.provider." + n).trim().split("\\s+")[0]);
         }
         return names;
-    }
-
-    /** What can't run because classes it needs are missing, from the missing references the artifacts declare. */
-    private static Availability availability(Program program) {
-        final long t0 = System.currentTimeMillis();
-        final Set<String> referencing = new TreeSet<>();
-        final Set<String> missing = new HashSet<>();
-        for (Program.Artifact a : program.artifacts()) {
-            final Map<String, Set<String>> references = a.declarations().missingReferences();
-            referencing.addAll(references.keySet());
-            references.values().forEach(missing::addAll);
-        }
-        final CallGraph callGraph = program.calls();
-        final Hierarchy hierarchy = program.classes();
-        final Function<String, Collection<String>> callers = key -> {
-            final Set<String> classes = new TreeSet<>();
-            for (int m : callGraph.methods(key)) {
-                for (int caller : callGraph.callers(m)) {
-                    final String k = callGraph.methodKey(caller);
-                    classes.add(k.substring(0, k.indexOf('.')));
-                }
-            }
-            return classes;
-        };
-        final Function<String, byte[]> read = c -> {
-            final List<String> in = hierarchy.artifacts(c);
-            return in.isEmpty() ? null : program.jars().read(program.artifact(in.get(0)).jar(), c);
-        };
-        final Availability result = Availability.compute(referencing, missing, hierarchy::get, program.classNames(),
-                hierarchy::declaring,
-                callers, read);
-        final int[] counts = result.counts();
-        log.infof("Availability: %d classes missing, referenced by %d classes; %d classes walked, %d can't be used,"
-                + " %d methods of classes without instances, %d methods with calls that can't run, in %d ms",
-                missing.size(), referencing.size(), counts[0], counts[1], counts[2], counts[3],
-                System.currentTimeMillis() - t0);
-        return result;
-    }
-
-    /** The missing classes the code at a location can't run without, or {@code null} if it may run. */
-    private static List<String> unavailable(Availability availability, CodeLocation l) {
-        if (availability == null || !availability.any()) {
-            return null;
-        }
-        final String method = l.method().className().replace('.', '/') + "." + l.method().name() + l.method().descriptor();
-        final MethodId invoked = l.invokedMethod();
-        return invoked == null ? availability.stops(method)
-                : availability.stops(method, l.line(),
-                        invoked.className().replace('.', '/') + "." + invoked.name() + invoked.descriptor());
-    }
-
-    /**
-     * Walks the call graph from the entry points: the roots detected and supplied, and the
-     * callbacks of the classes that become instantiated. With reachability turned off, it stays
-     * unknown; turned on, finding no entry point fails the analysis.
-     */
-    private void walk(Program program) {
-        if (!options.reachability()) {
-            return;
-        }
-        final List<EntryPoint> roots = new ArrayList<>(input.entryPoints());
-        roots.addAll(entryPoints.entryPoints());
-        if (roots.isEmpty()) {
-            throw new NoEntryPointsException(applicationArtifacts);
-        }
-        final long t0 = System.currentTimeMillis();
-        final Set<String> runtimeInstantiated = new HashSet<>(entryPoints.instantiated());
-        input.instantiatedClasses().forEach(c -> runtimeInstantiated.add(c.replace('.', '/')));
-        final CallGraph callGraph = program.calls();
-        final ReachabilityWalk walk = new ReachabilityWalk(callGraph, program.classes(), roots, entryPoints.callbacks())
-                .skipping(availability == null ? Availability.ALL : availability);
-        final Availability unavailable = availability;
-        final ReachabilityWalk.Summary summary = walk.walk(runtimeInstantiated);
-        reachableEntryPoints = summary.entryPoints();
-        reachability = l -> {
-            if (l.artifact() == null) {
-                return AssetOccurrence.Reach.UNKNOWN;
-            }
-            final int m = callGraph.method(l.artifact().path(),
-                    l.method().className().replace('.', '/') + "." + l.method().name() + l.method().descriptor());
-            return walk.isReached(m) && unavailable(unavailable, l) == null
-                    ? new AssetOccurrence.Reach(AssetOccurrence.Reachability.REACHED, walk.entryPointsOf(m), walk.pathTo(m))
-                    : AssetOccurrence.Reach.NOT_REACHED;
-        };
-        log.infof("Reached %d of %d methods from %d entry points (%d roots, %d callbacks of instantiated classes),"
-                + " %d types instantiated, in %d ms",
-                summary.reachedMethods(), callGraph.methodCount(), summary.entryPoints().size(), roots.size(),
-                summary.entryPoints().size() - roots.size(), summary.instantiatedTypes(), System.currentTimeMillis() - t0);
-    }
-
-    /** Finds the entry points in the application's artifacts, and the classes instantiated without a visible {@code new}. */
-    private void detectEntryPoints(Program program) {
-        if (!options.reachability()) {
-            log.infof("Reachability turned off: entry points aren't searched for, and every finding is reported as unknown");
-            entryPoints = new EntryPointDetector.Result(List.of(), Map.of(), Set.of());
-            return;
-        }
-        final List<EntryPointDetector.Artifact> inputs = new ArrayList<>(artifacts.size());
-        int application = 0;
-        for (Program.Artifact a : program.artifacts()) {
-            inputs.add(new EntryPointDetector.Artifact(a.coordinates(), a.application(), a.declarations()));
-            if (a.application()) {
-                application++;
-            }
-        }
-        applicationArtifacts = application;
-        if (application == 0) {
-            log.infof("No application artifacts: entry points aren't searched for");
-            entryPoints = new EntryPointDetector.Result(List.of(), Map.of(), Set.of());
-            return;
-        }
-        entryPoints = new EntryPointDetector(entryPointSpecs, program.classes()).detect(inputs);
-        if (log.isDebugEnabled()) {
-            for (EntryPoint e : entryPoints.entryPoints()) {
-                log.debugf("Entry point %s %s %s %s, authenticated: %s", e.kind(), e.exposure(), e.address().orElse("-"),
-                        e.method(),
-                        e.authenticated().map(String::valueOf).orElse("?"));
-            }
-        }
-        log.infof(
-                "Found %d entry points in %d application artifacts %s, %d callbacks in %d classes, and %d classes instantiated"
-                        + " without a visible new",
-                entryPoints.entryPoints().size(), application, EntryPointDetector.summary(entryPoints.entryPoints()),
-                entryPoints.callbackCount(), entryPoints.callbacks().size(), entryPoints.instantiated().size());
     }
 
     /**

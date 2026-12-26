@@ -412,19 +412,6 @@ public final class Analyzer {
     }
 
     /**
-     * Returns the classes the classes read reference, in their constant pools, that are neither
-     * among them nor known, e.g. in no analyzed artifact and not the JDK's: where
-     * finding what can't run starts.
-     *
-     * @param known whether a class is known to exist, by internal name; asked once per name
-     * @return internal name of a class read -> the unknown classes it references, sorted; empty if
-     *         none
-     */
-    public Map<String, Set<String>> missingReferences(Predicate<String> known) {
-        return models.missingReferences(known);
-    }
-
-    /**
      * Returns what every method of every class read calls and instantiates, for the call graph.
      * Read from the instructions, so it doesn't depend on {@link #analyze}.
      *

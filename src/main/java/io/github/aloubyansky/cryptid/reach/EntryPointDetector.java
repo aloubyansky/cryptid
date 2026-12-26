@@ -14,14 +14,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.program.AnnotationInstance;
-import io.github.aloubyansky.cryptid.program.ArtifactDeclarations;
 import io.github.aloubyansky.cryptid.program.ClassDeclaration;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.MethodDeclaration;
+import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs.EntryPointSpec;
 
@@ -37,16 +36,6 @@ import io.github.aloubyansky.cryptid.spec.EntryPointSpecs.EntryPointSpec;
  * methods, for specs that inherit them, and bean annotations are read from every artifact.
  */
 public final class EntryPointDetector {
-
-    /**
-     * An artifact's declarations.
-     *
-     * @param artifact the artifact
-     * @param application whether it is part of the application, and so searched for entry points
-     * @param declarations what it declares
-     */
-    public record Artifact(ArtifactCoordinates artifact, boolean application, ArtifactDeclarations declarations) {
-    }
 
     /**
      * The entry points and instantiated classes found.
@@ -120,13 +109,13 @@ public final class EntryPointDetector {
     /**
      * Finds the entry points and instantiated classes.
      *
-     * @param artifacts the artifacts' declarations, in the order of the analysis
+     * @param artifacts the program's artifacts, in the order of the analysis
      * @return what was found
      */
-    public Result detect(List<Artifact> artifacts) {
+    public Result detect(List<Program.Artifact> artifacts) {
         // every artifact's declarations by class, for supertypes' annotations
         final Map<String, List<ClassDeclaration>> byClass = new HashMap<>();
-        for (Artifact a : artifacts) {
+        for (Program.Artifact a : artifacts) {
             for (ClassDeclaration c : a.declarations().classes()) {
                 byClass.computeIfAbsent(c.className(), k -> new ArrayList<>()).add(c);
             }
@@ -134,7 +123,7 @@ public final class EntryPointDetector {
         final List<EntryPoint> entryPoints = new ArrayList<>();
         final Map<String, List<EntryPoint>> callbacks = new LinkedHashMap<>();
         final Set<String> instantiated = new TreeSet<>();
-        for (Artifact a : artifacts) {
+        for (Program.Artifact a : artifacts) {
             for (ClassDeclaration c : a.declarations().classes()) {
                 if (c.annotations().stream().anyMatch(x -> specs.instantiated().beanAnnotations().contains(x.type()))) {
                     instantiated.add(c.className());
@@ -175,7 +164,8 @@ public final class EntryPointDetector {
     }
 
     /** The entry point a method is by the first spec it matches, or {@code null}. */
-    private Found entryPoint(Artifact a, ClassDeclaration c, MethodDeclaration m, Map<String, List<ClassDeclaration>> byClass) {
+    private Found entryPoint(Program.Artifact a, ClassDeclaration c, MethodDeclaration m,
+            Map<String, List<ClassDeclaration>> byClass) {
         for (EntryPointSpec s : specs.entryPoints()) {
             final Match matched = matches(s, a, c, m, byClass);
             if (matched == null || !s.requiredClassAnnotations().isEmpty()
@@ -184,7 +174,7 @@ public final class EntryPointDetector {
             }
             final String binary = c.className().replace('/', '.');
             return new Found(EntryPoint.builder(new MethodId(binary, m.name(), m.descriptor()), s.kind())
-                    .artifact(a.artifact())
+                    .artifact(a.coordinates())
                     .exposure("internal".equalsIgnoreCase(s.exposure()) ? EntryPoint.Exposure.INTERNAL
                             : EntryPoint.Exposure.EXTERNAL)
                     .address(address(s, c, matched, byClass))
@@ -214,7 +204,7 @@ public final class EntryPointDetector {
     private static final AnnotationInstance NO_ANNOTATION = new AnnotationInstance("", Map.of());
 
     /** How a method matches a spec, or {@code null} if it doesn't. */
-    private Match matches(EntryPointSpec s, Artifact a, ClassDeclaration c, MethodDeclaration m,
+    private Match matches(EntryPointSpec s, Program.Artifact a, ClassDeclaration c, MethodDeclaration m,
             Map<String, List<ClassDeclaration>> byClass) {
         if (!s.methodAnnotations().isEmpty()) {
             final AnnotationInstance own = first(m.annotations(), s.methodAnnotations());

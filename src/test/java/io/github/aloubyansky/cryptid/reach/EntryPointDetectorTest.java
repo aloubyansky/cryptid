@@ -137,8 +137,7 @@ class EntryPointDetectorTest {
         jars.forEach((c, jar) -> inputs.add(InputArtifact.builder(c, jar)
                 .application(c.groupId().equals("org.acme") && !c.artifactId().equals("api")).build()));
         try (Program program = Program.read(inputs, specs.annotationTypes(), new Parallel(1))) {
-            result = new EntryPointDetector(specs, program.classes()).detect(program.artifacts().stream()
-                    .map(a -> new EntryPointDetector.Artifact(a.coordinates(), a.application(), a.declarations())).toList());
+            result = new EntryPointDetector(specs, program.classes()).detect(program.artifacts());
         }
     }
 

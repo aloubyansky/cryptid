@@ -157,7 +157,7 @@ public final class ReachabilityWalk {
     }
 
     private void addEntryPoint(EntryPoint e) {
-        final String key = e.method().className().replace('.', '/') + "." + e.method().name() + e.method().descriptor();
+        final String key = Availability.key(e.method());
         final int[] methods = e.artifact().isPresent()
                 ? new int[] { graph.method(e.artifact().get().path(), key) }
                 : graph.methods(key);
