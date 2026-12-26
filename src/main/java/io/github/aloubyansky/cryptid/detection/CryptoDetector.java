@@ -21,6 +21,7 @@ import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.CalledMethod;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
@@ -136,10 +137,10 @@ public final class CryptoDetector {
     /**
      * Whether a call is to a specified API.
      *
-     * @param cs the call, whose receiver and arguments needn't be known
+     * @param cs the call
      * @return {@code true} if a spec matches it
      */
-    public boolean mayDetect(CallSite cs) {
+    public boolean mayDetect(CalledMethod cs) {
         return !matcher.match(cs, types).isEmpty();
     }
 

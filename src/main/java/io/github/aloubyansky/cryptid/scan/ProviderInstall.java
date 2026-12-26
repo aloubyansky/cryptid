@@ -2,7 +2,7 @@ package io.github.aloubyansky.cryptid.scan;
 
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.CalledMethod;
 
 /**
  * A method installing a security provider, which sets up the order providers serve uses in
@@ -17,13 +17,13 @@ public record ProviderInstall(boolean inserts, CodeLocation at) {
     static final String SECURITY = "java/security/Security";
 
     /** A call to {@code Security.addProvider}. */
-    static boolean isAppend(CallSite cs) {
+    static boolean isAppend(CalledMethod cs) {
         return cs.owner().equals(SECURITY) && cs.name().equals("addProvider")
                 && cs.descriptor().equals("(Ljava/security/Provider;)I");
     }
 
     /** A call to {@code Security.insertProviderAt}. */
-    static boolean isInsert(CallSite cs) {
+    static boolean isInsert(CalledMethod cs) {
         return cs.owner().equals(SECURITY) && cs.name().equals("insertProviderAt")
                 && cs.descriptor().equals("(Ljava/security/Provider;I)I");
     }

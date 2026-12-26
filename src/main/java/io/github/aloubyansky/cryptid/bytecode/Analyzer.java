@@ -457,7 +457,7 @@ public final class Analyzer {
      * @param test tests a call
      * @return the methods, {@code owner.name+descriptor}
      */
-    public Set<String> methodsCalling(Predicate<CallSite> test) {
+    public Set<String> methodsCalling(Predicate<CalledMethod> test) {
         return models.methodsCalling(test);
     }
 
@@ -470,7 +470,7 @@ public final class Analyzer {
      * @return the methods each test accepts a call of, {@code owner.name+descriptor}, by the
      *         test's key; a test accepting none has no entry
      */
-    public <K> Map<K, Set<String>> methodsCalling(Map<K, Predicate<CallSite>> tests) {
+    public <K> Map<K, Set<String>> methodsCalling(Map<K, Predicate<CalledMethod>> tests) {
         return models.methodsCalling(tests);
     }
 

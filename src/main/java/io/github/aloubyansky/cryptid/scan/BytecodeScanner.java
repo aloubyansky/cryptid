@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,7 +24,7 @@ import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.ArtifactDeclarations;
 import io.github.aloubyansky.cryptid.bytecode.CallGraph;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.CalledMethod;
 import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
@@ -414,8 +413,7 @@ public final class BytecodeScanner {
         if (!own) {
             return false;
         }
-        final CallSite call = new CallSite(-1, "", "", invoked, m.name(), m.descriptor(), false, 0,
-                MethodTypeDesc.ofDescriptor(m.descriptor()).parameterCount());
+        final CalledMethod call = new CalledMethod.Named(invoked, m.name(), m.descriptor(), false);
         return !matcher.match(call, types).isEmpty();
     }
 

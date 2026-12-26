@@ -2,12 +2,10 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.io.IOException;
 import java.lang.constant.DirectMethodHandleDesc;
-import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
@@ -404,7 +402,7 @@ public final class JarModels {
      * @param test tests a call
      * @return the methods, {@code owner.name+descriptor}
      */
-    public Set<String> methodsCalling(Predicate<CallSite> test) {
+    public Set<String> methodsCalling(Predicate<CalledMethod> test) {
         return methodsCalling(Map.of(Boolean.TRUE, test)).getOrDefault(Boolean.TRUE, Set.of());
     }
 
@@ -417,10 +415,10 @@ public final class JarModels {
      * @return the methods each test accepts a call of, {@code owner.name+descriptor}, by the
      *         test's key; a test accepting none has no entry
      */
-    public <K> Map<K, Set<String>> methodsCalling(Map<K, Predicate<CallSite>> tests) {
+    public <K> Map<K, Set<String>> methodsCalling(Map<K, Predicate<CalledMethod>> tests) {
         final Map<K, Set<String>> result = new HashMap<>();
-        final List<Map.Entry<K, Predicate<CallSite>>> all = List.copyOf(tests.entrySet());
-        final List<Map.Entry<K, Predicate<CallSite>>> left = new ArrayList<>(all.size());
+        final List<Map.Entry<K, Predicate<CalledMethod>>> all = List.copyOf(tests.entrySet());
+        final List<Map.Entry<K, Predicate<CalledMethod>>> left = new ArrayList<>(all.size());
         for (ClassModel cm : classes) {
             final String className = cm.thisClass().asInternalName();
             for (MethodModel mm : cm.methods()) {
@@ -432,20 +430,19 @@ public final class JarModels {
                 left.clear();
                 left.addAll(all);
                 for (CodeElement el : mm.code().get()) {
-                    CallSite cs = null;
+                    CalledMethod called = null;
                     if (el instanceof InvokeInstruction ii) {
-                        cs = new CallSite(-1, method, "", ii.owner().asInternalName(), ii.name().stringValue(),
-                                ii.type().stringValue(), ii.opcode() == Opcode.INVOKESTATIC, 0,
-                                ii.typeSymbol().parameterCount());
+                        called = new CalledMethod.Named(ii.owner().asInternalName(), ii.name().stringValue(),
+                                ii.type().stringValue(), ii.opcode() == Opcode.INVOKESTATIC);
                     } else if (el instanceof InvokeDynamicInstruction id) {
-                        cs = methodReference(id, method, "", -1, 0);
+                        called = referencedMethod(id, method);
                     }
-                    if (cs == null) {
+                    if (called == null) {
                         continue;
                     }
-                    for (Iterator<Map.Entry<K, Predicate<CallSite>>> it = left.iterator(); it.hasNext();) {
-                        final Map.Entry<K, Predicate<CallSite>> t = it.next();
-                        if (t.getValue().test(cs)) {
+                    for (Iterator<Map.Entry<K, Predicate<CalledMethod>>> it = left.iterator(); it.hasNext();) {
+                        final Map.Entry<K, Predicate<CalledMethod>> t = it.next();
+                        if (t.getValue().test(called)) {
                             result.computeIfAbsent(t.getKey(), k -> new HashSet<>()).add(method);
                             it.remove();
                         }
@@ -872,17 +869,14 @@ public final class JarModels {
     }
 
     /**
-     * A call site for a method reference created by {@code LambdaMetafactory}, e.g. {@code
+     * The method a method reference created by {@code LambdaMetafactory} calls, e.g. for {@code
      * SHA256Digest::new}, or {@code null} for lambdas and other dynamic calls.
      *
      * @param id the invokedynamic instruction
-     * @param method the enclosing method
-     * @param source its source file
-     * @param site the id the call site gets
-     * @param line the instruction's line
-     * @return the call site, with unknown receiver and arguments, or {@code null}
+     * @param method the enclosing method, {@code owner.name+descriptor}
+     * @return the method, or {@code null}
      */
-    static CallSite methodReference(InvokeDynamicInstruction id, String method, String source, int site, int line) {
+    static CalledMethod referencedMethod(InvokeDynamicInstruction id, String method) {
         final DirectMethodHandleDesc bootstrap = id.bootstrapMethod();
         if (!bootstrap.owner().descriptorString().equals("Ljava/lang/invoke/LambdaMetafactory;")
                 || !bootstrap.methodName().equals("metafactory") && !bootstrap.methodName().equals("altMetafactory")
@@ -899,24 +893,12 @@ public final class JarModels {
             }
         }
         final String owner = GraphFacts.internalName(target);
-        if (target.methodName().startsWith("lambda$") && owner.equals(method.substring(0, method.indexOf('.')))) {
+        if (target.methodName().startsWith("lambda$") && method.startsWith(owner)
+                && method.charAt(owner.length()) == '.') {
             return null;
         }
-        final boolean constructor = target.kind() == DirectMethodHandleDesc.Kind.CONSTRUCTOR;
-        final String descriptor = target.lookupDescriptor();
-        final CallSite cs = new CallSite(site, method, source, owner, constructor ? "<init>" : target.methodName(), descriptor,
-                isStatic, line, MethodTypeDesc.ofDescriptor(descriptor).parameterCount());
-        // passed by whatever calls the functional interface's method
-        final AVal passed = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL,
-                stripDescriptor(id.typeSymbol().returnType().descriptorString()) + "." + id.name().stringValue(), method,
-                line));
-        Arrays.fill(cs.args, passed);
-        if (!isStatic) {
-            cs.receiver = passed;
-        }
-        if (constructor || !descriptor.endsWith(")V")) {
-            cs.created = site;
-        }
-        return cs;
+        return new CalledMethod.Named(owner,
+                target.kind() == DirectMethodHandleDesc.Kind.CONSTRUCTOR ? "<init>" : target.methodName(),
+                target.lookupDescriptor(), isStatic);
     }
 }

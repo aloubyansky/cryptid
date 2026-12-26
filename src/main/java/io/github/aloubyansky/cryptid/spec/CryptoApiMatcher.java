@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.CalledMethod;
 import io.github.aloubyansky.cryptid.bytecode.StaticField;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
@@ -169,7 +169,7 @@ public final class CryptoApiMatcher {
      * @param types the class hierarchy
      * @return the matching specs, in {@link ApiSpec#api()} order; empty if none
      */
-    public List<ApiSpec> match(CallSite cs, Types types) {
+    public List<ApiSpec> match(CalledMethod cs, Types types) {
         final Map<String, List<Entry>> byOwner = byName.get(cs.name());
         if (byOwner == null) {
             return List.of();

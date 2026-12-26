@@ -1203,9 +1203,40 @@ final class MethodInterpreter {
         return null;
     }
 
+    /**
+     * A call site for a method reference, or {@code null} for lambdas and other dynamic calls.
+     *
+     * @param id the invokedynamic instruction
+     * @param method the enclosing method
+     * @param source its source file
+     * @param site the id the call site gets
+     * @param line the instruction's line
+     * @return the call site, with unknown receiver and arguments, or {@code null}
+     */
+    private static CallSite methodReference(InvokeDynamicInstruction id, String method, String source, int site, int line) {
+        final CalledMethod called = JarModels.referencedMethod(id, method);
+        if (called == null) {
+            return null;
+        }
+        final CallSite cs = new CallSite(site, method, source, called.owner(), called.name(), called.descriptor(),
+                called.isStatic(), line, MethodTypeDesc.ofDescriptor(called.descriptor()).parameterCount());
+        // passed by whatever calls the functional interface's method
+        final AVal passed = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL,
+                JarModels.stripDescriptor(id.typeSymbol().returnType().descriptorString()) + "." + id.name().stringValue(),
+                method, line));
+        Arrays.fill(cs.args, passed);
+        if (!cs.isStatic) {
+            cs.receiver = passed;
+        }
+        if (cs.name.equals("<init>") || !cs.descriptor.endsWith(")V")) {
+            cs.created = site;
+        }
+        return cs;
+    }
+
     private static void invokeDynamic(MethodEnv env, State s, InvokeDynamicInstruction id, String method, String source,
             int index, int line, Map<Integer, CallSite> calls) {
-        final CallSite ref = JarModels.methodReference(id, method, source, env.siteId(method, index), line);
+        final CallSite ref = methodReference(id, method, source, env.siteId(method, index), line);
         if (ref != null) {
             calls.putIfAbsent(index, ref);
         }

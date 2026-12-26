@@ -8,7 +8,7 @@ import java.util.Set;
  * A method or constructor invocation found in the bytecode, with the abstract values of its
  * receiver and arguments.
  */
-public final class CallSite {
+public final class CallSite implements CalledMethod {
     /** See {@link #id()}. */
     final int id;
     /** See {@link #method()}. */
@@ -98,38 +98,22 @@ public final class CallSite {
         return sourceFile;
     }
 
-    /**
-     * The class the call names, which may be a subtype of the class declaring the method.
-     *
-     * @return the internal name, e.g. {@code javax/crypto/Cipher}
-     */
+    @Override
     public String owner() {
         return owner;
     }
 
-    /**
-     * The called method's name.
-     *
-     * @return the name, {@code <init>} for a constructor
-     */
+    @Override
     public String name() {
         return name;
     }
 
-    /**
-     * The called method's descriptor.
-     *
-     * @return the descriptor, e.g. {@code (Ljava/lang/String;)Ljavax/crypto/Cipher;}
-     */
+    @Override
     public String descriptor() {
         return descriptor;
     }
 
-    /**
-     * Whether the call is static, i.e. has no receiver.
-     *
-     * @return {@code true} for {@code invokestatic}
-     */
+    @Override
     public boolean isStatic() {
         return isStatic;
     }

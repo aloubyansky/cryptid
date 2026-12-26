@@ -137,7 +137,7 @@ public final class ProviderRegistrations {
     }
 
     /** A legacy registration: {@code Provider.put(key, className)} on a provider. */
-    private static boolean isPut(CallSite cs, Program program) {
+    private static boolean isPut(CalledMethod cs, Program program) {
         return cs.name().equals("put") && cs.descriptor().equals("(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;")
                 && program.isSubtype(cs.owner(), "java/security/Provider");
     }
@@ -146,7 +146,7 @@ public final class ProviderRegistrations {
      * A registration as the JDK's providers make them: {@code new Provider.Service(provider, type,
      * algorithm, className, aliases, attributes)}, registered with {@code putService}.
      */
-    private static boolean isService(CallSite cs) {
+    private static boolean isService(CalledMethod cs) {
         return cs.owner().equals("java/security/Provider$Service") && cs.name().equals("<init>") && cs.descriptor()
                 .equals("(Ljava/security/Provider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Map;)V");
     }
