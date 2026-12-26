@@ -1,0 +1,308 @@
+# Design modelling
+
+A review of cryptid's shape, from the outside in, looking for the simplest shape that still processes efficiently and finds accurately. Started 2026-12-16 on branch `design-modelling`, from `worklist-integration` at `64cb943`; rebased on `main` at `74cc386` on 2026-12-26. No code changes yet: this document tracks what we see, what we'd change and what we decided.
+
+## How to read and use this
+
+We zoom in one level at a time. At each level:
+
+- **As is**: what the code does and how it's shaped, from reading it.
+- **Observations**: where the shape is harder than what it does.
+- **Candidate shape**: what it could look like, with what it costs.
+- **Status**: `open`, `decided`, `done` or `dropped`, with the decision recorded in [Decisions](#decisions).
+
+What we aim for:
+
+1. **Plain at every altitude.** The top level reads as a few named steps. Each step, opened up, reads as a few named steps of its own. A reader never meets a detail before the concept it belongs to.
+2. **Efficient.** Interpret only what a question needs, and allocate with care on per-item paths (no temporary collections or string building per item). It has to hold on a first run, without relying on the cache.
+3. **Accurate.** Findings don't depend on thread timing or the order questions are asked in. Every limit leaves a mark rather than dropping silently.
+4. **Clear names.** A class is named for its role, not its history. One concept has one name, one representation and one naming convention.
+5. **Javadoc says the contract**: what goes in, what comes out, what may be absent and why. Code comments say why something happens at that exact point.
+
+Open calls are made [one at a time](#decisions), each with options, costs and a recommendation.
+
+## Level 0: what cryptid does
+
+> Given the artifacts of an application, cryptid finds the cryptography their bytecode uses, says where it is chosen and whether the application can reach it, and reports it as a CycloneDX CBOM.
+
+```mermaid
+flowchart LR
+  in[/"artifacts<br/>(SBOM → JARs)"/] --> prog["Program<br/>classes, hierarchy, calls"]
+  prog --> values["Values<br/>what arguments may be,<br/>across methods and artifacts"]
+  values --> find["Findings<br/>calls to crypto APIs,<br/>objects, events"]
+  find --> assets["Assets<br/>algorithms, keys, protocols,<br/>with occurrences"]
+  prog --> reach["Reach<br/>entry points, the walk,<br/>availability"]
+  reach --> inv
+  assets --> inv["Inventory"] --> cbom[/"CBOM"/]
+```
+
+These six nouns are the vocabulary we test every lower level against:
+
+| Noun | What it covers |
+| --- | --- |
+| **program** | the classes, their hierarchy and their calls, read from the artifacts without interpreting them |
+| **reach** | what of the program can run: entry points, the walk from them, and availability |
+| **values** | what arguments, fields and results may be, across methods and artifacts |
+| **finding** | a tree of *events* on crypto objects, rooted at an API that reports on its own |
+| **asset** | an algorithm, key or protocol, with its occurrences |
+| **inventory** | the assets of all artifacts, with how each occurrence is reached |
+
+An *event* is part of a finding: the calls of one specified API on an object. Providers and service names are supporting concepts, not nouns of this level.
+
+Today the code's vocabulary is phases ("phase A", "phase B") and mechanisms ("scan", "prepare", "closure", "call index") more than these nouns. The code itself works; what's missing is that a reader can't find these nouns in it.
+
+Names that follow from it:
+
+- `Detection` becomes `CryptoEvent`, the name agreed on 2026-11-08, which the older docs still use.
+- `ProviderRegistrations` has a private nested class `Program`, to rename when the program model takes that name.
+- `AssetOccurrence.Reach`, in the API, is how one occurrence is reached. The run's value for the whole program needs a name of its own (D2).
+
+**Status**: decided (D0).
+
+## Level 1: the public API
+
+### As is
+
+```text
+Cryptid.builder().cacheDirectory(dir).build()        // loads specs once; thread-safe
+   .analyze(AnalysisInput, AnalysisOptions)            // -> CryptoInventory
+
+AnalysisInput   artifacts (InputArtifact: coordinates, jar, dependencies?, application),
+                entry points, instantiated classes
+AnalysisOptions threads, rescan, reachability
+CryptoInventory artifacts (ArtifactAnalysis), assets (CryptoAsset -> AssetOccurrence -> CodeLocation),
+                entry points, providerJdk
+```
+
+### Observations
+
+- **The shape is good**: one entry point, an immutable input, options, and an immutable result. It is plain at this level, and it should stay the reference for how lower levels look.
+- `Cryptid → AnalysisEngine → AnalysisRun` is two hops for one call. `AnalysisEngine` only holds the specs and constructs a run. `AnalysisRun` also loads default entry-point specs itself (`EntryPointSpecsHolder`), so the specs are loaded in two places. `AnalysisEngine` passes its own, so the default is loaded only through the other constructor.
+- `CryptoInventory.Builder` is public API. Through it the result model also takes on the internal job of merging: four `occurrence` overloads, `reachability(Function)`, `availability(Function)`, and `addAssets(List, Predicate)` for provider filtering. A consumer only reads an inventory. Merging, with its location → reach and location → missing-classes functions, is the analysis's work.
+- `ArtifactAnalysis` counts `classes`, `findings` and `failedMethods`. It doesn't count what limits left open (capped methods, unknown-origin reads), and those only reach the log. If accuracy matters to a consumer, those counts belong in the result next to the others.
+
+### Candidate shape
+
+- `Cryptid` holds the loaded specs (crypto API, implementation and entry-point specs) as one `Specs` value and constructs `AnalysisRun` directly. `AnalysisEngine` goes away.
+- `CryptoInventory.Builder` moves out of the API, behind an internal assembler. Making it package-private isn't enough: `AnalysisRun`, `InventoryJson`, `BytecodeScanner` and `AssetCollector` use it from other packages, and so do tests. The CLI doesn't.
+- `ArtifactAnalysis` gains the limit counters, or a `limits` record.
+
+**Status**: open (D1).
+
+## Level 2: one analysis run
+
+### As is
+
+`AnalysisRun.run()` (≈600 lines in one class) does, in order:
+
+1. Read cached per-artifact results (parallel).
+2. **Phase A** (`read`): list class names. Then build `Hierarchy` and `CallGraph` by asking `BytecodeScanner.read` per artifact (parallel), detect entry points, compute `Availability`, walk reachability, and build a `DemandCallIndex`.
+3. Read provider registrations, `ServiceNames` and `RegistryTables`.
+4. **Phase B** (`scanner.scan` per artifact, parallel): prepare candidates (one `Analyzer` per JAR), detect, model, and collect into an `ArtifactScan`. Write the result to the cache.
+5. Provider resolution over all scans.
+6. Merge into `CryptoInventory`, passing reachability and availability as functions over `CodeLocation`.
+
+What a step produces, a later step reads back from nullable mutable fields: `entryPoints`, `applicationArtifacts`, `reachableEntryPoints`, `reachability`, `availability`, `registrationsCache`, `jdkRegistrations`, `providerJdk`.
+
+### Observations
+
+- The steps exist, but they aren't values. Whether `reachability` is set depends on whether phase A ran, whether reachability is on, and whether there were application artifacts. You can't tell from `run()`; you have to trace the side effects.
+- Caching is interleaved with the work instead of wrapping it: what is cached decides, in the middle of `run()`, which later steps have something to work on. `registries` is `null` when every artifact is cached.
+- **A cached run could differ from a first run** (a bug, fixed 2026-12-26). When every artifact was cached and none was marked as the application's, phase A was skipped, and with it reachability, availability and the failure without entry points: an occurrence `REACHED` in the first run was `UNKNOWN` in the second. Phase A now always runs (`CryptidTest.cachedResults*`).
+- Logging and timing take about a third of the method bodies and break up the flow.
+- Methods are identified as `owner.name+descriptor` strings and converted with `replace('.', '/')` at each use (`unavailable`, `walk`). The call graph has an `int` id for every method, but the run doesn't use it.
+
+### Candidate shape
+
+A run reads as its steps, each returning an immutable value:
+
+```java
+CryptoInventory run() {
+    Program program = Program.read(artifacts);                      // classes, call graph, declarations, missing refs
+    ProgramReach reach = ProgramReach.of(program, input, options);  // entry points, walk, availability; fails early without entry points
+    List<ArtifactScan> scans = scan(program, cache);                // cached, or interpreted
+    Served served = Providers.resolve(scans, reach);
+    return Inventory.merge(scans, reach, served);
+}
+```
+
+- `Program` replaces the loose `Hierarchy` + `CallGraph` + `views` + `allClasses` + `byPath` set. It's also where the "copy of a class an artifact sees" preference rule lives (today `AnalysisRun.preference`).
+- `ProgramReach` owns reachability, availability and the entry points to report. "Off" and "no application artifacts" become values of it, not `null` fields. It isn't called `Reach`, since the API has `AssetOccurrence.Reach` for one occurrence.
+- Cache handling sits at the edges (read before, write after each scan). The program is always read: the cache saves interpretation only. Service names and registries are read only when an artifact needs scanning.
+- Timings and counts go to one run log, written by the steps or from their results.
+
+Costs: a fully cached run with no application artifact, `--no-reachability` included, now reads the program, which runs with application artifacts did already. Alternatives considered: skipping only with reachability off (still loses availability), and caching reach and availability too (a second cache format, with entry points and options in its keys).
+
+**Status**: decided (D2). The bug is fixed; the restructuring is to do, without changing behaviour.
+
+## Level 3: the subsystems
+
+Line counts from `src/main/java` (26,396 lines at `74cc386`). `bytecode` is the largest package: 37 files, ≈14k lines.
+
+```mermaid
+flowchart TB
+  subgraph program["Program (read once, no interpretation)"]
+    JarCache --> JarModels --> Hierarchy & CallGraph
+    Hierarchy --> Types
+  end
+  subgraph values["Values (interpretation)"]
+    Analyzer --> MethodInterpreter & Heap & Worklist
+    MethodInterpreter --> AVal
+  end
+  subgraph cross["Across artifacts"]
+    DemandCallIndex --> Workers & Callers & Analyzer
+    Flow --> DemandCallIndex
+    JarMethods --> DemandCallIndex
+  end
+  subgraph detect["Findings"]
+    CryptoDetector --> CryptoObjectGraph --> MethodSummary
+    CryptoDetector --> Flow
+    CryptoDetector --> CryptoApiMatcher
+  end
+  subgraph model["Assets"]
+    CryptoAssetModeler --> AssetAssembler
+    AssetCollector
+  end
+  scan["BytecodeScanner"] --> Analyzer & CryptoDetector & CryptoAssetModeler & AssetCollector
+```
+
+### 3.1 Program model: `JarCache`, `JarModels`, `Hierarchy`, `Types`, `CallGraph`
+
+**Observations**
+
+- There are three views of class structure: `Hierarchy`, `Hierarchy.View` (one artifact's preference), and `Types` (a view plus the JDK, in sonar-java's binary names, `javax.crypto.Cipher`). Elsewhere names are internal (`javax/crypto/Cipher`), so conversions run in both directions in at least 10 classes.
+- Methods have two identities: `int` in `CallGraph`, `MethodSource` and `Worklist`, and `String` (`owner.name+descriptor`) in `Analyzer`, `Callers`, `ExternalReturns`, `CallResolver` and `DemandCallIndex`, which mention the string form 60+ times in javadoc alone. String keys get rebuilt by concatenation on hot paths (e.g. `Analyzer.analyze` builds one per method).
+- `JarModels` (922 lines) does both classfile parsing and phase-A structural extraction (`classInfos`, `declarations`, `missingReferences`, `graphFacts`, `methodsCalling`). `Analyzer` passes several of those through as its own public methods (`classInfos`, `declarations`, `missingReferences`, `graphFacts`).
+
+**Candidate shape**
+
+- One naming convention inside the engine: internal names, converted once at the edge to the result model (`CodeLocations`) and to sonar-cryptography (`Types`' matching API).
+- One method identity after the program is read: an `int` from the program's method table, valid for the run, with the string form only at the edges (specs, logs, cache files). This touches memory and speed on hot paths, so it needs measuring (D5).
+- `Analyzer` stops passing `JarModels` through: whatever needs structure asks the program.
+
+### 3.2 Values in one artifact: `Analyzer`, `MethodInterpreter`, `MethodEnv`, `Heap`, `AVal`, `Worklist`, `DependencyOrder`
+
+**As is.** `MethodInterpreter` (1,385) interprets one method over `AVal`s against a `MethodEnv`. `Analyzer` (1,770) runs the fixpoint over an artifact's methods and has these roles:
+
+1. the fixpoint: units, reads, `changed`, the cap, `PENDING` handling (`Fixpoint`, `interpret`, `run`);
+2. the cross-artifact protocol: question bits (`ask`, `spread`, `questionsOf`, `questionsOfField`, `workers`);
+3. export: publishing summaries and static fields to other artifacts (`export`, `exportField`, `onExported`, `onExportedField`, `exportedSummary`);
+4. specialization: re-interpreting with bound constants (`Specializer`, `SpecializingEnv`, `specializedCalls`, `specializedReturn`, `combinations`);
+5. enum ordinals and switch maps (inside `Specializer`, used by both environments);
+6. registry reading (`readRegistry`), which belongs to the specs' registries;
+7. pass-throughs to `JarModels` (above), and the candidate search (`methodsCalling`, `closure`, `withCallers`).
+
+It has one public mutable field (`interpretations`) and one public counter that's a field rather than a method (`failedMethods`).
+
+**Observations**
+
+- Two `MethodEnv` implementations (`FixpointEnv`, `SpecializingEnv`) are inner classes, about 270 lines, and differ in a handful of methods.
+- `AVal`'s javadoc says it holds three kinds of fact, while its record also carries `selectors` and `causes`; `docs/architecture.md` says four. The class says less than it holds.
+
+**Candidate shape**: `Analyzer` as a small facade over named parts. Names are proposals:
+
+| Part | Role | From |
+| --- | --- | --- |
+| `Fixpoint` | worklist-driven interpretation of an artifact's units to a fixpoint, with the cap | `Analyzer.Fixpoint` + `interpret`/`run` |
+| `Questions` | question bits on units, spread through reads | `ask`, `spread`, `questionsOf*` |
+| `Exports` | what other artifacts read: summaries and static fields, published on change | `export*`, `onExported*` |
+| `Specializer` | interpretation with bound constants, cached | inner `Specializer` + `SpecializingEnv` |
+| `EnumFacts` | ordinals, switch maps | inside `Specializer` |
+| `RegistryTables` | reading a registry's map | `readRegistry` → `scan.RegistryTables` |
+
+**Status**: open (D4). Behaviour-preserving. The tests that pin interpretation counts and results (`WorklistTest`, `ExternalOrderTest`) are the safety net.
+
+### 3.3 Values across artifacts: `DemandCallIndex`, `Workers`, `ExternalReturns`, `CallResolver`, `Callers`, `Flow`, `JarMethods`, `MethodSource`, `ObjectCalls`
+
+**As is.** `DemandCallIndex` (998) keeps one `Analyzer` per artifact as a `Workers.Site`. It answers questions about callers (`resolve`, `select`, `resolveOnReceiver`, `callsReaching`), and publishes summaries between sites. Phase B's own `Analyzer` per JAR reads summaries through a second protocol, `ClientReturns`, which ends in `settle()`/`changedFields()`, and then re-interprets the readers whose summaries changed.
+
+**Observations**
+
+- **An artifact can be interpreted by up to four analyzers**: its site (for callers and summaries), phase B's (for its candidates), and one each for a provider's registrations (`ProviderRegistrations.read`) and a registry's names (`RegistryTables.read`). The first two overlap most. The two read summaries in different ways (`SiteReturns` vs `ClientReturns`), and `ExternalReturns` carries both: 10 methods, of which `settle` and `changedFields` exist for the client only. This is the biggest source of complexity in the engine, and probably also some repeated interpretation. It has also been a source of errors: `9330fda` reverts a shortcut in `ClientReturns` that skipped asking again for what an earlier round had waited for.
+- `CallResolver` is an interface with one production implementation, `DemandCallIndex`, and `ExternalReturns` has two, both inner classes of it (plus `NONE` and test doubles). `CallResolver.view` defaults to throwing. They describe "what the rest of the program can tell an artifact", split along history rather than role.
+- The name `DemandCallIndex` describes how it started (an index of calls, built on demand). It's now the program-wide value engine: values passed in, summaries between artifacts, objects followed out.
+- `Callers` is a static utility (≈750 lines) of walk logic plus records (`Hit`, `Site`, `Call`, `Link`, `Selected`, `Evaluated`, `Arg`) that the rest of the code uses as its location and answer vocabulary.
+- There are five location types: `CallSite` (a bytecode fact), `Callers.Site`, `DetectionSite` (sonar's generic `T`), `CodeLocation` (API), and `Flow.Gap.at`. Conversions run between them (`CodeLocations`, `DetectionSite.of`, `Callers.site`).
+
+**Candidate shape**
+
+- **One analyzer per artifact.** Phase B asks the artifact's site for its candidates and their closure as a question, the same way callers are asked for. That would let `ClientReturns`, `settle` and `changedFields` go away, leave one way to read another artifact, and drop `ExternalReturns` to what a site reads. Registrations and registries keep their own analyzers: registrations record guards, which the others don't. Costs to measure: the per-run interpretation count should drop, but memory may grow. Phase B's analyzer drops its fixpoint state once its JAR has settled (`releaseFixpoint`), which took about 6, 7 and 18 percent off the largest heap on Jenkins, Keycloak and WildFly. The release is final, and a site has to keep answering questions. The risk is in accuracy: the candidates' answer has to be final in the same way. The question bits already guarantee that for callers.
+- One interface for "what the program tells an artifact", named for that role, or no interface at all if tests can use the real thing on small inputs.
+- A rename for `DemandCallIndex` that names the role (D3 lists options).
+- Two location types: `CallSite` inside the engine and `CodeLocation` outside. `DetectionSite` stays only as sonar-cryptography's adapter type, and `Callers.Site` folds into one of the two.
+
+**Status**: open (D3). This is the most valuable change and the riskiest, so it gets measured first (interpretations, time, peak memory on Keycloak, Jenkins and WildFly, with CBOMs compared per occurrence).
+
+### 3.4 Per-artifact scan: `BytecodeScanner`, `ArtifactScan`, `AssetCollector`
+
+**Observations**
+
+- `BytecodeScanner` has 3 `read`, 2 `prepare` and 4 `scan` overloads, with nullable parameters (`callGraph`, `callIndex`, `candidates`, `known`, `artifact`).
+  - `read` is phase A and belongs to the program model.
+  - Production uses one path: `scan(jar, coords, types, jarCache, callers, null, registries)`.
+  - **Tests also run a path production doesn't**: `scan(jar, coords, List<Path> classpath, jarCache, null)` analyzes the whole JAR (`analyzer.analyze()`) without candidates or a call index (`BytecodeScannerTest`, 14 lines, and `InventoryJsonTest`). A test passing there doesn't prove production finds the same thing.
+- `CryptoDetector` is built twice per JAR. One instance is a screen (`mayDetect`, `artifact` null, `Flow.of(null)`) and the other is the real detector. The screen only needs the matcher.
+- `detect` works out each occurrence's role (provision vs use), its served class and the provider installs, all inline.
+
+**Candidate shape**: one `scan(Artifact)` method over a per-artifact context (program view, values, names). Tests build that context for a small program, so they run the production path. The screen becomes a `CryptoApiMatcher` predicate. Roles come from a small `Roles` object.
+
+**Status**: open (D6).
+
+### 3.5 Findings: `CryptoDetector`, `CryptoObjectGraph`, `MethodSummary`, `CallChain`, `Detection`, `Finding`; specs: `CryptoApiSpecs`, `CryptoApiMatcher`
+
+**Observations**
+
+- `spec` depends on `bytecode`, because `CryptoApiMatcher` matches `CallSite`s with `Types`. Specs are data, while matching is detection's job.
+- `CryptoDetector` (716) mixes building event trees, variants, caller resolution, `JcaUse` recording and registry translation. It needs a closer read before proposing anything.
+- Names: `Detection` is an event (its javadoc says so, after CrySL), and `Finding` is a rooted event tree to report. In the [Level 0](#level-0-what-cryptid-does) vocabulary that's *event* and *finding*.
+
+**Status**: to read in detail.
+
+### 3.6 Assets: `CryptoAssetModeler`, `AssetAssembler`, `ModeledFinding`, `OwnModels`, `ValueFactories`, `CryptoContexts`
+
+The adapter to sonar-cryptography's translators, reorganizer and enricher. The shape is reasonable at this altitude. One thing to note: `CryptoAssetModeler` is thread-local in `BytecodeScanner` because its translators aren't thread-safe.
+
+**Status**: to read in detail.
+
+### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`
+
+**Observations**
+
+- These are about which code may run, which providers serve it, and which names services have. They're spread over `bytecode` (`Availability`, `ProviderRegistrations`, `JdkProviders`, `MapContracts`), `scan` (`ProviderResolution`, `ServiceNames`, `RegistryTables`, `ProviderInstall`) and `reach`. They use bytecode but aren't bytecode analysis.
+- Candidate: `reach` (reachability and availability) and a `jca` or `providers` package (registrations, resolution, service names). `bytecode` would then keep only program reading and value analysis.
+
+**Status**: open, packaging only (D7).
+
+## Cross-cutting
+
+| | Observation | Where |
+| --- | --- | --- |
+| X1 | `null` as "none" or "not computed" in parameters and fields: "or `{@code null}`" appears 160 times in javadoc | `Analyzer` 18, `DemandCallIndex` 14, `MethodEnv` 12, `Callers` 11, `ExternalReturns` 9, `BytecodeScanner` 7 |
+| X2 | Two method identities, two class-name conventions | 3.1 |
+| X3 | Public mutable state | `Analyzer.interpretations`, `Analyzer.failedMethods` |
+| X4 | Phase names ("phase A", "phase B") in class and method docs instead of what the step produces | `AnalysisRun`, `BytecodeScanner`, `DemandCallIndex` |
+| X5 | `docs/architecture.md` names classes that no longer exist: `CryptoEventDetector`, `CryptoEvent`, `FindingParts`, `Translation`, `Loc`; and `RuleTable`, now in the tests only, as part of the pipeline. `CryptoEvent` becomes right again with D0 | docs |
+| X6 | Logging and timing mixed into logic | `AnalysisRun`, `BytecodeScanner` |
+
+## Decisions
+
+Taken one at a time, in this order. Each one gets options, costs and a recommendation when it comes up.
+
+| | Decision | Level | Status |
+| --- | --- | --- | --- |
+| D0 | The vocabulary: program, reach, values, finding, asset, inventory; an event is part of a finding | 0 | decided 2026-12-26 |
+| D1 | API: drop `AnalysisEngine`, hide `CryptoInventory.Builder`, report limit counts | 1 | open |
+| D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; bug fixed, restructuring to do |
+| D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | open, measure first |
+| D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
+| D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
+| D6 | One `scan` path, tests run it; screen as a matcher predicate | 3.4 | open |
+| D7 | Packages: `program`, `values`, `reach`, `jca`; `spec` free of `bytecode` | 3.5, 3.7 | open |
+
+D3 and D6 come first in value: they remove a second way of doing the same thing, and with it a gap between what the tests check and what production runs. D2 and D1 are the cheapest and make every later step easier to read. Suggested working order: **D0 → D2 → D6 → D3 → D4 → D1 → D5 → D7**. Refactorings follow the structure: the outer shape first, so inner moves have somewhere to land.
+
+## Log
+
+- 2026-12-16: first pass, levels 0 to 3 from reading the code. Levels 3.5 and 3.6 not yet read in detail.
+- 2026-12-26: rebased on `main` at `74cc386` and checked against the code; corrected D1 (who uses the builder), D2 (when reading is skipped), D3 (up to four analyzers, the memory `releaseFixpoint` saves), D6 (test uses) and X5. D0 decided: *reach* added as the sixth noun, since reachability had no concept behind it while D2 needed one; keeping five nouns was the alternative.
+- 2026-12-26: D2 decided: always read the program. Fixed the cached-run bug it uncovered.
