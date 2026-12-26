@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 /**
  * A method found by the receiver's class, which no closure has, calls another artifact's method:
@@ -635,7 +636,7 @@ class ExternalOrderTest {
             classes.addAll(cache.classNames(libJar));
             classes.addAll(cache.classNames(appJar));
             final CallGraph graph = new CallGraph(classes, hierarchy);
-            final BytecodeScanner reader = new BytecodeScanner();
+            final BytecodeScanner reader = new BytecodeScanner(Specs.load());
             reader.read(libJar, libCoords, cache, hierarchy, graph);
             reader.read(appJar, appCoords, cache, hierarchy, graph);
             graph.finish();
@@ -728,7 +729,7 @@ class ExternalOrderTest {
             classes.addAll(cache.classNames(libJar));
             classes.addAll(cache.classNames(appJar));
             final CallGraph graph = new CallGraph(classes, hierarchy);
-            final BytecodeScanner reader = new BytecodeScanner();
+            final BytecodeScanner reader = new BytecodeScanner(Specs.load());
             reader.read(libJar, libCoords, cache, hierarchy, graph);
             reader.read(appJar, appCoords, cache, hierarchy, graph);
             graph.finish();

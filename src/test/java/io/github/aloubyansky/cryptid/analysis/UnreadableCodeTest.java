@@ -26,6 +26,7 @@ import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.TestJars;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 /** A JAR with a method whose code can't be read fails alone, not the artifacts calling its methods. */
 class UnreadableCodeTest {
@@ -95,8 +96,8 @@ class UnreadableCodeTest {
                 InputArtifact.builder(BROKEN, broken).dependencies(List.of()).build(),
                 InputArtifact.builder(FIRST, first).dependencies(List.of(BROKEN)).build(),
                 InputArtifact.builder(SECOND, second).dependencies(List.of(BROKEN)).build())).build();
-        final CryptoInventory inventory = new AnalysisEngine().analyze(null, input,
-                AnalysisOptions.builder().threads(1).reachability(false).build());
+        final CryptoInventory inventory = new AnalysisRun(Specs.load(), null,
+                AnalysisOptions.builder().threads(1).reachability(false).build(), input).run();
 
         assertEquals(Map.of(BROKEN, ArtifactAnalysis.Outcome.FAILED, FIRST, ArtifactAnalysis.Outcome.ANALYZED,
                 SECOND, ArtifactAnalysis.Outcome.ANALYZED),

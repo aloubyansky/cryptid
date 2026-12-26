@@ -2,7 +2,6 @@ package io.github.aloubyansky.cryptid.analysis;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -59,6 +58,7 @@ import io.github.aloubyansky.cryptid.scan.RegistryTables;
 import io.github.aloubyansky.cryptid.scan.ServiceNames;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 /**
  * One analysis of a set of artifacts. Phase A reads all JARs into one class table and call graph,
@@ -102,32 +102,16 @@ public final class AnalysisRun {
     /**
      * Prepares an analysis.
      *
-     * @param scanner the scanner, with the specs loaded
+     * @param specs the specs, loaded once for all analyses
      * @param cacheDir the directory to keep scans in, or {@code null} for none
      * @param options the options
      * @param input the artifacts, with distinct coordinates, and what the caller knows of the
      *        application
      * @throws IllegalArgumentException if two artifacts have the same coordinates
      */
-    public AnalysisRun(BytecodeScanner scanner, Path cacheDir, AnalysisOptions options, AnalysisInput input) {
-        this(scanner, EntryPointSpecsHolder.DEFAULT, cacheDir, options, input);
-    }
-
-    /**
-     * Prepares an analysis.
-     *
-     * @param scanner the scanner, with the crypto API specs loaded
-     * @param entryPointSpecs the entry-point specs
-     * @param cacheDir the directory to keep scans in, or {@code null} for none
-     * @param options the options
-     * @param input the artifacts, with distinct coordinates, and what the caller knows of the
-     *        application
-     * @throws IllegalArgumentException if two artifacts have the same coordinates
-     */
-    public AnalysisRun(BytecodeScanner scanner, EntryPointSpecs entryPointSpecs, Path cacheDir, AnalysisOptions options,
-            AnalysisInput input) {
-        this.scanner = scanner;
-        this.entryPointSpecs = entryPointSpecs;
+    public AnalysisRun(Specs specs, Path cacheDir, AnalysisOptions options, AnalysisInput input) {
+        this.scanner = new BytecodeScanner(specs);
+        this.entryPointSpecs = specs.entryPoints();
         this.cacheDir = cacheDir;
         this.options = options;
         this.input = input;
@@ -636,19 +620,6 @@ public final class AnalysisRun {
             throw new IOException(e.getCause());
         } finally {
             pool.shutdownNow();
-        }
-    }
-
-    /** The entry-point specs that ship, loaded once. */
-    private static final class EntryPointSpecsHolder {
-        static final EntryPointSpecs DEFAULT;
-
-        static {
-            try {
-                DEFAULT = EntryPointSpecs.load();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
         }
     }
 }

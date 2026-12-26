@@ -83,11 +83,11 @@ CryptoInventory artifacts (ArtifactAnalysis), assets (CryptoAsset -> AssetOccurr
 
 ### Candidate shape
 
-- `Cryptid` holds the loaded specs (crypto API, implementation and entry-point specs) as one `Specs` value and constructs `AnalysisRun` directly. `AnalysisEngine` goes away.
+- `Cryptid` holds the loaded specs (crypto API, implementation and entry-point specs) as one `Specs` value and constructs `AnalysisRun` directly. `AnalysisEngine` goes away. Done 2026-12-26: `Specs.load()` is the only place an analysis's specs are loaded, and `BytecodeScanner` is given them rather than loading its own.
 - `CryptoInventory.Builder` moves out of the API, behind an internal assembler. Making it package-private isn't enough: `AnalysisRun`, `InventoryJson`, `BytecodeScanner` and `AssetCollector` use it from other packages, and so do tests. The CLI doesn't.
 - `ArtifactAnalysis` gains the limit counters, or a `limits` record.
 
-**Status**: open (D1).
+**Status**: decided (D1), in three parts: `AnalysisEngine` dropped (done); the builder hidden, starting with D2's merge step and finishing with D6, which reworks `BytecodeScanner` and `AssetCollector`; the limit counts after D3, which leaves one count of capped methods where phase B and the call index now each have one.
 
 ## Level 2: one analysis run
 
@@ -291,7 +291,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | | Decision | Level | Status |
 | --- | --- | --- | --- |
 | D0 | The vocabulary: program, reach, values, finding, asset, inventory; an event is part of a finding | 0 | decided 2026-12-26 |
-| D1 | API: drop `AnalysisEngine`, hide `CryptoInventory.Builder`, report limit counts | 1 | open |
+| D1 | API: drop `AnalysisEngine`, hide `CryptoInventory.Builder`, report limit counts | 1 | decided 2026-12-26; `AnalysisEngine` dropped, builder with D2 and D6, counts after D3 |
 | D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; bug fixed, restructuring to do |
 | D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | open, measure first |
 | D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
@@ -299,10 +299,20 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D6 | One `scan` path, tests run it; screen as a matcher predicate | 3.4 | open |
 | D7 | Packages: `program`, `values`, `reach`, `jca`; `spec` free of `bytecode` | 3.5, 3.7 | open |
 
-D3 and D6 come first in value: they remove a second way of doing the same thing, and with it a gap between what the tests check and what production runs. D2 and D1 are the cheapest and make every later step easier to read. Suggested working order: **D0 → D2 → D6 → D3 → D4 → D1 → D5 → D7**. Refactorings follow the structure: the outer shape first, so inner moves have somewhere to land.
+D3 and D6 come first in value: they remove a second way of doing the same thing, and with it a gap between what the tests check and what production runs. D2 is the cheapest and makes every later step easier to read. Working order, revised 2026-12-26:
+
+1. D1: drop `AnalysisEngine` (done).
+2. On paper, what `Program` depends on: the target packages (D7), so new classes start in the right place; `int` method ids (D5), so its API isn't redone; and the per-artifact scan context (D6), which `Program` hands to a scan.
+3. D2, with the merge step taking over from `CryptoInventory.Builder`.
+4. A throwaway version of D3, to measure whether it pays off. If memory grows too much, D3 changes shape, and D4 with it.
+5. Read findings (3.5) and assets (3.6) in detail; they may add decisions.
+6. D6, with the rest of the builder.
+7. D3, then D1's limit counts.
+8. D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
 
 ## Log
 
 - 2026-12-16: first pass, levels 0 to 3 from reading the code. Levels 3.5 and 3.6 not yet read in detail.
 - 2026-12-26: rebased on `main` at `74cc386` and checked against the code; corrected D1 (who uses the builder), D2 (when reading is skipped), D3 (up to four analyzers, the memory `releaseFixpoint` saves), D6 (test uses) and X5. D0 decided: *reach* added as the sixth noun, since reachability had no concept behind it while D2 needed one; keeping five nouns was the alternative.
 - 2026-12-26: D2 decided: always read the program. Fixed the cached-run bug it uncovered.
+- 2026-12-26: D1 decided and split; `AnalysisEngine` dropped for `Specs`. Working order revised: what `Program` depends on is settled on paper before D2, and D3 is measured right after it.

@@ -51,6 +51,7 @@ import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 class BytecodeScannerTest {
 
@@ -101,7 +102,7 @@ class BytecodeScannerTest {
                 """);
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/der/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/der/1.0"), List.of(), jars, null));
         }
         final List<String> names = names(bom);
         assertTrue(names.contains("private-key@RSA @ org.acme/der/1.0/org/acme/der/Der.java:7"), names.toString());
@@ -275,7 +276,7 @@ class BytecodeScannerTest {
     private static List<String> ivSites(Path jar) {
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/iv/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/iv/1.0"), List.of(), jars, null));
         }
         final List<String> sites = new ArrayList<>();
         for (Component c : bom.getComponents()) {
@@ -337,7 +338,7 @@ class BytecodeScannerTest {
         final Path jar = compile("org/acme/iv/Ivs.java", IVS);
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/iv/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/iv/1.0"), List.of(), jars, null));
         }
         final Map<String, String> ivs = new TreeMap<>();
         for (Component c : bom.getComponents()) {
@@ -357,7 +358,7 @@ class BytecodeScannerTest {
         final Path jar = compile("org/acme/sample/Sample.java", SOURCE);
         final ArtifactScan result;
         try (JarCache jars = new JarCache()) {
-            result = new BytecodeScanner().scan(jar, coords("org.acme/sample/1.0"), List.of(), jars, null);
+            result = new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/sample/1.0"), List.of(), jars, null);
         }
         final Bom bom = bom(result);
         final Map<String, Occurrence> byName = new TreeMap<>();
@@ -421,7 +422,7 @@ class BytecodeScannerTest {
         final Path jar = compile("org/acme/jose/Signer.java", MAPPING);
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
         }
         final List<String> names = bom.getComponents().stream().map(Component::getName).toList();
         assertTrue(names.stream().anyMatch(n -> n.contains("RSA")), names.toString());
@@ -458,7 +459,7 @@ class BytecodeScannerTest {
         final Path jar = compile("org/acme/jose/Secrets.java", SECRET);
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
         }
         final List<String> names = bom.getComponents().stream().map(Component::getName).toList();
         assertTrue(names.stream().anyMatch(n -> n.startsWith("HMAC")), names.toString());
@@ -714,7 +715,7 @@ class BytecodeScannerTest {
         final Path jar = compile("org/acme/jose/Pss.java", JCA_PSS);
         final Bom without;
         try (JarCache jars = new JarCache()) {
-            without = bom(new BytecodeScanner().scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
+            without = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/jose/1.0"), List.of(), jars, null));
         }
         assertTrue(without.getComponents().stream().anyMatch(c -> c.getName().equals("SHA256withRSAandMGF1")),
                 without.getComponents().stream().map(Component::getName).toList().toString());
@@ -777,7 +778,7 @@ class BytecodeScannerTest {
         final Path lib = compile("signer-lib", "org/bouncycastle/operator/jcajce/JcaContentSignerBuilder.java", DELEGATING_API,
                 null);
         final Path app = compile("signer-app", "org/acme/certs/Signer.java", API_CALLER, lib);
-        final BytecodeScanner scanner = new BytecodeScanner();
+        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         try (JarCache jars = new JarCache()) {
             final Analysis a = read(jars, Map.of(coords("org.acme/lib/1.0"), lib, coords("org.acme/app/1.0"), app));
             final Bom libBom = bom(a.scan(scanner, lib, coords("org.acme/lib/1.0"), jars));
@@ -825,7 +826,7 @@ class BytecodeScannerTest {
         final Path jar = compile("open", "org/acme/open/Digests.java", OPEN_VALUES, null);
         try (JarCache jars = new JarCache()) {
             final Analysis a = read(jars, Map.of(coords("org.acme/open/1.0"), jar));
-            final Bom bom = bom(a.scan(new BytecodeScanner(), jar, coords("org.acme/open/1.0"), jars));
+            final Bom bom = bom(a.scan(new BytecodeScanner(Specs.load()), jar, coords("org.acme/open/1.0"), jars));
             final Map<String, Boolean> open = new TreeMap<>();
             for (Component c : bom.getComponents()) {
                 final Set<String> refs = c.getProperties() == null ? Set.of()
@@ -878,7 +879,7 @@ class BytecodeScannerTest {
         final Path jar = compile("overrides", "org/acme/disp/Dispatch.java", OVERRIDES, null);
         try (JarCache jars = new JarCache()) {
             final Analysis a = read(jars, Map.of(coords("org.acme/disp/1.0"), jar));
-            final Bom bom = bom(a.scan(new BytecodeScanner(), jar, coords("org.acme/disp/1.0"), jars));
+            final Bom bom = bom(a.scan(new BytecodeScanner(Specs.load()), jar, coords("org.acme/disp/1.0"), jars));
             final Map<String, Boolean> open = new TreeMap<>();
             for (Component c : bom.getComponents() == null ? List.<Component> of() : bom.getComponents()) {
                 final Set<String> refs = c.getProperties() == null ? Set.of()
@@ -918,7 +919,7 @@ class BytecodeScannerTest {
         final Path jar = compile("argon2", "org/acme/hash/Hasher.java", ARGON2, Path.of(System.getProperty("java.class.path")));
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/hash/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/hash/1.0"), List.of(), jars, null));
         }
         final Component argon2 = (bom.getComponents() == null ? List.<Component> of() : bom.getComponents()).stream()
                 .filter(c -> c.getName().equals("Argon2")).findFirst()
@@ -979,7 +980,7 @@ class BytecodeScannerTest {
         final Path jar = compile("users", "org/acme/users/Passwords.java", BCRYPT, stub);
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/users/1.0"), List.of(stub), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/users/1.0"), List.of(stub), jars, null));
         }
         final List<Component> bcrypt = (bom.getComponents() == null ? List.<Component> of() : bom.getComponents()).stream()
                 .filter(c -> c.getName().equals("bcrypt")).toList();
@@ -1016,7 +1017,7 @@ class BytecodeScannerTest {
                 Path.of(System.getProperty("java.class.path")));
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/ssh/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/ssh/1.0"), List.of(), jars, null));
         }
         final List<String> names = names(bom);
         assertTrue(names.stream().anyMatch(n -> n.startsWith("AES-256")), names.toString());
@@ -1049,7 +1050,7 @@ class BytecodeScannerTest {
                 Path.of(System.getProperty("java.class.path")));
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/keywrap/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/keywrap/1.0"), List.of(), jars, null));
         }
         final List<Component> aes = bom.getComponents().stream()
                 .filter(c -> c.getName().startsWith("AES") && c.getCryptoProperties().getAlgorithmProperties() != null)
@@ -1188,7 +1189,7 @@ class BytecodeScannerTest {
     void resolvesValuesPassedFromCallersInOtherJars() throws Exception {
         final Path wrapper = compile("wrapper", "org/acme/wrap/Digests.java", WRAPPER, null);
         final Path app = compile("app", "org/acme/app/App.java", CALLER, wrapper);
-        final BytecodeScanner scanner = new BytecodeScanner();
+        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates wrap = coords("org.acme/wrap/1.0");
@@ -1250,7 +1251,8 @@ class BytecodeScannerTest {
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates hashing = coords("org.acme/hashing/1.0");
-            bom = bom(read(jars, Map.of(coords("org.acme/conf/1.0"), conf, hashing, app)).scan(new BytecodeScanner(), app,
+            bom = bom(read(jars, Map.of(coords("org.acme/conf/1.0"), conf, hashing, app)).scan(
+                    new BytecodeScanner(Specs.load()), app,
                     hashing, jars));
         }
         assertEquals(List.of("SHA-256 @ org.acme/hashing/1.0/org/acme/app/Hashing.java:9",
@@ -1305,7 +1307,8 @@ class BytecodeScannerTest {
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates wrap = coords("org.acme/wrap/1.0");
-            bom = bom(read(jars, Map.of(wrap, wrapper, coords("org.acme/app/1.0"), app)).scan(new BytecodeScanner(), wrapper,
+            bom = bom(read(jars, Map.of(wrap, wrapper, coords("org.acme/app/1.0"), app)).scan(new BytecodeScanner(Specs.load()),
+                    wrapper,
                     wrap, jars));
         }
         assertEquals(List.of("SHA-384 @ org.acme/app/1.0/org/acme/app/Configured.java:15"), names(bom));
@@ -1372,7 +1375,7 @@ class BytecodeScannerTest {
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates deep = coords("org.acme/deep/1.0");
             final Analysis a = read(jars, Map.of(deep, wrapper, coords("org.acme/deepapp/1.0"), app));
-            bom = bom(a.scan(new BytecodeScanner(), wrapper, deep, jars));
+            bom = bom(a.scan(new BytecodeScanner(Specs.load()), wrapper, deep, jars));
         }
         final Component digest = bom.getComponents().stream()
                 .filter(c -> c.getName().replace("-", "").equalsIgnoreCase("SHA3256"))
@@ -1410,7 +1413,7 @@ class BytecodeScannerTest {
         final Path jar = compile("objects", "org/acme/objects/Keys.java", DEEP_OBJECT, null);
         final Bom bom;
         try (JarCache jars = new JarCache()) {
-            bom = bom(new BytecodeScanner().scan(jar, coords("org.acme/objects/1.0"), List.of(), jars, null));
+            bom = bom(new BytecodeScanner(Specs.load()).scan(jar, coords("org.acme/objects/1.0"), List.of(), jars, null));
         }
         final List<String> names = names(bom);
         assertTrue(names.stream().anyMatch(n -> n.startsWith("AES-192")), names.toString());
@@ -1462,7 +1465,7 @@ class BytecodeScannerTest {
             final ArtifactCoordinates verify = coords("org.acme/verify/1.0");
             final Analysis a = read(jars, Map.of(coords("org.acme/names/1.0"), names, verify, verifier));
             callers = a.callers();
-            bom = bom(a.scan(new BytecodeScanner(), verifier, verify, jars));
+            bom = bom(a.scan(new BytecodeScanner(Specs.load()), verifier, verify, jars));
         }
         final List<String> found = names(bom);
         final String run = "org.acme/verify/1.0/org/acme/verify/Verifier.java:12";
@@ -1512,7 +1515,7 @@ class BytecodeScannerTest {
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates c = coords("org.acme/jws/1.0");
             final Analysis a = read(jars, Map.of(c, jar));
-            bom = bom(a.scan(new BytecodeScanner(), jar, c, jars));
+            bom = bom(a.scan(new BytecodeScanner(Specs.load()), jar, c, jars));
         }
         final List<String> found = names(bom);
         assertTrue(found.stream().anyMatch(n -> n.contains("384") && n.endsWith("Signer.java:23")), found.toString());
@@ -1564,7 +1567,7 @@ class BytecodeScannerTest {
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates c = coords("org.acme/mac/1.0");
             final Analysis a = read(jars, Map.of(c, jar));
-            bom = bom(a.scan(new BytecodeScanner(), jar, c, jars));
+            bom = bom(a.scan(new BytecodeScanner(Specs.load()), jar, c, jars));
         }
         final List<String> found = names(bom);
         assertTrue(found.stream().anyMatch(n -> n.contains("384") && n.endsWith("MacVerifier.java:29")), found.toString());
@@ -1617,7 +1620,7 @@ class BytecodeScannerTest {
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates c = coords("org.acme/cycleapp/1.0");
             final Analysis a = read(jars, Map.of(coords("org.acme/cyclelib/1.0"), lib, c, app));
-            bom = bom(a.scan(new BytecodeScanner(), app, c, jars));
+            bom = bom(a.scan(new BytecodeScanner(Specs.load()), app, c, jars));
             assertEquals(2, a.callers().methodsSummarized());
         }
         final List<String> found = names(bom);
@@ -1641,8 +1644,9 @@ class BytecodeScannerTest {
                 coords("org.acme/names/1.0"), names, v, verifier);
         try (JarCache jars = new JarCache()) {
             final Analysis alone = read(jars, artifacts);
-            final List<String> expected = new ArrayList<>(names(bom(alone.scan(new BytecodeScanner(), app, c, jars))));
-            expected.addAll(names(bom(alone.scan(new BytecodeScanner(), verifier, v, jars))));
+            final List<String> expected = new ArrayList<>(
+                    names(bom(alone.scan(new BytecodeScanner(Specs.load()), app, c, jars))));
+            expected.addAll(names(bom(alone.scan(new BytecodeScanner(Specs.load()), verifier, v, jars))));
             for (int run = 0; run < 5; run++) {
                 final Analysis shared = read(jars, artifacts);
                 final List<List<String>> found = Collections.synchronizedList(new ArrayList<>());
@@ -1652,8 +1656,8 @@ class BytecodeScannerTest {
                     threads.add(new Thread(() -> {
                         try {
                             final List<String> n = new ArrayList<>(
-                                    names(bom(shared.scan(new BytecodeScanner(), app, c, jars))));
-                            n.addAll(names(bom(shared.scan(new BytecodeScanner(), verifier, v, jars))));
+                                    names(bom(shared.scan(new BytecodeScanner(Specs.load()), app, c, jars))));
+                            n.addAll(names(bom(shared.scan(new BytecodeScanner(Specs.load()), verifier, v, jars))));
                             found.add(n);
                         } catch (Throwable e) {
                             failed.add(e);
@@ -1708,7 +1712,7 @@ class BytecodeScannerTest {
     void resolvesValuesPassedThroughInterfaces() throws Exception {
         final Path spi = compile("spi", "org/acme/spi/CryptoService.java", SERVICE, null);
         final Path client = compile("client", "org/acme/client/Client.java", SPI_CALLER, spi);
-        final BytecodeScanner scanner = new BytecodeScanner();
+        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         final Bom bom;
         try (JarCache jars = new JarCache()) {
             final Analysis a = read(jars, Map.of(coords("org.acme/spi/1.0"), spi, coords("org.acme/client/1.0"), client));
@@ -1731,7 +1735,7 @@ class BytecodeScannerTest {
     @Test
     void readingFillsTheCallGraph() throws Exception {
         final Path jar = compile("org/acme/sample/Sample.java", SOURCE);
-        final BytecodeScanner scanner = new BytecodeScanner();
+        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         try (JarCache jars = new JarCache()) {
             final Set<String> classes = new HashSet<>(jars.classNames(jar));
             final Hierarchy hierarchy = new Hierarchy();
@@ -1910,7 +1914,7 @@ class BytecodeScannerTest {
 
     /** Scans a JAR, resolving values passed in from its own callers. */
     static Bom scanWithCallers(Path jar) {
-        final BytecodeScanner scanner = new BytecodeScanner();
+        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates c = coords("org.acme/hash/1.0");
             return bom(read(jars, Map.of(c, jar)).scan(scanner, jar, c, jars));
@@ -1942,7 +1946,7 @@ class BytecodeScannerTest {
         final Set<String> classes = new HashSet<>();
         order.forEach(c -> classes.addAll(jars.classNames(artifacts.get(c))));
         final CallGraph graph = new CallGraph(classes, hierarchy);
-        final BytecodeScanner reader = new BytecodeScanner();
+        final BytecodeScanner reader = new BytecodeScanner(Specs.load());
         final Map<String, DemandCallIndex.Source> sources = new HashMap<>();
         for (ArtifactCoordinates c : order) {
             reader.read(artifacts.get(c), c, jars, hierarchy, graph);

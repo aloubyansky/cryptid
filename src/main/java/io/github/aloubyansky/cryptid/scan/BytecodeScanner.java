@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import java.io.IOException;
 import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -42,8 +41,8 @@ import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.model.ModeledFinding;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import io.github.aloubyansky.cryptid.spec.CryptoImplementationSpecs;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 /**
  * Detects cryptographic assets in a binary JAR by analyzing its bytecode with the crypto API
@@ -66,7 +65,6 @@ public final class BytecodeScanner {
     private final CryptoApiMatcher matcher;
     /** Binary names of the types crypto is implemented through: occurrences in their subtypes are provisions. */
     private final Set<String> implementationTypes;
-    private final int apiCount;
     private final ThreadLocal<CryptoAssetModeler> modelers = ThreadLocal.withInitial(() -> {
         try {
             return new CryptoAssetModeler();
@@ -76,28 +74,13 @@ public final class BytecodeScanner {
     });
 
     /**
-     * Loads the crypto API specs.
+     * Creates a scanner.
      *
-     * @throws IllegalStateException if they can't be loaded
+     * @param specs the specs, shared by all threads
      */
-    public BytecodeScanner() {
-        try {
-            final CryptoApiSpecs specs = CryptoApiSpecs.load();
-            this.matcher = new CryptoApiMatcher(specs);
-            this.implementationTypes = Set.copyOf(CryptoImplementationSpecs.load().implementationTypes());
-            this.apiCount = specs.apis().size();
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to load the crypto API specs", e);
-        }
-    }
-
-    /**
-     * Describes what detection uses, for logging.
-     *
-     * @return e.g. {@code 515 crypto API specs}
-     */
-    public String specSummary() {
-        return apiCount + " crypto API specs";
+    public BytecodeScanner(Specs specs) {
+        this.matcher = specs.cryptoApis();
+        this.implementationTypes = specs.implementationTypes();
     }
 
     /**

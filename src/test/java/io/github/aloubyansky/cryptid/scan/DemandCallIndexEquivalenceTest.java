@@ -40,6 +40,7 @@ import io.github.aloubyansky.cryptid.bytecode.Types;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 /**
  * The call sites {@link DemandCallIndex} finds through the call graph, interpreting callers on
@@ -113,7 +114,7 @@ class DemandCallIndexEquivalenceTest {
     }
 
     private static Result compare(Map<ArtifactCoordinates, Path> jars) throws Exception {
-        final BytecodeScanner scanner = new BytecodeScanner();
+        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         final List<String> paths = jars.keySet().stream().map(ArtifactCoordinates::path).toList();
         final Hierarchy hierarchy = new Hierarchy(paths);
         final List<String> mismatches = new ArrayList<>();

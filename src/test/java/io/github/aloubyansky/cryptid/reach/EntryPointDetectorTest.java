@@ -24,6 +24,7 @@ import io.github.aloubyansky.cryptid.bytecode.Hierarchy;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
 import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 class EntryPointDetectorTest {
 
@@ -135,7 +136,7 @@ class EntryPointDetectorTest {
         jars.put(LIB, libJar);
         jars.put(ArtifactCoordinates.jar("org.acme", "api", "1"), api);
         final Hierarchy hierarchy = new Hierarchy(jars.keySet().stream().map(ArtifactCoordinates::path).toList());
-        final BytecodeScanner scanner = new BytecodeScanner();
+        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         try (JarCache cache = new JarCache()) {
             final List<EntryPointDetector.Artifact> artifacts = new ArrayList<>();
             for (Map.Entry<ArtifactCoordinates, Path> e : jars.entrySet()) {

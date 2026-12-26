@@ -11,7 +11,7 @@ import io.github.aloubyansky.cryptid.AnalysisInput;
 import io.github.aloubyansky.cryptid.AnalysisOptions;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
-import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 class AnalysisRunTest {
 
@@ -30,7 +30,7 @@ class AnalysisRunTest {
             in("d", List.of()),
             in("unknown", null));
 
-    private static final AnalysisRun RUN = new AnalysisRun(new BytecodeScanner(), null, AnalysisOptions.defaults(),
+    private static final AnalysisRun RUN = new AnalysisRun(Specs.load(), null, AnalysisOptions.defaults(),
             AnalysisInput.builder().artifacts(ARTIFACTS).build());
 
     private static List<String> preference(String artifact) {

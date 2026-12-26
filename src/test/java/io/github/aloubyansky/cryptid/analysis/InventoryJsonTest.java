@@ -15,6 +15,7 @@ import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.bytecode.JarCache;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 class InventoryJsonTest {
 
@@ -23,7 +24,7 @@ class InventoryJsonTest {
         final Path bcprov = Path.of(AESEngine.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         final ArtifactScan inventory;
         try (JarCache jars = new JarCache()) {
-            inventory = new BytecodeScanner().scan(bcprov,
+            inventory = new BytecodeScanner(Specs.load()).scan(bcprov,
                     ArtifactCoordinates.jar("org.bouncycastle", "bcprov-jdk18on", "1.78.1"), List.of(), jars, null);
         }
         assertTrue(inventory.assets().size() > 100, "assets: " + inventory.assets().size());

@@ -28,7 +28,7 @@ class PackageBoundariesTest {
             "^import\\s+(?:static\\s+)?io\\.github\\.aloubyansky\\.(cryptid(?:\\.[a-z0-9_]+)*)\\.");
 
     private static final Map<String, Set<String>> ALLOWED = Map.of(
-            "cryptid", Set.of("cryptid.analysis"),
+            "cryptid", Set.of("cryptid.analysis", "cryptid.spec"),
             "cryptid.cli", Set.of("cryptid", "cryptid.cyclonedx"),
             "cryptid.cyclonedx", Set.of("cryptid", "cryptid.spec"),
             "cryptid.analysis", Set.of("cryptid", "cryptid.bytecode", "cryptid.detection", "cryptid.reach",

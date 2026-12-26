@@ -6,14 +6,15 @@ import java.nio.file.Path;
 
 import org.jboss.logging.Logger;
 
-import io.github.aloubyansky.cryptid.analysis.AnalysisEngine;
+import io.github.aloubyansky.cryptid.analysis.AnalysisRun;
+import io.github.aloubyansky.cryptid.spec.Specs;
 
 /**
  * Analyzes the bytecode of artifacts for cryptography and returns the {@link CryptoInventory} of
  * what they use.
  *
  * <p>
- * An instance holds what lasts across analyses: the loaded crypto API specs and, if given, the
+ * An instance holds what lasts across analyses: the loaded specs and, if given, the
  * cache directory where each artifact's result is kept for later analyses. The cache's format and
  * keys are the library's: a result is reused only by an analysis with the same build of the
  * library, and the same artifacts, JARs and dependencies.
@@ -25,13 +26,13 @@ public final class Cryptid {
 
     private static final Logger log = Logger.getLogger(Cryptid.class);
 
-    private final AnalysisEngine engine;
+    private final Specs specs;
     private final Path cacheDirectory;
 
     private Cryptid(Builder b) {
-        this.engine = new AnalysisEngine();
+        this.specs = Specs.load();
         this.cacheDirectory = b.cacheDirectory;
-        log.infof("Loaded %s", engine.specSummary());
+        log.infof("Loaded %d crypto API specs", specs.cryptoApis().size());
     }
 
     /**
@@ -57,7 +58,7 @@ public final class Cryptid {
      */
     public CryptoInventory analyze(AnalysisInput input, AnalysisOptions options) {
         try {
-            return engine.analyze(cacheDirectory, input, options);
+            return new AnalysisRun(specs, cacheDirectory, options, input).run();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -83,7 +84,7 @@ public final class Cryptid {
         }
 
         /**
-         * Creates the instance, loading the crypto API specs.
+         * Creates the instance, loading the specs.
          *
          * @return the instance
          * @throws IllegalStateException if the specs can't be loaded

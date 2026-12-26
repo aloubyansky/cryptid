@@ -44,6 +44,7 @@ public final class CryptoApiMatcher {
     private final Map<String, Map<String, List<Entry>>> byName = new HashMap<>();
     private final Map<String, Map<String, String>> names;
     private final Map<String, CryptoApiSpecs.Registry> registries;
+    private final int size;
 
     /**
      * Indexes specs.
@@ -85,6 +86,16 @@ public final class CryptoApiMatcher {
             byName.computeIfAbsent(name, k -> new HashMap<>()).computeIfAbsent(api.substring(0, hash), k -> new ArrayList<>(1))
                     .add(new Entry(types, spec, order++));
         }
+        this.size = order;
+    }
+
+    /**
+     * The number of specs.
+     *
+     * @return the number
+     */
+    public int size() {
+        return size;
     }
 
     /**
