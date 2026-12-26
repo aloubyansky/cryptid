@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.jca;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -13,8 +13,6 @@ import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
-import io.github.aloubyansky.cryptid.detection.JcaUse;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 
 /**

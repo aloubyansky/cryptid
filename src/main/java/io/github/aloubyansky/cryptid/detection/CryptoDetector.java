@@ -27,6 +27,7 @@ import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Alternative;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.Reached;
+import io.github.aloubyansky.cryptid.jca.JcaUse;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;

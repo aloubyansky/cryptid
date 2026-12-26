@@ -19,8 +19,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
-import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.jca.JdkProviders;
+import io.github.aloubyansky.cryptid.jca.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.program.JarCache;
 
 /**

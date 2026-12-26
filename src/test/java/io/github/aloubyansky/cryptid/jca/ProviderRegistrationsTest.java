@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.jca;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +12,8 @@ import javax.tools.ToolProvider;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 
 /** A provider's registrations read from bytecode. */
 class ProviderRegistrationsTest {

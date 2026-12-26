@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-import io.github.aloubyansky.cryptid.bytecode.JdkProviders;
+import io.github.aloubyansky.cryptid.jca.JdkProviders;
 
 /**
  * Research, roadmap step 3, provider resolution: the running JDK's providers read from its runtime

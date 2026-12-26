@@ -6,7 +6,8 @@ import java.util.Map;
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
-import io.github.aloubyansky.cryptid.detection.JcaUse;
+import io.github.aloubyansky.cryptid.jca.JcaUse;
+import io.github.aloubyansky.cryptid.jca.ProviderInstall;
 
 /**
  * The result of scanning one JAR: what scanning it amounted to, and the assets found in it. The

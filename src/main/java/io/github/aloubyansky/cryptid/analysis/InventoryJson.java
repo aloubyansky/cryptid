@@ -25,9 +25,9 @@ import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
-import io.github.aloubyansky.cryptid.detection.JcaUse;
+import io.github.aloubyansky.cryptid.jca.JcaUse;
+import io.github.aloubyansky.cryptid.jca.ProviderInstall;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
-import io.github.aloubyansky.cryptid.scan.ProviderInstall;
 
 /**
  * Reads and writes an artifact's scan as JSON, the format of the results kept in the cache

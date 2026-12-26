@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.detection;
+package io.github.aloubyansky.cryptid.jca;
 
 import java.util.Map;
 import java.util.Set;
@@ -18,7 +18,7 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 public record JcaUse(String type, Set<String> names, Set<String> providers, CodeLocation at) {
 
     /** The JCA's engine classes, the JDK's contract: internal name -> service type. */
-    static final Map<String, String> ENGINES = Map.ofEntries(
+    public static final Map<String, String> ENGINES = Map.ofEntries(
             Map.entry("java/security/AlgorithmParameterGenerator", "AlgorithmParameterGenerator"),
             Map.entry("java/security/AlgorithmParameters", "AlgorithmParameters"),
             Map.entry("java/security/KeyFactory", "KeyFactory"),

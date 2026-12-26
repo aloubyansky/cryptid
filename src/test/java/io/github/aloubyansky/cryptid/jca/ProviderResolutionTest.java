@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.jca;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -13,8 +13,6 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
-import io.github.aloubyansky.cryptid.detection.JcaUse;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 

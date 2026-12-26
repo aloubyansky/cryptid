@@ -909,7 +909,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *
      * @return the single constant value, or {@code null} if there are none or several
      */
-    Object single() {
+    public Object single() {
         return consts.size() == 1 ? consts.iterator().next() : null;
     }
 

@@ -27,6 +27,7 @@ import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
+import io.github.aloubyansky.cryptid.jca.ProviderInstall;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.model.ModeledFinding;
 import io.github.aloubyansky.cryptid.program.CalledMethod;

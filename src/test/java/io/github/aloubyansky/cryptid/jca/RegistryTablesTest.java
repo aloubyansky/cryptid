@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.jca;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 

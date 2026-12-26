@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.jca;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -7,8 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
 
 /**
  * The names JCA services are registered under, by the providers' registrations read from bytecode

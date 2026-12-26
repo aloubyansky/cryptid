@@ -17,7 +17,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.jca.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.program.JarCache;
 
 /** Providers' registrations kept by JAR content. */

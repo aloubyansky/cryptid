@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.jca;
 
 import java.nio.file.Path;
 import java.util.ArrayList;

@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.bytecode;
+package io.github.aloubyansky.cryptid.jca;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,6 +16,9 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
+import io.github.aloubyansky.cryptid.bytecode.AVal;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.JarCache;
@@ -198,7 +201,7 @@ public final class ProviderRegistrations {
             for (Analyzer.MethodResult m : results) {
                 for (CallSite cs : m.calls()) {
                     calls.add(cs);
-                    byId.put(cs.id, cs);
+                    byId.put(cs.id(), cs);
                     if (cs.created() >= 0) {
                         creators.put(cs.created(), cs);
                     }

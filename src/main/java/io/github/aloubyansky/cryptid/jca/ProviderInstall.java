@@ -1,4 +1,4 @@
-package io.github.aloubyansky.cryptid.scan;
+package io.github.aloubyansky.cryptid.jca;
 
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.MethodId;
@@ -14,22 +14,22 @@ import io.github.aloubyansky.cryptid.program.CalledMethod;
  */
 public record ProviderInstall(boolean inserts, CodeLocation at) {
 
-    static final String SECURITY = "java/security/Security";
+    public static final String SECURITY = "java/security/Security";
 
     /** A call to {@code Security.addProvider}. */
-    static boolean isAppend(CalledMethod cs) {
+    public static boolean isAppend(CalledMethod cs) {
         return cs.owner().equals(SECURITY) && cs.name().equals("addProvider")
                 && cs.descriptor().equals("(Ljava/security/Provider;)I");
     }
 
     /** A call to {@code Security.insertProviderAt}. */
-    static boolean isInsert(CalledMethod cs) {
+    public static boolean isInsert(CalledMethod cs) {
         return cs.owner().equals(SECURITY) && cs.name().equals("insertProviderAt")
                 && cs.descriptor().equals("(Ljava/security/Provider;I)I");
     }
 
     /** The {@code MethodId} of a method key, {@code internal/Owner.name+descriptor}. */
-    static MethodId method(String key) {
+    public static MethodId method(String key) {
         final int dot = key.indexOf('.');
         final int paren = key.indexOf('(', dot);
         return new MethodId(key.substring(0, dot).replace('/', '.'), key.substring(dot + 1, paren), key.substring(paren));

@@ -24,7 +24,8 @@ import org.junit.jupiter.api.Test;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.jca.ProviderRegistrations;
+import io.github.aloubyansky.cryptid.jca.ServiceNames;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.JarCache;
 
