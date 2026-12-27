@@ -52,6 +52,11 @@ import io.smallrye.classfile.instruction.InvokeInstruction;
  * closures and interpretation ({@code fieldsRead}, {@code fieldWriters}, {@code methodsCalled},
  * {@code leaves}, {@code mapPutters}) is built lazily on first use, so Phase A pays zero indexing
  * or allocation cost for it.
+ *
+ * <p>
+ * The models are kept as long as this is, in a form that unpacks what's asked of it: a walk over all
+ * code leaves them unpacked, several times the class files' size, so each class walked is
+ * {@linkplain #repack packed} again.
  */
 public final class JarModels {
 
@@ -70,6 +75,8 @@ public final class JarModels {
     }
 
     private final List<ClassModel> classes = new ArrayList<>();
+    /** The class files of {@link #classes}, at the same indexes; the models hold the same arrays. */
+    private final List<byte[]> classFiles = new ArrayList<>();
     /** internal class name -> its model */
     private final Map<String, ClassModel> classModels = new HashMap<>();
 
@@ -131,6 +138,7 @@ public final class JarModels {
             return; // not a parseable class file
         }
         classes.add(cm);
+        classFiles.add(bytes);
         final String className = cm.thisClass().asInternalName();
         classModels.putIfAbsent(className, cm);
         subtypes = null;
@@ -419,7 +427,8 @@ public final class JarModels {
         final Map<K, Set<String>> result = new HashMap<>();
         final List<Map.Entry<K, Predicate<CalledMethod>>> all = List.copyOf(tests.entrySet());
         final List<Map.Entry<K, Predicate<CalledMethod>>> left = new ArrayList<>(all.size());
-        for (ClassModel cm : classes) {
+        for (int i = 0; i < classes.size(); i++) {
+            final ClassModel cm = classes.get(i);
             final String className = cm.thisClass().asInternalName();
             for (MethodModel mm : cm.methods()) {
                 if (mm.code().isEmpty()) {
@@ -452,6 +461,7 @@ public final class JarModels {
                     }
                 }
             }
+            repack(i);
         }
         return result;
     }
@@ -460,8 +470,24 @@ public final class JarModels {
     public void ensureIndexed() {
         while (indexedCount < classes.size()) {
             indexClass(classes.get(indexedCount));
+            repack(indexedCount);
             indexedCount++;
         }
+    }
+
+    /**
+     * Replaces a class's model with a new one of the same bytes, dropping what a walk over its code
+     * unpacked: constants, instructions' labels, attributes. Most classes are never interpreted, and
+     * those that are unpack the methods asked for again. Models handed out before stay valid.
+     *
+     * @param index the class's index in {@link #classes}
+     */
+    private void repack(int index) {
+        final ClassModel unpacked = classes.get(index);
+        final ClassModel packed = CLASS_FILE.parse(classFiles.get(index));
+        classes.set(index, packed);
+        // unless another copy of the class came first
+        classModels.replace(packed.thisClass().asInternalName(), unpacked, packed);
     }
 
     private void indexClass(ClassModel cm) {

@@ -258,7 +258,21 @@ It has one public mutable field (`interpretations`) and one public counter that'
 - A rename for `DemandCallIndex` that names the role (D3 lists options).
 - Two location types: `CallSite` inside the engine and `CodeLocation` outside. `DetectionSite` stays only as sonar-cryptography's adapter type, and `Callers.Site` folds into one of the two.
 
-**Status**: open (D3). This is the most valuable change and the riskiest, so it gets measured first (interpretations, time, peak memory on Keycloak, Jenkins and WildFly, with CBOMs compared per occurrence).
+**Measured** 2026-12-27 with a throwaway version, phase B asking the site of its artifact for the candidates' closure as a question. The trees, the graph's assets and the CBOMs are identical to today's on all three applications, order included. Middle of three runs for today and D3, two runs for D3 repacked:
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Methods interpreted, today / D3 | 10,413 / 7,866 | 35,815 / 27,634 | 44,088 / 33,642 |
+| Time to scan, today / D3 | 4.7 / 3.6 s | 9.7 / 9.5 s | 10.5 / 10.0 s |
+| Analyzers kept, today / D3 | 12 / 79 | 49 / 477 | 83 / 662 |
+| Heap live after the scan, today / D3 / D3 repacked | 0.7 / 1.0 / 0.7 GB | 1.4 / 2.8 / 1.9 GB | 1.7 / 3.8 / 2.6 GB |
+
+- The whole run takes the same time. What speaks for D3 is one interpretation of a method, with one set of object ids, and one way to read another artifact.
+- The memory is mostly unpacked class files, not values: indexing walks all code, which leaves the class models unpacked. *Repacked* replaces them with new ones of the same bytes after the walks, for at most a few percent of the scan time (WildFly 10.5 to 11.1 s, Keycloak unchanged; runs vary as much). It helps today's code as well: 1.4 to 1.0 GB on Keycloak, 1.7 to 1.3 GB on WildFly.
+- With a limited heap, D3 fails on Keycloak at 2 GB and on WildFly at 3 GB. Repacked, it passes both, and fails on WildFly at 2.5 GB, where today's code passes.
+- The throwaway version left out the counts of failed methods and unknown-origin reads, and the warning of the cap, which D3 has to keep. Following objects into other artifacts wasn't tried.
+
+**Status**: decided (D3), in steps: 1. `JarModels` repacks what it walked; 2. one analyzer per artifact, without `ClientReturns`, `settle` and `changedFields`; 3. values carry their route, replacing `CryptoCallIndex`'s search for it.
 
 ### 3.4 Per-artifact scan: `BytecodeScanner`, `ArtifactScan`, `AssetCollector`
 
@@ -523,7 +537,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D0 | The vocabulary: program, reach, values, finding, asset, inventory; an event is part of a finding | 0 | decided 2026-12-26 |
 | D1 | API: drop `AnalysisEngine`, take merging out of `CryptoInventory.Builder`, report limit counts | 1 | decided 2026-12-26, the builder kept 2026-12-27; done but for the counts, after D3 |
 | D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; done 2026-12-27 |
-| D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | open, measure first |
+| D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | decided 2026-12-27, measured; in three steps, repacking first |
 | D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
 | D6 | One scanner per run with one `scan(artifact)`, tests run it; screen as a matcher predicate | 3.4 | decided 2026-12-26 |
@@ -540,8 +554,8 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
 1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). Built and compared with the trees; the scans aren't switched yet.
-2. A throwaway version of D3, measured before the switch since 2026-12-27: time, memory, interpretations, and the results of both trees and graph. If D3 came after the switch, it could change the graph's results again, and more would be built on the search for routes.
-3. If it pays: D3, with values carrying their routes. If not: the search stays, and how often it finds none is counted, as are the objects lost between artifacts. Either way then gaps 2 and 3 of the comparison, and the switch.
+2. D3, measured and decided 2026-12-27, in the three steps of [3.3](#33-values-across-artifacts-demandcallindex-workers-externalreturns-callresolver-callers-flow-jarmethods-methodsource-objectcalls), ahead of the switch: after it, it could change the graph's results again.
+3. Gaps 2 and 3 of the comparison, then the switch of the scans to the graph.
 4. D9 and D10, on the graph.
 5. D1's limit counts, after D3, and what remains of D6: the screen as a `CryptoApiMatcher` predicate and `Roles`.
 6. Later, as they make the code cleaner or faster rather than the results better: D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
@@ -574,3 +588,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: compared the graph's assets with the trees' on Jenkins, Keycloak and WildFly, and fixed what the graph got wrong.
 - 2026-12-27: checked the reorganizer's rules on keys: those feared for D8 never run for Java.
 - 2026-12-27: listed the gaps the comparison uncovered; D3 is measured before the scans switch to the graph.
+- 2026-12-27: D3 measured and decided: the same results with a quarter fewer interpretations; the memory it adds is halved by repacking class models, which comes first.
