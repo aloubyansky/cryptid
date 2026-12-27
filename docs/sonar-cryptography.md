@@ -43,6 +43,9 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | --- | --- | --- | --- |
 | An unknown name gives nothing, or an algorithm of the mapper's kind under the raw name | algorithms vanish silently (`RIPEMD160`, `WHIRLPOOL`, `HMACRIPEMD160` in Keycloak), or `Argon2BytesGenerator` is a digest | the specs' `model` and `aliases`, providers' registered names; the rest lost | 2026-11-09, 2026-12-27 |
 | Translators don't use the kind the API implies | DH from `KeyAgreement` is public-key encryption | `CryptoAssetModeler.ofApi`, setting a private field through reflection | roadmap |
+| A cipher suite's digest is put under its authentication algorithm | `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` says RSA signs with SHA-256, where the digest derives keys and the signature's is negotiated | `TranslatedAlgorithms.cipherSuite` lifts it to the suite; CBOMs of scans still have it | 2026-12-27 |
+| A cipher suite's `ECDHE` becomes `ECDH` | that the exchange is ephemeral, which gives forward secrecy, is only in the suite's name | none | 2026-12-27 |
+| A cipher suite it doesn't know is a suite without algorithms, and Java's `SSL_` names aren't known | nothing says it's unknown | `TranslatedAlgorithms.cipherSuite` asks its table, with `TLS_` for `SSL_` | 2026-12-27 |
 | A name is accepted under any API | `Signature.getInstance("HmacSHA256")` gives a MAC | `CryptoAssetModeler.fitsApi` | before 2026-12-27 |
 | `SecureRandom` is always `NativePRNG` | wrong on other platforms | a node of our own | 2026-12-05 |
 

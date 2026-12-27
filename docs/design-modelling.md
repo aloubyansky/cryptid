@@ -451,7 +451,7 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
    - A description's own assets have their own: PBKDF2's HMAC has its digest.
    - `match` says whether the algorithm is known, with its parts: a mode is none without its engine. An unknown one keeps the name the code gives. A known one the API doesn't create is a misfit (D14); parts aren't checked on their own.
    - Asked for the algorithms in the trees of Jenkins, Keycloak and WildFly that a query can be made of, it gave the same names and properties for 4,730 and others for 71: nearly all where the trees give nothing and it says `unknown`, and a few with two alternative engines. Functions weren't compared: they come from the object's events. Neither were about 12,000 findings with keys, parameters or values from callers; step 4 will.
-   - Open for step 4: cipher suites, which aren't algorithms.
+   - A cipher suite is no algorithm but a named set of them, so it has a question of its own (D15): `cipherSuite(name)` gives a `CipherSuiteDescription`, its identifiers and algorithms. It's no asset: the protocol enabling it lists it. Its digest is its own, for deriving keys, not its signature algorithm's.
 4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained.
 5. What it replaces is removed.
 
@@ -513,6 +513,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D12 | One finding whose objects hold their alternatives, rather than one for each combination of values | 3.5 | decided 2026-12-27, sketched |
 | D13 | A key is for the algorithm it names, not for that of the cipher using it | 3.6 | decided 2026-12-27 |
 | D14 | A name that doesn't fit its API is dropped, but said: `unknown` with the reason if none fits, counted in the log | 3.6 | decided 2026-12-27; the catalog says `MISFIT`, the rest in step 4 |
+| D15 | Cipher suites are asked for on their own, not as algorithms | 3.6 | decided 2026-12-27; `cipherSuite` in the catalog. After step 4: specs for the suites and protocols set on `SSLSocket`, `SSLEngine` and `SSLParameters`, where only `SSLServerSocket`'s suites are covered |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
@@ -546,6 +547,6 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: names reviewed by what they carry: `CryptoObject`, `CreationSite`, `AssetContent`, `CryptoAsset`; what makes an object an asset.
 - 2026-12-27: D12 decided: one finding, its objects holding their alternatives. Probed: an array's elements and a choice between two arrays are reported alike.
 - 2026-12-27: one event per call, `CryptoEvent`; then findings as graphs, `FindingGraph`, beside the trees and used by tests only.
-- 2026-12-27: D13 and D14 decided, what a key is for and names that don't fit their API.
+- 2026-12-27: D13, D14 and D15 decided: what a key is for, names that don't fit their API, cipher suites.
 - 2026-12-27: `AlgorithmCatalog`, the one door to sonar-cryptography's knowledge of algorithms, in our own terms.
 - 2026-12-27: checked the reorganizer's rules on keys: those feared for D8 never run for Java.

@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import javax.net.ssl.SSLContext;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -67,6 +69,49 @@ class TranslatedAlgorithmsTest {
                 properties(describe("javax.crypto.KeyAgreement#getInstance(java.lang.String)", "DH")).primitive());
         assertEquals(Primitive.PKE,
                 properties(describe("java.security.KeyFactory#getInstance(java.lang.String)", "DH")).primitive());
+    }
+
+    @Test
+    void aCipherSuiteIsASetOfAlgorithms() {
+        final CipherSuiteDescription tls12 = catalog.cipherSuite("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256");
+        assertTrue(tls12.known());
+        assertEquals("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", tls12.name());
+        assertEquals(List.of("0xC0", "0x2F"), tls12.identifiers());
+        // sonar-cryptography doesn't tell the ephemeral ECDHE from ECDH; the digest is the suite's, not RSA's
+        assertEquals(List.of("ECDH", "AES-128-GCM", "RSA", "SHA-256"),
+                tls12.algorithms().stream().map(TranslatedAlgorithmsTest::text).toList());
+        // key agreement and signature aren't the suite's in TLS 1.3
+        final CipherSuiteDescription tls13 = catalog.cipherSuite("TLS_AES_128_GCM_SHA256");
+        assertEquals(List.of("0x13", "0x01"), tls13.identifiers());
+        assertEquals(List.of("AES-128-GCM", "SHA-256"), names(tls13.algorithms()));
+    }
+
+    /** What the JDK this runs on can enable. */
+    @Test
+    void theJdksCipherSuitesAreKnown() throws Exception {
+        final List<String> unknown = new ArrayList<>();
+        for (String name : SSLContext.getDefault().getSupportedSSLParameters().getCipherSuites()) {
+            if (!catalog.cipherSuite(name).known()) {
+                unknown.add(name);
+            }
+        }
+        // a signal that renegotiation is secure, sent as if it were a suite
+        unknown.remove("TLS_EMPTY_RENEGOTIATION_INFO_SCSV");
+        assertEquals(List.of(), unknown);
+    }
+
+    @Test
+    void javasOldPrefixIsTheSameSuite() {
+        final CipherSuiteDescription old = catalog.cipherSuite("SSL_RSA_WITH_3DES_EDE_CBC_SHA");
+        assertTrue(old.known());
+        assertEquals("SSL_RSA_WITH_3DES_EDE_CBC_SHA", old.name());
+        assertEquals(catalog.cipherSuite("TLS_RSA_WITH_3DES_EDE_CBC_SHA").algorithms(), old.algorithms());
+    }
+
+    @Test
+    void anUnknownCipherSuiteKeepsItsName() {
+        assertEquals(new CipherSuiteDescription("TLS_NO_SUCH_SUITE", List.of(), List.of(), false),
+                catalog.cipherSuite("TLS_NO_SUCH_SUITE"));
     }
 
     @Test

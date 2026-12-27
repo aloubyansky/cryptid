@@ -14,4 +14,12 @@ public interface AlgorithmCatalog {
      * @return its description, also of an algorithm the catalog doesn't know
      */
     AlgorithmDescription describe(AlgorithmQuery query);
+
+    /**
+     * Describes a cipher suite.
+     *
+     * @param name its name, e.g. {@code TLS_AES_128_GCM_SHA256}
+     * @return its description, also of a suite the catalog doesn't know
+     */
+    CipherSuiteDescription cipherSuite(String name);
 }

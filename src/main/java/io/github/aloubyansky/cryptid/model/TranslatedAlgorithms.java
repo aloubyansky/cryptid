@@ -12,12 +12,15 @@ import java.util.Set;
 import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.IDetectionContext;
 import com.ibm.engine.rule.IBundle;
+import com.ibm.mapper.mapper.ssl.CipherSuiteMapper;
 import com.ibm.mapper.model.Algorithm;
 import com.ibm.mapper.model.BlockSize;
+import com.ibm.mapper.model.CipherSuite;
 import com.ibm.mapper.model.DigestSize;
 import com.ibm.mapper.model.EllipticCurve;
 import com.ibm.mapper.model.INode;
 import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.MessageDigest;
 import com.ibm.mapper.model.NodeOrigin;
 import com.ibm.mapper.model.ParameterSetIdentifier;
 import com.ibm.mapper.model.TagLength;
@@ -47,6 +50,7 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
     private static final String NAME = "AlgorithmFactory";
 
     private final CryptoAssetModeler modeler;
+    private final CipherSuiteMapper suites = new CipherSuiteMapper();
     /** The nodes made, for {@link #somewhere}. */
     private int nodes;
 
@@ -72,6 +76,52 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         final Match match = query.name() != null && !CryptoAssetModeler.fitsApi(CryptoContexts.context(context), finished)
                 ? Match.MISFIT
                 : known(finished.get(0)) ? Match.KNOWN : Match.UNKNOWN;
+        return description(finished, match, apart);
+    }
+
+    @Override
+    public CipherSuiteDescription cipherSuite(String name) {
+        final DetectionLocation at = CryptoAssetModeler.location(CryptoContexts.library("Jca"), somewhere(), "");
+        // Java takes the prefix SSL_ for TLS_, which the mapper's table doesn't have
+        final String standard = name.startsWith("SSL_") ? "TLS_" + name.substring(4) : name;
+        // the mapper gives a name it doesn't know a suite without algorithms, so its table is asked
+        if (CipherSuiteMapper.findCipherSuite(standard).isEmpty()
+                || !(suites.parse(standard, at).orElse(null) instanceof CipherSuite suite)) {
+            return new CipherSuiteDescription(name, List.of(), List.of(), false);
+        }
+        final List<AlgorithmDescription> algorithms = new ArrayList<>(4);
+        suite.getAssetCollection().ifPresent(c -> {
+            for (INode node : c.getCollection()) {
+                if (node instanceof Algorithm) {
+                    // the mapper puts the suite's digest under its authentication, as if it were the
+                    // signature's: it's what keys are derived with, and the signature's is negotiated
+                    final INode digest = node.hasChildOfType(MessageDigest.class).orElse(null);
+                    if (digest != null) {
+                        node.removeChildOfType(MessageDigest.class);
+                    }
+                    algorithms.add(ofSuite(node));
+                    if (digest != null) {
+                        algorithms.add(ofSuite(digest));
+                    }
+                }
+            }
+        });
+        final List<String> identifiers = new ArrayList<>(2);
+        suite.getIdentifierCollection().ifPresent(c -> c.getCollection().forEach(i -> identifiers.add(i.getValue())));
+        return new CipherSuiteDescription(name, identifiers, algorithms, true);
+    }
+
+    private AlgorithmDescription ofSuite(INode algorithm) {
+        final List<INode> finished = modeler.finish(List.of(algorithm));
+        return description(finished, known(finished.get(0)) ? Match.KNOWN : Match.UNKNOWN, new ArrayList<>(0));
+    }
+
+    /**
+     * The description of the algorithm finished nodes are of.
+     *
+     * @param apart descriptions of parts the nodes couldn't hold; added to
+     */
+    private static AlgorithmDescription description(List<INode> finished, Match match, List<AlgorithmDescription> apart) {
         final List<ModeledFinding.Asset> assets = ModeledFinding.of(finished, Map.of()).assets;
         final Set<ModeledFinding.Asset> done = Collections.newSetFromMap(new IdentityHashMap<>());
         AlgorithmDescription result = null;
@@ -87,7 +137,7 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
             }
         }
         if (result == null) {
-            throw new IllegalStateException("No algorithm in the model of " + query);
+            throw new IllegalStateException("No algorithm in " + finished);
         }
         if (apart.isEmpty()) {
             return result;
