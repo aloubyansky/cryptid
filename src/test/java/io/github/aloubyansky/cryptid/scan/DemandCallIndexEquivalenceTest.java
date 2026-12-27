@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,14 +34,13 @@ import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
+import io.github.aloubyansky.cryptid.jca.RegistryTables;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.program.Programs;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
-import io.github.aloubyansky.cryptid.spec.Specs;
 
 /**
  * The call sites {@link DemandCallIndex} finds through the call graph, interpreting callers on
@@ -81,8 +79,8 @@ class DemandCallIndexEquivalenceTest {
     private record Result(int questions, long hits, long interpreted, long reads, List<String> mismatches) {
     }
 
-    /** Records the questions detection asks. */
-    private record Recording(CallResolver delegate, Set<String> questions) implements CallResolver {
+    /** Records the questions detection asks, with what methods of other artifacts return from another resolver. */
+    private record Recording(CallResolver delegate, CallResolver returns, Set<String> questions) implements CallResolver {
         @Override
         public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
             questions.add(method + "#" + params);
@@ -109,6 +107,11 @@ class DemandCallIndexEquivalenceTest {
         public Hierarchy.View view(String artifact) {
             return delegate.view(artifact);
         }
+
+        @Override
+        public ExternalReturns returns(String artifact) {
+            return returns.returns(artifact);
+        }
     }
 
     private static Path jarOf(Class<?> c) throws Exception {
@@ -116,7 +119,6 @@ class DemandCallIndexEquivalenceTest {
     }
 
     private static Result compare(Map<ArtifactCoordinates, Path> jars) throws Exception {
-        final BytecodeScanner scanner = new BytecodeScanner(Specs.load());
         final List<String> mismatches = new ArrayList<>();
         try (JarCache cache = new JarCache()) {
             final Set<String> classes = new HashSet<>();
@@ -136,8 +138,9 @@ class DemandCallIndexEquivalenceTest {
             // the reference: every method of every JAR interpreted, its calls indexed, with what
             // the methods of other JARs it calls exactly return, as the demand index has them
             final CallIndex index = new CallIndex(classes, hierarchy);
-            final CryptoApiMatcher matcher = new CryptoApiMatcher(CryptoApiSpecs.load());
-            final Map<ArtifactCoordinates, BytecodeScanner.CandidateMethods> candidates = new HashMap<>();
+            final CryptoApiMatcher matcher = Scans.SPECS.cryptoApis();
+            final RegistryTables names = Scans.names(program);
+            final BytecodeScanner withDemandIndex = new BytecodeScanner(Scans.SPECS, program, demand, names::of);
             for (Map.Entry<ArtifactCoordinates, Path> e : readable.entrySet()) {
                 final ArtifactCoordinates c = e.getKey();
                 final Analyzer analyzer = new Analyzer();
@@ -150,22 +153,21 @@ class DemandCallIndexEquivalenceTest {
                 final CryptoDetector screen = new CryptoDetector(matcher, types(hierarchy, c), null, Flow.of(null));
                 final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method)
                         .toList();
-                final BytecodeScanner.CandidateMethods prepared = scanner.prepare(e.getValue(), types(hierarchy, c), cache);
+                final BytecodeScanner.CandidateMethods prepared = withDemandIndex.prepare(program.artifact(c.path()));
                 if (!expected.equals(prepared.methods().stream().map(Analyzer.MethodResult::method).toList())) {
                     mismatches.add("candidates of " + c);
                 }
-                candidates.put(c, prepared);
             }
             index.finish();
 
             final Set<String> questions = ConcurrentHashMap.newKeySet();
+            final BytecodeScanner withWholeIndex = new BytecodeScanner(Scans.SPECS, program,
+                    new Recording(index, demand, questions), names::of);
             long hits = 0;
             for (Map.Entry<ArtifactCoordinates, Path> e : readable.entrySet()) {
                 final ArtifactCoordinates c = e.getKey();
-                final ArtifactScan withIndex = scanner.scan(e.getValue(), c, types(hierarchy, c), cache,
-                        new Recording(index, questions), candidates.get(c));
-                final ArtifactScan withDemand = scanner.scan(e.getValue(), c, types(hierarchy, c), cache, demand,
-                        candidates.get(c));
+                final ArtifactScan withIndex = withWholeIndex.scan(program.artifact(c.path()));
+                final ArtifactScan withDemand = withDemandIndex.scan(program.artifact(c.path()));
                 final String a = describe(withIndex.assets());
                 final String b = describe(withDemand.assets());
                 if (!a.equals(b)) {
@@ -174,8 +176,7 @@ class DemandCallIndexEquivalenceTest {
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "index.txt"), a);
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "demand.txt"), b);
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "index2.txt"),
-                                describe(scanner.scan(e.getValue(), c,
-                                        types(hierarchy, c), cache, index, candidates.get(c)).assets()));
+                                describe(withWholeIndex.scan(program.artifact(c.path())).assets()));
                     }
                 }
             }

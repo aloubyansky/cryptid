@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
-import java.util.List;
 
 import org.bouncycastle.crypto.engines.AESEngine;
 import org.junit.jupiter.api.Test;
@@ -14,8 +13,7 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
-import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
-import io.github.aloubyansky.cryptid.spec.Specs;
+import io.github.aloubyansky.cryptid.scan.Scans;
 
 class InventoryJsonTest {
 
@@ -24,8 +22,8 @@ class InventoryJsonTest {
         final Path bcprov = Path.of(AESEngine.class.getProtectionDomain().getCodeSource().getLocation().toURI());
         final ArtifactScan inventory;
         try (JarCache jars = new JarCache()) {
-            inventory = new BytecodeScanner(Specs.load()).scan(bcprov,
-                    ArtifactCoordinates.jar("org.bouncycastle", "bcprov-jdk18on", "1.78.1"), List.of(), jars, null);
+            inventory = Scans.alone(jars, bcprov,
+                    ArtifactCoordinates.jar("org.bouncycastle", "bcprov-jdk18on", "1.78.1"));
         }
         assertTrue(inventory.assets().size() > 100, "assets: " + inventory.assets().size());
         final Path file = tmp.resolve("bcprov.json");

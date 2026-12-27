@@ -346,7 +346,7 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 3. D2, with the merge step taking over from `CryptoInventory.Builder` (done).
 4. A throwaway version of D3, to measure whether it pays off. If memory grows too much, D3 changes shape, and D4 with it.
 5. Read findings (3.5) and assets (3.6) in detail; they may add decisions.
-6. D6.
+6. D6: what remains, the screen as a `CryptoApiMatcher` predicate and `Roles`. Its test part, one `scan` for production and tests, moved before step 4, 2026-12-27, since D3 changes the path those tests now check.
 7. D3, then D1's limit counts.
 8. D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
 
@@ -363,3 +363,4 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 - 2026-12-27: `Providers` and `Served` written, the provider classes moved to `jca`.
 - 2026-12-27: one scanner per run, `scan(artifact)`, in production; the tests still use the overloads.
 - 2026-12-27: `InventoryMerge` written, which completes D2. D1 revised: a small `CryptoInventory.Builder` stays public.
+- 2026-12-27: the scanner tests moved to `scan(artifact)`, through `Scans`, which wires a program as a run does; the specs-only constructor and the other overloads are gone. Two of these tests expect what production doesn't give: a value no analyzed caller passes is an `unknown` asset with its cause, not nothing; and an object passed through two or more methods of its JAR that call no specified API loses the calls made on it (`KeyGenerator.init(192)` gives `AES`, not `AES-192`), as only candidate methods are detected on. The second is a gap in production, open.

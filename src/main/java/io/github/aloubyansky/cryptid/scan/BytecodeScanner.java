@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.scan;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,7 +20,6 @@ import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
-import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
@@ -32,7 +30,6 @@ import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.model.ModeledFinding;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
-import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
@@ -91,20 +88,6 @@ public final class BytecodeScanner {
     }
 
     /**
-     * Creates a scanner of single JARs, for tests only: production scans a program's artifacts,
-     * see {@link #scan(Program.Artifact)}.
-     *
-     * @param specs the specs, shared by all threads
-     */
-    public BytecodeScanner(Specs specs) {
-        this.program = null;
-        this.values = null;
-        this.names = null;
-        this.matcher = specs.cryptoApis();
-        this.implementationTypes = specs.implementationTypes();
-    }
-
-    /**
      * Scans an artifact of the program: interprets its candidate methods, with the methods their
      * values depend on, and detects on them.
      *
@@ -112,10 +95,7 @@ public final class BytecodeScanner {
      * @return what scanning it amounted to, and the assets found
      */
     public ArtifactScan scan(Program.Artifact artifact) {
-        final Types types = artifact.types();
-        return detect(artifact.jar(), artifact.coordinates(), types, program.jars(), values,
-                prepare(artifact.jar(), types, program.jars(), values.returns(artifact.path())),
-                names.apply(artifact.view()));
+        return detect(artifact, prepare(artifact));
     }
 
     /**
@@ -132,55 +112,25 @@ public final class BytecodeScanner {
      * @param installs the methods installing a security provider, {@code internal/Owner.name+descriptor}
      *        -> whether one of their installs inserts, rather than appends
      */
-    public record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
+    record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
             List<Analyzer.MethodResult> closure, Map<String, Boolean> installs) {
-
-        /**
-         * Candidates in a JAR installing no provider.
-         *
-         * @param methods the methods that may contain events
-         * @param failedMethods the methods that couldn't be interpreted
-         * @param unknownOriginReads the field reads on objects of unknown origin
-         * @param closure all methods interpreted with the candidates
-         */
-        public CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
-                List<Analyzer.MethodResult> closure) {
-            this(methods, failedMethods, unknownOriginReads, closure, Map.of());
-        }
     }
 
     /**
-     * Finds a JAR's candidate methods, those calling a specified API, and interprets them with the
-     * methods their values depend on ({@link Analyzer#closure}), for {@linkplain #scan(Path,
-     * ArtifactCoordinates, Types, JarCache, CallResolver, CandidateMethods) scanning} the JAR
-     * without interpreting the rest of it. The candidates are found from the instructions and
-     * kept if their interpretation confirms them, so they are those interpreting the whole JAR
-     * would give.
+     * Finds an artifact's candidate methods, those calling a specified API, and interprets them with
+     * the methods their values depend on ({@link Analyzer#closure}) and what methods of other
+     * artifacts called exactly return, without interpreting the rest of it. The candidates are
+     * found from the instructions and kept if their interpretation confirms them, so they are
+     * those interpreting the whole JAR would give.
      *
-     * @param jar the JAR
-     * @param types the class hierarchy as the JAR sees it, for matching specs
-     * @param jarCache the shared JAR cache
+     * @param artifact the artifact
      * @return the candidate methods, interpreted
      */
-    public CandidateMethods prepare(Path jar, Types types, JarCache jarCache) {
-        return prepare(jar, types, jarCache, ExternalReturns.NONE);
-    }
-
-    /**
-     * Finds a JAR's candidate methods as {@link #prepare(Path, Types, JarCache)} does, with what
-     * methods of other analyzed artifacts called exactly return.
-     *
-     * @param jar the JAR
-     * @param types the class hierarchy as the JAR sees it, for matching specs
-     * @param jarCache the shared JAR cache
-     * @param returns what methods of other artifacts return, e.g. {@link CallResolver#returns}
-     * @return the candidate methods, interpreted
-     */
-    public CandidateMethods prepare(Path jar, Types types, JarCache jarCache, ExternalReturns returns) {
+    CandidateMethods prepare(Program.Artifact artifact) {
         final Analyzer analyzer = new Analyzer();
-        analyzer.addJar(jar, jarCache);
-        analyzer.externalReturns(returns);
-        final CryptoDetector screen = new CryptoDetector(matcher, types, null, Flow.of(null));
+        analyzer.addJar(artifact.jar(), program.jars());
+        analyzer.externalReturns(values.returns(artifact.path()));
+        final CryptoDetector screen = new CryptoDetector(matcher, artifact.types(), null, Flow.of(null));
         analyzer.recordOrderOf(screen::mayDetect);
         // one walk over the instructions for the candidates and the provider installs
         final Map<Calls, Set<String>> calling = analyzer.methodsCalling(Map.of(Calls.SPECIFIED, screen::mayDetect,
@@ -190,7 +140,7 @@ public final class BytecodeScanner {
         final List<Analyzer.MethodResult> closure = analyzer.analyze(interpreted);
         if (!analyzer.converged()) {
             log.warnf("%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
-                    jar.getFileName(), analyzer.cappedMethods());
+                    artifact.coordinates(), analyzer.cappedMethods());
         }
         analyzer.releaseFixpoint();
         final List<Analyzer.MethodResult> methods = closure.stream()
@@ -210,12 +160,7 @@ public final class BytecodeScanner {
         INSERT
     }
 
-    /** The methods installing a security provider, from the instructions: whether each inserts. */
-    private static Map<String, Boolean> installs(Analyzer analyzer) {
-        return installs(analyzer.methodsCalling(Map.of(Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT,
-                ProviderInstall::isInsert)));
-    }
-
+    /** The methods installing a security provider: whether each inserts. */
     private static Map<String, Boolean> installs(Map<Calls, Set<String>> calling) {
         final Map<String, Boolean> result = new TreeMap<>();
         calling.getOrDefault(Calls.APPEND, Set.of()).forEach(m -> result.put(m, false));
@@ -223,63 +168,13 @@ public final class BytecodeScanner {
         return result;
     }
 
-    /**
-     * Scans a JAR, analyzing its bytecode.
-     *
-     * @param jar the JAR to scan
-     * @param artifact the JAR's artifact, which the occurrences in it are located in
-     * @param classpath JARs to resolve the scanned classes' supertypes from, for matching rules
-     *        against subtypes; JDK classes are always resolved
-     * @param jarCache the shared JAR cache
-     * @param callIndex resolves values passed in from callers, possibly in other JARs; {@code
-     *     null} to resolve values within methods only. Values resolved at a caller are located at
-     *        the caller's call site, so the inventory may hold occurrences in other artifacts.
-     * @return what scanning the JAR amounted to, and the assets found
-     */
-    public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, List<Path> classpath, JarCache jarCache,
-            CallResolver callIndex) {
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addJar(jar, jarCache);
-        final Types types = types(jar, classpath, jarCache);
-        analyzer.recordOrderOf(cs -> !matcher.match(cs, types).isEmpty());
-        final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        if (!analyzer.converged()) {
-            log.warnf("%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
-                    artifact, analyzer.cappedMethods());
-        }
-        analyzer.releaseFixpoint();
-        return detect(jar, artifact, types, jarCache, callIndex,
-                new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), methods,
-                        installs(analyzer)),
-                RegistryNames.NONE);
-    }
-
-    /**
-     * Scans a JAR, with supertypes from the class table.
-     *
-     * @param jar the JAR to scan
-     * @param artifact the JAR's artifact
-     * @param types the class hierarchy as the JAR sees it
-     * @param jarCache the shared JAR cache
-     * @param callIndex resolves values passed in from callers, or {@code null}
-     * @param candidates the JAR's candidate methods from {@link #prepare}, or {@code null} to
-     *        prepare them
-     * @return what scanning the JAR amounted to, and the assets found
-     */
-    public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
-            CandidateMethods candidates) {
-        final CandidateMethods c = candidates != null ? candidates
-                : prepare(jar, types, jarCache, callIndex == null || artifact == null ? ExternalReturns.NONE
-                        : callIndex.returns(artifact.path()));
-        return detect(jar, artifact, types, jarCache, callIndex, c, RegistryNames.NONE);
-    }
-
-    private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
-            CallResolver callIndex, CandidateMethods candidates, RegistryNames registries) {
+    private ArtifactScan detect(Program.Artifact scanned, CandidateMethods candidates) {
+        final ArtifactCoordinates artifact = scanned.coordinates();
+        final Types types = scanned.types();
         final List<Analyzer.MethodResult> methods = candidates.methods();
         final CryptoAssetModeler modeler = modelers.get();
         final CryptoDetector detector = new CryptoDetector(matcher, types, artifact,
-                Flow.of(callIndex, candidates.closure(), artifact, artifact == null ? "" : artifact.path() + "/"), registries,
+                Flow.of(values, candidates.closure(), artifact, artifact.path() + "/"), names.apply(scanned.view()),
                 modeler::understood);
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
@@ -288,7 +183,7 @@ public final class BytecodeScanner {
         // primitives; a use otherwise, also where a caller passes a value to a method of its own
         // artifact that calls the API
         final Map<String, Boolean> implementing = new HashMap<>();
-        final Set<String> ownClasses = jarCache.classNames(jar);
+        final Set<String> ownClasses = program.jars().classNames(scanned.jar());
         final Function<CodeLocation, AssetOccurrence.Role> roles = l -> {
             final boolean implementsCrypto = implementing.computeIfAbsent(l.method().className(),
                     c -> types.supertypeNames(c.replace('.', '/')).stream().anyMatch(implementationTypes::contains));
@@ -300,11 +195,9 @@ public final class BytecodeScanner {
         // all methods at once, so that crypto objects are followed between them
         final Map<CodeLocation, String> served = new HashMap<>();
         final Set<CodeLocation> unconditional = new HashSet<>();
-        // objects returned to callers in other JARs are followed there, where the resolver knows calls
-        final MethodSource source = callIndex != null && artifact != null
-                ? new JarMethods(methods, types, artifact.path(), callIndex::callsReaching,
-                        a -> Types.of(callIndex.view(a)))
-                : MethodSource.of(methods, types);
+        // objects returned to callers in other JARs are followed there
+        final MethodSource source = new JarMethods(methods, types, artifact.path(), values::callsReaching,
+                a -> Types.of(values.view(a)));
         for (Finding f : detector.detect(source)) {
             final Optional<ModeledFinding> modeled = modeler.model(f.detection(), f.fromChoice());
             if (modeled.isPresent()) {
@@ -329,7 +222,7 @@ public final class BytecodeScanner {
                         + (inserts ? "insertProviderAt(Ljava/security/Provider;I)I"
                                 : "addProvider(Ljava/security/Provider;)I"))))));
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
-                jarCache.classNames(jar).size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
+                ownClasses.size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
                 candidates.unknownOriginReads(), detector.uses(), served, installs);
     }
 
@@ -345,16 +238,5 @@ public final class BytecodeScanner {
         }
         final CalledMethod call = new CalledMethod.Named(invoked, m.name(), m.descriptor(), false);
         return !matcher.match(call, types).isEmpty();
-    }
-
-    /**
-     * The class hierarchy for matching specs: the JAR, then its classpath, then the JDK, and
-     * nothing of the tool's own classpath.
-     */
-    private static Types types(Path jar, List<Path> classpath, JarCache jarCache) {
-        final List<Path> lookup = new ArrayList<>(classpath.size() + 1);
-        lookup.add(jar);
-        lookup.addAll(classpath);
-        return Types.jdk(jarCache, lookup);
     }
 }
