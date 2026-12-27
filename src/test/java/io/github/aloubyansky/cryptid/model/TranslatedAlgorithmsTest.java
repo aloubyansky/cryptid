@@ -1,7 +1,6 @@
 package io.github.aloubyansky.cryptid.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -16,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Mode;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Primitive;
+import io.github.aloubyansky.cryptid.model.AlgorithmDescription.Match;
 import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Parameter;
 import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Part;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -43,7 +43,7 @@ class TranslatedAlgorithmsTest {
         assertEquals("AES-CBC-PKCS5", d.algorithm().name());
         assertEquals(Mode.CBC, properties(d).mode());
         assertEquals(CryptoAssetProperties.Padding.PKCS5, properties(d).padding());
-        assertTrue(d.known());
+        assertEquals(Match.KNOWN, d.match());
     }
 
     @Test
@@ -74,7 +74,22 @@ class TranslatedAlgorithmsTest {
         final AlgorithmDescription digest = describe("java.security.MessageDigest#getInstance(java.lang.String)", "NoSuchHash");
         assertEquals("NoSuchHash", digest.algorithm().name());
         assertEquals(Primitive.HASH, properties(digest).primitive());
-        assertFalse(digest.known());
+        assertEquals(Match.UNKNOWN, digest.match());
+    }
+
+    /** Names the value analysis can give an API that would reject them, e.g. from a registry of all kinds. */
+    @Test
+    void aNameTheApiRejectsIsAMisfit() {
+        final AlgorithmDescription mac = describe("java.security.Signature#getInstance(java.lang.String)", "HmacSHA256");
+        assertEquals(Match.MISFIT, mac.match());
+        // says what was rejected
+        assertEquals("HMAC-SHA-256", mac.algorithm().name());
+        assertEquals(Match.MISFIT,
+                describe("java.security.Signature#getInstance(java.lang.String)", "SHA-512").match());
+        final String key = "javax.crypto.spec.SecretKeySpec#<init>(byte[], java.lang.String)";
+        assertEquals(Match.MISFIT, describe(key, "RSA").match());
+        assertEquals(Match.KNOWN, describe(key, "AES").match());
+        assertEquals(Match.KNOWN, describe(key, "HmacSHA256").match());
     }
 
     @Test
@@ -97,7 +112,7 @@ class TranslatedAlgorithmsTest {
         final AlgorithmDescription d = catalog.describe(
                 new AlgorithmQuery(gcm, null, 256, Map.of(), List.of(new Part(gcm.args().get(0), engine))));
         assertEquals("AES-256-GCM", text(d));
-        assertTrue(d.known());
+        assertEquals(Match.KNOWN, d.match());
         assertEquals(Primitive.AE, properties(d).primitive());
     }
 
@@ -145,7 +160,8 @@ class TranslatedAlgorithmsTest {
             described++;
             try {
                 // one built from others, e.g. a mode, isn't known without them
-                if (!catalog.describe(new AlgorithmQuery(api, null)).known() && api.args().stream().noneMatch(Arg::link)) {
+                if (catalog.describe(new AlgorithmQuery(api, null)).match() != Match.KNOWN
+                        && api.args().stream().noneMatch(Arg::link)) {
                     final String method = api.api().substring(0, api.api().indexOf('('));
                     unknown.add(method.substring(method.lastIndexOf('.') + 1));
                 }

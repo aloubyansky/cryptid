@@ -386,6 +386,8 @@ flowchart LR
 
 A part of an algorithm is an asset of its own if it's a complete algorithm keeping its own role, e.g. the digest of a signature, which the signature depends on. An engine under a mode isn't: together they're the one algorithm used, `AES-GCM`. To check against the reference CBOM and CycloneDX's names.
 
+**What a key is for** (D13): the algorithm it names, whoever uses it. `new SecretKeySpec(bytes, "AES")` given to an `AES/GCM/NoPadding` cipher is one key for `AES`, and `AES-GCM` depends on it. So one key is one key whatever the number of ciphers using it and the artifacts they're in, and the reference CBOM has it that way. Today such a key is reported twice, for `AES` by itself and for `AES-GCM` with the cipher, e.g. nimbus-jose-jwt's `AESCBC:104` on WildFly. A known size goes to both: a key for `AES-256`, a cipher `AES-256-GCM`. The `AES` a `SecretKeySpec` names isn't used for key generation, as it says today: the call wraps bytes the code has. Generators, e.g. `KeyGenerator`, say so.
+
 So objects and assets aren't one to one: ten ciphers created alike are one asset with ten occurrences, a mode and its engine are one asset, a signature and its digest two. An object stating nothing says why (D10).
 
 **Alternatives** (D12): a finding isn't split by the values its calls may have. Each object holds its own:
@@ -400,7 +402,7 @@ record Argument(List<List<Value>> options) {}
 
 - A cipher with 3 names and 4 possible keys is one object stating 3 algorithms, linked to 4 keys, where today it's 12 findings.
 - Values are combined within an object only, and over a link only where one object's content needs the other's, as a key's size in an algorithm's name. A limit applies there, and reaching it is reported.
-- A value that doesn't fit its API is dropped from its object, not with a whole combination.
+- A name that doesn't fit its API, e.g. a `Signature` of `HmacSHA256`, is dropped from its object, not with a whole combination, and not silently (D14): if none fits, the object states an `unknown` algorithm of the API's kind with the rejected names as the reason, and the log counts what was rejected. Such names come from imprecise values, not from the code: of the findings dropped today, none on Jenkins, 617 on Keycloak and 622 on WildFly, about 94% are from xmlsec's `JCEMapper`, a registry of digests, signatures and ciphers whose every lookup gives them all. Knowing which entry a lookup gives is the better fix, and the count will show it.
 - Values from different callers stay in findings of their own, as what belongs together is known there.
 - Choices known to depend on each other, e.g. made in one branch, could later be recorded on the options.
 - *One of* and *all of* are different: `setEnabledProtocols(new String[] {"TLSv1.2", "TLSv1.3"})` enables both, `b ? "AES" : "DES"` is one. An option therefore holds a list. Today both give the same result; to say *all of*, the values have to tell an array's elements from a choice.
@@ -418,7 +420,7 @@ To check when building it:
 - Reorganizer rules that look at an algorithm and a key together. Checked 2026-12-27, in the bytecode of the rules and by counting what fires on Jenkins, Keycloak and WildFly: the ones for signatures, key agreement and padding that refer to private keys aren't among the 19 rules for Java, so they never run. Three rules do look at keys, and links cover two:
   - A key's type from how it's generated (229 times): `creates` and the product's type say it.
   - A key's size copied to its block cipher (16 times): goes over the *uses* link.
-  - A block cipher's key becomes a key *for that cipher*, e.g. for `AES-GCM`, and the plain `AES` the key was made for goes (43 times). To decide in step 4 whether such an `AES` is reported.
+  - A block cipher's key becomes a key *for that cipher*, e.g. for `AES-GCM`, and the plain `AES` the key was made for goes (43 times). Not taken over: a key is for the algorithm it names (D13).
   The other rules join the parts of one algorithm, e.g. an engine and its mode, or move nodes the trees put in the wrong place.
 - Cipher suites: `setEnabledCipherSuites` with two suites gives their algorithms today, but a `TLS` without any suite (probed 2026-12-27, not traced).
 - Keys made by a factory move from the factory's line to the line making them. By the location rule the algorithm stays where it's chosen; to be checked against the reference CBOM.
@@ -447,9 +449,9 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
    - The query has the API, the name, the key's size, parameters and parts. The API is a fact of the code; that its spec still has sonar-cryptography's `context` is the implementation's matter.
    - A part says which argument it was given as: `OAEPEncoding` takes two digests, the second for its mask generation function.
    - A description's own assets have their own: PBKDF2's HMAC has its digest.
-   - `known` is of the algorithm with its parts: a mode is none without its engine. An unknown one keeps the name the code gives.
+   - `match` says whether the algorithm is known, with its parts: a mode is none without its engine. An unknown one keeps the name the code gives. A known one the API doesn't create is a misfit (D14); parts aren't checked on their own.
    - Asked for the algorithms in the trees of Jenkins, Keycloak and WildFly that a query can be made of, it gave the same names and properties for 4,730 and others for 71: nearly all where the trees give nothing and it says `unknown`, and a few with two alternative engines. Functions weren't compared: they come from the object's events. Neither were about 12,000 findings with keys, parameters or values from callers; step 4 will.
-   - Open for step 4: a name that doesn't fit its API, e.g. a `Signature` of `HmacSHA256`, which `fitsApi` drops today; and cipher suites, which aren't algorithms.
+   - Open for step 4: cipher suites, which aren't algorithms.
 4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained.
 5. What it replaces is removed.
 
@@ -509,6 +511,8 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D10 | Say why a finding or a choice gives no asset, e.g. a name no translator knows | 3.6 | open, after D8 |
 | D11 | How the specs say, in our own terms, what kind of object a call creates | 3.5 | decided 2026-12-27: `creates`; done |
 | D12 | One finding whose objects hold their alternatives, rather than one for each combination of values | 3.5 | decided 2026-12-27, sketched |
+| D13 | A key is for the algorithm it names, not for that of the cipher using it | 3.6 | decided 2026-12-27 |
+| D14 | A name that doesn't fit its API is dropped, but said: `unknown` with the reason if none fits, counted in the log | 3.6 | decided 2026-12-27; the catalog says `MISFIT`, the rest in step 4 |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
@@ -542,5 +546,6 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: names reviewed by what they carry: `CryptoObject`, `CreationSite`, `AssetContent`, `CryptoAsset`; what makes an object an asset.
 - 2026-12-27: D12 decided: one finding, its objects holding their alternatives. Probed: an array's elements and a choice between two arrays are reported alike.
 - 2026-12-27: one event per call, `CryptoEvent`; then findings as graphs, `FindingGraph`, beside the trees and used by tests only.
+- 2026-12-27: D13 and D14 decided, what a key is for and names that don't fit their API.
 - 2026-12-27: `AlgorithmCatalog`, the one door to sonar-cryptography's knowledge of algorithms, in our own terms.
 - 2026-12-27: checked the reorganizer's rules on keys: those feared for D8 never run for Java.

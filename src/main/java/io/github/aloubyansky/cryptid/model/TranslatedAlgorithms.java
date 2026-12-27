@@ -29,6 +29,7 @@ import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.Detection;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
+import io.github.aloubyansky.cryptid.model.AlgorithmDescription.Match;
 import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Parameter;
 import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Part;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
@@ -68,14 +69,16 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         final INode node = node(query, context, apart);
         final List<INode> finished = modeler.finish(List.of(node));
         // with its parts: a mode is an algorithm the translators know once it has an engine
-        final boolean known = known(finished.get(0));
+        final Match match = query.name() != null && !CryptoAssetModeler.fitsApi(CryptoContexts.context(context), finished)
+                ? Match.MISFIT
+                : known(finished.get(0)) ? Match.KNOWN : Match.UNKNOWN;
         final List<ModeledFinding.Asset> assets = ModeledFinding.of(finished, Map.of()).assets;
         final Set<ModeledFinding.Asset> done = Collections.newSetFromMap(new IdentityHashMap<>());
         AlgorithmDescription result = null;
         for (ModeledFinding.Asset a : assets) {
             // the first is the algorithm itself, made before its parts
             if (a.kind == ModeledFinding.Kind.ALGORITHM && !done.contains(a)) {
-                final AlgorithmDescription d = description(a, known, done);
+                final AlgorithmDescription d = description(a, match, done);
                 if (result == null) {
                     result = d;
                 } else {
@@ -90,20 +93,20 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
             return result;
         }
         apart.addAll(0, result.ownAssets());
-        return new AlgorithmDescription(result.algorithm(), apart, known);
+        return new AlgorithmDescription(result.algorithm(), apart, match);
     }
 
     /** An asset's description, with those of the algorithms it depends on. */
-    private static AlgorithmDescription description(ModeledFinding.Asset asset, boolean known,
+    private static AlgorithmDescription description(ModeledFinding.Asset asset, Match match,
             Set<ModeledFinding.Asset> done) {
         done.add(asset);
         final List<AlgorithmDescription> own = new ArrayList<>(asset.dependsOn.size());
         for (ModeledFinding.Asset a : asset.dependsOn) {
             if (a.kind == ModeledFinding.Kind.ALGORITHM && !done.contains(a)) {
-                own.add(description(a, true, done));
+                own.add(description(a, Match.KNOWN, done));
             }
         }
-        return new AlgorithmDescription(new AssetContent(asset.name, asset.algorithm()), own, known);
+        return new AlgorithmDescription(new AssetContent(asset.name, asset.algorithm()), own, match);
     }
 
     /**

@@ -184,7 +184,11 @@ public final class CryptoAssetModeler {
      * @return {@code false} if the model is of a primitive the API doesn't create
      */
     public static boolean fitsApi(Detection root, List<INode> nodes) {
-        final IDetectionContext context = CryptoContexts.context(root.context());
+        return fitsApi(CryptoContexts.context(root.context()), nodes);
+    }
+
+    /** Whether finished nodes are something an API of a context can create. */
+    static boolean fitsApi(IDetectionContext context, List<INode> nodes) {
         if (context instanceof SecretKeyContext) {
             return nodes.stream().noneMatch(n -> hasKind(n, ASYMMETRIC) || isDigest(n));
         }
