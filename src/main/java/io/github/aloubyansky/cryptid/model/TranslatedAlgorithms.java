@@ -39,6 +39,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
 /**
  * The algorithms sonar-cryptography's translators know, one at a time: its rules see an algorithm
@@ -47,7 +48,11 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
  */
 public final class TranslatedAlgorithms implements AlgorithmCatalog {
 
+    /** The method creating a JCA service's object, by its name. */
+    private static final String GET_INSTANCE = "#getInstance(";
+
     private final CryptoAssetModeler modeler;
+    private final RegistryNames names;
     private final CipherSuiteMapper suites = new CipherSuiteMapper();
     /** The nodes made, for {@link #somewhere}. */
     private int nodes;
@@ -56,9 +61,11 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
      * Creates a catalog.
      *
      * @param modeler the translators
+     * @param names the names providers register, telling which a JCA service rejects
      */
-    public TranslatedAlgorithms(CryptoAssetModeler modeler) {
+    public TranslatedAlgorithms(CryptoAssetModeler modeler, RegistryNames names) {
         this.modeler = modeler;
+        this.names = names;
     }
 
     @Override
@@ -71,7 +78,7 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         final INode node = node(query, context, apart);
         final List<INode> finished = modeler.finish(List.of(node));
         // with its parts: a mode is an algorithm the translators know once it has an engine
-        final Match match = query.name() != null && !CryptoAssetModeler.fitsApi(CryptoContexts.context(context), finished)
+        final Match match = query.name() != null && misfit(query, context, finished)
                 ? Match.MISFIT
                 : known(finished.get(0)) ? Match.KNOWN : Match.UNKNOWN;
         final AlgorithmDescription d = description(finished, match, apart);
@@ -79,6 +86,26 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         return query.parameters().get(Parameter.CURVE) instanceof String curve && "EC".equals(d.algorithm().name())
                 ? new AlgorithmDescription(new AssetContent("EC-" + curve, d.algorithm().properties()), d.ownAssets(), match)
                 : d;
+    }
+
+    /**
+     * Whether an API has no algorithm of the name. Of a JCA service, the providers' registrations say
+     * so, and the translators only of a name no provider registers: they look for a {@code Mac}'s name
+     * among those of MACs only, and a key generator's among all.
+     */
+    private boolean misfit(AlgorithmQuery query, Context context, List<INode> finished) {
+        final String api = query.api().api();
+        final int method = api.indexOf(GET_INSTANCE);
+        if (method > 0 && (api.startsWith("java.security.") || api.startsWith("javax.crypto."))) {
+            final String type = api.substring(api.lastIndexOf('.', method) + 1, method);
+            if (names.rejects(type, query.name())) {
+                return true;
+            }
+            if (!names.registered(type, query.name()).isEmpty()) {
+                return false;
+            }
+        }
+        return !CryptoAssetModeler.fitsApi(CryptoContexts.context(context), finished);
     }
 
     @Override
@@ -151,13 +178,21 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
     /** An asset's description, with those of the algorithms it depends on. */
     private static AlgorithmDescription description(ModeledFinding.Asset asset, Match match,
             Set<ModeledFinding.Asset> done) {
+        return description(asset, match, done, Collections.newSetFromMap(new IdentityHashMap<>(4)));
+    }
+
+    /** @param within the assets this one is a part of: two may share one, e.g. a digest, but none is its own */
+    private static AlgorithmDescription description(ModeledFinding.Asset asset, Match match,
+            Set<ModeledFinding.Asset> done, Set<ModeledFinding.Asset> within) {
         done.add(asset);
+        within.add(asset);
         final List<AlgorithmDescription> own = new ArrayList<>(asset.dependsOn.size());
         for (ModeledFinding.Asset a : asset.dependsOn) {
-            if (a.kind == ModeledFinding.Kind.ALGORITHM && !done.contains(a)) {
-                own.add(description(a, Match.KNOWN, done));
+            if (a.kind == ModeledFinding.Kind.ALGORITHM && !within.contains(a)) {
+                own.add(description(a, Match.KNOWN, done, within));
             }
         }
+        within.remove(asset);
         return new AlgorithmDescription(new AssetContent(asset.name, asset.algorithm()), own, match);
     }
 
@@ -190,18 +225,26 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
             if (part.algorithm().api().creates() == ObjectKind.PARAMETERS) {
                 // describes the algorithm and may be none itself, e.g. a padding
                 own(part.algorithm(), CryptoContexts.context(role), library, site, at).ifPresent(algorithm::put);
+                // what else they name is the algorithm's too, e.g. its mask generation function
+                for (Part further : part.algorithm().parts()) {
+                    put(algorithm, further.algorithm(), role, apart);
+                }
                 continue;
             }
-            final INode child = node(part.algorithm(), role, apart);
-            final INode there = algorithm.hasChildOfType(child.getKind()).orElse(null);
-            if (there == null || there.getOrigin() != NodeOrigin.DETECTED) {
-                algorithm.put(child);
-            } else if (!there.asString().equals(child.asString())) {
-                // a node holds one child of a kind
-                apart.add(describe(part.algorithm(), role));
-            }
+            put(algorithm, part.algorithm(), role, apart);
         }
         return node;
+    }
+
+    private void put(INode algorithm, AlgorithmQuery part, Context role, List<AlgorithmDescription> apart) {
+        final INode child = node(part, role, apart);
+        final INode there = algorithm.hasChildOfType(child.getKind()).orElse(null);
+        if (there == null || there.getOrigin() != NodeOrigin.DETECTED) {
+            algorithm.put(child);
+        } else if (!there.asString().equals(child.asString())) {
+            // a node holds one child of a kind
+            apart.add(describe(part, role));
+        }
     }
 
     /**

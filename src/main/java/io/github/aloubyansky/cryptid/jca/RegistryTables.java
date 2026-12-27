@@ -75,6 +75,11 @@ public final class RegistryTables {
             public List<String> registered(String type, String name) {
                 return services.of(type, name);
             }
+
+            @Override
+            public boolean rejects(String type, String name) {
+                return services.rejects(type, name);
+            }
         };
     }
 

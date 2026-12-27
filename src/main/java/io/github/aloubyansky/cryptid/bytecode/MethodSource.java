@@ -52,6 +52,35 @@ public interface MethodSource {
     List<Caller> callers(int method);
 
     /**
+     * A call that may run a method, in a method the source may not have.
+     *
+     * @param site the call, as its method was interpreted for finding callers
+     * @param artifact the artifact it's in, or {@code null} for the one the source was made for
+     */
+    record Reaching(CallSite site, ArtifactCoordinates artifact) {
+    }
+
+    /**
+     * The calls that may run a method, also those in methods the source doesn't have, e.g. a
+     * constructor only passing a name on to another: for finding the way a value came, where {@link
+     * #callers} doesn't show it.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return the calls, in a fixed order; empty if the source knows none but {@link #callers}
+     */
+    default List<Reaching> reaching(String method) {
+        return List.of();
+    }
+
+    /**
+     * The method of the artifact the source was made for.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return its id, or {@code -1} if the source doesn't have it
+     */
+    int id(String method);
+
+    /**
      * A method's interpretation.
      *
      * @param method the method's id
@@ -135,6 +164,14 @@ public interface MethodSource {
             }
             // the member key is built only for a class the source has methods of
             final Integer id = members.get(call.name() + call.descriptor());
+            return id == null ? -1 : id;
+        }
+
+        @Override
+        public int id(String method) {
+            final int dot = method.indexOf('.');
+            final Map<String, Integer> members = byOwner.get(method.substring(0, dot));
+            final Integer id = members == null ? null : members.get(method.substring(dot + 1));
             return id == null ? -1 : id;
         }
 

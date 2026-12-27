@@ -327,19 +327,29 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private List<Named> names(CryptoObject o) {
             ApiSpec creation = null;
             DetectionSite created = null;
+            List<Named> ofAny = List.of();
             for (CryptoEvent e : o.events()) {
                 if (e.spec().creates() == null) {
                     continue;
                 }
                 final List<Named> names = names(e);
                 if (!names.isEmpty()) {
-                    // of constructors calling each other, one says it
-                    return names;
+                    if (!e.spec().api().endsWith("(...)")) {
+                        // of constructors calling each other, one says it
+                        return names;
+                    }
+                    // a spec for any signature says less than one for the call's own, e.g. of KMAC's constructors
+                    if (ofAny.isEmpty()) {
+                        ofAny = names;
+                    }
                 }
                 if (creation == null) {
                     creation = e.spec();
                     created = e.at();
                 }
+            }
+            if (!ofAny.isEmpty()) {
+                return ofAny;
             }
             if (o.kind() != ObjectKind.ALGORITHM) {
                 return List.of();
@@ -399,6 +409,9 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                             c.parts());
                 });
             }
+            // what several calls give as one argument are alternatives: a setParameter replaces another's,
+            // e.g. one in each branch
+            final Map<Arg, List<Candidate>> given = new LinkedHashMap<>(4);
             for (Link l : o.links()) {
                 if (l.kind() != LinkKind.PART && l.kind() != LinkKind.DESCRIBED_BY) {
                     continue;
@@ -407,21 +420,69 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                 if (argument == null) {
                     continue;
                 }
-                final List<Candidate> parts = new ArrayList<>(l.to().size());
+                final List<Candidate> parts = given.computeIfAbsent(argument, k -> new ArrayList<>(l.to().size()));
                 for (ObjectId id : l.to()) {
                     final CryptoObject part = finding.objects().get(id);
                     parts.addAll(candidates(part, names(part), within));
                 }
-                if (!parts.isEmpty()) {
-                    result = combined(result, parts, (c, part) -> {
-                        final AlgorithmQuery q = c.query();
-                        return new Candidate(new AlgorithmQuery(q.api(), q.name(), q.keySize(), q.parameters(),
-                                with(q.parts(), new Part(argument, part.query()))), c.at(), with(c.parts(), part));
-                    });
+            }
+            for (Map.Entry<Arg, List<Candidate>> e : given.entrySet()) {
+                result = withPart(result, e.getKey(), e.getValue());
+            }
+            if (o.kind() == ObjectKind.PARAMETERS) {
+                for (CryptoEvent e : o.events()) {
+                    result = withFurtherNames(result, e);
                 }
             }
             within.remove(o.id());
             return result;
+        }
+
+        /**
+         * Candidates with the algorithms parameters name besides their first, e.g. a PSS signature's mask
+         * generation function after its digest, each with what the call says of it, e.g. its own digest.
+         */
+        private List<Candidate> withFurtherNames(List<Candidate> candidates, CryptoEvent e) {
+            List<Candidate> result = candidates;
+            boolean first = true;
+            for (Arg arg : e.spec().args()) {
+                if (!AlgorithmQuery.isName(arg)) {
+                    continue;
+                }
+                if (first) {
+                    first = false;
+                    continue;
+                }
+                List<Candidate> named = of(e, arg);
+                for (Arg own : e.spec().args()) {
+                    if (own.movedUnder() != null && own.movedUnder() == arg.index() && own.value() != null
+                            && "AlgorithmFactory".equals(own.value().factory())) {
+                        named = withPart(named, own, of(e, own));
+                    }
+                }
+                result = withPart(result, arg, named);
+            }
+            return result;
+        }
+
+        /** The algorithms an argument's values name. */
+        private static List<Candidate> of(CryptoEvent e, Arg arg) {
+            final List<CryptoEvent.Value> values = e.values().getOrDefault(arg.index(), List.of());
+            final List<Candidate> result = new ArrayList<>(values.size());
+            for (CryptoEvent.Value v : values) {
+                result.add(new Candidate(new AlgorithmQuery(e.spec(), v.constant().toString()),
+                        new Place(v.location(), v.servedClass()), List.of()));
+            }
+            return result;
+        }
+
+        /** Candidates, each with every part it may have, or as they are if there is none. */
+        private List<Candidate> withPart(List<Candidate> candidates, Arg argument, List<Candidate> parts) {
+            return parts.isEmpty() ? candidates : combined(candidates, parts, (c, part) -> {
+                final AlgorithmQuery q = c.query();
+                return new Candidate(new AlgorithmQuery(q.api(), q.name(), q.keySize(), q.parameters(),
+                        with(q.parts(), new Part(argument, part.query()))), c.at(), with(c.parts(), part));
+            });
         }
 
         private static <T> List<T> with(List<T> list, T last) {
@@ -565,19 +626,27 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             final Asset asset = asset(new AssetContent(d.algorithm().name(), new CryptoAssetProperties.Algorithm(a.primitive(),
                     a.parameterSet(), a.curve(), a.mode(), a.padding(), all, a.oid())), null, List.of(), c.at());
             for (AlgorithmDescription own : d.ownAssets()) {
-                Candidate of = c;
-                for (Candidate part : c.parts()) {
-                    if (catalog.describe(part.query()).algorithm().name().equals(own.algorithm().name())) {
-                        of = part;
-                        break;
-                    }
-                }
-                final Asset part = asset(own, of, Set.of(), true);
+                final Candidate of = part(c, own.algorithm().name());
+                final Asset part = asset(own, of == null ? c : of, Set.of(), true);
                 if (part != asset) {
                     asset.dependsOn.add(part);
                 }
             }
             return asset;
+        }
+
+        /** The part of an algorithm, or a part's, that is an algorithm of a name; {@code null} if none is. */
+        private Candidate part(Candidate c, String name) {
+            for (Candidate part : c.parts()) {
+                if (catalog.describe(part.query()).algorithm().name().equals(name)) {
+                    return part;
+                }
+                final Candidate of = part(part, name);
+                if (of != null) {
+                    return of;
+                }
+            }
+            return null;
         }
 
         private Asset asset(AssetContent content, Asset algorithm, List<Suite> suites, Place at) {

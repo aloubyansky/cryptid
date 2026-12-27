@@ -452,7 +452,7 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
    - `match` says whether the algorithm is known, with its parts: a mode is none without its engine. An unknown one keeps the name the code gives. A known one the API doesn't create is a misfit (D14); parts aren't checked on their own.
    - Asked for the algorithms in the trees of Jenkins, Keycloak and WildFly that a query can be made of, it gave the same names and properties for 4,730 and others for 71: nearly all where the trees give nothing and it says `unknown`, and a few with two alternative engines. Functions weren't compared: they come from the object's events. Neither were about 12,000 findings with keys, parameters or values from callers; step 4 will.
    - A cipher suite is no algorithm but a named set of them, so it has a question of its own (D15): `cipherSuite(name)` gives a `CipherSuiteDescription`, its identifiers and algorithms. It's no asset: the protocol enabling it lists it. Its digest is its own, for deriving keys, not its signature algorithm's.
-4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained. **First part built** 2026-12-27, used by tests only: `StatedAssets.of(FindingGraph, AlgorithmCatalog)` gives a finding's assets with their places and dependencies, the names rejected, and whether an object had more than 16 alternatives. Next: compare with the trees on the three applications, then switch. Settled while building it:
+4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained. **First part built** 2026-12-27, used by tests only: `StatedAssets.of(FindingGraph, AlgorithmCatalog)` gives a finding's assets with their places and dependencies, the names rejected, and whether an object had more than 16 alternatives. **Compared** with the trees on the three applications 2026-12-27, see below; next, switch. Settled while building it:
    - Only a generator says `keygen`: a `KeyFactory`, like a `SecretKeySpec` (D13), makes a key of what the code has.
    - A key that names no algorithm, e.g. Bouncy Castle's `KeyParameter`, is for the one using it.
    - A key's size is the algorithm's for ciphers only, not for signatures, MACs or key agreement. The key a cipher wraps doesn't count.
@@ -461,6 +461,20 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
    - Protocols are named by our own rule: `DTLSv1.2` is `DTLS` 1.2 and `SSLv3` is `SSL` 3.0, both `TLS` without a version today.
    - Still in sonar-cryptography's terms: what a Bouncy Castle `init`'s flag means, read from the spec's `context`.
    - Not known to the analysis, so no size today either: the length of an array, e.g. a key of `new byte[32]`, and of `getBytes()`. Worth adding, as it gives sizes of keys, IVs and salts.
+   - Compared, distinct assets (trees, graph, both): Jenkins 405, 403, 396; Keycloak 703, 751, 670; WildFly 803, 857, 701. The first comparison found errors in the graph, fixed since:
+     - Names that don't fit their API passed as unknown, e.g. a `Mac` of `SHA256withRSA`, or a `KeyGenerator` of `RSA` with an AES key's size. The providers' registrations tell now (`RegistryNames.rejects`): a name registered only for other services doesn't fit; one nobody registers may be a provider's we don't have.
+     - A name passed through several methods lost its caller, and the object was followed to all callers. The chain of calls is now found through all of them (`CryptoCallIndex.chain`), also through methods detection doesn't have and calls through an interface. WildFly's IV entries fell from 262 to about 90; Bouncy Castle's key store has its keys itself, not in another JAR.
+     - A parameters' second algorithm, a PSS signature's `MGF1`, wasn't stated; parameters set in several branches weren't alternatives; and a digest two algorithms share was given to one.
+     - Of two specs matching a call, the one for any signature could win over the call's own: `KMAC` was a digest.
+   - Explained and kept: a stream cipher's IV or nonce that only the translators add, without a call giving one; `CAST6`'s GMAC, nine entries in the trees and three in the graph.
+   - Open:
+     - `KMAC#<init>(...)` has the digests' context in the specs, so `KMAC`'s copy constructor still gives a digest. Correcting it changes today's CBOMs and two baselines.
+     - Choices that depend on each other are combined freely: `RSA-256` in Elytron's tool, where 256 is the default size for EC; and cryptacular's ciphers with every mode and padding its users may choose, about 60 of the assets only the graph gives on WildFly.
+   - Gaps in the design the comparison uncovered, all in what feeds the graph:
+     1. Values and objects see different callers. Values are resolved through the whole program; objects are followed through the methods held for one artifact's detection. A value comes with the caller that chose it, not with the calls between, so the graph searches for them again (`CryptoCallIndex.chain`), taking the shortest way of several, and follows the object to all callers if it finds none, e.g. for a name kept in a field. **A value should carry its route**, best done on one interpretation (D3). It isn't counted yet how often no route is found.
+     2. Alternatives can't depend on each other (D12), and whether two calls setting the same thing are in different branches or one after the other isn't known, so they are always alternatives.
+     3. A call may match two specs, giving two events for one call. The matcher should take the most specific; `StatedAssets` works around it.
+     4. The specs don't say in our terms what kind of algorithm an API takes. The registrations tell for JCA's `getInstance`; elsewhere it's still sonar-cryptography's `context`.
 5. What it replaces is removed.
 
 ### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`
@@ -525,11 +539,11 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
-1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). Ahead of D3 since 2026-12-27: an object is identified by where it's created, not by the analyzer that found it. D3 may change how the graph reads other artifacts.
-2. Count the objects lost between artifacts on Jenkins, Keycloak and WildFly, on the graph's results.
-3. A throwaway version of D3, measured, and judged also on whether objects can then be followed across artifacts. If memory grows too much, D3 changes shape, and D4 with it.
+1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). Built and compared with the trees; the scans aren't switched yet.
+2. A throwaway version of D3, measured before the switch since 2026-12-27: time, memory, interpretations, and the results of both trees and graph. If D3 came after the switch, it could change the graph's results again, and more would be built on the search for routes.
+3. If it pays: D3, with values carrying their routes. If not: the search stays, and how often it finds none is counted, as are the objects lost between artifacts. Either way then gaps 2 and 3 of the comparison, and the switch.
 4. D9 and D10, on the graph.
-5. D3, then D1's limit counts, and what remains of D6: the screen as a `CryptoApiMatcher` predicate and `Roles`.
+5. D1's limit counts, after D3, and what remains of D6: the screen as a `CryptoApiMatcher` predicate and `Roles`.
 6. Later, as they make the code cleaner or faster rather than the results better: D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
 
 ## Log
@@ -557,4 +571,6 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: one event per call, `CryptoEvent`; then findings as graphs, `FindingGraph`, beside the trees and used by tests only.
 - 2026-12-27: D13, D14 and D15 decided: what a key is for, names that don't fit their API, cipher suites.
 - 2026-12-27: `AlgorithmCatalog`, the one door to sonar-cryptography's knowledge of algorithms, in our own terms.
+- 2026-12-27: compared the graph's assets with the trees' on Jenkins, Keycloak and WildFly, and fixed what the graph got wrong.
 - 2026-12-27: checked the reorganizer's rules on keys: those feared for D8 never run for Java.
+- 2026-12-27: listed the gaps the comparison uncovered; D3 is measured before the scans switch to the graph.

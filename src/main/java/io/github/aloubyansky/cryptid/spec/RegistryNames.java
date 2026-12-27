@@ -32,4 +32,17 @@ public interface RegistryNames {
     default List<String> registered(String type, String name) {
         return List.of();
     }
+
+    /**
+     * Whether a JCA service rejects a name: providers register it, but only for services of other
+     * types, e.g. {@code SHA-256} for a {@code Mac}. A name no provider registers isn't said to be
+     * rejected: its provider may not be among those analyzed.
+     *
+     * @param type the service type, e.g. {@code Mac}
+     * @param name the name, for a {@code Cipher} a transformation
+     * @return {@code true} if it's a name of something else
+     */
+    default boolean rejects(String type, String name) {
+        return false;
+    }
 }

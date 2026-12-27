@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -70,6 +71,12 @@ final class FindingGraphBuilder {
         static Caller of(Callers.Site s) {
             return new Caller(s.callerMethod(), s.artifact(), s.line(), s.signature(), s.index());
         }
+
+        /** Whether a call is this one, in any interpretation of its method. */
+        boolean is(CallSite call) {
+            return line == call.line() && (index < 0 || index == call.index()) && method.equals(call.method())
+                    && signature.equals(call.signature());
+        }
     }
 
     private final CryptoCallIndex callIndex;
@@ -110,10 +117,11 @@ final class FindingGraphBuilder {
         }
         final List<FindingGraph> result = new ArrayList<>(callers.size());
         for (Caller c : callers) {
-            // the object as the caller receives it; one passing the value on through others has no chain
-            final CallChain path = callIndex.call(root.site(), c.method(), c.line(),
-                    c.artifact() == null || c.artifact().equals(artifact) ? null : c.artifact())
-                    .map(CallChain.ROOT::enter).orElse(CallChain.ROOT);
+            // the object as the caller receives it, also through others passing the value on: without the
+            // calls between them, it would be followed to all callers, mixing their objects
+            final ArtifactCoordinates in = c.artifact() == null || c.artifact().equals(artifact) ? null : c.artifact();
+            final CallChain path = callIndex.chain(root.site(), (call, a) -> Objects.equals(a, in) && c.is(call))
+                    .orElse(CallChain.ROOT);
             result.add(new One(c).build(root, path));
         }
         return result;
@@ -260,7 +268,7 @@ final class FindingGraphBuilder {
                     continue;
                 }
                 if (arg.value() != null) {
-                    final List<CryptoEvent.Value> values = values(arguments.of(c, arg, at));
+                    final List<CryptoEvent.Value> values = values(arguments.of(c, arg, at), r.path());
                     if (!values.isEmpty()) {
                         if (stated.isEmpty()) {
                             stated = new TreeMap<>();
@@ -276,18 +284,19 @@ final class FindingGraphBuilder {
         }
 
         /**
-         * An argument's values: those of its method, and those this finding's caller passes, or all
-         * callers', as alternatives, where this one passes none, e.g. it chose the algorithm and a
-         * method between it and the call chose the mode.
+         * An argument's values: those of its method, and those passed by this finding's caller or a call
+         * between it and the argument's, e.g. it chose the algorithm and a helper it calls the mode; or
+         * all callers', as alternatives, where none of these passes one.
          */
-        private List<CryptoEvent.Value> values(ArgumentValues v) {
+        private List<CryptoEvent.Value> values(ArgumentValues v, CallChain path) {
             if (v.fromCallers().isEmpty()) {
                 return v.local();
             }
             final List<CryptoEvent.Value> own = new ArrayList<>(v.local());
             final int local = own.size();
+            final List<CallSite> way = path.frames();
             for (CallerValue p : v.fromCallers()) {
-                if (caller != null && caller.equals(p.caller())) {
+                if (caller != null && caller.equals(p.caller()) || way.stream().anyMatch(p.caller()::is)) {
                     own.add(p.value());
                 }
             }

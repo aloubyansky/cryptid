@@ -1,8 +1,10 @@
 package io.github.aloubyansky.cryptid.detection;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -14,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
@@ -277,6 +280,140 @@ public final class CryptoCallIndex {
         // the caller's method summarized, so that the walk knows the method of the call site
         summary(found.method());
         return Optional.of(found.site());
+    }
+
+    /** A call on the way from a caller down to a method, with those after it. */
+    private record Step(CallSite call, ArtifactCoordinates artifact, Step next) {
+    }
+
+    /**
+     * The calls leading from a caller to a call's method, through the methods passing on what the
+     * caller passes: the shortest way, where there are several.
+     *
+     * @param in a call in the called method
+     * @param from whether a call is the caller's, given with its artifact, {@code null} for the one the
+     *        source was made for
+     * @return the chain, entering the caller's call first, or empty if no such calls lead there, e.g.
+     *         where the caller's value is kept in a field on the way
+     */
+    Optional<CallChain> chain(CallSite in, BiPredicate<CallSite, ArtifactCoordinates> from) {
+        final int callee = methodOf(in);
+        if (callee < 0) {
+            return Optional.empty();
+        }
+        final Set<Integer> seen = new HashSet<>();
+        seen.add(callee);
+        final Map<Integer, Step> level = new LinkedHashMap<>();
+        level.put(callee, null);
+        while (!level.isEmpty()) {
+            final Map<Integer, Step> up = new LinkedHashMap<>();
+            for (Map.Entry<Integer, Step> e : level.entrySet()) {
+                for (MethodSource.Caller c : source.callers(e.getKey())) {
+                    final Step step = new Step(c.site(), source.artifact(c.method()), e.getValue());
+                    if (from.test(c.site(), source.artifact(c.method()))) {
+                        // the caller's method summarized, so that the walk knows the method of the call site
+                        summary(c.method());
+                        CallChain chain = CallChain.ROOT;
+                        for (Step s = step; s != null; s = s.next()) {
+                            chain = chain.enter(s.call());
+                        }
+                        return Optional.of(chain);
+                    }
+                    if (!up.containsKey(c.method()) && !seen.contains(c.method()) && passesOn(c.site())
+                            && summary(c.method()) != null) {
+                        up.put(c.method(), step);
+                    }
+                }
+            }
+            seen.addAll(up.keySet());
+            level.clear();
+            level.putAll(up);
+        }
+        return chainThroughOthers(in, callee, from);
+    }
+
+    /**
+     * {@link #chain}, where a method on the way isn't one of the source's, e.g. a constructor only
+     * passing the name on. An object isn't followed into such a method, so the chain starts at the
+     * call in it: without one, the object would be followed to all callers.
+     */
+    private Optional<CallChain> chainThroughOthers(CallSite in, int callee, BiPredicate<CallSite, ArtifactCoordinates> from) {
+        final Set<String> seen = new HashSet<>();
+        seen.add(in.method());
+        Map<String, Step> level = new LinkedHashMap<>();
+        level.put(in.method(), null);
+        while (!level.isEmpty()) {
+            final Map<String, Step> up = new LinkedHashMap<>();
+            for (Map.Entry<String, Step> e : level.entrySet()) {
+                for (MethodSource.Reaching c : source.reaching(e.getKey())) {
+                    final Step step = new Step(c.site(), c.artifact(), e.getValue());
+                    if (from.test(c.site(), c.artifact())) {
+                        return Optional.of(known(step, callee));
+                    }
+                    if (passesOn(c.site()) && seen.add(c.site().method())) {
+                        up.put(c.site().method(), step);
+                    }
+                }
+            }
+            level = up;
+        }
+        return Optional.empty();
+    }
+
+    /** The chain of calls down to a method, from the first on the way up in a method the source doesn't have. */
+    private CallChain known(Step first, int callee) {
+        final Deque<Step> up = new ArrayDeque<>();
+        for (Step s = first; s != null; s = s.next()) {
+            up.push(s);
+        }
+        final Deque<CallSite> chain = new ArrayDeque<>(up.size());
+        int method = callee;
+        for (Step s : up) {
+            final MethodSource.Caller own = own(s, method);
+            if (own == null) {
+                chain.push(s.call());
+                break;
+            }
+            summary(own.method());
+            chain.push(own.site());
+            method = own.method();
+        }
+        CallChain result = CallChain.ROOT;
+        for (CallSite call : chain) {
+            result = result.enter(call);
+        }
+        return result;
+    }
+
+    /** The source's own interpretation of a call to a method, or {@code null} if it doesn't have the method the call is in. */
+    private MethodSource.Caller own(Step s, int callee) {
+        final CallSite call = s.call();
+        for (MethodSource.Caller c : source.callers(callee)) {
+            if (c.site().index() == call.index() && c.site().method().equals(call.method())
+                    && Objects.equals(source.artifact(c.method()), s.artifact())) {
+                return c;
+            }
+        }
+        // through a supertype, which the callers in the source's artifact aren't found by
+        final int id = s.artifact() == null ? source.id(call.method()) : -1;
+        if (id >= 0) {
+            for (CallSite cs : source.result(id).calls()) {
+                if (cs.index() == call.index()) {
+                    return new MethodSource.Caller(id, cs);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Whether a call passes a parameter of the method it's in. */
+    private static boolean passesOn(CallSite call) {
+        for (AVal arg : call.args()) {
+            if (arg.params() != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -626,6 +763,10 @@ public final class CryptoCallIndex {
 
         /** The objects of a method, given by origins and parameters, as seen on a chain. */
         void object(int method, Set<Integer> origins, long params, CallChain path, int hops) {
+            if (method < 0) {
+                // a call on the chain in a method the source doesn't have
+                return;
+            }
             final MethodSummary s = summary(method);
             if (s == null) {
                 return;

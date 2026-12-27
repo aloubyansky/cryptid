@@ -7,7 +7,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import javax.tools.ToolProvider;
@@ -16,8 +18,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallIndex;
+import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -176,6 +182,83 @@ class FindingGraphTest {
                 """));
     }
 
+    /**
+     * A name passed on through a helper keeps to the calls it came by: another caller's object, made by
+     * the same helper, isn't this caller's.
+     */
+    @Test
+    void aNamePassedThroughHelpersKeepsToItsCaller() throws Exception {
+        final List<String> findings = withCallers("""
+                static Cipher cipher(String name) throws Exception { return Cipher.getInstance(name); }
+                static Cipher through(String name) throws Exception { return cipher(name); }
+                static void one(Key k) throws Exception { through("AES").init(1, k); }
+                static void two(Key k, byte[] iv) throws Exception {
+                    cipher("DES").init(2, k, new IvParameterSpec(iv)); }
+                """);
+        assertEquals(List.of("""
+                0 ALGORITHM 3:getInstance{0=[AES]} 5:init{0=[1]}""", """
+                0 ALGORITHM 3:getInstance{0=[DES]} 7:init{0=[2]} USES 7->1
+                1 MATERIAL 7:<init>{}"""),
+                findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
+    }
+
+    /**
+     * Also where the methods between aren't the source's, having no crypto call to detect on: as the
+     * constructor of Jenkins' {@code UsageStatistics.CombinedCipherOutputStream} calling another.
+     */
+    @Test
+    void aNamePassedThroughAMethodNotDetectedOnKeepsToItsCaller() throws Exception {
+        final List<String> findings = withCallers("""
+                static Cipher cipher(String name) throws Exception { return Cipher.getInstance(name); }
+                static void one(Key k) throws Exception { outer("AES", k); }
+                static void outer(String name, Key k) throws Exception { inner(name, k); }
+                static void inner(String name, Key k) throws Exception { cipher(name).init(1, k); }
+                static void two(Key k, byte[] iv) throws Exception {
+                    cipher("DES").init(2, k, new IvParameterSpec(iv)); }
+                static void three() throws Exception { four("RC2"); }
+                static void four(String name) throws Exception { cipher(name); }
+                """, Set.of("one", "outer", "three", "four"));
+        assertEquals(List.of("""
+                0 ALGORITHM 3:getInstance{0=[AES]} 6:init{0=[1]}""", """
+                0 ALGORITHM 3:getInstance{0=[DES]} 8:init{0=[2]} USES 8->1
+                1 MATERIAL 8:<init>{}""", """
+                0 ALGORITHM 3:getInstance{0=[RC2]}"""),
+                findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
+    }
+
+    /** And where the helper is called through its interface, as Bouncy Castle's {@code JcaJceHelper}. */
+    @Test
+    void aNamePassedThroughAnInterfaceKeepsToItsCaller() throws Exception {
+        final List<String> findings = withCallers("""
+                interface Helper { Cipher cipher(String name) throws Exception; }
+                static class Default implements Helper {
+                    public Cipher cipher(String name) throws Exception { return Cipher.getInstance(name); } }
+                static void one(Helper h, Key k) throws Exception { h.cipher("AES").init(1, k); }
+                static void two(Helper h, Key k, byte[] iv) throws Exception {
+                    h.cipher("DES").init(2, k, new IvParameterSpec(iv)); }
+                """, Set.of());
+        assertEquals(List.of("""
+                0 ALGORITHM 5:getInstance{0=[AES]} 6:init{0=[1]}""", """
+                0 ALGORITHM 5:getInstance{0=[DES]} 8:init{0=[2]} USES 8->1
+                1 MATERIAL 8:<init>{}"""),
+                findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
+    }
+
+    /** A value another call on the way passes goes with the name: not what another caller passes there. */
+    @Test
+    void aSizePassedOnTheWayKeepsToItsCaller() throws Exception {
+        final List<String> findings = withCallers("""
+                static KeyGenerator make(String name, int size) throws Exception {
+                    KeyGenerator g = KeyGenerator.getInstance(name); g.init(size); return g; }
+                static KeyGenerator small(String name) throws Exception { return make(name, 128); }
+                static KeyGenerator large(String name) throws Exception { return make(name, 256); }
+                static void one() throws Exception { small("AES"); }
+                static void two() throws Exception { large("Blowfish"); }
+                """);
+        assertEquals(List.of("0 FACTORY 4:getInstance{0=[AES]} 4:init{0=[128]}",
+                "0 FACTORY 4:getInstance{0=[Blowfish]} 4:init{0=[256]}"), findings.stream().sorted().toList());
+    }
+
     private List<String> findings(String body) throws Exception {
         return findings(body, 0);
     }
@@ -204,6 +287,43 @@ class FindingGraphTest {
                 .filter(f -> line == 0 ? f.rootObject().events().get(0).at().line() < 13
                         : f.rootObject().events().get(0).at().line() == line)
                 .map(FindingGraphTest::render).toList();
+    }
+
+    /** The findings of a class's members, which start at line 3, with the values callers pass. */
+    private List<String> withCallers(String members) throws Exception {
+        return withCallers(members, Set.of());
+    }
+
+    /** @param others the methods only the index of callers has, not those detected on */
+    private List<String> withCallers(String members, Set<String> others) throws Exception {
+        final Path src = tmp.resolve("B.java");
+        Files.writeString(src, "import java.security.*; import javax.crypto.*; import javax.crypto.spec.*;\n"
+                + "public class B {\n" + members + "}\n");
+        final Path classes = Files.createDirectories(tmp.resolve("classes-b"));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(),
+                src.toString()));
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(classes);
+        final Map<String, ClassInfo> infos = analyzer.classInfos();
+        final CallIndex callers = new CallIndex(infos.keySet());
+        callers.addClasses(infos);
+        final List<Analyzer.MethodResult> methods = analyzer.analyze();
+        callers.addCalls(methods, "");
+        callers.finish();
+        final List<Analyzer.MethodResult> own = methods.stream()
+                .filter(m -> !others.contains(m.method().substring(m.method().indexOf('.') + 1, m.method().indexOf('('))))
+                .toList();
+        final Function<String, List<Callers.Call>> reaching = method -> methods.stream()
+                .flatMap(m -> m.calls().stream()
+                        // Default's methods through its interface, as the run's index finds them
+                        .filter(c -> method.equals(c.owner() + "." + c.name() + c.descriptor())
+                                || method.equals("B$Default." + c.name() + c.descriptor()))
+                        .map(c -> new Callers.Call(null, null, m, c, null, "b/")))
+                .toList();
+        final Types types = new Types(getClass().getClassLoader());
+        return new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(callers))
+                .graphs(new JarMethods(own, own, types, "b", reaching, a -> types)).stream().map(FindingGraphTest::render)
+                .toList();
     }
 
     private static String render(FindingGraph f) {

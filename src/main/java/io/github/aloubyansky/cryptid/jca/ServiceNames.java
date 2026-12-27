@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.jca;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -18,6 +19,8 @@ import java.util.Set;
  */
 public final class ServiceNames {
 
+    private static final String ALIAS = "ALG.ALIAS.";
+
     /** No registrations: no name has other names. */
     public static final ServiceNames NONE = new ServiceNames(List.of());
 
@@ -25,6 +28,9 @@ public final class ServiceNames {
     private final Map<String, List<String>> byService = new HashMap<>();
     /** Type and name, upper case -> the services, type and name in upper case, it is registered for. */
     private final Map<String, Set<String>> byName = new HashMap<>();
+
+    /** Name, upper case -> the types, upper case, it is registered for, as a service or an alias. */
+    private final Map<String, Set<String>> typesByName = new HashMap<>();
 
     /**
      * Indexes the names of providers' services.
@@ -38,11 +44,20 @@ public final class ServiceNames {
                 add(byService.computeIfAbsent(service, k -> new ArrayList<>()), key.substring(key.indexOf('.') + 1));
                 byName.computeIfAbsent(service, k -> new LinkedHashSet<>()).add(service);
             }
+            // of the keys, as a service whose class isn't known has a name all the same
+            for (String key : r.keys()) {
+                final String k = key.toUpperCase(Locale.ROOT);
+                final int type = k.startsWith(ALIAS) ? ALIAS.length() : 0;
+                final int dot = k.indexOf('.', type);
+                if (dot > 0) {
+                    typesByName.computeIfAbsent(k.substring(dot + 1), n -> new HashSet<>(4)).add(k.substring(type, dot));
+                }
+            }
         }
         for (ProviderRegistrations.Registrations r : providers) {
             for (Map.Entry<String, String> a : r.aliases().entrySet()) {
                 // ALG.ALIAS.<TYPE>.<NAME>, the type without dots
-                final String typeAndName = a.getKey().substring("ALG.ALIAS.".length());
+                final String typeAndName = a.getKey().substring(ALIAS.length());
                 final int dot = typeAndName.indexOf('.');
                 if (dot < 0) {
                     continue;
@@ -75,6 +90,29 @@ public final class ServiceNames {
     public List<String> of(String type, String name) {
         final Set<String> services = byName.get((type + "." + name).toUpperCase(Locale.ROOT));
         return services == null || services.size() != 1 ? List.of() : byService.get(services.iterator().next());
+    }
+
+    /**
+     * Whether a name is registered, but only for services of other types.
+     *
+     * @param type the service type, e.g. {@code Mac}
+     * @param name the name, in any case; of a transformation, e.g. {@code AES/CBC/PKCS5Padding}, its
+     *        algorithm is a {@code Cipher}'s, where the whole isn't registered
+     * @return {@code true} if the service rejects it; {@code false} for a name no provider registers
+     */
+    public boolean rejects(String type, String name) {
+        final String n = name.toUpperCase(Locale.ROOT);
+        final String t = type.toUpperCase(Locale.ROOT);
+        final Set<String> types = typesByName.get(n);
+        if (types != null) {
+            return !types.contains(t);
+        }
+        final int slash = n.indexOf('/');
+        if (slash < 0) {
+            return false;
+        }
+        final Set<String> algorithm = typesByName.get(n.substring(0, slash));
+        return algorithm != null && algorithm.contains("CIPHER") != t.equals("CIPHER");
     }
 
     /** The name an alias stands for, through the provider's aliases; {@code null} if it may be several. */

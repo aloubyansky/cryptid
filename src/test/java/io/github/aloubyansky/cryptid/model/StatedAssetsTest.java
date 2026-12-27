@@ -25,6 +25,7 @@ import io.github.aloubyansky.cryptid.detection.FindingGraph;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
 /**
  * Checks what assets a finding's objects state. An asset is written as its name, size, functions,
@@ -41,7 +42,7 @@ class StatedAssetsTest {
     @BeforeAll
     static void load() throws Exception {
         specs = CryptoApiSpecs.load();
-        catalog = new TranslatedAlgorithms(new CryptoAssetModeler());
+        catalog = new TranslatedAlgorithms(new CryptoAssetModeler(), RegistryNames.NONE);
     }
 
     /** The trees report the private key only. */
@@ -222,6 +223,48 @@ class StatedAssetsTest {
                 c.wrap(new SecretKeySpec(x, 0, 32, "AES"));
                 """);
         assertEquals("AES-128", wrap.substring(0, 7), wrap);
+    }
+
+    /** The mask generation function is an asset of its own, with a digest of its own. */
+    @Test
+    void aPssSignaturesDigestAndMaskGenerationFunction() throws Exception {
+        assertEquals("""
+                RSA-PSS @4 -> MGF1, SHA-256, salt 256 for RSA-PSS
+                MGF1 @5 -> SHA-512
+                SHA-512 [DIGEST] @5
+                SHA-256 [DIGEST] @5
+                salt 256 for RSA-PSS @5""", of("RSA-PSS", """
+                Signature s = Signature.getInstance("RSASSA-PSS");
+                s.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA512, 32, 1));
+                """));
+    }
+
+    /** Each call replaces what another set: they are alternatives, each with its own digest. */
+    @Test
+    void parametersSetInBranches() throws Exception {
+        final String text = of("RSA-PSS", """
+                Signature s = Signature.getInstance("RSASSA-PSS");
+                if (System.nanoTime() > 0) {
+                    s.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
+                } else {
+                    s.setParameter(new PSSParameterSpec("SHA-384", "MGF1", MGF1ParameterSpec.SHA384, 48, 1));
+                }
+                """);
+        assertEquals("""
+                RSA-PSS @4 -> MGF1, SHA-256, SHA-384, salt 256 for RSA-PSS, salt 384 for RSA-PSS
+                MGF1 @6,8 -> SHA-256, SHA-384
+                SHA-256 [DIGEST] @6
+                SHA-384 [DIGEST] @8
+                salt 256 for RSA-PSS @6
+                salt 384 for RSA-PSS @8""", text);
+    }
+
+    /** Two specs match the call: the one for its own signature says it's a MAC, the one for any a digest. */
+    @Test
+    void theSpecOfTheSignatureIsPreferred() throws Exception {
+        final StatedAssets stated = state("new org.bouncycastle.crypto.macs.KMAC(128, new byte[0]);").get(0);
+        assertEquals(CryptoAssetProperties.Primitive.MAC,
+                ((CryptoAssetProperties.Algorithm) stated.assets().get(0).content().properties()).primitive());
     }
 
     private String first(String body) throws Exception {

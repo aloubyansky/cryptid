@@ -24,6 +24,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
+import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
 /** What algorithms are, asked one at a time by the API and the name. */
 class TranslatedAlgorithmsTest {
@@ -36,7 +37,7 @@ class TranslatedAlgorithmsTest {
     @BeforeAll
     static void load() throws IOException, ReflectiveOperationException {
         specs = CryptoApiSpecs.load();
-        catalog = new TranslatedAlgorithms(new CryptoAssetModeler());
+        catalog = new TranslatedAlgorithms(new CryptoAssetModeler(), RegistryNames.NONE);
     }
 
     @Test

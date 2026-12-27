@@ -121,6 +121,15 @@ public final class CallSite implements CalledMethod {
     }
 
     /**
+     * The call's element index in its method's code, the same in every interpretation of it.
+     *
+     * @return the index, {@code -1} for a method reference
+     */
+    public int index() {
+        return index;
+    }
+
+    /**
      * The call's line.
      *
      * @return the line, {@code 0} if the class has no line number table

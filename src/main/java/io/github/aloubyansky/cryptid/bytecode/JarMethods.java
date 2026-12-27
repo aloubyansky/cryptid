@@ -115,6 +115,21 @@ public final class JarMethods implements MethodSource {
         return found;
     }
 
+    @Override
+    public List<Reaching> reaching(String method) {
+        final List<Callers.Call> calls = reaching.apply(method);
+        final List<Reaching> result = new ArrayList<>(calls.size());
+        for (Callers.Call c : calls) {
+            result.add(new Reaching(c.call(), c.prefix().equals(ownPrefix) ? null : c.artifact()));
+        }
+        return result;
+    }
+
+    @Override
+    public int id(String method) {
+        return own.id(method);
+    }
+
     /** The id of the method a call of another JAR is in. */
     private int other(Callers.Call c) {
         Integer id = otherIds.get(c.caller());
