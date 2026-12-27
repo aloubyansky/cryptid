@@ -691,7 +691,7 @@ public final class CryptoDetector {
      * @return the first role that applies under the parent's context and to the linked API, else
      *         the linked API's own context
      */
-    static Context role(List<Role> roles, Context parent, ApiSpec linked) {
+    public static Context role(List<Role> roles, Context parent, ApiSpec linked) {
         for (Role r : roles) {
             if ((r.when() == null || r.when().equals(parent)) && (r.api() == null || r.api().equals(linked.api()))) {
                 return r.context();

@@ -5,11 +5,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 
@@ -20,7 +17,6 @@ import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.model.ModeledFinding;
-import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
 
 /**
  * Collects the crypto assets of modeled findings ({@link ModeledFinding}) into an inventory,
@@ -327,29 +323,11 @@ public final class AssetCollector {
         }
     }
 
-    /**
-     * A part's primitive: the model's, with {@code other} or {@code unknown} filled from
-     * CycloneDX's registry if its variants agree on one, e.g. {@code kdf} for {@code PBKDF2}. A
-     * specific primitive stays: the registry's patterns are narrower than the uses, e.g. CAST5 in
-     * GCM is {@code ae}.
-     */
-    private static CryptoAssetProperties.Primitive primitive(ModeledFinding.Asset c) {
-        final CryptoAssetProperties.Primitive p = c.primitive;
-        if (p == CryptoAssetProperties.Primitive.OTHER || p == CryptoAssetProperties.Primitive.UNKNOWN) {
-            final Optional<String> registered = CryptographyDefs.get().primitive(c.name);
-            if (registered.isPresent()) {
-                return CryptoAssetProperties.Primitive.valueOf(registered.get().toUpperCase(Locale.ROOT).replace('-', '_'));
-            }
-        }
-        return p;
-    }
-
     /** A part's properties; material's algorithm is set by {@link Converted#of}. */
     private CryptoAssetProperties properties(ModeledFinding.Asset c, Converted converted) {
         switch (c.kind) {
             case ALGORITHM -> {
-                return new CryptoAssetProperties.Algorithm(primitive(c), c.parameterSet, c.curve, c.mode, c.padding,
-                        new LinkedHashSet<>(c.functions), c.oid);
+                return c.algorithm();
             }
             case MATERIAL -> {
                 return new CryptoAssetProperties.RelatedMaterial(c.materialType, c.size, null);

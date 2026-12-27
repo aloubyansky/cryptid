@@ -5,9 +5,12 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 import com.ibm.mapper.model.Algorithm;
@@ -84,6 +87,7 @@ import com.ibm.mapper.utils.DetectionLocation;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.spec.CryptographyDefs;
 
 /**
  * A finding's model nodes as the assets of an inventory: algorithms, related material and protocols,
@@ -174,6 +178,26 @@ public final class ModeledFinding {
         Asset(Kind kind, String name) {
             this.kind = kind;
             this.name = name;
+        }
+
+        /**
+         * An algorithm's properties. Its primitive is the model's, with {@code other} or {@code
+         * unknown} filled from CycloneDX's registry if its variants agree on one, e.g. {@code kdf} for
+         * {@code PBKDF2}. A specific primitive stays: the registry's patterns are narrower than the
+         * uses, e.g. CAST5 in GCM is {@code ae}.
+         *
+         * @return the properties
+         */
+        public CryptoAssetProperties.Algorithm algorithm() {
+            CryptoAssetProperties.Primitive p = primitive;
+            if (p == CryptoAssetProperties.Primitive.OTHER || p == CryptoAssetProperties.Primitive.UNKNOWN) {
+                final Optional<String> registered = CryptographyDefs.get().primitive(name);
+                if (registered.isPresent()) {
+                    p = CryptoAssetProperties.Primitive.valueOf(registered.get().toUpperCase(Locale.ROOT).replace('-', '_'));
+                }
+            }
+            return new CryptoAssetProperties.Algorithm(p, parameterSet, curve, mode, padding, new LinkedHashSet<>(functions),
+                    oid);
         }
 
         /** Adds an occurrence, or the marks of one at the same place to it. */

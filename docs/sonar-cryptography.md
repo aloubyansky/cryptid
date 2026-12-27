@@ -53,6 +53,7 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | The result depends on the order children are attached in | `setParameter` before `verify` gave three assets for one signature | the specs list `next` calls in the rules' order | 2026-11-09 |
 | Children are in maps ordered by identity hash | results differed between runs | children walked by kind name | 2026-12-05 |
 | Some rules match their own result: moving nodes from under `Sign`, `Encrypt` or `Decrypt` | applied 1,023 times over in some findings (about 110 on Jenkins, Keycloak and WildFly together), where a `Sign` has nothing left to move | none | 2026-12-27 |
+| The reorganizer skips a rule for a node equal to the last it applied it to, and name and place make nodes equal | parts at one place aren't merged: padding over a mode over an engine isn't one algorithm | `TranslatedAlgorithms` gives each node a place of its own | 2026-12-27 |
 | Rules exist that its Java list leaves out: signatures, key agreement and OAEP under a private key | a rule's class says nothing about whether it runs | none needed | 2026-12-27 |
 | The enricher states default key sizes as found | `AES-128` where nothing says 128 | `withoutAssumedSizes` | 2026-12-02 |
 | Assets merged by name | `AES-128` took another finding's `sign` | our own merging by content between findings; within one, still by name | 2026-11-09 |

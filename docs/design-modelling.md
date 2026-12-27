@@ -443,7 +443,13 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
    - An object no specified API creates, e.g. an `SSLParameters`, has no kind: it's known by the calls on it, and *describes* the object it's given to.
    - A constructor calling its super's creates nothing itself, but says what the object is: `SHA3Digest` calling `KeccakDigest`'s.
    - An array's elements are still alternatives, as in the trees: the `Argument` with options comes once the values tell them from a choice.
-3. The interface giving an algorithm's properties, over today's translators. No CBOM change.
+3. The interface giving an algorithm's properties, over today's translators. No CBOM change. **Built** 2026-12-27, used by tests only: `AlgorithmCatalog.describe(AlgorithmQuery)` gives an `AlgorithmDescription`, and `TranslatedAlgorithms` implements it.
+   - The query has the API, the name, the key's size, parameters and parts. The API is a fact of the code; that its spec still has sonar-cryptography's `context` is the implementation's matter.
+   - A part says which argument it was given as: `OAEPEncoding` takes two digests, the second for its mask generation function.
+   - A description's own assets have their own: PBKDF2's HMAC has its digest.
+   - `known` is of the algorithm with its parts: a mode is none without its engine. An unknown one keeps the name the code gives.
+   - Asked for the algorithms in the trees of Jenkins, Keycloak and WildFly that a query can be made of, it gave the same names and properties for 4,730 and others for 71: nearly all where the trees give nothing and it says `unknown`, and a few with two alternative engines. Functions weren't compared: they come from the object's events. Neither were about 12,000 findings with keys, parameters or values from callers; step 4 will.
+   - Open for step 4: a name that doesn't fit its API, e.g. a `Signature` of `HmacSHA256`, which `fitsApi` drops today; and cipher suites, which aren't algorithms.
 4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained.
 5. What it replaces is removed.
 
@@ -536,4 +542,5 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: names reviewed by what they carry: `CryptoObject`, `CreationSite`, `AssetContent`, `CryptoAsset`; what makes an object an asset.
 - 2026-12-27: D12 decided: one finding, its objects holding their alternatives. Probed: an array's elements and a choice between two arrays are reported alike.
 - 2026-12-27: one event per call, `CryptoEvent`; then findings as graphs, `FindingGraph`, beside the trees and used by tests only.
+- 2026-12-27: `AlgorithmCatalog`, the one door to sonar-cryptography's knowledge of algorithms, in our own terms.
 - 2026-12-27: checked the reorganizer's rules on keys: those feared for D8 never run for Java.

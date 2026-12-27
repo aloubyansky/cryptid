@@ -1,0 +1,191 @@
+package io.github.aloubyansky.cryptid.model;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties.Mode;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties.Primitive;
+import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Parameter;
+import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Part;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
+
+/** What algorithms are, asked one at a time by the API and the name. */
+class TranslatedAlgorithmsTest {
+
+    private static final String BC = "org.bouncycastle.crypto.";
+
+    private static CryptoApiSpecs specs;
+    private static AlgorithmCatalog catalog;
+
+    @BeforeAll
+    static void load() throws IOException, ReflectiveOperationException {
+        specs = CryptoApiSpecs.load();
+        catalog = new TranslatedAlgorithms(new CryptoAssetModeler());
+    }
+
+    @Test
+    void aNameSaysModeAndPadding() {
+        final AlgorithmDescription d = describe("javax.crypto.Cipher#getInstance(java.lang.String)", "AES/CBC/PKCS5Padding");
+        assertEquals("AES-CBC-PKCS5", d.algorithm().name());
+        assertEquals(Mode.CBC, properties(d).mode());
+        assertEquals(CryptoAssetProperties.Padding.PKCS5, properties(d).padding());
+        assertTrue(d.known());
+    }
+
+    @Test
+    void aKeysSizeIsInTheName() {
+        final AlgorithmDescription d = catalog.describe(new AlgorithmQuery(
+                api("javax.crypto.Cipher#getInstance(java.lang.String)"), "AES/GCM/NoPadding", 192, Map.of(), List.of()));
+        assertEquals("AES-192-GCM", d.algorithm().name());
+        assertEquals("192", properties(d).parameterSet());
+    }
+
+    @Test
+    void noSizeIsAssumed() {
+        final AlgorithmDescription d = describe("javax.crypto.Cipher#getInstance(java.lang.String)", "AES/GCM/NoPadding");
+        assertEquals("AES-GCM", d.algorithm().name());
+        assertEquals(null, properties(d).parameterSet());
+    }
+
+    @Test
+    void theApiSaysWhatANameIsOf() {
+        assertEquals(Primitive.KEY_AGREE,
+                properties(describe("javax.crypto.KeyAgreement#getInstance(java.lang.String)", "DH")).primitive());
+        assertEquals(Primitive.PKE,
+                properties(describe("java.security.KeyFactory#getInstance(java.lang.String)", "DH")).primitive());
+    }
+
+    @Test
+    void anUnknownNameIsKept() {
+        final AlgorithmDescription digest = describe("java.security.MessageDigest#getInstance(java.lang.String)", "NoSuchHash");
+        assertEquals("NoSuchHash", digest.algorithm().name());
+        assertEquals(Primitive.HASH, properties(digest).primitive());
+        assertFalse(digest.known());
+    }
+
+    @Test
+    void aSignaturesDigestIsItsOwnAsset() {
+        final AlgorithmDescription d = describe("java.security.Signature#getInstance(java.lang.String)", "SHA256withECDSA");
+        assertEquals(Primitive.SIGNATURE, properties(d).primitive());
+        assertEquals(List.of("SHA-256"), names(d.ownAssets()));
+    }
+
+    @Test
+    void ownAssetsHaveTheirOwn() {
+        assertEquals("PBKDF2-HMAC-SHA-256[HMAC-SHA-256[SHA-256]]", text(
+                describe("javax.crypto.SecretKeyFactory#getInstance(java.lang.String)", "PBKDF2WithHmacSHA256")));
+    }
+
+    @Test
+    void aModeAndItsEngineAreOneAlgorithm() {
+        final ApiSpec gcm = api(BC + "modes.GCMBlockCipher#<init>(" + BC + "BlockCipher)");
+        final AlgorithmQuery engine = new AlgorithmQuery(api(BC + "engines.AESEngine#newInstance()"), null);
+        final AlgorithmDescription d = catalog.describe(
+                new AlgorithmQuery(gcm, null, 256, Map.of(), List.of(new Part(gcm.args().get(0), engine))));
+        assertEquals("AES-256-GCM", text(d));
+        assertTrue(d.known());
+        assertEquals(Primitive.AE, properties(d).primitive());
+    }
+
+    @Test
+    void partsHavePartsOfTheirOwn() {
+        final ApiSpec cbc = api(BC + "modes.CBCBlockCipher#newInstance(" + BC + "BlockCipher)");
+        final ApiSpec padded = api(BC + "paddings.PaddedBufferedBlockCipher#<init>(" + BC + "BlockCipher)");
+        final AlgorithmQuery engine = new AlgorithmQuery(api(BC + "engines.AESEngine#newInstance()"), null);
+        assertEquals("AES-CBC-PKCS7", text(catalog.describe(new AlgorithmQuery(padded, null, null, Map.of(),
+                List.of(new Part(padded.args().get(0), new AlgorithmQuery(cbc, null, null, Map.of(),
+                        List.of(new Part(cbc.args().get(0), engine)))))))));
+    }
+
+    @Test
+    void theArgumentSaysAPartsRole() {
+        final ApiSpec oaep = api(BC + "encodings.OAEPEncoding#<init>(" + BC + "AsymmetricBlockCipher, " + BC + "Digest, " + BC
+                + "Digest, byte[])");
+        final AlgorithmDescription d = catalog.describe(new AlgorithmQuery(oaep, null, null, Map.of(), List.of(
+                new Part(oaep.args().get(0), new AlgorithmQuery(api(BC + "engines.RSAEngine#<init>()"), null)),
+                new Part(oaep.args().get(1), digest("SHA256Digest")),
+                new Part(oaep.args().get(2), digest("SHA1Digest")))));
+        final String text = text(d);
+        assertTrue(text.contains("SHA-256"), text);
+        assertTrue(text.contains("SHA-1"), text);
+    }
+
+    @Test
+    void parametersAreTheAlgorithms() {
+        final AlgorithmDescription d = catalog.describe(new AlgorithmQuery(
+                api("java.security.KeyPairGenerator#getInstance(java.lang.String)"), "EC", null,
+                Map.of(Parameter.CURVE, "secp384r1"), List.of()));
+        assertEquals("secp384r1", properties(d).curve());
+    }
+
+    /** Every API that creates an algorithm without being given a name says one the catalog can describe. */
+    @Test
+    void everyAlgorithmAnApiStatesIsDescribed() {
+        final List<String> failed = new ArrayList<>();
+        final List<String> unknown = new ArrayList<>();
+        int described = 0;
+        for (ApiSpec api : specs.apis()) {
+            if (api.creates() != ObjectKind.ALGORITHM || api.action() == null) {
+                continue;
+            }
+            described++;
+            try {
+                // one built from others, e.g. a mode, isn't known without them
+                if (!catalog.describe(new AlgorithmQuery(api, null)).known() && api.args().stream().noneMatch(Arg::link)) {
+                    final String method = api.api().substring(0, api.api().indexOf('('));
+                    unknown.add(method.substring(method.lastIndexOf('.') + 1));
+                }
+            } catch (RuntimeException e) {
+                failed.add(api.api() + ": " + e);
+            }
+        }
+        assertTrue(described > 300, described + " APIs");
+        assertEquals(List.of(), failed);
+        // null ones do nothing; what the other two create is named elsewhere: by a parameter's class, and by the builder
+        assertEquals(List.of("NullDigest#<init>", "NullEngine#<init>", "NullEngine#<init>",
+                "FipsEC$DHAgreementFactory#createAgreement",
+                "JcaContentSignerBuilder#build"), unknown);
+    }
+
+    private static AlgorithmQuery digest(String name) {
+        return new AlgorithmQuery(specs.apis().stream()
+                .filter(a -> a.api().startsWith(BC + "digests." + name + "#")).findFirst().orElseThrow(), null);
+    }
+
+    private static AlgorithmDescription describe(String api, String name) {
+        return catalog.describe(new AlgorithmQuery(api(api), name));
+    }
+
+    private static ApiSpec api(String api) {
+        return specs.apis().stream().filter(a -> a.api().equals(api)).findFirst()
+                .orElseThrow(() -> new AssertionError("No spec of " + api));
+    }
+
+    private static CryptoAssetProperties.Algorithm properties(AlgorithmDescription d) {
+        return (CryptoAssetProperties.Algorithm) d.algorithm().properties();
+    }
+
+    private static List<String> names(List<AlgorithmDescription> of) {
+        return of.stream().map(d -> d.algorithm().name()).toList();
+    }
+
+    /** A description's names, an algorithm's own assets in brackets after it. */
+    private static String text(AlgorithmDescription d) {
+        return d.algorithm().name() + (d.ownAssets().isEmpty() ? ""
+                : d.ownAssets().stream().map(TranslatedAlgorithmsTest::text).collect(Collectors.joining(", ", "[", "]")));
+    }
+}

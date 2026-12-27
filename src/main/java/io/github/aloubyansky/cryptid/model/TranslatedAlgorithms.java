@@ -1,0 +1,208 @@
+package io.github.aloubyansky.cryptid.model;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import com.ibm.engine.model.IValue;
+import com.ibm.engine.model.context.IDetectionContext;
+import com.ibm.engine.rule.IBundle;
+import com.ibm.mapper.model.Algorithm;
+import com.ibm.mapper.model.BlockSize;
+import com.ibm.mapper.model.DigestSize;
+import com.ibm.mapper.model.EllipticCurve;
+import com.ibm.mapper.model.INode;
+import com.ibm.mapper.model.KeyLength;
+import com.ibm.mapper.model.NodeOrigin;
+import com.ibm.mapper.model.ParameterSetIdentifier;
+import com.ibm.mapper.model.TagLength;
+import com.ibm.mapper.model.Unknown;
+import com.ibm.mapper.utils.DetectionLocation;
+
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.detection.CryptoDetector;
+import io.github.aloubyansky.cryptid.detection.CryptoEvent;
+import io.github.aloubyansky.cryptid.detection.Detection;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
+import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Parameter;
+import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Part;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
+
+/**
+ * The algorithms sonar-cryptography's translators know, one at a time: its rules see an algorithm
+ * with its parts, never with a key. Not used by scans yet. Not thread-safe, as {@link
+ * CryptoAssetModeler} isn't.
+ */
+public final class TranslatedAlgorithms implements AlgorithmCatalog {
+
+    /** The factory of the values that name an algorithm. */
+    private static final String NAME = "AlgorithmFactory";
+
+    private final CryptoAssetModeler modeler;
+    /** The nodes made, for {@link #somewhere}. */
+    private int nodes;
+
+    /**
+     * Creates a catalog.
+     *
+     * @param modeler the translators
+     */
+    public TranslatedAlgorithms(CryptoAssetModeler modeler) {
+        this.modeler = modeler;
+    }
+
+    @Override
+    public AlgorithmDescription describe(AlgorithmQuery query) {
+        return describe(query, query.api().context());
+    }
+
+    private AlgorithmDescription describe(AlgorithmQuery query, Context context) {
+        final List<AlgorithmDescription> apart = new ArrayList<>(0);
+        final INode node = node(query, context, apart);
+        final List<INode> finished = modeler.finish(List.of(node));
+        // with its parts: a mode is an algorithm the translators know once it has an engine
+        final boolean known = known(finished.get(0));
+        final List<ModeledFinding.Asset> assets = ModeledFinding.of(finished, Map.of()).assets;
+        final Set<ModeledFinding.Asset> done = Collections.newSetFromMap(new IdentityHashMap<>());
+        AlgorithmDescription result = null;
+        for (ModeledFinding.Asset a : assets) {
+            // the first is the algorithm itself, made before its parts
+            if (a.kind == ModeledFinding.Kind.ALGORITHM && !done.contains(a)) {
+                final AlgorithmDescription d = description(a, known, done);
+                if (result == null) {
+                    result = d;
+                } else {
+                    apart.add(d);
+                }
+            }
+        }
+        if (result == null) {
+            throw new IllegalStateException("No algorithm in the model of " + query);
+        }
+        if (apart.isEmpty()) {
+            return result;
+        }
+        apart.addAll(0, result.ownAssets());
+        return new AlgorithmDescription(result.algorithm(), apart, known);
+    }
+
+    /** An asset's description, with those of the algorithms it depends on. */
+    private static AlgorithmDescription description(ModeledFinding.Asset asset, boolean known,
+            Set<ModeledFinding.Asset> done) {
+        done.add(asset);
+        final List<AlgorithmDescription> own = new ArrayList<>(asset.dependsOn.size());
+        for (ModeledFinding.Asset a : asset.dependsOn) {
+            if (a.kind == ModeledFinding.Kind.ALGORITHM && !done.contains(a)) {
+                own.add(description(a, true, done));
+            }
+        }
+        return new AlgorithmDescription(new AssetContent(asset.name, asset.algorithm()), own, known);
+    }
+
+    /**
+     * An algorithm's node with its parameters' and parts' under it.
+     *
+     * @param apart where to add the description of a part the node can't hold, having another of its kind
+     */
+    private INode node(AlgorithmQuery query, Context context, List<AlgorithmDescription> apart) {
+        final ApiSpec api = query.api();
+        final IDetectionContext c = CryptoContexts.context(context);
+        final IBundle library = CryptoContexts.library(api.library());
+        final DetectionSite site = somewhere();
+        final DetectionLocation at = CryptoAssetModeler.location(library, site, "");
+        final INode node = own(query, c, library, site, at)
+                // what an API states may be only what the call does, e.g. sign
+                .filter(n -> algorithm(n) != null)
+                .orElseGet(() -> new Algorithm(query.name() == null ? "unknown" : query.name(),
+                        CryptoAssetModeler.unknownKind(c), at));
+        // a key factory's or generator's algorithm is under the key the translators make of it
+        final INode algorithm = algorithm(node);
+        if (query.keySize() != null) {
+            algorithm.put(new KeyLength(query.keySize(), at));
+        }
+        if (!query.parameters().isEmpty()) {
+            new EnumMap<>(query.parameters()).forEach((p, value) -> algorithm.put(parameter(p, value, at)));
+        }
+        for (Part part : query.parts()) {
+            final Context role = CryptoDetector.role(part.argument().roles(), context, part.algorithm().api());
+            final INode child = node(part.algorithm(), role, apart);
+            final INode there = algorithm.hasChildOfType(child.getKind()).orElse(null);
+            if (there == null || there.getOrigin() != NodeOrigin.DETECTED) {
+                algorithm.put(child);
+            } else if (!there.asString().equals(child.asString())) {
+                // a node holds one child of a kind
+                apart.add(describe(part.algorithm(), role));
+            }
+        }
+        return node;
+    }
+
+    /**
+     * A place for a node: where the algorithm is, is the caller's to know, but each node needs one of
+     * its own. The reorganizer skips a rule for a node equal to the last it applied it to, and nodes
+     * of one name and place are equal: of padding over a mode over an engine, the first two are both
+     * {@code unknown}, and the engine wouldn't be merged into them.
+     */
+    private DetectionSite somewhere() {
+        return new DetectionSite("", ++nodes, "", "", null, OccurrenceMarks.NONE);
+    }
+
+    /** The node of what the API or the name says, or empty if it isn't known. */
+    private Optional<INode> own(AlgorithmQuery query, IDetectionContext context, IBundle library, DetectionSite site,
+            DetectionLocation at) {
+        final ApiSpec api = query.api();
+        if (query.name() == null) {
+            if (api.action() == null) {
+                return Optional.empty();
+            }
+            return api.model() != null ? OwnModels.create(api.model(), at)
+                    : ValueFactories.action(new Detection.Action(api.action(), site))
+                            .flatMap(a -> modeler.translate(library, a, context, ""));
+        }
+        for (Arg arg : api.args()) {
+            if (arg.value() != null && NAME.equals(arg.value().factory())) {
+                final Optional<IValue<DetectionSite>> value = ValueFactories
+                        .value(new CryptoEvent.Value(arg.value(), query.name(), site));
+                return api.model() != null ? OwnModels.named(api.model(), query.name(), at)
+                        : value.flatMap(v -> modeler.translate(library, v, context, ""));
+            }
+        }
+        throw new IllegalArgumentException(api.api() + " takes no algorithm's name, given " + query.name());
+    }
+
+    private static INode parameter(Parameter p, Object value, DetectionLocation at) {
+        return switch (p) {
+            case BLOCK_SIZE -> new BlockSize((Integer) value, at);
+            case DIGEST_SIZE -> new DigestSize((Integer) value, at);
+            case TAG_SIZE -> new TagLength((Integer) value, at);
+            case CURVE -> new EllipticCurve((String) value, at);
+            case PARAMETER_SET -> new ParameterSetIdentifier((String) value, at);
+        };
+    }
+
+    /** The algorithm a node is, or has right under it, as a key does; {@code null} if there is none. */
+    private static INode algorithm(INode node) {
+        if (node instanceof Algorithm) {
+            return node;
+        }
+        for (INode child : ModeledFinding.children(node)) {
+            if (child instanceof Algorithm) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    /** Whether the translators know a node's algorithm: they give a name they don't know the generic class, if anything. */
+    private static boolean known(INode node) {
+        final INode algorithm = algorithm(node);
+        return algorithm != null && algorithm.getClass() != Algorithm.class && !(algorithm instanceof Unknown);
+    }
+}
