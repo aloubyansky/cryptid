@@ -415,7 +415,11 @@ What goes: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, algorithms found by n
 
 To check when building it:
 
-- Reorganizer rules that look at an algorithm and a key together: those for signatures, key agreement and padding refer to private keys, by their classes. What they do there has to be done over links.
+- Reorganizer rules that look at an algorithm and a key together. Checked 2026-12-27, in the bytecode of the rules and by counting what fires on Jenkins, Keycloak and WildFly: the ones for signatures, key agreement and padding that refer to private keys aren't among the 19 rules for Java, so they never run. Three rules do look at keys, and links cover two:
+  - A key's type from how it's generated (229 times): `creates` and the product's type say it.
+  - A key's size copied to its block cipher (16 times): goes over the *uses* link.
+  - A block cipher's key becomes a key *for that cipher*, e.g. for `AES-GCM`, and the plain `AES` the key was made for goes (43 times). To decide in step 4 whether such an `AES` is reported.
+  The other rules join the parts of one algorithm, e.g. an engine and its mode, or move nodes the trees put in the wrong place.
 - Cipher suites: `setEnabledCipherSuites` with two suites gives their algorithms today, but a `TLS` without any suite (probed 2026-12-27, not traced).
 - Keys made by a factory move from the factory's line to the line making them. By the location rule the algorithm stays where it's chosen; to be checked against the reference CBOM.
 
@@ -532,3 +536,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: names reviewed by what they carry: `CryptoObject`, `CreationSite`, `AssetContent`, `CryptoAsset`; what makes an object an asset.
 - 2026-12-27: D12 decided: one finding, its objects holding their alternatives. Probed: an array's elements and a choice between two arrays are reported alike.
 - 2026-12-27: one event per call, `CryptoEvent`; then findings as graphs, `FindingGraph`, beside the trees and used by tests only.
+- 2026-12-27: checked the reorganizer's rules on keys: those feared for D8 never run for Java.
