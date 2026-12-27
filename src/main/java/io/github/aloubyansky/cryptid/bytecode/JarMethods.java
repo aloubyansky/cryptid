@@ -1,10 +1,12 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
@@ -16,8 +18,9 @@ import io.github.aloubyansky.cryptid.program.Types;
  * cipher a crypto provider creates, initialized by the code asking the provider for it.
  *
  * <p>
- * The JAR's own methods are ids {@code 0} to {@code n - 1}, as in {@link MethodSource#of}; a
- * method of another JAR gets the next id when it's first seen. Within the JAR, calls run the
+ * The JAR's own methods are ids {@code 0} to {@code n - 1}, those detected on first, then those
+ * objects are only followed through; a method of another JAR gets the next id when it's first seen. Within the JAR, calls run
+ * the
  * method of their exact signature and callers are the JAR's own, as before. A method's callers in
  * other JARs are the calls that may run it, through supertypes too (see {@link
  * DemandCallIndex#callsReaching}), each with its caller's interpretation there. A method of
@@ -31,6 +34,8 @@ public final class JarMethods implements MethodSource {
 
     private final MethodSource own;
     private final int ownCount;
+    /** the methods detected on, the first of the JAR's own */
+    private final int[] detected;
     private final String ownPrefix;
     private final Function<String, List<Callers.Call>> reaching;
     private final Function<String, Types> typesOf;
@@ -44,7 +49,10 @@ public final class JarMethods implements MethodSource {
     /**
      * Creates the methods of a JAR.
      *
-     * @param methods the JAR's interpreted methods
+     * @param methods the JAR's methods to detect on, those that may contain crypto events
+     * @param interpreted all the JAR's methods interpreted, e.g. {@code methods} with those their
+     *        values depend on: objects are followed through them all, as a helper may pass an
+     *        object on without calling a specified API itself
      * @param types the class table as the JAR sees it
      * @param artifact the JAR's path in the class table, e.g. {@code g/a/v}
      * @param reaching the calls that may run a method, by {@code owner.name+descriptor}, in any
@@ -52,11 +60,25 @@ public final class JarMethods implements MethodSource {
      * @param typesOf makes the class table as an artifact sees it, by its path, e.g. from {@link
      *        CallResolver#view}; asked once per artifact
      */
-    public JarMethods(List<Analyzer.MethodResult> methods, Types types, String artifact,
+    public JarMethods(List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> interpreted, Types types,
+            String artifact,
             Function<String, List<Callers.Call>> reaching,
             Function<String, Types> typesOf) {
-        this.own = MethodSource.of(methods, types);
-        this.ownCount = methods.size();
+        final Set<Analyzer.MethodResult> first = Collections.newSetFromMap(new IdentityHashMap<>());
+        first.addAll(methods);
+        final List<Analyzer.MethodResult> all = new ArrayList<>(Math.max(methods.size(), interpreted.size()));
+        all.addAll(methods);
+        for (Analyzer.MethodResult m : interpreted) {
+            if (!first.contains(m)) {
+                all.add(m);
+            }
+        }
+        this.own = MethodSource.of(all, types);
+        this.ownCount = all.size();
+        this.detected = new int[methods.size()];
+        for (int i = 0; i < detected.length; i++) {
+            detected[i] = i;
+        }
         this.ownPrefix = artifact + "/";
         this.reaching = reaching;
         this.typesOf = typesOf;
@@ -64,7 +86,7 @@ public final class JarMethods implements MethodSource {
 
     @Override
     public int[] methods() {
-        return own.methods();
+        return detected.clone();
     }
 
     @Override

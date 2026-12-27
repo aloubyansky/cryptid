@@ -100,15 +100,16 @@ public final class BytecodeScanner {
 
     /**
      * The methods of a JAR that may contain crypto events: those calling a specified API, with
-     * their call sites from the final round of the field fixpoint. Detecting on them gives the same
-     * findings as analyzing the whole JAR.
+     * their call sites from the final round of the field fixpoint. Findings are in these methods
+     * only, their objects followed through all those interpreted.
      *
      * @param methods the methods that {@link CryptoDetector#mayDetect may contain events}, in
      *        analysis order
      * @param failedMethods the number of methods whose bytecode couldn't be interpreted
      * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
      * @param closure all methods interpreted with the candidates, e.g. the static initializer
-     *        creating the objects whose fields they read: where values stored into fields are chosen
+     *        creating the objects whose fields they read: where values stored into fields are chosen,
+     *        and the helpers objects are passed through
      * @param installs the methods installing a security provider, {@code internal/Owner.name+descriptor}
      *        -> whether one of their installs inserts, rather than appends
      */
@@ -195,8 +196,11 @@ public final class BytecodeScanner {
         // all methods at once, so that crypto objects are followed between them
         final Map<CodeLocation, String> served = new HashMap<>();
         final Set<CodeLocation> unconditional = new HashSet<>();
-        // objects returned to callers in other JARs are followed there
-        final MethodSource source = new JarMethods(methods, types, artifact.path(), values::callsReaching,
+        // all methods interpreted, not the candidates alone: an object is lost at a helper passing it
+        // on that calls no specified API itself, and with it what is called on the object further
+        // down, e.g. the key size given to a generator. Objects returned to callers in other JARs
+        // are followed there
+        final MethodSource source = new JarMethods(methods, candidates.closure(), types, artifact.path(), values::callsReaching,
                 a -> Types.of(values.view(a)));
         for (Finding f : detector.detect(source)) {
             final Optional<ModeledFinding> modeled = modeler.model(f.detection(), f.fromChoice());

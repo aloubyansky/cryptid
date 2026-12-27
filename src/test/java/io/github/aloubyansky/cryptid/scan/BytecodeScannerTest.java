@@ -32,7 +32,6 @@ import org.cyclonedx.model.component.crypto.enums.CryptoFunction;
 import org.cyclonedx.model.component.crypto.enums.Primitive;
 import org.cyclonedx.model.component.crypto.enums.RelatedCryptoMaterialType;
 import org.cyclonedx.model.component.evidence.Occurrence;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -1403,9 +1402,6 @@ class BytecodeScannerTest {
             """;
 
     /** An object passed through any number of helpers, here 6, keeps the calls made on it. */
-    // only the methods calling a specified API are detected on, so an object passed through two or
-    // more helpers that call none isn't followed to the last: AES is found, not AES-192
-    @Disabled("objects aren't followed through methods calling no specified API")
     @Test
     void followsObjectsThroughManyHelpers() throws Exception {
         final Path jar = compile("objects", "org/acme/objects/Keys.java", DEEP_OBJECT, null);
