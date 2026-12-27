@@ -16,10 +16,10 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
  *        product without a site of its own
  * @param links the other objects its events relate it to
  */
-record CryptoObject(ObjectId id, ObjectKind kind, String type, List<CryptoEvent> events, List<Link> links) {
+public record CryptoObject(ObjectId id, ObjectKind kind, String type, List<CryptoEvent> events, List<Link> links) {
 
     /** What an object is to the one linking it. */
-    enum LinkKind {
+    public enum LinkKind {
         /** A key or material the object works with, e.g. the key given to {@code init}. */
         USES,
         /** An algorithm the object is built on or with, e.g. a mode's engine, a signer's digest. */
@@ -39,6 +39,6 @@ record CryptoObject(ObjectId id, ObjectKind kind, String type, List<CryptoEvent>
      * @param at the call making the link
      * @param argument the position of the argument the object is given as, or {@code -1} for one made
      */
-    record Link(LinkKind kind, List<ObjectId> to, DetectionSite at, int argument) {
+    public record Link(LinkKind kind, List<ObjectId> to, DetectionSite at, int argument) {
     }
 }

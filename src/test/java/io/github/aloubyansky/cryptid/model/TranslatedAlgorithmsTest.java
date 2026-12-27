@@ -190,6 +190,7 @@ class TranslatedAlgorithmsTest {
                 api("java.security.KeyPairGenerator#getInstance(java.lang.String)"), "EC", null,
                 Map.of(Parameter.CURVE, "secp384r1"), List.of()));
         assertEquals("secp384r1", properties(d).curve());
+        assertEquals("EC-secp384r1", d.algorithm().name());
     }
 
     /** Every API that creates an algorithm without being given a name says one the catalog can describe. */

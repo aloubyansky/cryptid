@@ -452,7 +452,15 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
    - `match` says whether the algorithm is known, with its parts: a mode is none without its engine. An unknown one keeps the name the code gives. A known one the API doesn't create is a misfit (D14); parts aren't checked on their own.
    - Asked for the algorithms in the trees of Jenkins, Keycloak and WildFly that a query can be made of, it gave the same names and properties for 4,730 and others for 71: nearly all where the trees give nothing and it says `unknown`, and a few with two alternative engines. Functions weren't compared: they come from the object's events. Neither were about 12,000 findings with keys, parameters or values from callers; step 4 will.
    - A cipher suite is no algorithm but a named set of them, so it has a question of its own (D15): `cipherSuite(name)` gives a `CipherSuiteDescription`, its identifiers and algorithms. It's no asset: the protocol enabling it lists it. Its digest is its own, for deriving keys, not its signature algorithm's.
-4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained.
+4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained. **First part built** 2026-12-27, used by tests only: `StatedAssets.of(FindingGraph, AlgorithmCatalog)` gives a finding's assets with their places and dependencies, the names rejected, and whether an object had more than 16 alternatives. Next: compare with the trees on the three applications, then switch. Settled while building it:
+   - Only a generator says `keygen`: a `KeyFactory`, like a `SecretKeySpec` (D13), makes a key of what the code has.
+   - A key that names no algorithm, e.g. Bouncy Castle's `KeyParameter`, is for the one using it.
+   - A key's size is the algorithm's for ciphers only, not for signatures, MACs or key agreement. The key a cipher wraps doesn't count.
+   - An algorithm given to another is stated by the whole: a mode with its engine is one asset, a signature's digest one of its own.
+   - Parameters state nothing themselves, but a salt or password of known length in them is material, as today.
+   - Protocols are named by our own rule: `DTLSv1.2` is `DTLS` 1.2 and `SSLv3` is `SSL` 3.0, both `TLS` without a version today.
+   - Still in sonar-cryptography's terms: what a Bouncy Castle `init`'s flag means, read from the spec's `context`.
+   - Not known to the analysis, so no size today either: the length of an array, e.g. a key of `new byte[32]`, and of `getBytes()`. Worth adding, as it gives sizes of keys, IVs and salts.
 5. What it replaces is removed.
 
 ### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`

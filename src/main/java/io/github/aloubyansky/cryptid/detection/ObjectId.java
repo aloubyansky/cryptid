@@ -11,7 +11,7 @@ package io.github.aloubyansky.cryptid.detection;
  *        without a site of its own, e.g. a key pair generator's two keys, or the IV that parameters
  *        hold
  */
-record ObjectId(int method, int origin, CallChain path, int product) {
+public record ObjectId(int method, int origin, CallChain path, int product) {
 
     /**
      * What comes with the object.

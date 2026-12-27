@@ -201,7 +201,7 @@ public final class CryptoDetector {
      * @param methods the methods
      * @return the findings, by method, call site and then API
      */
-    List<FindingGraph> graphs(MethodSource methods) {
+    public List<FindingGraph> graphs(MethodSource methods) {
         final CryptoCallIndex callIndex = CryptoCallIndex.of(methods, matcher);
         final FindingGraphBuilder builder = new FindingGraphBuilder(callIndex, this::argument, artifact);
         final List<FindingGraph> findings = new ArrayList<>();

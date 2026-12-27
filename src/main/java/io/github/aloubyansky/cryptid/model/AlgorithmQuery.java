@@ -59,4 +59,18 @@ public record AlgorithmQuery(ApiSpec api, String name, Integer keySize, Map<Para
     public AlgorithmQuery(ApiSpec api, String name) {
         this(api, name, null, Map.of(), List.of());
     }
+
+    /**
+     * Whether an argument names an algorithm: by a name, or by a parameter set that says which it is,
+     * e.g. {@code MLKEMParameters.ml_kem_768}.
+     *
+     * @param arg the argument's spec
+     * @return {@code true} if its values can be a query's name
+     */
+    static boolean isName(Arg arg) {
+        // a value moved under another argument's says more of that one, e.g. a mask generation function's digest
+        return arg.value() != null && arg.movedUnder() == null && ("AlgorithmFactory".equals(arg.value().factory())
+                || "AlgorithmParameterFactory".equals(arg.value().factory())
+                        && "ANY".equals(arg.value().config().get("kind")));
+    }
 }

@@ -13,14 +13,14 @@ import java.util.Map;
  * @param root the identity of the object to report
  * @param objects the objects by identity, in the order they were reached
  */
-record FindingGraph(ObjectId root, Map<ObjectId, CryptoObject> objects) {
+public record FindingGraph(ObjectId root, Map<ObjectId, CryptoObject> objects) {
 
     /**
      * The object to report.
      *
      * @return the root object
      */
-    CryptoObject rootObject() {
+    public CryptoObject rootObject() {
         return objects.get(root);
     }
 }

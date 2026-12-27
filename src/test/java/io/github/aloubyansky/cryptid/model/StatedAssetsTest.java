@@ -1,0 +1,298 @@
+package io.github.aloubyansky.cryptid.model;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+
+import javax.tools.ToolProvider;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.detection.CryptoDetector;
+import io.github.aloubyansky.cryptid.detection.FindingGraph;
+import io.github.aloubyansky.cryptid.program.Types;
+import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
+
+/**
+ * Checks what assets a finding's objects state. An asset is written as its name, size, functions,
+ * what it's for, the lines it's at and what it depends on, e.g. {@code AES-GCM [ENCRYPT] @4 -> secret-key}.
+ */
+class StatedAssetsTest {
+
+    private static CryptoApiSpecs specs;
+    private static AlgorithmCatalog catalog;
+
+    @TempDir
+    Path tmp;
+
+    @BeforeAll
+    static void load() throws Exception {
+        specs = CryptoApiSpecs.load();
+        catalog = new TranslatedAlgorithms(new CryptoAssetModeler());
+    }
+
+    /** The trees report the private key only. */
+    @Test
+    void oneFactoryBothKeys() throws Exception {
+        assertEquals("""
+                EC @4
+                public-key for EC @5
+                private-key for EC @6""", first("""
+                KeyFactory kf = KeyFactory.getInstance("EC");
+                PublicKey p = kf.generatePublic(new X509EncodedKeySpec(x));
+                PrivateKey q = kf.generatePrivate(new PKCS8EncodedKeySpec(x));
+                """));
+    }
+
+    /** The trees lose the key. */
+    @Test
+    void aKeyOfAnAlgorithmChosenAtRuntime() throws Exception {
+        assertEquals("""
+                unknown @4
+                public-key for unknown @5""", first("""
+                KeyFactory kf = KeyFactory.getInstance(System.getProperty("algorithm"));
+                PublicKey p = kf.generatePublic(null);
+                """));
+    }
+
+    /** A key is for the algorithm it names, whatever cipher uses it (D13), and naming it generates none. */
+    @Test
+    void oneCipherTwoKeys() throws Exception {
+        assertEquals("""
+                AES-GCM [DECRYPT, ENCRYPT] @4 -> secret-key for AES
+                AES @5,6
+                secret-key for AES @5,6""", first("""
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(1, new SecretKeySpec(x, "AES"));
+                c.init(2, new SecretKeySpec(y, "AES"));
+                """));
+    }
+
+    /** A generator's size is its key's, its algorithm's and that of the cipher using the key. */
+    @Test
+    void aKeysSizeReachesTheCipher() throws Exception {
+        assertEquals("""
+                AES-256-GCM [ENCRYPT] @7 -> iv for AES-256-GCM, secret-key 256 for AES-256
+                AES-256 [KEYGEN] @4
+                secret-key 256 for AES-256 @6
+                iv for AES-256-GCM @8""", of("AES-256-GCM", """
+                KeyGenerator g = KeyGenerator.getInstance("AES");
+                g.init(256);
+                SecretKey k = g.generateKey();
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(1, k, new GCMParameterSpec(128, x));
+                """));
+    }
+
+    /** Each alternative is an asset, in one finding. */
+    @Test
+    void alternativesAreAssetsEach() throws Exception {
+        assertEquals("""
+                AES-CBC-PKCS5 [ENCRYPT] @4 -> secret-key for AES, secret-key for DES-56
+                AES-GCM [ENCRYPT] @4 -> secret-key for AES, secret-key for DES-56
+                AES @5
+                secret-key for AES @5
+                DES-56 @5
+                secret-key for DES-56 @5""", sorted(first("""
+                Cipher c = Cipher.getInstance(b ? "AES/GCM/NoPadding" : "AES/CBC/PKCS5Padding");
+                SecretKeySpec k = b ? new SecretKeySpec(x, "AES") : new SecretKeySpec(y, "DES");
+                c.init(1, k);
+                """)));
+    }
+
+    @Test
+    void aKeyPairOfACurve() throws Exception {
+        assertEquals("""
+                EC-secp384r1 [KEYGEN] @4
+                public-key for EC-secp384r1 @4
+                private-key for EC-secp384r1 @4""", first("""
+                KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
+                g.initialize(new ECGenParameterSpec("secp384r1"));
+                g.generateKeyPair();
+                """));
+    }
+
+    /** The signature's digest is an asset of its own; signing is what the code does with it. */
+    @Test
+    void aSignatureAndItsDigest() throws Exception {
+        assertEquals("""
+                RSA-PKCS1-1.5-SHA-256 [SIGN] @4 -> SHA-256
+                SHA-256 [DIGEST] @4""", first("""
+                Signature s = Signature.getInstance("SHA256withRSA");
+                s.sign();
+                """));
+    }
+
+    /** A name its API rejects is dropped where another fits, and said (D14). */
+    @Test
+    void aMisfitIsDroppedAndSaid() throws Exception {
+        final List<StatedAssets> stated = state("""
+                Signature s = Signature.getInstance(b ? "HmacSHA256" : "SHA256withRSA");
+                """);
+        assertEquals("RSA-PKCS1-1.5-SHA-256 @4 -> SHA-256",
+                render(stated.get(0)).lines().findFirst().get());
+        assertEquals(List.of("HmacSHA256"), stated.get(0).rejected().stream().map(StatedAssets.Rejected::name).toList());
+    }
+
+    /** Where no name fits, the call is still reported, with why. */
+    @Test
+    void onlyMisfitsAreUnknown() throws Exception {
+        final StatedAssets stated = state("""
+                Signature s = Signature.getInstance("HmacSHA256");
+                """).get(0);
+        assertEquals("unknown @4", render(stated));
+        assertEquals(List.of("rejected by java.security.Signature#getInstance(java.lang.String): HmacSHA256"),
+                stated.assets().get(0).places().iterator().next().at().marks().causes());
+    }
+
+    /** The trees give a TLS without suites when two are enabled. */
+    @Test
+    void aProtocolListsItsSuites() throws Exception {
+        final StatedAssets stated = state("""
+                SSLServerSocket s = null;
+                s.setEnabledCipherSuites(new String[] {"TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384"});
+                """).get(0);
+        final StatedAssets.Asset tls = stated.assets().stream().filter(a -> a.content().name().equals("TLS")).findFirst().get();
+        assertEquals("{TLS_AES_128_GCM_SHA256=[AES-128-GCM, SHA-256], TLS_AES_256_GCM_SHA384=[AES-256-GCM, SHA-384]}",
+                tls.suites().stream().collect(Collectors.toMap(StatedAssets.Suite::name, StatedAssets.Suite::algorithms,
+                        (p, q) -> p, TreeMap::new)).toString());
+    }
+
+    @Test
+    void protocolVersions() throws Exception {
+        assertEquals("TLS 1.3 @4", first("SSLContext c = SSLContext.getInstance(\"TLSv1.3\");\n"));
+        assertEquals("TLS 1.0 @4", first("SSLContext c = SSLContext.getInstance(\"TLSv1\");\n"));
+        assertEquals("DTLS 1.2 @4", first("SSLContext c = SSLContext.getInstance(\"DTLSv1.2\");\n"));
+        assertEquals("TLS @4", first("SSLContext c = SSLContext.getInstance(\"TLS\");\n"));
+    }
+
+    /** A mode, its engine and its padding are one algorithm; a key naming none is for what uses it. */
+    @Test
+    void anAlgorithmBuiltFromParts() throws Exception {
+        assertEquals("""
+                AES-256-CBC-PKCS7 [ENCRYPT] @4 -> iv for AES-256-CBC-PKCS7, secret-key 256 for AES-256-CBC-PKCS7
+                secret-key 256 for AES-256-CBC-PKCS7 @5
+                iv for AES-256-CBC-PKCS7 @5""", of("AES-256-CBC-PKCS7", """
+                var c = new PaddedBufferedBlockCipher(new CBCBlockCipher(new AESEngine()), new PKCS7Padding());
+                c.init(true, new ParametersWithIV(new KeyParameter(x, 0, 32), y));
+                """));
+    }
+
+    /** The size asked for is the derived key's. */
+    @Test
+    void aKeyFromAPassword() throws Exception {
+        assertEquals("""
+                PBKDF2-HMAC-SHA-256 [KEYDERIVE] @4 -> HMAC-SHA-256
+                HMAC-SHA-256 [TAG] @4 -> SHA-256
+                SHA-256 [DIGEST] @4
+                secret-key 256 for PBKDF2-HMAC-SHA-256 @5""", first("""
+                SecretKeyFactory f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+                f.generateSecret(new PBEKeySpec("".toCharArray(), x, 1000, 256));
+                """));
+    }
+
+    @Test
+    void aSaltOfAKnownLength() throws Exception {
+        final String pss = first("""
+                Signature s = Signature.getInstance("RSASSA-PSS");
+                s.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
+                """);
+        assertEquals(1, pss.lines().filter(l -> l.startsWith("salt 256 for ") && l.endsWith(" @5")).count(), pss);
+    }
+
+    /** The size of a key a cipher wraps isn't the cipher's. */
+    @Test
+    void aWrappedKeySaysNothingOfTheCipher() throws Exception {
+        final String wrap = first("""
+                Cipher c = Cipher.getInstance("AESWrap");
+                c.init(3, new SecretKeySpec(x, 0, 16, "AES"));
+                c.wrap(new SecretKeySpec(x, 0, 32, "AES"));
+                """);
+        assertEquals("AES-128", wrap.substring(0, 7), wrap);
+    }
+
+    private String first(String body) throws Exception {
+        return render(state(body).get(0));
+    }
+
+    /** The finding stating an algorithm first. */
+    private String of(String name, String body) throws Exception {
+        final List<String> all = new ArrayList<>();
+        for (StatedAssets s : state(body)) {
+            if (s.assets().get(0).content().name().equals(name)) {
+                return render(s);
+            }
+            all.add(render(s));
+        }
+        throw new AssertionError("No finding of " + name + ": " + all);
+    }
+
+    /** Alternatives' order isn't the point: the cipher's first two lines sorted. */
+    private static String sorted(String text) {
+        final List<String> lines = new ArrayList<>(text.lines().toList());
+        lines.subList(0, 2).sort(null);
+        return String.join("\n", lines);
+    }
+
+    /** The assets of each finding of a method's body, which starts at line 4. */
+    private List<StatedAssets> state(String body) throws Exception {
+        final Path src = tmp.resolve("A.java");
+        Files.writeString(src,
+                "import java.security.*; import java.security.spec.*; import javax.crypto.*; import javax.net.ssl.*;\n"
+                        + "import javax.crypto.spec.*; import org.bouncycastle.crypto.engines.*; import org.bouncycastle.crypto.modes.*;"
+                        + " import org.bouncycastle.crypto.paddings.*; import org.bouncycastle.crypto.params.*; public class A {\n"
+                        + "public void run(byte[] x, byte[] y, boolean b) throws Exception {\n" + body + "}\n}\n");
+        final Path classes = Files.createDirectories(tmp.resolve("classes"));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(),
+                src.toString()));
+        final Analyzer analyzer = new Analyzer();
+        analyzer.addClasses(classes);
+        final Types types = new Types(getClass().getClassLoader());
+        final List<StatedAssets> result = new ArrayList<>();
+        for (FindingGraph f : new CryptoDetector(new CryptoApiMatcher(specs), types, null, Flow.of(null))
+                .graphs(MethodSource.of(analyzer.analyze(), types))) {
+            result.add(StatedAssets.of(f, catalog));
+        }
+        return result;
+    }
+
+    private static String render(StatedAssets stated) {
+        return stated.assets().stream().map(StatedAssetsTest::render).collect(Collectors.joining("\n"));
+    }
+
+    private static String render(StatedAssets.Asset a) {
+        final StringBuilder sb = new StringBuilder(text(a));
+        if (a.content().properties() instanceof CryptoAssetProperties.Algorithm p && !p.functions().isEmpty()) {
+            sb.append(' ').append(p.functions().stream().map(Enum::name).sorted().toList());
+        } else if (a.content().properties() instanceof CryptoAssetProperties.Protocol p && p.version() != null) {
+            sb.append(' ').append(p.version());
+        }
+        sb.append(" @").append(a.places().stream().map(p -> "" + p.at().line()).collect(Collectors.joining(",")));
+        if (!a.dependsOn().isEmpty()) {
+            sb.append(" -> ").append(String.join(", ",
+                    new TreeSet<>(a.dependsOn().stream().map(StatedAssetsTest::text).toList())));
+        }
+        return sb.toString();
+    }
+
+    private static String text(StatedAssets.Asset a) {
+        final StringBuilder sb = new StringBuilder(a.content().name());
+        if (a.content().properties() instanceof CryptoAssetProperties.RelatedMaterial m && m.size() != null) {
+            sb.append(' ').append(m.size());
+        }
+        return a.algorithm() == null ? sb.toString() : sb.append(" for ").append(a.algorithm().content().name()).toString();
+    }
+}

@@ -1,0 +1,951 @@
+package io.github.aloubyansky.cryptid.model;
+
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import io.github.aloubyansky.cryptid.CryptoAssetProperties;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties.CryptoFunction;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties.MaterialType;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties.Primitive;
+import io.github.aloubyansky.cryptid.CryptoAssetProperties.ProtocolType;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.detection.CryptoEvent;
+import io.github.aloubyansky.cryptid.detection.CryptoObject;
+import io.github.aloubyansky.cryptid.detection.CryptoObject.Link;
+import io.github.aloubyansky.cryptid.detection.CryptoObject.LinkKind;
+import io.github.aloubyansky.cryptid.detection.DetectionSite;
+import io.github.aloubyansky.cryptid.detection.FindingGraph;
+import io.github.aloubyansky.cryptid.detection.ObjectId;
+import io.github.aloubyansky.cryptid.model.AlgorithmDescription.Match;
+import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Parameter;
+import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Part;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
+
+/**
+ * The assets a finding's crypto objects state. An algorithm, a key, material and a protocol state
+ * themselves; a factory states the algorithm it's asked for; parameters say more of what they
+ * describe. An object with alternatives states an asset for each.
+ *
+ * <p>
+ * To replace {@link ModeledFinding}; not used by scans yet.
+ *
+ * @param assets the assets, each content once, in the order stated
+ * @param rejected the names dropped as their API would reject them
+ * @param limited whether an object had more than {@link #MAX_ALTERNATIVES}, of which the rest is left out
+ */
+public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean limited) {
+
+    /** The most algorithms one object states, over its names, sizes, parameters and parts. */
+    public static final int MAX_ALTERNATIVES = 16;
+
+    /**
+     * Where an asset occurs.
+     *
+     * @param at the call, with what its values say beyond their constants
+     * @param servedClass the class a registration has to name for the occurrence to count, or {@code
+     *        null}, see {@link CryptoEvent.Value#servedClass()}
+     */
+    public record Place(DetectionSite at, String servedClass) {
+    }
+
+    /**
+     * A cipher suite a protocol enables.
+     *
+     * @param name its name
+     * @param identifiers its identifiers
+     * @param algorithms its algorithms
+     */
+    public record Suite(String name, List<String> identifiers, List<Asset> algorithms) {
+    }
+
+    /**
+     * A name dropped, as its API would reject it.
+     *
+     * @param api the API
+     * @param name the name
+     * @param at where it was chosen
+     */
+    public record Rejected(ApiSpec api, String name, Place at) {
+    }
+
+    /** An asset stated, equal only to itself: within a finding each content is one asset. */
+    public static final class Asset {
+        private final AssetContent content;
+        private final Asset algorithm;
+        private final List<Suite> suites;
+        private final Set<Place> places = new LinkedHashSet<>(2);
+        private final Set<Asset> dependsOn = new LinkedHashSet<>(0);
+
+        private Asset(Content c) {
+            this.content = c.content;
+            this.algorithm = c.algorithm;
+            this.suites = c.suites;
+        }
+
+        /**
+         * What it is, but for the assets that are part of it.
+         *
+         * @return the content, without the algorithm of material and the suites of a protocol
+         */
+        public AssetContent content() {
+            return content;
+        }
+
+        /**
+         * For material, what it's for.
+         *
+         * @return the algorithm, or {@code null}
+         */
+        public Asset algorithm() {
+            return algorithm;
+        }
+
+        /**
+         * For a protocol, its cipher suites.
+         *
+         * @return the suites, empty if none are known
+         */
+        public List<Suite> suites() {
+            return suites;
+        }
+
+        /**
+         * Where it occurs.
+         *
+         * @return the places, each once
+         */
+        public Collection<Place> places() {
+            return Collections.unmodifiableSet(places);
+        }
+
+        /**
+         * The assets it depends on.
+         *
+         * @return the assets, each once
+         */
+        public Collection<Asset> dependsOn() {
+            return Collections.unmodifiableSet(dependsOn);
+        }
+
+        @Override
+        public String toString() {
+            return algorithm == null ? content.name() : content.name() + " for " + algorithm;
+        }
+    }
+
+    /** What identifies an asset within a finding. */
+    private record Content(AssetContent content, Asset algorithm, List<Suite> suites) {
+    }
+
+    /**
+     * The assets a finding states.
+     *
+     * @param finding the finding
+     * @param catalog says what the algorithms are
+     * @return its assets
+     */
+    public static StatedAssets of(FindingGraph finding, AlgorithmCatalog catalog) {
+        return new Stating(finding, catalog).state();
+    }
+
+    /** An algorithm's name as the code gives it, or {@code null} where the API says which it is. */
+    private record Named(ApiSpec api, String name, Place at) {
+    }
+
+    /** One of the algorithms an object may be. */
+    private record Candidate(AlgorithmQuery query, Place at, List<Candidate> parts) {
+    }
+
+    /** What events say of an object besides names, by the factory reading the values, each value once. */
+    private static final class Facts {
+        final Set<Integer> keySizes = new LinkedHashSet<>(2);
+        final Set<Integer> ivSizes = new LinkedHashSet<>(2);
+        final Map<Integer, List<Place>> salts = new LinkedHashMap<>(2);
+        final Map<Integer, List<Place>> passwords = new LinkedHashMap<>(2);
+        final Map<Parameter, Set<Object>> parameters = new EnumMap<>(Parameter.class);
+    }
+
+    /** States the assets of one finding. */
+    private static final class Stating {
+
+        /** The primitives whose key's size is the algorithm's, e.g. AES-256: not a signature's or a MAC's. */
+        private static final Set<Primitive> SIZED_BY_KEY = EnumSet.of(Primitive.BLOCK_CIPHER, Primitive.STREAM_CIPHER,
+                Primitive.AE, Primitive.PKE, Primitive.KEY_WRAP);
+        private static final Pattern DECIMAL = Pattern.compile("[0-9]+");
+        private static final Set<Primitive> ASYMMETRIC = EnumSet.of(Primitive.PKE, Primitive.SIGNATURE,
+                Primitive.KEY_AGREE, Primitive.KEM);
+        private static final Pattern VERSION = Pattern.compile("(D?TLS|SSL)v(\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE);
+
+        private final FindingGraph finding;
+        private final AlgorithmCatalog catalog;
+        private final Map<Content, Asset> assets = new LinkedHashMap<>();
+        private final Set<Rejected> rejected = new LinkedHashSet<>(0);
+        private boolean limited;
+        /** The algorithms objects state or are for, by object. */
+        private final Map<ObjectId, List<Asset>> algorithms = new HashMap<>();
+        private final Map<ObjectId, List<Asset>> material = new HashMap<>();
+        private final Map<ObjectId, Facts> facts = new HashMap<>();
+        /** Links by the objects they're to: what made an object, what uses it, what it describes. */
+        private final Map<ObjectId, List<Incoming>> incoming = new HashMap<>();
+
+        private record Incoming(CryptoObject from, Link link) {
+        }
+
+        Stating(FindingGraph finding, AlgorithmCatalog catalog) {
+            this.finding = finding;
+            this.catalog = catalog;
+            for (CryptoObject o : finding.objects().values()) {
+                for (Link l : o.links()) {
+                    for (ObjectId to : l.to()) {
+                        incoming.computeIfAbsent(to, k -> new ArrayList<>(2)).add(new Incoming(o, l));
+                    }
+                }
+            }
+        }
+
+        StatedAssets state() {
+            for (CryptoObject o : finding.objects().values()) {
+                if (o.kind() == null) {
+                    continue;
+                }
+                switch (o.kind()) {
+                    case ALGORITHM -> {
+                        // a part is its whole's: an asset of its own only if the whole's description says so
+                        if (o.id().equals(finding.root()) || !isPart(o)) {
+                            algorithms(o);
+                        }
+                    }
+                    case FACTORY -> algorithms(o);
+                    case KEY, MATERIAL -> material(o);
+                    case PROTOCOL -> protocol(o);
+                    case PARAMETERS -> {
+                        // of what they describe
+                    }
+                }
+            }
+            for (CryptoObject o : finding.objects().values()) {
+                final List<Asset> stated = algorithms.get(o.id());
+                if (stated != null && (o.kind() == ObjectKind.ALGORITHM || o.kind() == ObjectKind.FACTORY)) {
+                    used(o, new HashSet<>(), m -> stated.forEach(a -> dependsOn(a, m)));
+                    given(o, stated);
+                }
+            }
+            return new StatedAssets(List.copyOf(assets.values()), List.copyOf(rejected), limited);
+        }
+
+        private boolean isPart(CryptoObject o) {
+            for (Incoming i : incoming(o)) {
+                if (i.link().kind() == LinkKind.PART) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private List<Incoming> incoming(CryptoObject o) {
+            return incoming.getOrDefault(o.id(), List.of());
+        }
+
+        // algorithms
+
+        /** The algorithms an object is, a factory is asked for or a key is for. */
+        private List<Asset> algorithms(CryptoObject o) {
+            final List<Asset> done = algorithms.get(o.id());
+            if (done != null) {
+                return done;
+            }
+            // objects may link each other in cycles
+            algorithms.put(o.id(), List.of());
+            final List<Asset> result = state(o);
+            algorithms.put(o.id(), result);
+            return result;
+        }
+
+        private List<Asset> state(CryptoObject o) {
+            final List<Named> names = names(o);
+            if (names.isEmpty()) {
+                final Set<Asset> others = new LinkedHashSet<>(2);
+                for (Incoming i : incoming(o)) {
+                    if (i.link().kind() == LinkKind.MAKES) {
+                        others.addAll(algorithms(i.from()));
+                    }
+                }
+                if (others.isEmpty()) {
+                    // nothing names it, e.g. Bouncy Castle's KeyParameter: it's for what uses it
+                    users(o, new HashSet<>(), others);
+                }
+                return List.copyOf(others);
+            }
+            final Set<CryptoFunction> functions = functions(o);
+            final Set<Asset> result = new LinkedHashSet<>(2);
+            final List<Named> misfits = new ArrayList<>(0);
+            for (Candidate c : candidates(o, names, new HashSet<>())) {
+                for (Candidate sized : sizedByKey(o, c)) {
+                    final AlgorithmDescription d = catalog.describe(sized.query());
+                    if (d.match() == Match.MISFIT) {
+                        misfits.add(new Named(c.query().api(), c.query().name(), c.at()));
+                    } else {
+                        result.add(asset(d, sized, functions, generates(o, c)));
+                    }
+                }
+            }
+            for (Named n : misfits) {
+                rejected.add(new Rejected(n.api(), n.name(), n.at()));
+            }
+            if (result.isEmpty()) {
+                for (Named n : misfits) {
+                    final DetectionSite at = n.at().at().withMarks(n.at().at().marks().merge(new OccurrenceMarks(false,
+                            List.of("rejected by " + n.api().api() + ": " + n.name()))));
+                    final Candidate unknown = new Candidate(new AlgorithmQuery(n.api(), CryptoEvent.UNKNOWN_ALGORITHM),
+                            new Place(at, n.at().servedClass()), List.of());
+                    result.add(asset(catalog.describe(unknown.query()), unknown, functions, generates(o, unknown)));
+                }
+            }
+            return List.copyOf(result);
+        }
+
+        /** The names the calls creating an object give it, or those of what makes it for an algorithm without its own. */
+        private List<Named> names(CryptoObject o) {
+            ApiSpec creation = null;
+            DetectionSite created = null;
+            for (CryptoEvent e : o.events()) {
+                if (e.spec().creates() == null) {
+                    continue;
+                }
+                final List<Named> names = names(e);
+                if (!names.isEmpty()) {
+                    // of constructors calling each other, one says it
+                    return names;
+                }
+                if (creation == null) {
+                    creation = e.spec();
+                    created = e.at();
+                }
+            }
+            if (o.kind() != ObjectKind.ALGORITHM) {
+                return List.of();
+            }
+            for (Incoming i : incoming(o)) {
+                // e.g. the signer a builder makes
+                if (i.link().kind() == LinkKind.MAKES && i.from().kind() == ObjectKind.FACTORY) {
+                    final List<Named> names = names(i.from());
+                    if (!names.isEmpty()) {
+                        return names;
+                    }
+                }
+            }
+            return creation == null ? List.of() : List.of(new Named(creation, null, new Place(created, null)));
+        }
+
+        private static List<Named> names(CryptoEvent e) {
+            for (Arg arg : e.spec().args()) {
+                if (AlgorithmQuery.isName(arg)) {
+                    final List<CryptoEvent.Value> values = e.values().get(arg.index());
+                    if (values == null) {
+                        return List.of(new Named(e.spec(), CryptoEvent.UNKNOWN_ALGORITHM, new Place(e.at(), null)));
+                    }
+                    final List<Named> names = new ArrayList<>(values.size());
+                    for (CryptoEvent.Value v : values) {
+                        names.add(new Named(e.spec(), v.constant().toString(), new Place(v.location(), v.servedClass())));
+                    }
+                    return names;
+                }
+            }
+            final Factory action = e.spec().action();
+            return e.spec().model() != null || action != null && "ValueActionFactory".equals(action.factory())
+                    ? List.of(new Named(e.spec(), null, new Place(e.at(), null)))
+                    : List.of();
+        }
+
+        /** What an object may be: its names, each with every combination of what else is known. */
+        private List<Candidate> candidates(CryptoObject o, List<Named> names, Set<ObjectId> within) {
+            if (!within.add(o.id())) {
+                return List.of();
+            }
+            final Facts f = facts(o);
+            List<Candidate> result = new ArrayList<>(names.size());
+            for (Named n : names) {
+                result.add(new Candidate(new AlgorithmQuery(n.api(), n.name()), n.at(), List.of()));
+            }
+            if (!f.keySizes.isEmpty()) {
+                result = combined(result, List.copyOf(f.keySizes), Stating::sized);
+            }
+            for (Map.Entry<Parameter, Set<Object>> e : f.parameters.entrySet()) {
+                result = combined(result, List.copyOf(e.getValue()), (c, value) -> {
+                    final Map<Parameter, Object> parameters = new EnumMap<>(Parameter.class);
+                    parameters.putAll(c.query().parameters());
+                    parameters.put(e.getKey(), value);
+                    final AlgorithmQuery q = c.query();
+                    return new Candidate(new AlgorithmQuery(q.api(), q.name(), q.keySize(), parameters, q.parts()), c.at(),
+                            c.parts());
+                });
+            }
+            for (Link l : o.links()) {
+                if (l.kind() != LinkKind.PART && l.kind() != LinkKind.DESCRIBED_BY) {
+                    continue;
+                }
+                final Arg argument = argument(o, l);
+                if (argument == null) {
+                    continue;
+                }
+                final List<Candidate> parts = new ArrayList<>(l.to().size());
+                for (ObjectId id : l.to()) {
+                    final CryptoObject part = finding.objects().get(id);
+                    parts.addAll(candidates(part, names(part), within));
+                }
+                if (!parts.isEmpty()) {
+                    result = combined(result, parts, (c, part) -> {
+                        final AlgorithmQuery q = c.query();
+                        return new Candidate(new AlgorithmQuery(q.api(), q.name(), q.keySize(), q.parameters(),
+                                with(q.parts(), new Part(argument, part.query()))), c.at(), with(c.parts(), part));
+                    });
+                }
+            }
+            within.remove(o.id());
+            return result;
+        }
+
+        private static <T> List<T> with(List<T> list, T last) {
+            final List<T> result = new ArrayList<>(list.size() + 1);
+            result.addAll(list);
+            result.add(last);
+            return result;
+        }
+
+        private interface Combination<T> {
+            Candidate of(Candidate c, T option);
+        }
+
+        private <T> List<Candidate> combined(List<Candidate> candidates, List<T> options, Combination<T> combination) {
+            final List<Candidate> result = new ArrayList<>(candidates.size() * options.size());
+            for (Candidate c : candidates) {
+                for (T option : options) {
+                    if (result.size() == MAX_ALTERNATIVES) {
+                        limited = true;
+                        return result;
+                    }
+                    result.add(combination.of(c, option));
+                }
+            }
+            return result;
+        }
+
+        private static Candidate sized(Candidate c, Integer size) {
+            final AlgorithmQuery q = c.query();
+            return new Candidate(new AlgorithmQuery(q.api(), q.name(), size, q.parameters(), q.parts()), c.at(), c.parts());
+        }
+
+        /** The argument a link's object is given as, as its call's spec has it. */
+        private static Arg argument(CryptoObject o, Link l) {
+            final CryptoEvent e = event(o, l);
+            if (e != null) {
+                for (Arg arg : e.spec().args()) {
+                    if (arg.index() == l.argument()) {
+                        return arg;
+                    }
+                }
+            }
+            return null;
+        }
+
+        /** The call making a link: of an object's calls at one place, the one linking that argument. */
+        private static CryptoEvent event(CryptoObject o, Link l) {
+            for (CryptoEvent e : o.events()) {
+                if (e.at().equals(l.at())) {
+                    for (Arg arg : e.spec().args()) {
+                        if (arg.link() && arg.index() == l.argument()) {
+                            return e;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        /** An algorithm without a size of its own, with each its keys have, if that is the algorithm's too. */
+        private List<Candidate> sizedByKey(CryptoObject o, Candidate c) {
+            if (o.kind() != ObjectKind.ALGORITHM || c.query().keySize() != null) {
+                return List.of(c);
+            }
+            final Set<Integer> sizes = new LinkedHashSet<>(2);
+            keySizes(o, new HashSet<>(), sizes);
+            // null is a key of unknown size
+            if (sizes.isEmpty() || sizes.size() == 1 && sizes.contains(null)
+                    || !(catalog.describe(c.query()).algorithm().properties() instanceof CryptoAssetProperties.Algorithm a)
+                    || !SIZED_BY_KEY.contains(a.primitive())) {
+                return List.of(c);
+            }
+            return combined(List.of(c), new ArrayList<>(sizes), Stating::sized);
+        }
+
+        private void keySizes(CryptoObject o, Set<ObjectId> seen, Set<Integer> sizes) {
+            if (!seen.add(o.id())) {
+                return;
+            }
+            for (Link l : o.links()) {
+                if (l.kind() == LinkKind.USES) {
+                    final CryptoEvent e = event(o, l);
+                    // the key a cipher wraps isn't the one it works with
+                    if (e != null && e.spec().action() != null && "CipherActionFactory".equals(e.spec().action().factory())) {
+                        continue;
+                    }
+                    for (ObjectId id : l.to()) {
+                        final CryptoObject to = finding.objects().get(id);
+                        if (to.kind() == ObjectKind.KEY) {
+                            final Set<Integer> own = keySizes(to);
+                            if (own.isEmpty()) {
+                                sizes.add(null);
+                            } else {
+                                sizes.addAll(own);
+                            }
+                        }
+                    }
+                } else if (l.kind() == LinkKind.DESCRIBED_BY) {
+                    l.to().forEach(id -> keySizes(finding.objects().get(id), seen, sizes));
+                }
+            }
+        }
+
+        /** The sizes a key may have: its own, else those given to what made it. */
+        private Set<Integer> keySizes(CryptoObject key) {
+            final Set<Integer> own = facts(key).keySizes;
+            if (!own.isEmpty()) {
+                return own;
+            }
+            final Set<Integer> made = new LinkedHashSet<>(2);
+            for (Incoming i : incoming(key)) {
+                if (i.link().kind() == LinkKind.MAKES) {
+                    made.addAll(facts(i.from()).keySizes);
+                }
+            }
+            return made;
+        }
+
+        /**
+         * Whether an object may generate keys: of keys and factories, only a generator does. A {@code
+         * SecretKeySpec} or a {@code KeyFactory} makes a key of what the code has.
+         */
+        private static boolean generates(CryptoObject o, Candidate c) {
+            if (o.kind() != ObjectKind.KEY && o.kind() != ObjectKind.FACTORY) {
+                return true;
+            }
+            final String api = c.query().api().api();
+            return api.substring(0, api.indexOf('#')).endsWith("Generator");
+        }
+
+        /** An algorithm's asset, with those of its parts that are assets of their own. */
+        private Asset asset(AlgorithmDescription d, Candidate c, Set<CryptoFunction> functions, boolean generates) {
+            final CryptoAssetProperties.Algorithm a = (CryptoAssetProperties.Algorithm) d.algorithm().properties();
+            final Set<CryptoFunction> all = EnumSet.noneOf(CryptoFunction.class);
+            all.addAll(a.functions());
+            if (!generates) {
+                // naming a key's algorithm, e.g. to wrap bytes in a SecretKeySpec, generates none
+                all.remove(CryptoFunction.KEYGEN);
+            }
+            all.addAll(functions);
+            final Asset asset = asset(new AssetContent(d.algorithm().name(), new CryptoAssetProperties.Algorithm(a.primitive(),
+                    a.parameterSet(), a.curve(), a.mode(), a.padding(), all, a.oid())), null, List.of(), c.at());
+            for (AlgorithmDescription own : d.ownAssets()) {
+                Candidate of = c;
+                for (Candidate part : c.parts()) {
+                    if (catalog.describe(part.query()).algorithm().name().equals(own.algorithm().name())) {
+                        of = part;
+                        break;
+                    }
+                }
+                final Asset part = asset(own, of, Set.of(), true);
+                if (part != asset) {
+                    asset.dependsOn.add(part);
+                }
+            }
+            return asset;
+        }
+
+        private Asset asset(AssetContent content, Asset algorithm, List<Suite> suites, Place at) {
+            final Asset asset = assets.computeIfAbsent(new Content(content, algorithm, suites), Asset::new);
+            asset.places.add(at);
+            return asset;
+        }
+
+        // material
+
+        private List<Asset> material(CryptoObject o) {
+            final List<Asset> done = material.get(o.id());
+            if (done != null) {
+                return done;
+            }
+            final Set<Asset> result = new LinkedHashSet<>(2);
+            final boolean key = o.kind() == ObjectKind.KEY;
+            final List<Asset> of = algorithms(o);
+            final Set<Integer> sizes = key ? keySizes(o) : ivSizes(o);
+            for (Place at : places(o)) {
+                for (Asset algorithm : of.isEmpty() ? Collections.<Asset> singletonList(null) : of) {
+                    for (MaterialType type : key ? keyTypes(o, algorithm) : List.of(MaterialType.INITIALIZATION_VECTOR)) {
+                        boolean stated = false;
+                        for (Integer size : sizes) {
+                            if (!key || mayHaveSize(algorithm, size)) {
+                                result.add(material(type, size, algorithm, at));
+                                stated = true;
+                            }
+                        }
+                        if (!stated) {
+                            result.add(material(type, null, algorithm, at));
+                        }
+                    }
+                }
+            }
+            if (key) {
+                given(o, of);
+            }
+            final List<Asset> all = List.copyOf(result);
+            material.put(o.id(), all);
+            return all;
+        }
+
+        private Asset material(MaterialType type, Integer size, Asset algorithm, Place at) {
+            final String name = type == MaterialType.INITIALIZATION_VECTOR ? "iv"
+                    : type.name().toLowerCase(Locale.ROOT).replace('_', '-');
+            return asset(new AssetContent(name, new CryptoAssetProperties.RelatedMaterial(type, size, null)), algorithm,
+                    List.of(), at);
+        }
+
+        /** Whether an algorithm may have a key of a size: it's of another only if its own says so. */
+        private static boolean mayHaveSize(Asset algorithm, Integer size) {
+            return algorithm == null || size == null
+                    || !(algorithm.content.properties() instanceof CryptoAssetProperties.Algorithm a)
+                    || !SIZED_BY_KEY.contains(a.primitive()) || a.parameterSet() == null
+                    || a.parameterSet().equals(size.toString());
+        }
+
+        /** The calls creating an object, or for what comes with another, those creating that one. */
+        private List<Place> places(CryptoObject o) {
+            for (CryptoEvent e : o.events()) {
+                if (e.spec().creates() != null) {
+                    return List.of(new Place(e.at(), null));
+                }
+            }
+            final Set<Place> places = new LinkedHashSet<>(2);
+            for (Incoming i : incoming(o)) {
+                places.add(new Place(i.link().at(), null));
+            }
+            return List.copyOf(places);
+        }
+
+        private Set<Integer> ivSizes(CryptoObject o) {
+            if (!o.events().isEmpty()) {
+                return facts(o).ivSizes;
+            }
+            // held by parameters, whose call says it
+            final Set<Integer> sizes = new LinkedHashSet<>(2);
+            for (Incoming i : incoming(o)) {
+                sizes.addAll(facts(i.from()).ivSizes);
+            }
+            return sizes;
+        }
+
+        private static List<MaterialType> keyTypes(CryptoObject o, Asset algorithm) {
+            if (o.type() != null) {
+                return List.of(MaterialType.valueOf(o.type().toUpperCase(Locale.ROOT).replace('-', '_')));
+            }
+            for (CryptoEvent e : o.events()) {
+                if (e.spec().creates() == ObjectKind.KEY) {
+                    // KeyFactory#generatePublic, RSAPublicKeyParameters#<init>
+                    final String api = e.spec().api().substring(0, e.spec().api().indexOf('('));
+                    final String name = api.endsWith("#<init>")
+                            ? api.substring(Math.max(api.lastIndexOf('.'), api.lastIndexOf('$')) + 1)
+                            : api.substring(api.indexOf('#') + 1);
+                    if (name.contains("Private")) {
+                        return List.of(MaterialType.PRIVATE_KEY);
+                    }
+                    if (name.contains("Public")) {
+                        return List.of(MaterialType.PUBLIC_KEY);
+                    }
+                }
+            }
+            // one of a pair, but not said which
+            return List.of(algorithm != null && algorithm.content.properties() instanceof CryptoAssetProperties.Algorithm a
+                    && ASYMMETRIC.contains(a.primitive()) ? MaterialType.KEY : MaterialType.SECRET_KEY);
+        }
+
+        /** The algorithms using an object, itself or in parameters. */
+        private void users(CryptoObject o, Set<ObjectId> seen, Set<Asset> result) {
+            if (!seen.add(o.id())) {
+                return;
+            }
+            for (Incoming i : incoming(o)) {
+                if (i.link().kind() == LinkKind.MAKES) {
+                    continue;
+                }
+                if (i.from().kind() == ObjectKind.ALGORITHM || i.from().kind() == ObjectKind.FACTORY) {
+                    result.addAll(algorithms(i.from()));
+                } else {
+                    users(i.from(), seen, result);
+                }
+            }
+        }
+
+        /** Passes on the material an object uses, itself or in parameters. */
+        private void used(CryptoObject o, Set<ObjectId> seen, Consumer<Asset> user) {
+            if (!seen.add(o.id())) {
+                return;
+            }
+            for (Link l : o.links()) {
+                for (ObjectId id : l.to()) {
+                    if (l.kind() == LinkKind.USES) {
+                        material.getOrDefault(id, List.of()).forEach(user);
+                    } else if (l.kind() == LinkKind.DESCRIBED_BY) {
+                        used(finding.objects().get(id), seen, user);
+                    }
+                }
+            }
+        }
+
+        private static void dependsOn(Asset algorithm, Asset m) {
+            final CryptoAssetProperties.RelatedMaterial p = (CryptoAssetProperties.RelatedMaterial) m.content.properties();
+            // of a cipher with an IV or keys for alternatives, each has its own
+            if (p.type() == MaterialType.INITIALIZATION_VECTOR ? m.algorithm == null || m.algorithm == algorithm
+                    : mayHaveSize(algorithm, p.size())) {
+                algorithm.dependsOn.add(m);
+            }
+        }
+
+        /** The salts and passwords given with an object, of which only the length is known. */
+        private void given(CryptoObject o, List<Asset> of) {
+            final Facts f = facts(o);
+            for (Asset algorithm : of) {
+                f.salts.forEach((size, places) -> places
+                        .forEach(p -> algorithm.dependsOn.add(material(MaterialType.SALT, size, algorithm, p))));
+                f.passwords.forEach((size, places) -> places
+                        .forEach(p -> algorithm.dependsOn.add(material(MaterialType.PASSWORD, size, algorithm, p))));
+            }
+        }
+
+        // protocols
+
+        private void protocol(CryptoObject o) {
+            final List<CryptoEvent.Value> protocols = new ArrayList<>(2);
+            final List<CryptoEvent.Value> names = new ArrayList<>(0);
+            protocolValues(o, new HashSet<>(), protocols, names);
+            final List<Suite> suites = new ArrayList<>(names.size());
+            final Set<String> seen = new HashSet<>();
+            for (CryptoEvent.Value v : names) {
+                if (seen.add(v.constant().toString())) {
+                    final CipherSuiteDescription d = catalog.cipherSuite(v.constant().toString());
+                    final Place at = new Place(v.location(), v.servedClass());
+                    final List<Asset> of = new ArrayList<>(d.algorithms().size());
+                    for (AlgorithmDescription a : d.algorithms()) {
+                        of.add(asset(a, new Candidate(null, at, List.of()), Set.of(), true));
+                    }
+                    suites.add(new Suite(d.name(), d.identifiers(), List.copyOf(of)));
+                }
+            }
+            final List<Suite> all = List.copyOf(suites);
+            if (protocols.isEmpty()) {
+                asset(new AssetContent("TLS", new CryptoAssetProperties.Protocol(ProtocolType.TLS, null, null, null)), null,
+                        all,
+                        new Place(o.events().get(0).at(), null));
+            }
+            for (CryptoEvent.Value v : protocols) {
+                asset(protocol(v.constant().toString()), null, all, new Place(v.location(), v.servedClass()));
+            }
+        }
+
+        /** Collects the names of the protocols and suites set on a protocol's object or on its parameters. */
+        private void protocolValues(CryptoObject o, Set<ObjectId> seen, List<CryptoEvent.Value> protocols,
+                List<CryptoEvent.Value> suites) {
+            if (!seen.add(o.id())) {
+                return;
+            }
+            for (CryptoEvent e : o.events()) {
+                for (List<CryptoEvent.Value> values : e.values().values()) {
+                    for (CryptoEvent.Value v : values) {
+                        switch (v.spec().factory()) {
+                            case "ProtocolFactory" -> protocols.add(v);
+                            case "CipherSuiteFactory" -> suites.add(v);
+                            default -> {
+                                // says nothing of a protocol
+                            }
+                        }
+                    }
+                }
+            }
+            for (Link l : o.links()) {
+                if (l.kind() == LinkKind.DESCRIBED_BY) {
+                    l.to().forEach(id -> protocolValues(finding.objects().get(id), seen, protocols, suites));
+                }
+            }
+        }
+
+        /** A protocol by Java's standard name: of those without a version, e.g. {@code SSL}, each enables TLS. */
+        private static AssetContent protocol(String name) {
+            final Matcher m = VERSION.matcher(name);
+            final String family = m.matches() ? m.group(1).toUpperCase(Locale.ROOT)
+                    : name.toUpperCase(Locale.ROOT).startsWith("DTLS") ? "DTLS" : "TLS";
+            final String version = !m.matches() ? null : m.group(2).contains(".") ? m.group(2) : m.group(2) + ".0";
+            return new AssetContent(family, new CryptoAssetProperties.Protocol(
+                    "DTLS".equals(family) ? ProtocolType.DTLS : ProtocolType.TLS, version, null, null));
+        }
+
+        // what events say
+
+        private Facts facts(CryptoObject o) {
+            Facts f = facts.get(o.id());
+            if (f == null) {
+                f = new Facts();
+                facts.put(o.id(), f);
+                facts(o, f, new HashSet<>());
+            }
+            return f;
+        }
+
+        /** Adds what an object's calls say, and its parameters'. */
+        private void facts(CryptoObject o, Facts f, Set<ObjectId> seen) {
+            if (!seen.add(o.id())) {
+                return;
+            }
+            for (CryptoEvent e : o.events()) {
+                for (List<CryptoEvent.Value> values : e.values().values()) {
+                    for (CryptoEvent.Value v : values) {
+                        fact(v, f);
+                    }
+                }
+            }
+            for (Link l : o.links()) {
+                if (l.kind() == LinkKind.DESCRIBED_BY) {
+                    l.to().forEach(id -> facts(finding.objects().get(id), f, seen));
+                }
+            }
+        }
+
+        private static void fact(CryptoEvent.Value v, Facts f) {
+            switch (v.spec().factory()) {
+                case "KeySizeFactory" -> size(v, f.keySizes::add);
+                case "InitializationVectorSizeFactory" -> size(v, f.ivSizes::add);
+                case "SaltSizeFactory" -> size(v, s -> f.salts.computeIfAbsent(s, k -> new ArrayList<>(1))
+                        .add(new Place(v.location(), v.servedClass())));
+                case "PasswordSizeFactory" -> size(v, s -> f.passwords.computeIfAbsent(s, k -> new ArrayList<>(1))
+                        .add(new Place(v.location(), v.servedClass())));
+                case "BlockSizeFactory" -> size(v, s -> parameter(f, Parameter.BLOCK_SIZE, s));
+                case "DigestSizeFactory" -> size(v, s -> parameter(f, Parameter.DIGEST_SIZE, s));
+                case "MacSizeFactory", "TagSizeFactory" -> size(v, s -> parameter(f, Parameter.TAG_SIZE, s));
+                case "CurveFactory" -> parameter(f, Parameter.CURVE, v.constant().toString());
+                case "ParameterIdentifierFactory" -> parameter(f, Parameter.PARAMETER_SET, v.constant().toString());
+                default -> {
+                    // a name, what the algorithm is used for, or a protocol's
+                }
+            }
+        }
+
+        private static void parameter(Facts f, Parameter p, Object value) {
+            f.parameters.computeIfAbsent(p, k -> new LinkedHashSet<>(2)).add(value);
+        }
+
+        /** Passes on a size in bits, if the constant is one. */
+        private static void size(CryptoEvent.Value v, Consumer<Integer> to) {
+            final String unit = v.spec().config().getOrDefault("interpretAsUnitType", "BIT");
+            if ("PRIME_P".equals(unit)) {
+                // the prime itself, whose length is the key's
+                if (v.constant() instanceof String p && DECIMAL.matcher(p).matches()) {
+                    to.accept(new BigInteger(p).bitLength());
+                }
+            } else if ("BYTE".equals(unit) && v.constant() instanceof String s && !s.isEmpty()) {
+                // the bytes themselves, e.g. "secret".getBytes()
+                to.accept(s.getBytes(StandardCharsets.UTF_8).length * 8);
+            } else if (v.constant() instanceof Integer n && n > 0) {
+                to.accept("BYTE".equals(unit) ? n * 8 : n);
+            }
+        }
+
+        /** What the calls on an object use it for, and for a factory of algorithms those on what it makes. */
+        private Set<CryptoFunction> functions(CryptoObject o) {
+            final Set<CryptoFunction> result = EnumSet.noneOf(CryptoFunction.class);
+            functions(o, result);
+            if (o.kind() == ObjectKind.FACTORY) {
+                for (Link l : o.links()) {
+                    for (ObjectId id : l.to()) {
+                        final CryptoObject made = finding.objects().get(id);
+                        if (l.kind() == LinkKind.MAKES && made.kind() == ObjectKind.ALGORITHM) {
+                            functions(made, result);
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+
+        private static void functions(CryptoObject o, Set<CryptoFunction> result) {
+            for (CryptoEvent e : o.events()) {
+                final Factory action = e.spec().action();
+                if (action != null) {
+                    switch (action.config().getOrDefault("action", "")) {
+                        case "SIGN" -> result.add(CryptoFunction.SIGN);
+                        case "VERIFY" -> result.add(CryptoFunction.VERIFY);
+                        case "WRAP" -> result.add(CryptoFunction.ENCAPSULATE);
+                        default -> {
+                            // makes a key, or names the algorithm
+                        }
+                    }
+                }
+                if (e.spec().creates() != null) {
+                    continue;
+                }
+                for (List<CryptoEvent.Value> values : e.values().values()) {
+                    for (CryptoEvent.Value v : values) {
+                        switch (v.spec().factory()) {
+                            case "OperationModeFactory" -> mode(v.constant(), result);
+                            case "BooleanFactory" -> forward(e.spec(), v.constant(), result);
+                            default -> {
+                                // no use
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /** {@code Cipher}'s modes, which xmlsec's {@code XMLCipher} shares. */
+        private static void mode(Object constant, Set<CryptoFunction> result) {
+            switch (constant.toString()) {
+                case "1" -> result.add(CryptoFunction.ENCRYPT);
+                case "2" -> result.add(CryptoFunction.DECRYPT);
+                case "3" -> result.add(CryptoFunction.ENCAPSULATE);
+                case "4" -> result.add(CryptoFunction.DECAPSULATE);
+                default -> {
+                    // none the API takes
+                }
+            }
+        }
+
+        /** Bouncy Castle's {@code init(boolean, ...)}: {@code true} to encrypt, sign or wrap. */
+        private static void forward(ApiSpec api, Object constant, Set<CryptoFunction> result) {
+            final boolean forward = Boolean.TRUE.equals(constant) || "1".equals(constant.toString());
+            // until the specs say what a flag means in our own terms, the context does
+            if ("SignatureContext".equals(api.context().type())) {
+                result.add(forward ? CryptoFunction.SIGN : CryptoFunction.VERIFY);
+            } else if ("WRAPPING_STATUS".equals(api.context().properties().get("kind"))) {
+                result.add(forward ? CryptoFunction.ENCAPSULATE : CryptoFunction.DECAPSULATE);
+            } else {
+                result.add(forward ? CryptoFunction.ENCRYPT : CryptoFunction.DECRYPT);
+            }
+        }
+    }
+}

@@ -38,6 +38,7 @@ import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Part;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Arg;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
 
 /**
  * The algorithms sonar-cryptography's translators know, one at a time: its rules see an algorithm
@@ -45,9 +46,6 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Context;
  * CryptoAssetModeler} isn't.
  */
 public final class TranslatedAlgorithms implements AlgorithmCatalog {
-
-    /** The factory of the values that name an algorithm. */
-    private static final String NAME = "AlgorithmFactory";
 
     private final CryptoAssetModeler modeler;
     private final CipherSuiteMapper suites = new CipherSuiteMapper();
@@ -76,7 +74,11 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         final Match match = query.name() != null && !CryptoAssetModeler.fitsApi(CryptoContexts.context(context), finished)
                 ? Match.MISFIT
                 : known(finished.get(0)) ? Match.KNOWN : Match.UNKNOWN;
-        return description(finished, match, apart);
+        final AlgorithmDescription d = description(finished, match, apart);
+        // the library names an EC algorithm by its curve only if it makes one of the curve itself
+        return query.parameters().get(Parameter.CURVE) instanceof String curve && "EC".equals(d.algorithm().name())
+                ? new AlgorithmDescription(new AssetContent("EC-" + curve, d.algorithm().properties()), d.ownAssets(), match)
+                : d;
     }
 
     @Override
@@ -185,6 +187,11 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         }
         for (Part part : query.parts()) {
             final Context role = CryptoDetector.role(part.argument().roles(), context, part.algorithm().api());
+            if (part.algorithm().api().creates() == ObjectKind.PARAMETERS) {
+                // describes the algorithm and may be none itself, e.g. a padding
+                own(part.algorithm(), CryptoContexts.context(role), library, site, at).ifPresent(algorithm::put);
+                continue;
+            }
             final INode child = node(part.algorithm(), role, apart);
             final INode there = algorithm.hasChildOfType(child.getKind()).orElse(null);
             if (there == null || there.getOrigin() != NodeOrigin.DETECTED) {
@@ -220,7 +227,7 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
                             .flatMap(a -> modeler.translate(library, a, context, ""));
         }
         for (Arg arg : api.args()) {
-            if (arg.value() != null && NAME.equals(arg.value().factory())) {
+            if (AlgorithmQuery.isName(arg)) {
                 final Optional<IValue<DetectionSite>> value = ValueFactories
                         .value(new CryptoEvent.Value(arg.value(), query.name(), site));
                 return api.model() != null ? OwnModels.named(api.model(), query.name(), at)
