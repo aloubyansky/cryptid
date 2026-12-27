@@ -227,6 +227,7 @@ The specs in `src/main/resources/crypto-api-specs.yaml` were first exported from
 More detail:
 - [Architecture](docs/architecture.md): the pipeline, input and output, integration with sonar-cryptography, what the JAR contains;
 - [Detection redesign](docs/detection-redesign.md): the specs and object model, and the migration to them;
+- [sonar-cryptography](docs/sonar-cryptography.md): why it's to be replaced, its limitations, and the rules that keep it from shaping the design;
 - [Design review](docs/design-review.md): findings, the refactoring plan and the backlog;
 - [Heap abstraction](docs/heap-abstraction.md): fields per object, maps by contract, registries read from the analyzed code, and why it's built in cryptid rather than on a framework;
 - [WildFly benchmark](docs/wildfly-benchmark.md): what cryptid reports on a WildFly server and what it misses: APIs without specs, values not followed, Elytron's own algorithms, classes created by reflection, configuration, and parents cryptid can't analyze;

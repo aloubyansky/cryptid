@@ -27,6 +27,8 @@ The shape is also the foundation for the coming work on the result's quality ([r
 4. **Nothing is lost silently** between a finding and its assets.
 5. **New sources**, such as configuration, can supply values without changing detection.
 
+sonar-cryptography is to be replaced, so its limits must not shape what's decided here: [its limitations and the design rules](sonar-cryptography.md#keeping-it-out-of-our-design).
+
 Open calls are made [one at a time](#decisions), each with options, costs and a recommendation.
 
 ## Level 0: what cryptid does
@@ -314,6 +316,68 @@ Reproduced on small examples: one `KeyFactory` giving a public and a private key
 
 Findings modeled as nothing: 312 of 6,723 on Keycloak. 177 hold no value, mostly generic helpers, whose callers' findings hold it. 134 are one choice among several; many are names of another kind of algorithm, rightly left out, but some are real algorithms the translators don't know, e.g. `RIPEMD160` and `WHIRLPOOL` digests and `HMACRIPEMD160`. Nothing tells the two apart, or reports either. These counts are of the places instrumented, so a lower bound: the lost public key is in none of them.
 
+#### Sketch of the object graph (D8)
+
+A finding holds **objects**, what the code does with each (**uses**), and the **links** between objects. The graph is in our own types; sonar-cryptography is behind one interface that takes an algorithm's name, the kind of API and its parts, and gives back our own algorithm properties. It never sees a key together with its cipher.
+
+```java
+record Finding(FoundObject root, List<FoundObject> objects, ...) {}
+
+record FoundObject(ObjectId id, Kind kind, List<CryptoEvent> events, List<Link> links) {}
+
+enum Kind { ALGORITHM, FACTORY, KEY, MATERIAL, PROTOCOL, PARAMETERS }
+
+/** The method and site creating it, the path it was reached by, and which product of that site it is. */
+record ObjectId(int method, int origin, CallChain path, int product) {}
+
+/** at: the call making the link. A call's events and links together are one use. */
+record Link(LinkKind kind, ObjectId to, DetectionSite at) {}
+```
+
+An event becomes one call. Today it holds all calls of one API on an object, so two `init` calls are one event before any tree is built.
+
+The kinds of the two objects give the kind of link:
+
+| Link | Between | Example | In the inventory |
+| --- | --- | --- | --- |
+| uses | algorithm → key, material | `init(mode, key, iv)` | two assets, and a dependency |
+| part of | algorithm → algorithm | `new GCMBlockCipher(new AESEngine())`, a signer's digest | one name, translated together |
+| described by | any → parameters | `GCMParameterSpec`, `ECGenParameterSpec` | properties of the object, no asset; an IV among them is material |
+| makes | factory, algorithm → key | `KeyFactory.generatePublic`, `KeyGenerator.generateKey`, a key derivation | a key for that algorithm, where it's made |
+
+A factory or generator isn't an algorithm: sonar-cryptography models `KeyFactory.getInstance("EC")` as `EC` itself. It's a factory of `EC` keys, and `EC` is reported as the algorithm the keys are for.
+
+The three examples:
+
+```mermaid
+flowchart LR
+  subgraph one factory, both keys
+    KF[factory for EC] -- makes, line 4 --> PUB[public key]
+    KF -- makes, line 5 --> PRIV[private key]
+  end
+  subgraph runtime algorithm
+    U[factory for unknown] -- makes, line 4 --> UP[public key for unknown]
+  end
+  subgraph one cipher, two keys
+    C[AES-GCM] -- encrypts with, line 4 --> K1[secret key 1]
+    C -- decrypts with, line 5 --> K2[secret key 2]
+  end
+```
+
+From finding to inventory:
+
+1. Each algorithm, with its parts and parameters, gets its properties through that interface, today from the translators, reorganizer and enricher. One they don't know is still reported, under the name the code gives. Each key and material is made by our own code.
+2. A key's size reaches the algorithm using it over the *uses* link, e.g. `AES-192-GCM`. With keys of two sizes, proposed: an asset for each size, as for an argument with two values.
+3. Each object gives one asset, with its events' locations; each *uses* and *makes* link gives a relation at its place. Until D9, the inventory keeps relations per asset.
+
+What goes: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, algorithms found by name within a finding, matching keys to algorithms by name, and locations looked up by string. What stays for now: the translators, one finding per combination of values (D12), and `CryptoObjectGraph`, which finds the calls.
+
+To check when building it:
+
+- Reorganizer rules that look at an algorithm and a key together: those for signatures, key agreement and padding refer to private keys, by their classes. What they do there has to be done over links.
+- Keys made by a factory move from the factory's line to the line making them. By the location rule the algorithm stays where it's chosen; to be checked against the reference CBOM.
+
+The specs don't say today what a call creates: `KeyContext` covers key factories, key generators, key derivations, key agreements, KEMs and curve parameters alike. How they should is the next call (D11).
 
 ### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`
 
@@ -366,13 +430,15 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
 | D6 | One scanner per run with one `scan(artifact)`, tests run it; screen as a matcher predicate | 3.4 | decided 2026-12-26 |
 | D7 | Packages: `program`, `values`, `reach`, `jca`; `spec` free of `bytecode` | 3.5, 3.7 | decided 2026-12-26: moved group by group, as steps need them |
-| D8 | A finding as a graph of crypto objects with our own links, or sonar-cryptography's trees | 3.5, 3.6 | open, next |
+| D8 | A finding as a graph of crypto objects with our own links, sonar-cryptography's translators kept for one algorithm at a time | 3.5, 3.6 | decided 2026-12-27, sketched |
 | D9 | Dependencies of an occurrence, rather than of an asset | 1, 3.6 | open, after D8 |
 | D10 | Say why a finding or a choice gives no asset, e.g. a name no translator knows | 3.6 | open, after D8 |
+| D11 | How the specs say, in our own terms, what kind of object a call creates | 3.5 | open, next |
+| D12 | One finding for each combination of values, or one holding the alternatives | 3.5 | open, before D8 is built |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
-1. Findings (3.5) and assets (3.6) reviewed 2026-12-27, which added D8 to D10; decide D8.
+1. Findings (3.5) and assets (3.6) reviewed 2026-12-27, which added D8 to D10. D8 decided and sketched, which added D11.
 2. Count the objects lost between artifacts on Jenkins, Keycloak and WildFly.
 3. A throwaway version of D3, measured, and judged also on whether objects can then be followed across artifacts. If memory grows too much, D3 changes shape, and D4 with it.
 4. The shape of findings and assets, before features there.
@@ -396,3 +462,5 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: objects are followed through every method interpreted, not the candidate methods alone (`JarMethods`): the helpers were interpreted already, as what the candidates' values depend on, and dropped before detection. Findings still come from candidates only. In the CBOMs of Jenkins, Keycloak and WildFly 21 locations change, each more precise, e.g. `HKDF-SHA-256` for `HKDF`, and public keys no longer taken for secret ones; no measurable time.
 - 2026-12-27: looked again at the purpose. Values are mostly settled; the planned improvements land in findings, assets and the inventory, not reviewed yet. Probed: objects passed to, or made by, a helper lose a key's size when the helper is in another artifact (`AES` for `AES-192`), or is called through an interface, where values don't. Five guarantees agreed, D3's purpose with them (one interpretation per method, which following objects across artifacts needs), and the order revised.
 - 2026-12-27: read findings and assets (3.5, 3.6). They don't meet guarantees 3 and 4: the relations are lost in sonar-cryptography's trees, which hold one child of a kind.
+- 2026-12-27: D8 decided: a graph of our own, sketched on the three examples. The specs' contexts don't tell a key from a key derivation or a curve, so D11 was added.
+- 2026-12-27: recorded sonar-cryptography's limitations and [design rules](sonar-cryptography.md) to keep it from shaping ours. The sketch of D8 changed for them: a factory isn't an algorithm, an unknown name is still reported, translation is behind an interface in our types; D12 added.

@@ -444,7 +444,7 @@ This is reachability step 4. With the API of step 2.2 in place, it moves package
 
 ### 5. Independence from sonar-cryptography
 
-This is reachability step 5. It can be done at any point before publishing.
+This is reachability step 5. It can be done at any point before publishing. Why, its limitations as they're found, and the rules that keep it from shaping cryptid's design meanwhile are in [sonar-cryptography.md](sonar-cryptography.md).
 
 1. Events hold values of our own: the spec argument, the constant and the `CodeLocation`. Translation into sonar-cryptography's types then happens in `model` only (foundation G2).
 2. Replace `java` and `engine` with our own code: records for the roughly 70 value and context classes, and our own dispatch in place of the 11 context translators. This removes the reflection in `CryptoAssetModeler`, the `Tree` stand-in and the exclusions in `pom.xml`.
