@@ -160,22 +160,7 @@ public final class AnalysisRun {
             }
         }
 
-        // merge, in the order of the artifacts, so that the inventory is the same in every run
-        final CryptoInventory.Builder inventory = CryptoInventory.builder();
-        reach.entryPoints().forEach(inventory::entryPoint);
-        inventory.reachability(reach::at);
-        inventory.availability(reach::missingFor);
-        served.jdk().ifPresent(inventory::providerJdk);
-        for (ArtifactScan s : scans) {
-            inventory.artifact(s.analysis());
-            if (s.served().isEmpty()) {
-                inventory.addAssets(s.assets());
-            } else {
-                // an occurrence only a JDK callback on a provider's class reads is reported if the class serves a reached use
-                inventory.addAssets(s.assets(), l -> !s.served().containsKey(l) || served.mayServe(s.served().get(l)));
-            }
-        }
-        return inventory.build();
+        return InventoryMerge.merge(scans, reach, served);
     }
 
     /** The program's providers, their registrations kept in the cache directory, as reading them interprets the whole JAR. */

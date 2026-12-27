@@ -170,11 +170,6 @@ public final class AssetOccurrence {
         return unresolved;
     }
 
-    /** This occurrence with a reachability. */
-    AssetOccurrence withReach(Reach r) {
-        return new AssetOccurrence(location, role, r, unavailable, openValues, unresolved);
-    }
-
     /**
      * This occurrence with others' marks too, e.g. of another argument giving the asset at the
      * same location.
@@ -187,11 +182,6 @@ public final class AssetOccurrence {
         final OccurrenceMarks m = new OccurrenceMarks(openValues, unresolved).merge(new OccurrenceMarks(open, causes));
         return m.open() == openValues && m.causes().equals(unresolved) ? this
                 : new AssetOccurrence(location, role, reach, unavailable, m.open(), m.causes());
-    }
-
-    /** This occurrence with the missing classes it can't run without. */
-    AssetOccurrence withUnavailable(List<String> missing) {
-        return new AssetOccurrence(location, role, reach, missing, openValues, unresolved);
     }
 
     /**

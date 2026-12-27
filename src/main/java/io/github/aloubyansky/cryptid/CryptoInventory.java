@@ -1,15 +1,10 @@
 package io.github.aloubyansky.cryptid;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.function.Function;
-import java.util.function.Predicate;
 
 /**
  * The crypto assets found in a set of artifacts, which a CBOM is written from, with the entry
@@ -86,8 +81,6 @@ public final class CryptoInventory {
 
         private final List<ArtifactAnalysis> artifacts = new ArrayList<>();
         private final List<EntryPoint> entryPoints = new ArrayList<>();
-        private Function<CodeLocation, AssetOccurrence.Reach> reachability;
-        private Function<CodeLocation, List<String>> availability;
         private String providerJdk;
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
@@ -145,8 +138,26 @@ public final class CryptoInventory {
          * @return this builder
          */
         public Builder occurrence(CryptoAsset asset, CodeLocation location, AssetOccurrence.Role role, OccurrenceMarks marks) {
-            own(asset).addOccurrence(new AssetOccurrence(location, role, AssetOccurrence.Reach.UNKNOWN, List.of(), marks.open(),
-                    marks.causes()));
+            return occurrence(asset, location, role, marks, AssetOccurrence.Reach.UNKNOWN, List.of());
+        }
+
+        /**
+         * Records an occurrence of an asset with all that is known about it; for one already
+         * recorded at the location, only the marks are added.
+         *
+         * @param asset an asset of this builder
+         * @param location where it occurs
+         * @param role what the code there does with it
+         * @param marks whether its values there are open, and why they're unknown
+         * @param reach whether the code there is reached, from which entry points, and by which path
+         * @param unavailable the missing classes the code there can't run without, binary names,
+         *        sorted; empty if it may run
+         * @return this builder
+         */
+        public Builder occurrence(CryptoAsset asset, CodeLocation location, AssetOccurrence.Role role, OccurrenceMarks marks,
+                AssetOccurrence.Reach reach, List<String> unavailable) {
+            own(asset).addOccurrence(
+                    new AssetOccurrence(location, role, reach, unavailable, marks.open(), marks.causes()));
             return this;
         }
 
@@ -176,34 +187,6 @@ public final class CryptoInventory {
         }
 
         /**
-         * Sets how the occurrences are reached, applied to every occurrence when the inventory is
-         * built. Without it, every occurrence's reachability is unknown.
-         *
-         * @param reach whether the code at a location is reached, from which entry points, and by
-         *        which path
-         * @return this builder
-         */
-        public Builder reachability(Function<CodeLocation, AssetOccurrence.Reach> reach) {
-            check();
-            this.reachability = reach;
-            return this;
-        }
-
-        /**
-         * Sets which occurrences' code can't run, applied to every occurrence when the inventory is
-         * built. Without it, every occurrence may run.
-         *
-         * @param missing the missing classes the code at a location can't run without, binary
-         *        names, sorted; empty or {@code null} if it may run
-         * @return this builder
-         */
-        public Builder availability(Function<CodeLocation, List<String>> missing) {
-            check();
-            this.availability = missing;
-            return this;
-        }
-
-        /**
          * Records an entry point of the application.
          *
          * @param entryPoint the entry point
@@ -213,89 +196,6 @@ public final class CryptoInventory {
             check();
             entryPoints.add(entryPoint);
             return this;
-        }
-
-        /**
-         * Adds another inventory: its artifacts and entry points, and its assets merged into those of equal content,
-         * with their occurrences and dependencies.
-         *
-         * @param other the inventory
-         * @return this builder
-         */
-        public Builder add(CryptoInventory other) {
-            check();
-            artifacts.addAll(other.artifacts());
-            entryPoints.addAll(other.entryPoints());
-            other.providerJdk().ifPresent(j -> providerJdk = j);
-            return addAssets(other.assets());
-        }
-
-        /**
-         * Adds assets made by another builder, merged into those of equal content, with their
-         * occurrences and dependencies.
-         *
-         * @param assets the assets; those they depend on or that their cipher suites name should
-         *        be among them, or added before
-         * @return this builder
-         */
-        public Builder addAssets(List<CryptoAsset> assets) {
-            return addAssets(assets, l -> true);
-        }
-
-        /**
-         * Adds assets, keeping the occurrences a test accepts: an asset none of whose occurrences
-         * is kept isn't added, nor are dependencies on it. Except an asset a kept one's properties
-         * name, the algorithm of material or of a protocol's cipher suite: it's added, as the
-         * properties need it, without the occurrences the test drops, so possibly with none. A view
-         * of what's kept, e.g. what's reached, may hold such an asset, there only as the target of
-         * a link.
-         *
-         * @param assets the assets, linked to each other
-         * @param keep whether to keep an occurrence, by its location
-         * @return this builder
-         */
-        public Builder addAssets(List<CryptoAsset> assets, Predicate<CodeLocation> keep) {
-            check();
-            final List<CryptoAsset> kept = assets.stream()
-                    .filter(a -> a.occurrences().stream().anyMatch(o -> keep.test(o.location())))
-                    .toList();
-            final Set<CryptoAsset> keptSet = Collections.newSetFromMap(new IdentityHashMap<>());
-            keptSet.addAll(kept);
-            final Map<CryptoAsset, CryptoAsset> mapped = new LinkedHashMap<>();
-            for (CryptoAsset a : kept) {
-                final CryptoAsset mine = map(a, mapped);
-                a.occurrences().stream().filter(o -> keep.test(o.location())).forEach(mine::addOccurrence);
-            }
-            for (CryptoAsset a : kept) {
-                for (CryptoAsset d : a.dependsOn()) {
-                    if (keptSet.contains(d)) {
-                        map(a, mapped).addDependency(map(d, mapped));
-                    }
-                }
-            }
-            return this;
-        }
-
-        /** The asset of this builder for an asset of another inventory. */
-        private CryptoAsset map(CryptoAsset a, Map<CryptoAsset, CryptoAsset> mapped) {
-            final CryptoAsset done = mapped.get(a);
-            if (done != null) {
-                return done;
-            }
-            CryptoAssetProperties properties = a.properties();
-            if (properties instanceof CryptoAssetProperties.Protocol p && !p.cipherSuites().isEmpty()) {
-                final List<CipherSuite> suites = new ArrayList<>();
-                for (CipherSuite s : p.cipherSuites()) {
-                    suites.add(new CipherSuite(s.name(),
-                            s.algorithms().stream().map(x -> map(x, mapped)).toList(), s.identifiers()));
-                }
-                properties = new CryptoAssetProperties.Protocol(p.type(), p.version(), suites, p.oid());
-            } else if (properties instanceof CryptoAssetProperties.RelatedMaterial m && m.algorithm() != null) {
-                properties = new CryptoAssetProperties.RelatedMaterial(m.type(), m.size(), map(m.algorithm(), mapped), m.oid());
-            }
-            final CryptoAsset mine = asset(a.name(), properties);
-            mapped.put(a, mine);
-            return mine;
         }
 
         /**
@@ -318,15 +218,6 @@ public final class CryptoInventory {
         public CryptoInventory build() {
             check();
             built = true;
-            if (availability != null) {
-                assets.values().forEach(a -> a.replaceOccurrences(o -> {
-                    final List<String> missing = availability.apply(o.location());
-                    return missing == null || missing.isEmpty() ? o : o.withUnavailable(missing);
-                }));
-            }
-            if (reachability != null) {
-                assets.values().forEach(a -> a.replaceOccurrences(o -> o.withReach(reachability.apply(o.location()))));
-            }
             return new CryptoInventory(artifacts, new ArrayList<>(assets.values()), entryPoints, providerJdk);
         }
 

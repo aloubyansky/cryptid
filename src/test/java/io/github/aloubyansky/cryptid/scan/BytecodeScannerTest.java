@@ -44,6 +44,7 @@ import io.github.aloubyansky.cryptid.Cryptid;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.analysis.Inventories;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
@@ -2233,6 +2234,6 @@ class BytecodeScannerTest {
 
     /** A scan's assets as a CycloneDX BOM, as the CBOM writes them. */
     static Bom bom(ArtifactScan scan) {
-        return CbomWriter.toBom(CryptoInventory.builder().addAssets(scan.assets()).build(), c -> List.of(), null);
+        return CbomWriter.toBom(Inventories.of(scan), c -> List.of(), null);
     }
 }

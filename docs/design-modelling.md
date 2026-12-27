@@ -84,10 +84,10 @@ CryptoInventory artifacts (ArtifactAnalysis), assets (CryptoAsset -> AssetOccurr
 ### Candidate shape
 
 - `Cryptid` holds the loaded specs (crypto API, implementation and entry-point specs) as one `Specs` value and constructs `AnalysisRun` directly. `AnalysisEngine` goes away. Done 2026-12-26: `Specs.load()` is the only place an analysis's specs are loaded, and `BytecodeScanner` is given them rather than loading its own.
-- `CryptoInventory.Builder` moves out of the API, behind an internal assembler. Making it package-private isn't enough: `AnalysisRun`, `InventoryJson`, `BytecodeScanner` and `AssetCollector` use it from other packages, and so do tests. The CLI doesn't.
+- `CryptoInventory.Builder` stays in the API, reduced to creating content: assets, occurrences, dependencies, artifacts and entry points, for anyone producing an inventory to write a CBOM from. Merging scans is internal, `InventoryMerge`. This revises, 2026-12-27, the decision to hide the builder: that would take `CryptoInventory` and `CryptoAsset` becoming interfaces, since assets are filled in by package-private methods that `InventoryJson` and `AssetCollector`, in other packages, need the builder for. It remains possible, the merge step being the same.
 - `ArtifactAnalysis` gains the limit counters, or a `limits` record.
 
-**Status**: decided (D1), in three parts: `AnalysisEngine` dropped (done); the builder hidden, starting with D2's merge step and finishing with D6, which reworks `BytecodeScanner` and `AssetCollector`; the limit counts after D3, which leaves one count of capped methods where phase B and the call index now each have one.
+**Status**: decided (D1), in three parts: `AnalysisEngine` dropped (done); the builder kept, without its merging methods (done); the limit counts after D3, which leaves one count of capped methods where phase B and the call index now each have one.
 
 ## Level 2: one analysis run
 
@@ -122,7 +122,7 @@ CryptoInventory run() {
     ProgramReach reach = ProgramReach.of(program, input, options);  // entry points, walk, availability; fails early without entry points
     List<ArtifactScan> scans = scan(program, cache);                // cached, or interpreted
     Served served = Providers.resolve(scans, reach);
-    return Inventory.merge(scans, reach, served);
+    return InventoryMerge.merge(scans, reach, served);
 }
 ```
 
@@ -141,7 +141,9 @@ Costs: a fully cached run with no application artifact, `--no-reachability` incl
 
 The scanner per run is done, 2026-12-27: `new BytecodeScanner(specs, program, values, names)` and `scan(artifact)`, which production uses; `names` gives an artifact's `RegistryNames` by its view of the classes. It isn't created when every scan is cached.
 
-**Status**: decided (D2). The bug is fixed, `Program`, `ProgramReach`, `Served` and the scanner per run are done; the merge is to do, without changing behaviour.
+The merge is done, 2026-12-27: `InventoryMerge.merge(scans, reach, served)`, in `analysis`, merges assets of equal content, leaves out occurrences of provider classes known to serve nothing, and gives each occurrence its reachability and missing classes, looked up once per location. `CryptoInventory.Builder` lost `add`, `addAssets`, `reachability` and `availability`, and gained an `occurrence` taking all that is known of one.
+
+**Status**: decided and done (D2).
 
 ## Level 3: the subsystems
 
@@ -329,8 +331,8 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | | Decision | Level | Status |
 | --- | --- | --- | --- |
 | D0 | The vocabulary: program, reach, values, finding, asset, inventory; an event is part of a finding | 0 | decided 2026-12-26 |
-| D1 | API: drop `AnalysisEngine`, hide `CryptoInventory.Builder`, report limit counts | 1 | decided 2026-12-26; `AnalysisEngine` dropped, builder with D2 and D6, counts after D3 |
-| D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; bug fixed, all done but the merge |
+| D1 | API: drop `AnalysisEngine`, take merging out of `CryptoInventory.Builder`, report limit counts | 1 | decided 2026-12-26, the builder kept 2026-12-27; done but for the counts, after D3 |
+| D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; done 2026-12-27 |
 | D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | open, measure first |
 | D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
@@ -341,10 +343,10 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 
 1. D1: drop `AnalysisEngine` (done).
 2. On paper, what `Program` depends on: the target packages (D7), so new classes start in the right place; `int` method ids (D5), so its API isn't redone; and the per-artifact scan context (D6), which `Program` hands to a scan.
-3. D2, with the merge step taking over from `CryptoInventory.Builder`.
+3. D2, with the merge step taking over from `CryptoInventory.Builder` (done).
 4. A throwaway version of D3, to measure whether it pays off. If memory grows too much, D3 changes shape, and D4 with it.
 5. Read findings (3.5) and assets (3.6) in detail; they may add decisions.
-6. D6, with the rest of the builder.
+6. D6.
 7. D3, then D1's limit counts.
 8. D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
 
@@ -360,3 +362,4 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 - 2026-12-26: `ProgramReach` written, `Availability` moved to `reach`.
 - 2026-12-27: `Providers` and `Served` written, the provider classes moved to `jca`.
 - 2026-12-27: one scanner per run, `scan(artifact)`, in production; the tests still use the overloads.
+- 2026-12-27: `InventoryMerge` written, which completes D2. D1 revised: a small `CryptoInventory.Builder` stays public.
