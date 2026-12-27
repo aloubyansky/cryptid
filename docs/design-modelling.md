@@ -68,7 +68,7 @@ Today the code's vocabulary is phases ("phase A", "phase B") and mechanisms ("sc
 
 Names that follow from it:
 
-- `CryptoObject` is an object of a finding (D8). Today's `CryptoObjectGraph.CryptoObject`, a creation site in a method with the calls on what it creates, becomes `CreationSite`.
+- `CryptoObject` is an object of a finding (D8). `CreationSite` is a site in a method with the calls on what it creates; `CryptoCallIndex`, until 2026-12-27 `CryptoObjectGraph`, finds them and follows objects between methods, for one artifact's detection.
 - `AssetContent` is an asset's name and properties, which decide equality. `CryptoAsset` is that content with its occurrences and dependencies. No class is called just `Asset`: `ModeledFinding.Asset` goes with D8.
 - `CryptoEvent` is one call on an object. `Detection`, a tree node holding all calls of one API on an object, goes with the trees (D8).
 - `ProviderRegistrations` has a private nested class `Program`, to rename when the program model takes that name.
@@ -182,7 +182,7 @@ flowchart TB
     JarMethods --> DemandCallIndex
   end
   subgraph detect["Findings"]
-    CryptoDetector --> CryptoObjectGraph --> MethodSummary
+    CryptoDetector --> CryptoCallIndex --> MethodSummary
     CryptoDetector --> Flow
     CryptoDetector --> CryptoApiMatcher
   end
@@ -288,7 +288,7 @@ Program.Artifact           // one artifact, as it sees the program
 
 **Status**: decided (D6). Production uses the new `scan` since 2026-12-27 (D2); D6 moves the tests and removes the constructor and the overloads left for them. A test whose result changes is looked at, not just updated.
 
-### 3.5 Findings: `CryptoDetector`, `CryptoObjectGraph`, `MethodSummary`, `CallChain`, `Detection`, `Finding`; specs: `CryptoApiSpecs`, `CryptoApiMatcher`
+### 3.5 Findings: `CryptoDetector`, `CryptoCallIndex`, `MethodSummary`, `CallChain`, `Detection`, `Finding`; specs: `CryptoApiSpecs`, `CryptoApiMatcher`
 
 **Observations**
 
@@ -328,9 +328,11 @@ Findings modeled as nothing: 312 of 6,723 on Keycloak. 177 hold no value, mostly
 A finding holds **objects**, what the code does with each (**uses**), and the **links** between objects. The graph is in our own types; sonar-cryptography is behind one interface that takes an algorithm's name, the kind of API and its parts, and gives back our own algorithm properties. It never sees a key together with its cipher.
 
 ```java
-record Finding(CryptoObject root, List<CryptoObject> objects, ...) {}
+/** FindingGraph in the code, until it replaces Finding's tree. */
+record Finding(ObjectId root, Map<ObjectId, CryptoObject> objects) {}
 
-record CryptoObject(ObjectId id, Kind kind, List<CryptoEvent> events, List<Link> links) {}
+/** type: of an object without a call of its own, e.g. a key pair generator's private key. */
+record CryptoObject(ObjectId id, Kind kind, String type, List<CryptoEvent> events, List<Link> links) {}
 
 enum Kind { ALGORITHM, FACTORY, KEY, MATERIAL, PROTOCOL, PARAMETERS }
 
@@ -338,13 +340,13 @@ enum Kind { ALGORITHM, FACTORY, KEY, MATERIAL, PROTOCOL, PARAMETERS }
 record ObjectId(int method, int origin, CallChain path, int product) {}
 
 /** at: the call making the link, to one of the objects. A call's events and links together are one use. */
-record Link(LinkKind kind, List<ObjectId> to, DetectionSite at) {}
+record Link(LinkKind kind, List<ObjectId> to, DetectionSite at, int argument) {}
 
 /** What an object states: no place, no relations. */
 record AssetContent(String name, CryptoAssetProperties properties) {}
 ```
 
-An event becomes one call. Today it holds all calls of one API on an object, so two `init` calls are one event before any tree is built.
+An event is one call, since 2026-12-27; before, it held all calls of one API on an object, so two `init` calls were one event before any tree was built.
 
 The kinds of the two objects give the kind of link:
 
@@ -409,7 +411,7 @@ From finding to inventory:
 2. A key's size reaches the algorithm using it over the *uses* link, e.g. `AES-192-GCM`. With keys of two sizes, an asset for each size, as for a name with two values.
 3. Objects state asset content, which the inventory merges by equality; the events' locations become occurrences. Each *uses* and *makes* link gives a relation at its place. Until D9, the inventory keeps relations per asset.
 
-What goes: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, algorithms found by name within a finding, matching keys to algorithms by name, and locations looked up by string, and one finding per combination of values with its limit of 16. What stays for now: the translators, and `CryptoObjectGraph`, which finds the calls.
+What goes: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, algorithms found by name within a finding, matching keys to algorithms by name, and locations looked up by string, and one finding per combination of values with its limit of 16. What stays for now: the translators, and `CryptoCallIndex`, which finds the calls.
 
 To check when building it:
 
@@ -428,8 +430,15 @@ Nothing reads `creates` yet; building the graph will.
 
 Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, Keycloak and WildFly:
 
-1. One event per call, today's trees made from the events. No CBOM change.
-2. The graph, built and tested beside the trees, on the three examples first. No CBOM change.
+1. One event per call, today's trees made from the events. No CBOM change. **Done** 2026-12-27.
+2. The graph, built and tested beside the trees, on the three examples first. No CBOM change. **Built** 2026-12-27: `FindingGraphBuilder`, used by tests only. Compared by the call reported, on Jenkins, Keycloak and WildFly, a finding's graph has every call and value of its trees; the links were checked on examples only. Found while building it:
+   - What made an object belongs to the finding, e.g. the generator that knows the size of a cipher's key; what else it made doesn't.
+   - The trees also give a finding to a call inside another finding, e.g. `initialize`, when callers pass its values. The graph has no finding of its own for it: the values are in the event of the object's finding.
+     So it is across artifacts: Bouncy Castle's `bcpg` creates keys for ciphers `bcprov` creates, and the trees of `bcprov`'s scan gave 357 findings on WildFly for five `SecretKeySpec` calls of `bcpg`. In the graph the key is an object of the cipher's finding, and `bcpg`'s own scan reports it.
+   - The provider class that has to be registered for a value to count, `servedClass`, is the value's, not the finding's, so an object can drop just the values whose provider isn't used.
+   - An object no specified API creates, e.g. an `SSLParameters`, has no kind: it's known by the calls on it, and *describes* the object it's given to.
+   - A constructor calling its super's creates nothing itself, but says what the object is: `SHA3Digest` calling `KeccakDigest`'s.
+   - An array's elements are still alternatives, as in the trees: the `Argument` with options comes once the values tell them from a choice.
 3. The interface giving an algorithm's properties, over today's translators. No CBOM change.
 4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained.
 5. What it replaces is removed.
@@ -522,3 +531,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: D11 decided and done: the specs say what a call creates.
 - 2026-12-27: names reviewed by what they carry: `CryptoObject`, `CreationSite`, `AssetContent`, `CryptoAsset`; what makes an object an asset.
 - 2026-12-27: D12 decided: one finding, its objects holding their alternatives. Probed: an array's elements and a choice between two arrays are reported alike.
+- 2026-12-27: one event per call, `CryptoEvent`; then findings as graphs, `FindingGraph`, beside the trees and used by tests only.

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,6 +24,7 @@ import io.github.aloubyansky.cryptid.detection.MethodSummary.Refs;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
+import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
 
 /**
  * The crypto objects of a set of methods, typically a JAR's, and the calls to specified crypto
@@ -38,7 +40,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
  * is that object's creation only.
  *
  * <p>
- * Objects are followed across the methods of the graph:
+ * Objects are followed across the methods of the index:
  *
  * <ul>
  * <li><b>into callees</b>: an object passed as argument {@code k} to one of the methods is that
@@ -60,7 +62,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
  * so that a parameter used there resolves to the argument of the caller the object came from,
  * not of every caller, and a returned object goes back to that caller only. Where the path is
  * empty (the method of the call being resolved), a returned object goes to all callers in the
- * graph, but a parameter isn't resolved: each caller passing an object in is a finding of its own,
+ * index, but a parameter isn't resolved: each caller passing an object in is a finding of its own,
  * entering the method on its path. Methods, their callees and callers come from a {@link
  * MethodSource}, by id, and the facts of each from its {@link MethodSummary}, made once: the
  * source's own methods' up front, others' when first reached.
@@ -70,21 +72,22 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
  * already on the path isn't entered again, so recursion ends, and the paths, made of distinct call
  * sites, are finite.
  */
-public final class CryptoObjectGraph {
+public final class CryptoCallIndex {
 
     /**
      * A call to a specified crypto API.
      *
      * @param site the call site
      * @param spec the API's spec
-     * @param method the id of the method the call is in, in the graph's {@link MethodSource}: the
+     * @param method the id of the method the call is in, in the index's {@link MethodSource}: the
      *        artifact its occurrence is in
      */
     public record CryptoApiCall(CallSite site, ApiSpec spec, int method) {
     }
 
     /**
-     * An abstract crypto object.
+     * A site creating crypto objects, or giving ones created elsewhere, with the calls on them in its
+     * method.
      *
      * @param method the id of the method creating it
      * @param origin the id of the site creating it, within that method
@@ -92,7 +95,7 @@ public final class CryptoObjectGraph {
      *        created by code without a spec, e.g. a helper method
      * @param events the calls to specified APIs invoked on it in that method, in bytecode order
      */
-    public record CryptoObject(int method, int origin, List<CryptoApiCall> creations, List<CryptoApiCall> events) {
+    public record CreationSite(int method, int origin, List<CryptoApiCall> creations, List<CryptoApiCall> events) {
     }
 
     /**
@@ -109,7 +112,7 @@ public final class CryptoObjectGraph {
     /** The calls of the source's own methods, by method and then in bytecode order. */
     private final List<CryptoApiCall> calls = new ArrayList<>();
     /** The objects of the source's own methods, by method and then by origin. */
-    private final List<CryptoObject> objects = new ArrayList<>();
+    private final List<CreationSite> objects = new ArrayList<>();
     /** method id -> its summary, made when first needed; absent for a method the source can't read */
     private final Map<Integer, MethodSummary> summaries = new HashMap<>();
     /** The method each call site of a summarized method is in. */
@@ -117,7 +120,7 @@ public final class CryptoObjectGraph {
     /** A call's position among the calls summarized, for returning calls of a method in bytecode order. */
     private final Map<CryptoApiCall, Integer> positions = new IdentityHashMap<>();
 
-    private CryptoObjectGraph(MethodSource source, CryptoApiMatcher matcher) {
+    private CryptoCallIndex(MethodSource source, CryptoApiMatcher matcher) {
         this.source = source;
         this.matcher = matcher;
         for (int m : source.methods()) {
@@ -157,39 +160,39 @@ public final class CryptoObjectGraph {
     }
 
     /**
-     * Builds the graph of one method.
+     * Builds the index of one method.
      *
      * @param method the method's call sites
      * @param matcher the spec matcher
      * @param types the class hierarchy, for specs matching subtypes
-     * @return the graph
+     * @return the index
      */
-    public static CryptoObjectGraph of(Analyzer.MethodResult method, CryptoApiMatcher matcher, Types types) {
+    public static CryptoCallIndex of(Analyzer.MethodResult method, CryptoApiMatcher matcher, Types types) {
         return of(List.of(method), matcher, types);
     }
 
     /**
-     * Builds the graph of methods, following objects between them.
+     * Builds the index of methods, following objects between them.
      *
      * @param methods the methods, e.g. a JAR's
      * @param matcher the spec matcher
      * @param types the class hierarchy, for specs matching subtypes
-     * @return the graph
+     * @return the index
      */
-    public static CryptoObjectGraph of(List<Analyzer.MethodResult> methods, CryptoApiMatcher matcher, Types types) {
+    public static CryptoCallIndex of(List<Analyzer.MethodResult> methods, CryptoApiMatcher matcher, Types types) {
         return of(MethodSource.of(methods, types), matcher);
     }
 
     /**
-     * Builds the graph of a source's methods, following objects between them and into the other
+     * Builds the index of a source's methods, following objects between them and into the other
      * methods the source has.
      *
      * @param source the methods
      * @param matcher the spec matcher
-     * @return the graph
+     * @return the index
      */
-    public static CryptoObjectGraph of(MethodSource source, CryptoApiMatcher matcher) {
-        return new CryptoObjectGraph(source, matcher);
+    public static CryptoCallIndex of(MethodSource source, CryptoApiMatcher matcher) {
+        return new CryptoCallIndex(source, matcher);
     }
 
     /**
@@ -226,7 +229,7 @@ public final class CryptoObjectGraph {
      *
      * @return the objects, by method and then by origin
      */
-    public Collection<CryptoObject> objects() {
+    public Collection<CreationSite> objects() {
         return Collections.unmodifiableList(objects);
     }
 
@@ -238,7 +241,7 @@ public final class CryptoObjectGraph {
      * @return the object, or empty if no call to a specified API in that method creates it or
      *         acts on it
      */
-    public Optional<CryptoObject> object(CallSite at, int origin) {
+    public Optional<CreationSite> object(CallSite at, int origin) {
         final MethodSummary s = summary(methodOf(at));
         return s == null ? Optional.empty() : Optional.ofNullable(s.objects().get(origin));
     }
@@ -251,7 +254,7 @@ public final class CryptoObjectGraph {
      * @param line the call's line
      * @param artifact the caller's artifact, or {@code null} for the one the source was made for:
      *        artifacts may have copies of the same class, e.g. a client bundling a library
-     * @return the call, or empty if the graph has none or several calls there
+     * @return the call, or empty if the index has none or several calls there
      */
     public Optional<CallSite> call(CallSite in, String caller, int line, ArtifactCoordinates artifact) {
         final int callee = methodOf(in);
@@ -292,7 +295,7 @@ public final class CryptoObjectGraph {
     }
 
     /**
-     * One of several objects a call's result may be, inside the method of the graph returning it:
+     * One of several objects a call's result may be, inside the method of the index returning it:
      * followed only when chosen, as one finding per object, instead of all as one.
      */
     public sealed interface Alternative {
@@ -343,7 +346,7 @@ public final class CryptoObjectGraph {
      * @param value the value
      * @return the alternatives; empty if the value isn't one call's result, the method returns one
      *         object, which is followed without a choice, or a stored parameter has no call storing it
-     *         in the graph, where the object may be one the graph doesn't see
+     *         in the index, where the object may be one the index doesn't see
      */
     public List<Alternative> alternatives(CallSite at, AVal value) {
         if (value.createdSites().size() != 1 || value.params() != 0) {
@@ -397,10 +400,10 @@ public final class CryptoObjectGraph {
         return related(at, value.createdSites(), value.params(), path, chosen);
     }
 
-    /** method -> the calls to it in the graph's methods, also where it isn't one of them, e.g. a setter */
+    /** method -> the calls to it in the index's methods, also where it isn't one of them, e.g. a setter */
     private final Map<String, List<CallSite>> callsTo = new HashMap<>();
 
-    /** The calls to a method in the graph's methods, found when first asked: few methods store parameters. */
+    /** The calls to a method in the index's methods, found when first asked: few methods store parameters. */
     private List<CallSite> callsTo(String method) {
         return callsTo.computeIfAbsent(method, k -> {
             final List<CallSite> result = new ArrayList<>();
@@ -462,9 +465,13 @@ public final class CryptoObjectGraph {
         if (origins.isEmpty() && params == 0) {
             return List.of();
         }
+        return related(methodOf(at), origins, params, path, chosen);
+    }
+
+    private List<Reached> related(int method, Set<Integer> origins, long params, CallChain path, Alternative chosen) {
         final Visit v = new Visit();
         v.chosen = chosen;
-        v.object(methodOf(at), origins, params, path, 0);
+        v.object(method, origins, params, path, 0);
         final List<CryptoApiCall> local = new ArrayList<>(v.local);
         local.sort((a, b) -> Integer.compare(positions.get(a), positions.get(b)));
         final List<Reached> result = new ArrayList<>();
@@ -477,6 +484,119 @@ public final class CryptoObjectGraph {
             }
         }
         return result;
+    }
+
+    /**
+     * The objects a value may be, each identified by where it's created: followed out of the
+     * methods whose results they are and to the arguments of the callers on the chain, up to the
+     * calls to specified APIs creating them.
+     *
+     * @param at the call whose value it is
+     * @param value the value
+     * @param path the chain {@code at} was reached by
+     * @return the objects a specified API creates or is called on; none for one nothing is known of,
+     *         e.g. a parameter of the method the chain starts in
+     */
+    List<ObjectId> objects(CallSite at, AVal value, CallChain path) {
+        final Set<ObjectId> result = new LinkedHashSet<>();
+        resolve(methodOf(at), value.createdSites(), value.params(), path, result, new HashSet<>());
+        return List.copyOf(result);
+    }
+
+    private void resolve(int method, Set<Integer> origins, long params, CallChain path, Set<ObjectId> result,
+            Set<Visited> visited) {
+        final MethodSummary s = summary(method);
+        if (s == null) {
+            return;
+        }
+        for (int o : new TreeSet<>(origins)) {
+            if (!visited.add(new Visited(method, o, path))) {
+                continue;
+            }
+            if (creation(s, o) != null) {
+                // also of a call standing for its receiver, e.g. generateKey: the key, not the generator
+                result.add(new ObjectId(method, o, path, 0));
+                continue;
+            }
+            final Refs receiver = s.receivers().get(o);
+            if (receiver != null) {
+                resolve(method, receiver.origins(), receiver.params(), path, result, visited);
+                continue;
+            }
+            final CallSite call = s.returning().get(o);
+            if (call != null && !path.contains(call)) {
+                final int callee = source.target(method, call);
+                final Analyzer.MethodResult m = source.result(callee);
+                if (m != null) {
+                    final AVal returned = m.returned();
+                    resolve(callee, returned.createdSites(), returned.params(), path.enter(call), result, visited);
+                    for (AVal.StoredParam sp : returned.stored()) {
+                        for (CallSite x : callsTo(sp.method())) {
+                            if (sp.index() < x.args().length) {
+                                final AVal arg = x.args()[sp.index()];
+                                resolve(methodOf(x), arg.createdSites(), arg.params(), CallChain.ROOT, result, visited);
+                            }
+                        }
+                    }
+                }
+            } else {
+                // created by code without a spec: known by the calls on it, here or in a helper it's passed to
+                final ObjectId id = new ObjectId(method, o, path, 0);
+                if (!calls(id).isEmpty()) {
+                    result.add(id);
+                }
+            }
+        }
+        if (path.isRoot()) {
+            return;
+        }
+        final CallSite x = path.top();
+        long p = params;
+        while (p != 0) {
+            final int k = Long.numberOfTrailingZeros(p);
+            p &= p - 1;
+            if (k < x.args().length) {
+                resolve(methodOf(x), x.args()[k].createdSites(), x.args()[k].params(), path.leave(), result, visited);
+            }
+        }
+    }
+
+    /** The first call at a site to a specified API creating an object, or {@code null}. */
+    private static CryptoApiCall creation(MethodSummary s, int origin) {
+        for (CryptoApiCall c : s.calls()) {
+            if (c.site().created() == origin && c.spec().creates() != null) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * What an object is, as the specs say of the call creating it.
+     *
+     * @param id the object, created at a site
+     * @return its kind, or {@code null} if no specified API creates it
+     */
+    ObjectKind creates(ObjectId id) {
+        final CryptoApiCall c = creation(summary(id.method()), id.origin());
+        return c == null ? null : c.spec().creates();
+    }
+
+    /**
+     * The calls creating an object, and those on it, wherever it's passed or returned to.
+     *
+     * @param id the object, created at a site
+     * @return the calls, as for {@link #related(CallSite, AVal, CallChain)}
+     */
+    List<Reached> calls(ObjectId id) {
+        final MethodSummary s = summary(id.method());
+        if (s.receivers().containsKey(id.origin())) {
+            // the object of a call standing for its receiver, e.g. generateKey's key: the calls
+            // related to it are the receiver's
+            return s.calls().stream().filter(c -> c.site().created() == id.origin()).map(c -> new Reached(c, id.path()))
+                    .toList();
+        }
+        return related(id.method(), Set.of(id.origin()), 0, id.path(), null);
     }
 
     /**
@@ -518,7 +638,7 @@ public final class CryptoObjectGraph {
                 if (!visited.add(new Visited(method, o, path))) {
                     continue;
                 }
-                final CryptoObject obj = s.objects().get(o);
+                final CreationSite obj = s.objects().get(o);
                 if (obj != null) {
                     add(obj.creations(), path, hops);
                     add(obj.events(), path, hops);

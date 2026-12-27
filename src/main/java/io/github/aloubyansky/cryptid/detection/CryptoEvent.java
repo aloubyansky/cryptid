@@ -30,7 +30,20 @@ public record CryptoEvent(ApiSpec spec, DetectionSite at, Map<Integer, List<Valu
      * @param spec the value factory description from the API spec
      * @param constant the resolved constant or {@link #UNKNOWN_ALGORITHM}
      * @param location where the value was chosen
+     * @param servedClass for a value a callback only the JDK calls reads, the class a registration
+     *        has to name for the value to count, see {@code Callers.Hit}; {@code null} otherwise
      */
-    public record Value(Factory spec, Object constant, DetectionSite location) {
+    public record Value(Factory spec, Object constant, DetectionSite location, String servedClass) {
+
+        /**
+         * A value that counts whatever is registered.
+         *
+         * @param spec the value factory description from the API spec
+         * @param constant the resolved constant or {@link #UNKNOWN_ALGORITHM}
+         * @param location where the value was chosen
+         */
+        public Value(Factory spec, Object constant, DetectionSite location) {
+            this(spec, constant, location, null);
+        }
     }
 }

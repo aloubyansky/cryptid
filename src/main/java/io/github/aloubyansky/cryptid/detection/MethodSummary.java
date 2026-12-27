@@ -13,14 +13,14 @@ import java.util.TreeSet;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoApiCall;
-import io.github.aloubyansky.cryptid.detection.CryptoObjectGraph.CryptoObject;
+import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CreationSite;
+import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
 
 /**
  * A method's facts for following crypto objects, computed once from its interpretation: what the
- * graph walks instead of the method's call sites.
+ * index walks instead of the method's call sites.
  *
  * @param method the method's id in its {@link MethodSource}
  * @param result the method's interpretation
@@ -33,7 +33,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
  * @param returning the ids of the results of its calls to methods of the source matching no spec
  *        -> those calls: the result is what the callee returns
  */
-record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCall> calls, Map<Integer, CryptoObject> objects,
+record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCall> calls, Map<Integer, CreationSite> objects,
         Map<Integer, List<CryptoApiCall>> parameterEvents, Map<Integer, Refs> receivers, Map<Integer, CallSite> returning) {
 
     /**
@@ -95,11 +95,11 @@ record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCal
                 }
             }
         }
-        final Map<Integer, CryptoObject> objects = new LinkedHashMap<>();
+        final Map<Integer, CreationSite> objects = new LinkedHashMap<>();
         final Set<Integer> origins = new TreeSet<>(creations.keySet());
         origins.addAll(events.keySet());
         for (int o : origins) {
-            objects.put(o, new CryptoObject(method, o, List.copyOf(creations.getOrDefault(o, List.of())),
+            objects.put(o, new CreationSite(method, o, List.copyOf(creations.getOrDefault(o, List.of())),
                     List.copyOf(events.getOrDefault(o, List.of()))));
         }
         return new MethodSummary(method, m, List.copyOf(calls), Collections.unmodifiableMap(objects), parameterEvents,
