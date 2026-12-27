@@ -19,6 +19,14 @@ What we aim for:
 4. **Clear names.** A class is named for its role, not its history. One concept has one name, one representation and one naming convention.
 5. **Javadoc says the contract**: what goes in, what comes out, what may be absent and why. Code comments say why something happens at that exact point.
 
+The shape is also the foundation for the coming work on the result's quality ([roadmap](roadmap.md)). Agreed 2026-12-27, it should guarantee:
+
+1. **Each method has one interpretation**, which anything in the program can ask for.
+2. **Objects are followed like values**, whatever the packaging or dispatch.
+3. **A finding keeps its own relations**: which key, which algorithm, which provider, at that place.
+4. **Nothing is lost silently** between a finding and its assets.
+5. **New sources**, such as configuration, can supply values without changing detection.
+
 Open calls are made [one at a time](#decisions), each with options, costs and a recommendation.
 
 ## Level 0: what cryptid does
@@ -279,13 +287,33 @@ Program.Artifact           // one artifact, as it sees the program
 - `CryptoDetector` (716) mixes building event trees, variants, caller resolution, `JcaUse` recording and registry translation. It needs a closer read before proposing anything.
 - Names: `Detection` is an event (its javadoc says so, after CrySL), and `Finding` is a rooted event tree to report. In the [Level 0](#level-0-what-cryptid-does) vocabulary that's *event* and *finding*.
 
-**Status**: to read in detail.
+**Read in detail 2026-12-27**
+
+- An event holds what one API's calls on an object say, not the object: it keeps no identity, so two events don't say whether they're about one key or two.
+- A finding is a tree, though objects form a graph: a key given to two ciphers is in both trees, and only equal content brings its copies together later.
+- A call whose arguments have several values is processed once to find the choices, then once per combination, up to 16; beyond that they're merged into one finding, where some may be lost (10 findings on Keycloak, 19 on WildFly, none on Jenkins).
+- `variants` and `process` pass their state through the fields `multiValued`, `chosen` and `resolved`, set and restored around calls.
+- `registered` asks the asset model whether it understands a name, so detection depends on what sonar-cryptography's translators know.
+
 
 ### 3.6 Assets: `CryptoAssetModeler`, `AssetAssembler`, `ModeledFinding`, `OwnModels`, `ValueFactories`, `CryptoContexts`
 
 The adapter to sonar-cryptography's translators, reorganizer and enricher. The shape is reasonable at this altitude. One thing to note: `CryptoAssetModeler` is thread-local in `BytecodeScanner` because its translators aren't thread-safe.
 
-**Status**: to read in detail.
+**Read in detail 2026-12-27**
+
+A finding is changed four times on its way to the inventory: event tree → sonar-cryptography's nodes (`AssetAssembler`) → reorganized and enriched nodes → `ModeledFinding` → `CryptoAsset`s (`AssetCollector`). What limits the result:
+
+- **A node holds one child of a kind.** An algorithm can't have two keys, IVs or parameters, so `AssetAssembler` merges, replaces, or copies the parent. Several workarounds follow from it: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, and keys sharing a map of children.
+- **Within a finding, an algorithm is its name.** Two of one name are one asset with the first's properties (10 cases on Keycloak, 11 on WildFly).
+- **Which key belongs to which algorithm is worked out again** in `AssetCollector`, from names (`EC-secp384r1` extends `EC`), after the tree lost it.
+- **Code locations go around the model** as strings of file, line and method, looked up again at the end.
+- **In the inventory, dependencies are the asset's, not the occurrence's**, and assets are merged by content: a cipher used in two places with different keys depends on both everywhere.
+
+Reproduced on small examples: one `KeyFactory` giving a public and a private key reports the private key alone; a factory with a runtime algorithm reports `unknown` without its key; one cipher initialized with two keys depends on the first only.
+
+Findings modeled as nothing: 312 of 6,723 on Keycloak. 177 hold no value, mostly generic helpers, whose callers' findings hold it. 134 are one choice among several; many are names of another kind of algorithm, rightly left out, but some are real algorithms the translators don't know, e.g. `RIPEMD160` and `WHIRLPOOL` digests and `HMACRIPEMD160`. Nothing tells the two apart, or reports either. These counts are of the places instrumented, so a lower bound: the lost public key is in none of them.
+
 
 ### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`
 
@@ -338,17 +366,18 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
 | D6 | One scanner per run with one `scan(artifact)`, tests run it; screen as a matcher predicate | 3.4 | decided 2026-12-26 |
 | D7 | Packages: `program`, `values`, `reach`, `jca`; `spec` free of `bytecode` | 3.5, 3.7 | decided 2026-12-26: moved group by group, as steps need them |
+| D8 | A finding as a graph of crypto objects with our own links, or sonar-cryptography's trees | 3.5, 3.6 | open, next |
+| D9 | Dependencies of an occurrence, rather than of an asset | 1, 3.6 | open, after D8 |
+| D10 | Say why a finding or a choice gives no asset, e.g. a name no translator knows | 3.6 | open, after D8 |
 
-D3 and D6 come first in value: they remove a second way of doing the same thing, and with it a gap between what the tests check and what production runs. D2 is the cheapest and makes every later step easier to read. Working order, revised 2026-12-26:
+Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
-1. D1: drop `AnalysisEngine` (done).
-2. On paper, what `Program` depends on: the target packages (D7), so new classes start in the right place; `int` method ids (D5), so its API isn't redone; and the per-artifact scan context (D6), which `Program` hands to a scan.
-3. D2, with the merge step taking over from `CryptoInventory.Builder` (done).
-4. A throwaway version of D3, to measure whether it pays off. If memory grows too much, D3 changes shape, and D4 with it.
-5. Read findings (3.5) and assets (3.6) in detail; they may add decisions.
-6. D6: what remains, the screen as a `CryptoApiMatcher` predicate and `Roles`. Its test part, one `scan` for production and tests, moved before step 4, 2026-12-27, since D3 changes the path those tests now check.
-7. D3, then D1's limit counts.
-8. D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
+1. Findings (3.5) and assets (3.6) reviewed 2026-12-27, which added D8 to D10; decide D8.
+2. Count the objects lost between artifacts on Jenkins, Keycloak and WildFly.
+3. A throwaway version of D3, measured, and judged also on whether objects can then be followed across artifacts. If memory grows too much, D3 changes shape, and D4 with it.
+4. The shape of findings and assets, before features there.
+5. D3, then D1's limit counts, and what remains of D6: the screen as a `CryptoApiMatcher` predicate and `Roles`.
+6. Later, as they make the code cleaner or faster rather than the results better: D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
 
 ## Log
 
@@ -365,3 +394,5 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 - 2026-12-27: `InventoryMerge` written, which completes D2. D1 revised: a small `CryptoInventory.Builder` stays public.
 - 2026-12-27: the scanner tests moved to `scan(artifact)`, through `Scans`, which wires a program as a run does; the specs-only constructor and the other overloads are gone. Two of these tests expect what production doesn't give: a value no analyzed caller passes is an `unknown` asset with its cause, not nothing; and an object passed through two or more methods of its JAR that call no specified API loses the calls made on it (`KeyGenerator.init(192)` gives `AES`, not `AES-192`), as only candidate methods are detected on. The second was a gap in production, see the next entry.
 - 2026-12-27: objects are followed through every method interpreted, not the candidate methods alone (`JarMethods`): the helpers were interpreted already, as what the candidates' values depend on, and dropped before detection. Findings still come from candidates only. In the CBOMs of Jenkins, Keycloak and WildFly 21 locations change, each more precise, e.g. `HKDF-SHA-256` for `HKDF`, and public keys no longer taken for secret ones; no measurable time.
+- 2026-12-27: looked again at the purpose. Values are mostly settled; the planned improvements land in findings, assets and the inventory, not reviewed yet. Probed: objects passed to, or made by, a helper lose a key's size when the helper is in another artifact (`AES` for `AES-192`), or is called through an interface, where values don't. Five guarantees agreed, D3's purpose with them (one interpretation per method, which following objects across artifacts needs), and the order revised.
+- 2026-12-27: read findings and assets (3.5, 3.6). They don't meet guarantees 3 and 4: the relations are lost in sonar-cryptography's trees, which hold one child of a kind.
