@@ -2,8 +2,6 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,8 +12,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CallGraph;
+import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.Program;
@@ -56,21 +57,52 @@ public final class DemandCallIndex implements CallResolver {
     /** static field of an artifact -> its value as published to readers in other artifacts */
     private final Map<Node, Published<AVal.Passed>> publishedFields = new ConcurrentHashMap<>();
     private final AtomicLong summarized = new AtomicLong();
+    /** The calls whose order is recorded, as an artifact sees them, see {@link Analyzer#recordOrderOf}. */
+    private final Function<Program.Artifact, Predicate<CallSite>> orderOf;
     /** Held by one evaluation of selected constants at a time, see {@link #evaluate}. */
     private final Object evaluations = new Object();
-    private final AtomicLong artifactsRead = new AtomicLong();
     private final AtomicLong nanos = new AtomicLong();
 
     /**
      * Creates an index over a program.
      *
      * @param program the program, open for as long as the index is asked
+     * @param orderOf the calls whose order in their method is recorded ({@link CallSite#ordered}),
+     *        as an artifact sees them; {@code null} for an artifact for none. Asked once per
+     *        artifact, and what it gives by one thread at a time.
      */
-    public DemandCallIndex(Program program) {
+    public DemandCallIndex(Program program, Function<Program.Artifact, Predicate<CallSite>> orderOf) {
         this.program = program;
         this.analyzedClasses = program.classNames();
         this.hierarchy = program.classes();
         this.graph = program.calls();
+        this.orderOf = orderOf;
+    }
+
+    @Override
+    public <K> Map<K, Set<String>> methodsCalling(String artifact, Map<K, Predicate<CalledMethod>> tests) {
+        final Analyzer analyzer = analyzer(artifact);
+        synchronized (analyzer) {
+            return analyzer.methodsCalling(tests);
+        }
+    }
+
+    @Override
+    public Closure closure(String artifact, Set<String> methods) {
+        interpret(artifact, List.copyOf(methods));
+        final Analyzer analyzer = analyzer(artifact);
+        synchronized (analyzer) {
+            return analyzer.closureResults(methods);
+        }
+    }
+
+    /** The analyzer of an artifact of the program, its classes read if they aren't yet. */
+    Analyzer analyzer(String artifact) {
+        final Workers.Site site = site(artifact);
+        if (site == null) {
+            throw new IllegalArgumentException("Not an artifact of the program: " + artifact);
+        }
+        return site.analyzer;
     }
 
     @Override
@@ -278,15 +310,6 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     /**
-     * The number of times an artifact was read to interpret methods, for logging.
-     *
-     * @return the reads
-     */
-    public long artifactsRead() {
-        return artifactsRead.get();
-    }
-
-    /**
      * The number of distinct artifacts interpreted in, for logging.
      *
      * @return the artifacts
@@ -379,11 +402,11 @@ public final class DemandCallIndex implements CallResolver {
             final long t0 = System.nanoTime();
             final Analyzer a = new Analyzer();
             a.addJar(src.jar(), program.jars());
+            a.recordOrderOf(orderOf.apply(src));
             a.externalReturns(new SiteReturns(artifact));
             a.workers(workers);
             a.onExported(method -> publish(artifact, a, method));
             a.onExportedField(field -> publishField(artifact, a, field));
-            artifactsRead.incrementAndGet();
             nanos.addAndGet(System.nanoTime() - t0);
             return new Workers.Site(a);
         });
@@ -420,20 +443,6 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     /**
-     * What methods of other analyzed artifacts return, for an analysis of an artifact outside the
-     * artifacts' own, e.g. finding a JAR's candidates: a method a call runs exactly, as the
-     * artifact sees the classes, summarized by interpreting it in its own artifact; read as made so
-     * far, and {@linkplain ExternalReturns#settle settled} by waiting for them to be final.
-     *
-     * @param artifact the artifact interpreted, by path
-     * @return the summaries, for one thread
-     */
-    @Override
-    public ExternalReturns returns(String artifact) {
-        return new ClientReturns(artifact);
-    }
-
-    /**
      * The number of methods of other artifacts summarized for their callers, for logging.
      *
      * @return the methods
@@ -443,19 +452,20 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     /**
-     * The number of methods across all interpreted artifacts stopped at the interpretation cap,
-     * for logging.
+     * The number of methods stopped at the interpretation cap, for logging.
      *
-     * @return the capped methods
+     * @return artifact path -> its capped methods, for the artifacts with any
      */
-    public int cappedMethods() {
-        int total = 0;
-        for (Workers.Site s : analyses.values()) {
-            synchronized (s.analyzer) {
-                total += s.analyzer.cappedMethods();
+    public Map<String, Integer> cappedMethods() {
+        final Map<String, Integer> result = new TreeMap<>();
+        analyses.forEach((artifact, site) -> {
+            synchronized (site.analyzer) {
+                if (site.analyzer.cappedMethods() > 0) {
+                    result.put(artifact, site.analyzer.cappedMethods());
+                }
             }
-        }
-        return total;
+        });
+        return result;
     }
 
     /** A method of an artifact, {@code owner.name+descriptor} as referenced. */
@@ -616,7 +626,7 @@ public final class DemandCallIndex implements CallResolver {
      * Asks for a method's summary for questions it isn't asked for yet: its artifact interprets it,
      * with what it depends on, for them, and publishes its summary each time it's interpreted.
      *
-     * @param from the site reading it, or {@code null} if it's read outside the sites
+     * @param from the site reading it
      */
     private void request(Node n, Published<ExternalReturns.Summary> p, long[] questions, String from) {
         final long[] more = freshBits(p, questions);
@@ -640,7 +650,7 @@ public final class DemandCallIndex implements CallResolver {
             }
             // a change published before these questions depended on the method isn't counted for
             // them: a message after it, counted for them, holds them until the reader has it
-            if (from != null && p.made) {
+            if (p.made) {
                 workers.post(analyses.get(from), () -> {
                 }, workers.counted(more));
             }
@@ -654,7 +664,7 @@ public final class DemandCallIndex implements CallResolver {
      * @param n the field's artifact and {@code owner.name}
      * @param p the field's published state
      * @param questions the asking question bits, or {@code null}
-     * @param from the site reading it, or {@code null} if read outside the sites
+     * @param from the site reading it
      */
     private void requestField(Node n, Published<AVal.Passed> p, long[] questions, String from) {
         final long[] more = freshBits(p, questions);
@@ -673,7 +683,7 @@ public final class DemandCallIndex implements CallResolver {
             } else if (a.exportField(n.method())) {
                 publishField(n.artifact(), a, n.method());
             }
-            if (from != null && p.made) {
+            if (p.made) {
                 workers.post(analyses.get(from), () -> {
                 }, workers.counted(more));
             }
@@ -731,11 +741,14 @@ public final class DemandCallIndex implements CallResolver {
         }
     }
 
-    /** What methods of other artifacts return, as an artifact reads them. */
-    private abstract class Returns implements ExternalReturns {
-        final String artifact;
+    /**
+     * What methods of other artifacts return, as an artifact reads them: it's told of a summary's
+     * changes by a message to its site.
+     */
+    private final class SiteReturns implements ExternalReturns {
+        private final String artifact;
 
-        Returns(String artifact) {
+        SiteReturns(String artifact) {
             this.artifact = artifact;
         }
 
@@ -770,14 +783,6 @@ public final class DemandCallIndex implements CallResolver {
             }
             final String owner = view(artifact).artifactOf(internalName);
             return owner != null && !owner.equals(artifact);
-        }
-    }
-
-    /** For an artifact's site: a reader is told of a summary's changes by a message to the site. */
-    private final class SiteReturns extends Returns {
-
-        SiteReturns(String artifact) {
-            super(artifact);
         }
 
         @Override
@@ -827,127 +832,6 @@ public final class DemandCallIndex implements CallResolver {
             if (n != null) {
                 DemandCallIndex.this.requestField(n, publishedField(n), questions, artifact);
             }
-        }
-    }
-
-    /** For an analysis outside the sites, used by one thread: it waits for what it read to be final. */
-    private final class ClientReturns extends Returns {
-        /** What it read, by call: the summary as last read. */
-        private final Map<String, ExternalReturns.Summary> read = new HashMap<>();
-        /** Calls read as different summaries since the last {@link #settle}: some reader has an older one. */
-        private final Set<String> mixed = new HashSet<>();
-        private final Map<String, Node> nodes = new HashMap<>();
-        /** What it read, by static field: the value as last read. */
-        private final Map<String, AVal.Passed> readFields = new HashMap<>();
-        private final Set<String> mixedFields = new HashSet<>();
-        private final Map<String, Node> fieldNodes = new HashMap<>();
-        private List<String> lastChangedFields = List.of();
-        /** The question asking for what it read, or -1. */
-        private int question = -1;
-        private long[] bits;
-
-        ClientReturns(String artifact) {
-            super(artifact);
-        }
-
-        @Override
-        public ExternalReturns.Summary returned(String call, long[] questions) {
-            final Node n = node(artifact, call);
-            return n == null ? null : readMethod(call, n);
-        }
-
-        @Override
-        public ExternalReturns.Summary dispatched(String target, long[] questions) {
-            final Node n = methodNode(artifact, target);
-            return n == null ? null : readMethod(target, n);
-        }
-
-        /** Requests {@code n} for this round's question and records the read value for {@link #settle}. */
-        private ExternalReturns.Summary readMethod(String call, Node n) {
-            final Published<ExternalReturns.Summary> p = published(n);
-            // Every read asks under this round's question, also of a summary an earlier round
-            // waited for: another JAR's question may be changing it now, through what a question
-            // doesn't reach (writers of map and array entries not interpreted yet), and asking
-            // waits for that work. Skipping the question for summaries settled once (worklist-
-            // improvements, bd070e0) read them mid-change; asking again costs no measurable time on
-            // Keycloak, Jenkins and WildFly (2026-12-16). Fields below do the same.
-            if (question < 0) {
-                question = workers.open();
-                bits = Workers.bit(question);
-            }
-            DemandCallIndex.this.request(n, p, bits, null);
-            final ExternalReturns.Summary v = p.read(PENDING_SUMMARY);
-            final ExternalReturns.Summary before = read.put(call, v);
-            if (before != null && differ(before, v, PENDING_SUMMARY)) {
-                mixed.add(call);
-            }
-            nodes.put(call, n);
-            return v;
-        }
-
-        @Override
-        public AVal.Passed field(String field, long[] questions) {
-            final Node n = fieldNode(artifact, field);
-            if (n == null) {
-                return null;
-            }
-            final Published<AVal.Passed> p = publishedField(n);
-            if (question < 0) {
-                question = workers.open();
-                bits = Workers.bit(question);
-            }
-            DemandCallIndex.this.requestField(n, p, bits, null);
-            final AVal.Passed v = p.read(PENDING);
-            final AVal.Passed before = readFields.put(field, v);
-            if (before != null && differ(before, v, PENDING)) {
-                mixedFields.add(field);
-            }
-            fieldNodes.put(field, n);
-            return v;
-        }
-
-        @Override
-        public Collection<String> settle() {
-            if (question < 0) {
-                lastChangedFields = List.of();
-                return List.of();
-            }
-            try {
-                workers.await(question);
-            } finally {
-                workers.close(question);
-                question = -1;
-            }
-            final List<String> changed = new ArrayList<>();
-            for (Map.Entry<String, ExternalReturns.Summary> e : read.entrySet()) {
-                final ExternalReturns.Summary now = published.get(nodes.get(e.getKey())).read(PENDING_SUMMARY);
-                if (mixed.contains(e.getKey()) || differ(e.getValue(), now, PENDING_SUMMARY)) {
-                    changed.add(e.getKey());
-                    e.setValue(now);
-                }
-            }
-            mixed.clear();
-            final List<String> cf = new ArrayList<>();
-            for (Map.Entry<String, AVal.Passed> e : readFields.entrySet()) {
-                final AVal.Passed now = publishedFields.get(fieldNodes.get(e.getKey())).read(PENDING);
-                if (mixedFields.contains(e.getKey()) || differ(e.getValue(), now, PENDING)) {
-                    cf.add(e.getKey());
-                    e.setValue(now);
-                }
-            }
-            mixedFields.clear();
-            lastChangedFields = cf;
-            return changed;
-        }
-
-        @Override
-        public Collection<String> changedFields() {
-            return lastChangedFields;
-        }
-
-        /** Whether two read values differ, treating {@code pending} by identity. */
-        private static <T> boolean differ(T a, T b, T pending) {
-            return a != b && (a == pending || b == pending || !Objects.equals(a, b));
         }
     }
 

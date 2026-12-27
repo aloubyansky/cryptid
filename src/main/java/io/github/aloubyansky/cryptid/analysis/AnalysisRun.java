@@ -111,7 +111,7 @@ public final class AnalysisRun {
             // failing without entry points come from it and aren't in the scans, so a cached run would
             // differ from a first one
             reach = ProgramReach.of(program, input, options, specs.entryPoints());
-            final DemandCallIndex callers = new DemandCallIndex(program);
+            final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(specs));
 
             final Providers providers = providers(program);
             // not needed when every scan is cached, nor are the names it translates with
@@ -149,15 +149,13 @@ public final class AnalysisRun {
                     unknownOrigin, withUnknownOrigin);
             served = resolve(providers, scans, reach);
             log.infof(
-                    "Detected in %d ms; questions about callers interpreted %d methods in %d artifacts, reading them %d times,"
-                            + " in %d ms over all threads; %d methods summarized for callers in other artifacts",
+                    "Detected in %d ms, interpreting %d methods of %d artifacts in %d ms over all threads;"
+                            + " %d methods summarized for callers in other artifacts",
                     System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
-                    callers.artifactsRead(), callers.millis(), callers.methodsSummarized());
-            final int capped = callers.cappedMethods();
-            if (capped > 0) {
-                log.warnf("Interpretation cap reached for %d methods across caller artifacts; affected values may depend"
-                        + " on analysis order", capped);
-            }
+                    callers.millis(), callers.methodsSummarized());
+            callers.cappedMethods().forEach((artifact, methods) -> log.warnf(
+                    "%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
+                    artifact, methods));
         }
 
         return InventoryMerge.merge(scans, reach, served);

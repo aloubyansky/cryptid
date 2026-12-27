@@ -45,7 +45,7 @@ public record Scans(Program program, DemandCallIndex callers, BytecodeScanner sc
         final Program program = Programs.read(jars, artifacts.keySet().stream()
                 .sorted(Comparator.comparing(ArtifactCoordinates::path))
                 .map(c -> InputArtifact.builder(c, artifacts.get(c)).build()).toList());
-        final DemandCallIndex callers = new DemandCallIndex(program);
+        final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(SPECS));
         return new Scans(program, callers, new BytecodeScanner(SPECS, program, callers, names(program)::of));
     }
 

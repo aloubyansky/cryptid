@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -31,10 +32,10 @@ import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
-import io.github.aloubyansky.cryptid.bytecode.ExternalReturns;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.jca.RegistryTables;
+import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Program;
@@ -71,16 +72,16 @@ class DemandCallIndexEquivalenceTest {
             jars.put(ArtifactCoordinates.jar("listed", "a" + jars.size(), "1"), Path.of(line));
         }
         final Result r = compare(jars);
-        System.out.printf("demand call index: %d questions, %d hits, %d methods interpreted in %d reads, %d mismatches%n",
-                r.questions, r.hits, r.interpreted, r.reads, r.mismatches.size());
+        System.out.printf("demand call index: %d questions, %d hits, %d methods interpreted, %d mismatches%n",
+                r.questions, r.hits, r.interpreted, r.mismatches.size());
         assertEquals(List.of(), r.mismatches.subList(0, Math.min(20, r.mismatches.size())));
     }
 
-    private record Result(int questions, long hits, long interpreted, long reads, List<String> mismatches) {
+    private record Result(int questions, long hits, long interpreted, List<String> mismatches) {
     }
 
-    /** Records the questions detection asks, with what methods of other artifacts return from another resolver. */
-    private record Recording(CallResolver delegate, CallResolver returns, Set<String> questions) implements CallResolver {
+    /** Records the questions detection asks, with the scanned artifact's methods interpreted by another resolver. */
+    private record Recording(CallResolver delegate, CallResolver interpreter, Set<String> questions) implements CallResolver {
         @Override
         public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
             questions.add(method + "#" + params);
@@ -109,8 +110,13 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
-        public ExternalReturns returns(String artifact) {
-            return returns.returns(artifact);
+        public <K> Map<K, Set<String>> methodsCalling(String artifact, Map<K, Predicate<CalledMethod>> tests) {
+            return interpreter.methodsCalling(artifact, tests);
+        }
+
+        @Override
+        public Closure closure(String artifact, Set<String> methods) {
+            return interpreter.closure(artifact, methods);
         }
     }
 
@@ -134,21 +140,17 @@ class DemandCallIndexEquivalenceTest {
             final Program program = Programs.read(cache, readable.entrySet().stream()
                     .map(e -> InputArtifact.builder(e.getKey(), e.getValue()).build()).toList());
             final Hierarchy hierarchy = program.classes();
-            final DemandCallIndex demand = new DemandCallIndex(program);
-            // the reference: every method of every JAR interpreted, its calls indexed, with what
-            // the methods of other JARs it calls exactly return, as the demand index has them
+            final DemandCallIndex demand = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS));
+            // the reference: every method of every JAR interpreted, its calls indexed, by an index of
+            // its own, so that what the other one interprets is only what it's asked for
+            final DemandCallIndex whole = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS));
             final CallIndex index = new CallIndex(classes, hierarchy);
             final CryptoApiMatcher matcher = Scans.SPECS.cryptoApis();
             final RegistryTables names = Scans.names(program);
             final BytecodeScanner withDemandIndex = new BytecodeScanner(Scans.SPECS, program, demand, names::of);
             for (Map.Entry<ArtifactCoordinates, Path> e : readable.entrySet()) {
                 final ArtifactCoordinates c = e.getKey();
-                final Analyzer analyzer = new Analyzer();
-                analyzer.addJar(e.getValue(), cache);
-                final ExternalReturns returns = demand.returns(c.path());
-                analyzer.externalReturns(returns);
-                final List<Analyzer.MethodResult> all = analyzer.analyze();
-                index.addCalls(all, c, c.path(), analyzer);
+                final List<Analyzer.MethodResult> all = index.addAll(whole, c);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
                 final CryptoDetector screen = new CryptoDetector(matcher, types(hierarchy, c), null, Flow.of(null));
                 final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method)
@@ -192,7 +194,7 @@ class DemandCallIndexEquivalenceTest {
                     mismatches.add(q + "\n  expected " + a + "\n  actual   " + b);
                 }
             }
-            return new Result(questions.size(), hits, demand.methodsInterpreted(), demand.artifactsRead(), mismatches);
+            return new Result(questions.size(), hits, demand.methodsInterpreted(), mismatches);
         }
     }
 

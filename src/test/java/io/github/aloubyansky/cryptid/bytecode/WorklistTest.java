@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.constant.ClassDesc;
@@ -71,7 +70,7 @@ class WorklistTest {
         assertEquals(Set.of("AES"), returned.consts());
         assertEquals(AVal.Completeness.EXACT, returned.completeness());
         assertEquals(Set.of(), returned.causes());
-        assertEquals(true, alone.converged());
+        assertEquals(0, alone.cappedMethods());
     }
 
     /**
@@ -113,7 +112,7 @@ class WorklistTest {
             final Analyzer analyzer = new Analyzer();
             analyzer.addClasses(dir);
             analyzer.analyze(analyzer.closure(List.of(asked)));
-            assertTrue(analyzer.failedMethods > 0, "w() fails");
+            assertTrue(analyzer.failed("app/Writer.w()Ljava/lang/String;"), "w() fails");
             final AVal.Passed returned = analyzer.returnSummary(r);
             assertNotNull(returned, "a summary for " + r + ", asking " + asked);
             assertEquals(AVal.Completeness.OPEN, returned.completeness(), "asking " + asked);
@@ -201,38 +200,30 @@ class WorklistTest {
     }
 
     /**
-     * Releasing fixpoint-only state after {@link Analyzer#analyze} keeps settled results, return
-     * and field summaries, convergence flags, and specialization working.
+     * A question about the object a call is made on isn't counted as the caller reading a field of
+     * an object of unknown origin: the count is of what the methods read, whatever is asked later.
      */
     @Test
-    void releaseFixpointPreservesSettledQueries() throws Exception {
+    void questionsAreNotCountedAsReads(@TempDir Path dir) throws Exception {
+        final Path src = dir.resolve("H.java");
+        Files.writeString(src, """
+                package app;
+                class H {
+                    Object alg;
+                    H(Object alg) { this.alg = alg; }
+                    Object alg() { return alg; }
+                    static void c() { ((H) System.getProperties().get("h")).alg(); }
+                }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
-        analyzer.addClasses(tmp);
-        analyzer.analyze(analyzer.closure(List.of(Q)));
-        final AVal.Passed before = analyzer.returnSummary(Q);
-        final AVal.Passed fieldBefore = analyzer.fieldSummary("app/Holder.alg");
-        analyzer.releaseFixpoint();
-
-        assertEquals(before, analyzer.returnSummary(Q));
-        assertEquals(fieldBefore, analyzer.fieldSummary("app/Holder.alg"));
-        assertNotNull(analyzer.result(Q));
-        assertTrue(analyzer.converged());
-        assertEquals(0, analyzer.cappedMethods());
-        assertNotNull(analyzer.specializedReturn(Q, new Object[0]));
-    }
-
-    /**
-     * Released is final: settling again would start from empty state, without the questions or the
-     * listeners other artifacts gave, and give wrong values quietly.
-     */
-    @Test
-    void analyzeAfterReleaseFails() throws Exception {
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addClasses(tmp);
-        final Set<String> closure = analyzer.closure(Set.of(Q));
-        analyzer.analyze(closure);
-        analyzer.releaseFixpoint();
-        assertThrows(IllegalStateException.class, () -> analyzer.analyze(closure));
-        assertNotNull(analyzer.returnSummary(Q));
+        analyzer.addClasses(dir);
+        final String c = "app/H.c()V";
+        analyzer.analyze(analyzer.closure(List.of(c)));
+        final CallSite call = analyzer.result(c).calls().stream().filter(s -> s.name.equals("alg")).findFirst().orElseThrow();
+        assertEquals(0, analyzer.closureResults(List.of(c)).unknownOriginReads());
+        assertEquals(Set.of(), analyzer.onReceiver(
+                new AVal.StoredParam("app/H.<init>(Ljava/lang/Object;)V", 0, List.of(AVal.RECEIVER)), call, c));
+        assertEquals(0, analyzer.closureResults(List.of(c)).unknownOriginReads());
     }
 }

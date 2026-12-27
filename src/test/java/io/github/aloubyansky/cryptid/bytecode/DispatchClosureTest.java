@@ -2,7 +2,6 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -142,6 +141,6 @@ class DispatchClosureTest {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(tmp);
         analyzer.analyze(analyzer.closure(List.of(method)));
-        assertTrue(analyzer.converged());
+        assertEquals(0, analyzer.cappedMethods());
     }
 }

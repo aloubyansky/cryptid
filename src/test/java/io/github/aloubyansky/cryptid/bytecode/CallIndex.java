@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,6 +13,7 @@ import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Site;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.MethodFacts;
 
 /**
  * The reference for {@link DemandCallIndex}, in the tests only: the index of the calls into the
@@ -120,6 +122,24 @@ public final class CallIndex implements CallResolver {
      */
     public void addCalls(List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix) {
         addCalls(methods, artifact, locationPrefix, null);
+    }
+
+    /**
+     * Records the calls of all methods of an artifact, interpreted by an index of its own.
+     *
+     * @param whole interprets the methods; asked for all of every artifact, not used for questions
+     * @param artifact the artifact
+     * @return the artifact's methods, interpreted
+     */
+    public List<Analyzer.MethodResult> addAll(DemandCallIndex whole, ArtifactCoordinates artifact) {
+        final Analyzer analyzer = whole.analyzer(artifact.path());
+        final Set<String> all = new HashSet<>();
+        for (MethodFacts m : analyzer.graphFacts()) {
+            all.add(m.method());
+        }
+        final List<Analyzer.MethodResult> methods = whole.closure(artifact.path(), all).methods();
+        addCalls(methods, artifact, artifact.path(), analyzer);
+        return methods;
     }
 
     /**

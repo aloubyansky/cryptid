@@ -1,8 +1,6 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import java.util.Collection;
 import java.util.Comparator;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -117,26 +115,6 @@ public interface ExternalReturns {
      * @param questions question bits
      */
     default void requestField(String field, long[] questions) {
-    }
-
-    /**
-     * Waits until the summaries {@link #returned} and {@link #field} gave are final, for an
-     * analysis outside the artifacts' own: the calls whose summaries changed since are returned,
-     * and the fields whose values changed since are available from {@link #changedFields}.
-     *
-     * @return the calls, {@code owner.name+descriptor} as referenced; empty if none changed
-     */
-    default Collection<String> settle() {
-        return List.of();
-    }
-
-    /**
-     * The static fields whose values changed in the latest {@link #settle}.
-     *
-     * @return the fields, {@code owner.name}; empty if none changed
-     */
-    default Collection<String> changedFields() {
-        return List.of();
     }
 
     /**

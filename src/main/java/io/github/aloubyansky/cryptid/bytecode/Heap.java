@@ -3,7 +3,6 @@ package io.github.aloubyansky.cryptid.bytecode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -87,8 +86,10 @@ final class Heap {
      * other than into a private field, or a method other than the creating one wrote them.
      */
     private final Set<Integer> leaked = new HashSet<>();
-    /** Field reads on objects of unknown origin, as each method's latest interpretation finds them, {@code method#index}. */
-    private final Set<String> unknownOriginReads = new HashSet<>();
+    /**
+     * Method -> its field reads on objects of unknown origin, {@code method#index}, as its latest interpretation finds them.
+     */
+    private final Map<String, Set<String>> unknownOriginReads = new HashMap<>();
 
     /**
      * Creates the heap of an analysis.
@@ -111,8 +112,7 @@ final class Heap {
      * as its latest interpretation finds them.
      */
     void forget(String method) {
-        final String prefix = method + "#";
-        unknownOriginReads.removeIf(r -> r.startsWith(prefix));
+        unknownOriginReads.remove(method);
     }
 
     /**
@@ -164,12 +164,6 @@ final class Heap {
         recorded.clear();
     }
 
-    /** Releases fixpoint change-tracking snapshots ({@link #recorded}, {@link #committed}) for GC. */
-    void clearFixpointState() {
-        recorded.clear();
-        committed.clear();
-    }
-
     /** What's recorded about an origin, as a value to compare. */
     private Object recordOf(int id) {
         final AVal[] args = exactCallArgs.get(id);
@@ -180,12 +174,18 @@ final class Heap {
     }
 
     /**
-     * The field reads on objects of unknown origin, as each method's latest interpretation finds them.
-     *
-     * @return {@code method#index} of each
+     * The number of a method's field reads on objects of unknown origin, as its latest
+     * interpretation finds them.
      */
-    Set<String> unknownOriginReads() {
-        return Collections.unmodifiableSet(unknownOriginReads);
+    int unknownOriginReads(String method) {
+        final Set<String> reads = unknownOriginReads.get(method);
+        return reads == null ? 0 : reads.size();
+    }
+
+    private void unknownOriginRead(String method, String at) {
+        if (frozen == 0) {
+            unknownOriginReads.computeIfAbsent(method, m -> new HashSet<>()).add(at);
+        }
     }
 
     /**
@@ -580,9 +580,7 @@ final class Heap {
             }
         }
         if (found.isEmpty()) {
-            if (frozen == 0) {
-                unknownOriginReads.add(at);
-            }
+            unknownOriginRead(method, at);
             return unknown;
         }
         return tag(value, sorted(found));
@@ -642,9 +640,7 @@ final class Heap {
             if (anyObject) {
                 stored.add(p.ofAnyObject());
             } else if (objects.isEmpty()) {
-                if (frozen == 0) {
-                    unknownOriginReads.add(at);
-                }
+                unknownOriginRead(method, at);
             } else {
                 stored.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
             }

@@ -272,7 +272,7 @@ It has one public mutable field (`interpretations`) and one public counter that'
 - With a limited heap, D3 fails on Keycloak at 2 GB and on WildFly at 3 GB. Repacked, it passes both, and fails on WildFly at 2.5 GB, where today's code passes.
 - The throwaway version left out the counts of failed methods and unknown-origin reads, and the warning of the cap, which D3 has to keep. Following objects into other artifacts wasn't tried.
 
-**Status**: decided (D3), in steps: 1. `JarModels` repacks what it walked; 2. one analyzer per artifact, without `ClientReturns`, `settle` and `changedFields`; 3. values carry their route, replacing `CryptoCallIndex`'s search for it.
+**Status**: decided (D3), in steps: 1. `JarModels` repacks what it walked (done); 2. one analyzer per artifact, without `ClientReturns`, `settle`, `changedFields` and `releaseFixpoint` (done: a scan asks `CallResolver.closure`; failed methods and unknown-origin reads are counted over the candidates' closure only, and the cap warned of once per artifact); 3. values carry their route, replacing `CryptoCallIndex`'s search for it.
 
 ### 3.4 Per-artifact scan: `BytecodeScanner`, `ArtifactScan`, `AssetCollector`
 
@@ -537,7 +537,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D0 | The vocabulary: program, reach, values, finding, asset, inventory; an event is part of a finding | 0 | decided 2026-12-26 |
 | D1 | API: drop `AnalysisEngine`, take merging out of `CryptoInventory.Builder`, report limit counts | 1 | decided 2026-12-26, the builder kept 2026-12-27; done but for the counts, after D3 |
 | D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; done 2026-12-27 |
-| D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | decided 2026-12-27, measured; in three steps, repacking first |
+| D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | decided 2026-12-27, measured; in three steps, two done |
 | D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
 | D6 | One scanner per run with one `scan(artifact)`, tests run it; screen as a matcher predicate | 3.4 | decided 2026-12-26 |
@@ -589,3 +589,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: checked the reorganizer's rules on keys: those feared for D8 never run for Java.
 - 2026-12-27: listed the gaps the comparison uncovered; D3 is measured before the scans switch to the graph.
 - 2026-12-27: D3 measured and decided: the same results with a quarter fewer interpretations; the memory it adds is halved by repacking class models, which comes first.
+- 2026-12-27: one analyzer per artifact; registrations and registries keep their own. The trees, the graph's assets, the CBOMs and the counts are the same.

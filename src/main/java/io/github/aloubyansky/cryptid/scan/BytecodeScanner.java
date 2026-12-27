@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.jboss.logging.Logger;
 
@@ -20,6 +21,7 @@ import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
+import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
@@ -73,7 +75,8 @@ public final class BytecodeScanner {
      *
      * @param specs the specs, shared by all threads
      * @param program the program, open for as long as artifacts are scanned
-     * @param values resolves values passed in from callers, possibly in other artifacts. Values
+     * @param values interprets the artifacts' methods, and resolves values passed in from
+     *        callers, possibly in other artifacts. Values
      *        resolved at a caller are located at the caller's call site, so a scan may hold
      *        occurrences in other artifacts.
      * @param names the names of the specs' registries and of JCA services, by how an artifact sees
@@ -85,6 +88,24 @@ public final class BytecodeScanner {
         this.names = names;
         this.matcher = specs.cryptoApis();
         this.implementationTypes = specs.implementationTypes();
+    }
+
+    /**
+     * The calls whose order in their method detection asks for ({@link CallSite#ordered}): those of
+     * the specified APIs, for the resolver of callers' values, which interprets the methods.
+     *
+     * @param specs the specs
+     * @return for an artifact, whether a call is of a specified API as the artifact sees the
+     *         classes; for one thread at a time
+     */
+    public static Function<Program.Artifact, Predicate<CallSite>> orderOf(Specs specs) {
+        // types of its own: the artifact's are used by the thread scanning it meanwhile
+        return a -> screen(specs.cryptoApis(), Types.of(a.view()))::mayDetect;
+    }
+
+    /** A detector only telling the calls of specified APIs. */
+    private static CryptoDetector screen(CryptoApiMatcher matcher, Types types) {
+        return new CryptoDetector(matcher, types, null, Flow.of(null));
     }
 
     /**
@@ -128,26 +149,17 @@ public final class BytecodeScanner {
      * @return the candidate methods, interpreted
      */
     CandidateMethods prepare(Program.Artifact artifact) {
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addJar(artifact.jar(), program.jars());
-        analyzer.externalReturns(values.returns(artifact.path()));
-        final CryptoDetector screen = new CryptoDetector(matcher, artifact.types(), null, Flow.of(null));
-        analyzer.recordOrderOf(screen::mayDetect);
+        final CryptoDetector screen = screen(matcher, artifact.types());
         // one walk over the instructions for the candidates and the provider installs
-        final Map<Calls, Set<String>> calling = analyzer.methodsCalling(Map.of(Calls.SPECIFIED, screen::mayDetect,
-                Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT, ProviderInstall::isInsert));
+        final Map<Calls, Set<String>> calling = values.methodsCalling(artifact.path(),
+                Map.of(Calls.SPECIFIED, screen::mayDetect,
+                        Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT, ProviderInstall::isInsert));
         final Set<String> found = calling.getOrDefault(Calls.SPECIFIED, Set.of());
-        final Set<String> interpreted = analyzer.closure(found);
-        final List<Analyzer.MethodResult> closure = analyzer.analyze(interpreted);
-        if (!analyzer.converged()) {
-            log.warnf("%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
-                    artifact.coordinates(), analyzer.cappedMethods());
-        }
-        analyzer.releaseFixpoint();
-        final List<Analyzer.MethodResult> methods = closure.stream()
+        final CallResolver.Closure closure = values.closure(artifact.path(), found);
+        final List<Analyzer.MethodResult> methods = closure.methods().stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
-        return new CandidateMethods(methods, analyzer.failedMethods, analyzer.unknownOriginReads().size(), closure,
+        return new CandidateMethods(methods, closure.failedMethods(), closure.unknownOriginReads(), closure.methods(),
                 installs(calling));
     }
 

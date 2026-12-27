@@ -72,7 +72,7 @@ class ClosureEquivalenceTest {
                     continue;
                 }
                 final List<Analyzer.MethodResult> all = whole.analyze();
-                if (!whole.converged()) {
+                if (whole.cappedMethods() > 0) {
                     // the closure may converge further than the capped whole: not comparable
                     t.notConverged++;
                     continue;

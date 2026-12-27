@@ -48,7 +48,7 @@ import io.smallrye.classfile.instruction.NewObjectInstruction;
  * parameters stored into the field are tagged with those sites ({@link AVal.StoredParam#objects}),
  * so that they resolve through the calls that created and set up those objects, not through every
  * caller of the storing method. A read on objects that only calls to opaque methods return, e.g. a
- * {@code Map.get}, gives nothing, and is counted ({@link #unknownOriginReads}). Reads on other
+ * {@code Map.get}, gives nothing, and is counted ({@link CallResolver.Closure#unknownOriginReads}). Reads on other
  * receivers, e.g. a parameter, get the field's value over all objects.
  *
  * <p>
@@ -195,11 +195,9 @@ public final class Analyzer {
     private final Map<String, MethodResult> results = new HashMap<>();
     /**
      * Fixpoint-only state (worklist, read-dependency tables, version maps, export listeners),
-     * created lazily when settling begins and releasable via {@link #releaseFixpoint}.
+     * created lazily when settling begins.
      */
     private Fixpoint fixpoint;
-    /** Whether {@link #releaseFixpoint} ran: settling can't start again from empty state. */
-    private boolean released;
     /**
      * Configuration, kept out of {@link Fixpoint}: the questions the units are counted for, and who's
      * told when a method other artifacts read is interpreted, or a static field they read settles.
@@ -221,13 +219,12 @@ public final class Analyzer {
     private final Map<String, Integer> siteIds = new HashMap<>();
     /** Interpretations again by the last {@link #analyze}, and whether it reached its fixpoint. */
     private int rounds;
-    private boolean converged = true;
     private int cappedCount;
     /** Reusable environment for fixpoint rounds (avoids per-method allocation). */
     private final MethodEnv fixpointEnv = new FixpointEnv();
 
-    /** Methods whose bytecode couldn't be interpreted, e.g. because of malformed code. */
-    public int failedMethods;
+    /** The methods whose bytecode couldn't be interpreted, as their latest interpretation finds. */
+    private final Set<String> failed = new HashSet<>();
 
     /** Interpretations of methods by {@link #analyze}, each counted. */
     public long interpretations;
@@ -291,8 +288,7 @@ public final class Analyzer {
     /**
      * Has calls to methods of other artifacts that a call runs exactly return what their summaries
      * there say, instead of nothing known: a summary not made yet gives no value yet, and its
-     * readers are interpreted again when it changes ({@link #externalChanged}), by
-     * {@link #analyze} once {@link ExternalReturns#settle} says so.
+     * readers are interpreted again when it changes ({@link #externalChanged}).
      *
      * @param returns the summaries
      */
@@ -478,16 +474,6 @@ public final class Analyzer {
     }
 
     /**
-     * Whether the last {@link #analyze} reached its fixpoint, rather than stopping a method at the cap
-     * of {@value #MAX_INTERPRETATIONS} interpretations.
-     *
-     * @return {@code true} if field values and returned constants settled
-     */
-    public boolean converged() {
-        return converged;
-    }
-
-    /**
      * How many times methods were stopped at the cap of {@value #MAX_INTERPRETATIONS}
      * interpretations: in the last {@link #analyze}, or over the life of a site driven by
      * {@link #ask}, where a method stopped in the analyses of two questions counts twice.
@@ -498,30 +484,9 @@ public final class Analyzer {
         return cappedCount;
     }
 
-    /**
-     * Releases fixpoint-only state (worklist, read-dependency tables, version maps, and heap
-     * change-tracking snapshots) for GC while keeping settled values, method results, and
-     * specialization state intact. It's final: settling, asking or exporting afterwards throws
-     * {@link IllegalStateException}.
-     */
-    public void releaseFixpoint() {
-        fixpoint = null;
-        released = true;
-        heap.clearFixpointState();
-    }
-
-    /**
-     * Returns the lazy {@link Fixpoint} state, creating it on first use.
-     *
-     * @throws IllegalStateException once released: state created anew would be empty, every method
-     *         seen as not interpreted and nothing other artifacts asked for known, and what settling
-     *         gave then would be wrong without saying so
-     */
+    /** Returns the lazy {@link Fixpoint} state, creating it on first use. */
     private Fixpoint fixpoint() {
         if (fixpoint == null) {
-            if (released) {
-                throw new IllegalStateException("Fixpoint released");
-            }
             fixpoint = new Fixpoint();
             if (workers != null) {
                 fixpoint.worklist.workers(workers);
@@ -571,17 +536,6 @@ public final class Analyzer {
         cappedCount = 0;
         startCounting();
         runQueued();
-        // what other artifacts' methods return and static fields hold, once final, and their readers again
-        for (;;) {
-            final Collection<String> changed = externalReturns.settle();
-            final Collection<String> changedFields = externalReturns.changedFields();
-            if (changed.isEmpty() && changedFields.isEmpty()) {
-                break;
-            }
-            externalChanged(changed);
-            externalFieldsChanged(changedFields);
-            runQueued();
-        }
         final List<MethodResult> out = new ArrayList<>(keys.size());
         for (String method : keys) {
             out.add(results.get(method));
@@ -609,7 +563,6 @@ public final class Analyzer {
      */
     private void startCounting() {
         final Fixpoint fp = fixpoint();
-        converged = true;
         fp.worklist.resetCounts();
         for (int unit : fp.capped) {
             fp.worklist.addLast(unit);
@@ -636,7 +589,6 @@ public final class Analyzer {
         for (int unit = fp.worklist.poll(); unit >= 0; unit = fp.worklist.poll()) {
             try {
                 if (fp.worklist.count(unit) > MAX_INTERPRETATIONS) {
-                    converged = false;
                     if (fp.capped.add(unit)) {
                         cappedCount++;
                     }
@@ -717,6 +669,50 @@ public final class Analyzer {
      */
     MethodResult result(String method) {
         return results.get(method);
+    }
+
+    /**
+     * The interpretations of methods with those of the methods they depend on, all interpreted.
+     *
+     * @param methods the methods, {@code owner.name+descriptor}
+     * @return the interpretations, in the order of the classes, and what's counted of them
+     */
+    CallResolver.Closure closureResults(Collection<String> methods) {
+        final Set<String> closure = models.closure(methods);
+        // only their classes are looked into: listing a class's methods unpacks it
+        final Set<String> owners = new HashSet<>();
+        for (String m : closure) {
+            owners.add(m.substring(0, m.indexOf('.')));
+        }
+        final List<MethodResult> interpreted = new ArrayList<>(closure.size());
+        int failures = 0;
+        int unknownOrigin = 0;
+        for (ClassModel cm : models.classes()) {
+            final String className = cm.thisClass().asInternalName();
+            if (!owners.contains(className)) {
+                continue;
+            }
+            for (MethodModel mm : cm.methods()) {
+                final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
+                final MethodResult r = closure.contains(method) ? results.get(method) : null;
+                if (r != null) {
+                    interpreted.add(r);
+                    failures += failed.contains(method) ? 1 : 0;
+                    unknownOrigin += heap.unknownOriginReads(method);
+                }
+            }
+        }
+        return new CallResolver.Closure(interpreted, failures, unknownOrigin);
+    }
+
+    /**
+     * Whether a method's bytecode couldn't be interpreted.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @return {@code true} if its latest interpretation failed
+     */
+    boolean failed(String method) {
+        return failed.contains(method);
     }
 
     /**
@@ -934,6 +930,7 @@ public final class Analyzer {
         fp.reading = read;
         fp.current = unit;
         heap.forget(method);
+        failed.remove(method);
         final List<CallSite> calls = new ArrayList<>();
         // a method without code returns what code outside the analysis gives
         AVal returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL, method, method, -1));
@@ -948,7 +945,7 @@ public final class Analyzer {
                     calls.addAll(in.calls());
                     returned = in.returned();
                 } catch (RuntimeException e) {
-                    failedMethods++;
+                    failed.add(method);
                     returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "failed", method, -1));
                 }
             }
@@ -1156,16 +1153,14 @@ public final class Analyzer {
      */
     public synchronized Set<AVal.StoredParam> onReceiver(AVal.StoredParam stored, CallSite call, String caller) {
         final AVal v = new AVal(Set.of(), AVal.Completeness.EXACT, 0, Set.of(stored), Set.of());
-        return heap.onCall(v, call.receiver(), call.args(), call.signature(), caller, caller + "#" + call.id()).stored();
-    }
-
-    /**
-     * The field reads on objects of unknown origin, which give nothing: {@code method#index}.
-     *
-     * @return the reads, in no particular order
-     */
-    public Set<String> unknownOriginReads() {
-        return heap.unknownOriginReads();
+        // a question, not the caller's interpretation: what it reads isn't counted as the caller's
+        // reads of unknown origin, or the count would depend on what's asked of the artifact and when
+        heap.frozen++;
+        try {
+            return heap.onCall(v, call.receiver(), call.args(), call.signature(), caller, caller + "#" + call.id()).stored();
+        } finally {
+            heap.frozen--;
+        }
     }
 
     /**

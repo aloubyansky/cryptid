@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -82,20 +80,13 @@ class ExternalOrderTest {
                         ? new Summary(new AVal.Passed(Set.of("AES"), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of()))
                         : PENDING_SUMMARY;
             }
-
-            @Override
-            public Collection<String> settle() {
-                final List<String> changed = new ArrayList<>();
-                for (String call : asked) {
-                    if (made.add(call)) {
-                        changed.add(call);
-                    }
-                }
-                return changed;
-            }
         });
         for (String q : questions) {
             analyzer.analyze(analyzer.closure(List.of(q)));
+            while (made.addAll(asked)) {
+                analyzer.externalChanged(asked);
+                analyzer.runQueued();
+            }
         }
         return analyzer.returnSummary(of);
     }
@@ -131,29 +122,24 @@ class ExternalOrderTest {
     void changesWithoutEndStopAtTheCap() throws Exception {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(tmp.resolve("app"));
-        analyzer.externalReturns(new ExternalReturns() {
-            private int reads;
-            private boolean read;
-
-            @Override
-            public Summary returned(String call, long[] bits) {
-                if (!call.equals(ALG)) {
-                    return null;
-                }
-                read = true;
-                return new Summary(
-                        new AVal.Passed(Set.of("AES" + reads++ % 2), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of()));
+        final int[] reads = { 0 };
+        final boolean[] read = { false };
+        analyzer.externalReturns((call, bits) -> {
+            if (!call.equals(ALG)) {
+                return null;
             }
-
-            @Override
-            public Collection<String> settle() {
-                final boolean changed = read;
-                read = false;
-                return changed ? List.of(ALG) : List.of();
+            read[0] = true;
+            return new ExternalReturns.Summary(
+                    new AVal.Passed(Set.of("AES" + reads[0]++ % 2), AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of()));
+        });
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            analyzer.analyze(analyzer.closure(List.of(Q)));
+            while (read[0]) {
+                read[0] = false;
+                analyzer.externalChanged(List.of(ALG));
+                analyzer.runQueued();
             }
         });
-        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> analyzer.analyze(analyzer.closure(List.of(Q))));
-        assertFalse(analyzer.converged());
         assertEquals(1, analyzer.cappedMethods());
     }
 
@@ -592,7 +578,7 @@ class ExternalOrderTest {
 
     /**
      * A static String field computed in another artifact's {@code <clinit>} is resolved across
-     * artifacts through {@link DemandCallIndex}, both for {@code ClientReturns} and for sites.
+     * artifacts through {@link DemandCallIndex}, both for an artifact's own methods and for callers.
      */
     @Test
     void staticFieldResolvedAcrossArtifacts(@TempDir Path dir) throws Exception {
@@ -631,19 +617,15 @@ class ExternalOrderTest {
             final ArtifactCoordinates libCoords = new ArtifactCoordinates("g", "lib", null, "jar", "1");
             final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
             final DemandCallIndex index = new DemandCallIndex(Programs.read(cache, List.of(
-                    InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())));
+                    InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())),
+                    a -> null);
 
-            // ClientReturns path (Phase B)
-            final Analyzer client = new Analyzer();
-            client.addJar(appJar, cache);
-            client.externalReturns(index.returns(appCoords.path()));
-            final String read = "app/Reader.read()Ljava/lang/String;";
-            client.analyze(client.closure(List.of(read)));
-            final AVal.Passed clientResult = client.returnSummary(read);
-            assertEquals(Set.of("AES"), clientResult.consts());
-            assertEquals(AVal.Completeness.EXACT, clientResult.completeness());
+            // the artifact's own methods, as a scan asks for them
+            final AVal read = returned(index, appCoords, "app/Reader.read()Ljava/lang/String;");
+            assertEquals(Set.of("AES"), read.consts());
+            assertEquals(AVal.Completeness.EXACT, read.completeness());
 
-            // SiteReturns path (DemandCallIndex worker site)
+            // a caller
             final List<Callers.Hit> hits = index.resolve("app/Reader.sink(Ljava/lang/String;)V", 1L, null);
             assertEquals(1, hits.size());
             assertEquals("AES", hits.get(0).value());
@@ -712,26 +694,29 @@ class ExternalOrderTest {
             final ArtifactCoordinates libCoords = new ArtifactCoordinates("g", "lib", null, "jar", "1");
             final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
             final DemandCallIndex index = new DemandCallIndex(Programs.read(cache, List.of(
-                    InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())));
+                    InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())),
+                    a -> null);
 
-            // ClientReturns path: both direct new and cross-artifact factory
-            final Analyzer client = new Analyzer();
-            client.addJar(appJar, cache);
-            client.externalReturns(index.returns(appCoords.path()));
-            final String direct = "app/Caller.direct()Ljava/lang/String;";
-            final String viaFactory = "app/Caller.viaFactory()Ljava/lang/String;";
-            client.analyze(client.closure(List.of(direct, viaFactory)));
-            assertEquals(Set.of("AES-GCM"), client.returnSummary(direct).consts());
-            assertEquals(AVal.Completeness.EXACT, client.returnSummary(direct).completeness());
-            assertEquals(Set.of("AES-GCM"), client.returnSummary(viaFactory).consts());
-            assertEquals(AVal.Completeness.EXACT, client.returnSummary(viaFactory).completeness());
+            // both direct new and cross-artifact factory
+            for (String method : List.of("app/Caller.direct()Ljava/lang/String;",
+                    "app/Caller.viaFactory()Ljava/lang/String;")) {
+                final AVal name = returned(index, appCoords, method);
+                assertEquals(Set.of("AES-GCM"), name.consts(), method);
+                assertEquals(AVal.Completeness.EXACT, name.completeness(), method);
+            }
 
-            // SiteReturns path
+            // a caller
             final List<Callers.Hit> hits = index.resolve("app/Caller.sink(Ljava/lang/String;)V", 1L, null);
             assertEquals(1, hits.size());
             assertEquals("AES-GCM", hits.get(0).value());
             assertFalse(hits.get(0).open());
         }
+    }
+
+    /** What a method of an artifact returns, asked for as a scan asks. */
+    private static AVal returned(DemandCallIndex index, ArtifactCoordinates artifact, String method) {
+        return index.closure(artifact.path(), Set.of(method)).methods().stream().filter(m -> m.method().equals(method))
+                .findFirst().orElseThrow().returned();
     }
 
     /** Packs all {@code .class} files under {@code root} into {@code jar}. */

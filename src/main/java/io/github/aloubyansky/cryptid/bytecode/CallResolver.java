@@ -1,8 +1,11 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
+import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 
 /** Resolves the values of a method's parameters from its callers, possibly in other artifacts. */
@@ -89,12 +92,40 @@ public interface CallResolver {
     }
 
     /**
-     * What methods of other analyzed artifacts return, for interpreting an artifact's methods.
+     * Finds the methods of an artifact with a call, or a method reference, that each of several
+     * tests accepts, from the instructions alone.
      *
-     * @param artifact the artifact, by path
-     * @return the summaries; none by default
+     * @param <K> the tests' keys
+     * @param artifact the artifact's path
+     * @param tests tests of a call, by key
+     * @return the methods each test accepts a call of, {@code owner.name+descriptor}, by the
+     *         test's key; a test accepting none has no entry
      */
-    default ExternalReturns returns(String artifact) {
-        return ExternalReturns.NONE;
+    default <K> Map<K, Set<String>> methodsCalling(String artifact, Map<K, Predicate<CalledMethod>> tests) {
+        throw new UnsupportedOperationException("no code");
+    }
+
+    /**
+     * Interprets methods of an artifact with the methods their values depend on there ({@link
+     * Analyzer#closure}), and what methods and static fields of other artifacts give them, until
+     * all of it is final.
+     *
+     * @param artifact the artifact's path
+     * @param methods the methods, {@code owner.name+descriptor}
+     * @return the methods and those they depend on, interpreted
+     */
+    default Closure closure(String artifact, Set<String> methods) {
+        throw new UnsupportedOperationException("no code");
+    }
+
+    /**
+     * Methods of an artifact interpreted with those their values depend on there. The counts are of
+     * these methods only, whatever else was interpreted in the artifact for other questions.
+     *
+     * @param methods the interpreted methods, in the order of the artifact's classes
+     * @param failedMethods the number of them whose bytecode couldn't be interpreted
+     * @param unknownOriginReads the field reads in them on objects of unknown origin, which give nothing
+     */
+    record Closure(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads) {
     }
 }
