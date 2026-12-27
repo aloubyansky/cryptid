@@ -274,6 +274,45 @@ It has one public mutable field (`interpretations`) and one public counter that'
 
 **Status**: decided (D3), in steps: 1. `JarModels` repacks what it walked (done); 2. one analyzer per artifact, without `ClientReturns`, `settle`, `changedFields` and `releaseFixpoint` (done: a scan asks `CallResolver.closure`; failed methods and unknown-origin reads are counted over the candidates' closure only, and the cap warned of once per artifact); 3. values carry their route, replacing `CryptoCallIndex`'s search for it.
 
+#### Sketch of a value's route (D3, step 3)
+
+A **route** is the calls a value came down through, from the call in the method where it's chosen to the method of the call asked about. A value comes with the place it was chosen at (`Hit.site`) today; the walk up the callers (`Callers.Walk`) knows the calls between, as linked frames, and drops them. The graph then searches for them again (`CryptoCallIndex.chain`).
+
+```java
+/** A call a value came down through, and those below it; the last is into the method of the call asked about. */
+record Route(CallSite call, ArtifactCoordinates artifact, Route below) {}
+
+record Hit(Object value, Site site, Route route, String servedClass, boolean open) {}   // route null: not known
+```
+
+A value comes down in two ways:
+
+| | Example | Chosen at | Route |
+| --- | --- | --- | --- |
+| As an argument | `make("AES")`, `make` calls `create(alg)`, which calls `getInstance(alg)` | `make("AES")` | `make("AES")`, `create(alg)` |
+| In a field of an object | `e = new Encryptor("AES")`; `e.encrypt()` calls `getInstance(this.alg)` | `new Encryptor("AES")` | `e.encrypt()` |
+
+In the second, the constructor isn't on the route: it has returned when the cipher is made. The route is the calls the *object* came down through, as their receiver (`Callers.onReceiver` walks them). Where the field's value is taken from every call storing it, as nothing tells which object it is, there's no route, and the answer says so.
+
+Measured 2026-12-27, the findings the graph makes for a caller's value:
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Route found by the search | 389 | 1,010 | 1,257 |
+| Not found: the object is followed to all callers | 290 (43%) | 1,291 (56%) | 2,218 (64%) |
+| of these, chosen at a constructor | 290 | 1,257 | 2,021 |
+| Steps of the walk | 4,467 | 28,009 | 111,832 |
+| Steps reaching a method again another way | 149 | 4,310 | 13,728 |
+
+- So values in fields are most of what gap 1 is about, more than the arguments the search handles. How many of these findings mix the objects of several callers isn't measured.
+- **Memory** is no concern: frames are made today, and all of WildFly's kept at once would be about 4 MB.
+- **One interpretation** makes the calls comparable: a scan has to use the interpretations the caller index answered with, the same instances, so that a route's calls are the graph's. Then the search goes, with its matching of calls by index.
+- A route may pass through methods outside the scanned candidates' closure, in the same artifact. The graph has to take those from the route, where the search stops at them today.
+
+**A value coming down several ways** from one place, e.g. through two helpers: the first way is kept, in the order of the call sites, and the others are counted (decided 2026-12-27). The walk visits each method once, so it finds the first today. What happens to the object on another way may be missed; the count tells whether that matters. Not taken: a finding for each way, up to a limit, which multiplies findings as D12 avoids; one route holding all ways, as a finding would need several root objects, an object's identity being one chain of calls.
+
+Order: routes of arguments, replacing the search; then of values in fields; each compared on the three applications.
+
 ### 3.4 Per-artifact scan: `BytecodeScanner`, `ArtifactScan`, `AssetCollector`
 
 **Observations**
@@ -590,3 +629,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: listed the gaps the comparison uncovered; D3 is measured before the scans switch to the graph.
 - 2026-12-27: D3 measured and decided: the same results with a quarter fewer interpretations; the memory it adds is halved by repacking class models, which comes first.
 - 2026-12-27: one analyzer per artifact; registrations and registries keep their own. The trees, the graph's assets, the CBOMs and the counts are the same.
+- 2026-12-27: sketched a value's route. Counted what the graph's search for it misses: 43 to 64% of the findings of a caller, nearly all for values stored by a constructor.
