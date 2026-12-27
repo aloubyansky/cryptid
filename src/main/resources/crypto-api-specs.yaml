@@ -12,6 +12,7 @@ apis:
   - api: java.security.AlgorithmParameterGenerator#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: AlgorithmParameterContext
     root: true
@@ -28,6 +29,7 @@ apis:
   - api: "java.security.AlgorithmParameterGenerator#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: AlgorithmParameterContext
     root: true
@@ -46,6 +48,7 @@ apis:
   - api: "java.security.AlgorithmParameterGenerator#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: AlgorithmParameterContext
     root: true
@@ -114,6 +117,7 @@ apis:
   - api: java.security.KeyFactory#generatePrivate(java.security.spec.KeySpec)
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -129,6 +133,7 @@ apis:
   - api: java.security.KeyFactory#generatePublic(java.security.spec.KeySpec)
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: PublicKeyContext
       kind: NONE
@@ -144,6 +149,7 @@ apis:
   - api: java.security.KeyFactory#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -159,6 +165,7 @@ apis:
   - api: "java.security.KeyFactory#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -176,6 +183,7 @@ apis:
   - api: "java.security.KeyFactory#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -193,6 +201,7 @@ apis:
   - api: java.security.KeyPairGenerator#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -214,6 +223,7 @@ apis:
   - api: "java.security.KeyPairGenerator#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -237,6 +247,7 @@ apis:
   - api: "java.security.KeyPairGenerator#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -314,6 +325,7 @@ apis:
   - api: java.security.MessageDigest#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -325,6 +337,7 @@ apis:
   - api: "java.security.MessageDigest#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -338,6 +351,7 @@ apis:
   - api: "java.security.MessageDigest#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -351,6 +365,7 @@ apis:
   - api: java.security.SecureRandom#<init>()
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: PRNGContext
     root: true
@@ -362,6 +377,7 @@ apis:
   - api: "java.security.SecureRandom#<init>(byte[])"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: PRNGContext
     root: true
@@ -373,6 +389,7 @@ apis:
   - api: java.security.SecureRandom#getInstance(java.lang.String)
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: PRNGContext
     root: true
@@ -385,6 +402,7 @@ apis:
   - api: "java.security.SecureRandom#getInstance(java.lang.String, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: PRNGContext
     root: true
@@ -399,6 +417,7 @@ apis:
   - api: "java.security.SecureRandom#getInstance(java.lang.String, java.security.Provider)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: PRNGContext
     root: true
@@ -413,6 +432,7 @@ apis:
   - api: java.security.SecureRandom#getInstanceStrong()
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: PRNGContext
     root: true
@@ -424,6 +444,7 @@ apis:
   - api: java.security.Signature#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -442,6 +463,7 @@ apis:
   - api: "java.security.Signature#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -462,6 +484,7 @@ apis:
   - api: "java.security.Signature#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -515,6 +538,7 @@ apis:
   - api: "java.security.spec.DSAPrivateKeySpec#<init>(java.math.BigInteger, java.math.BigInteger, java.math.BigInteger, java.math.BigInteger)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: KeyContext
       kind: DSA
@@ -535,6 +559,7 @@ apis:
   - api: java.security.spec.ECFieldF2m#<init>(int)
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: PrivateKeyContext
       kind: EC
@@ -549,6 +574,7 @@ apis:
   - api: "java.security.spec.ECFieldF2m#<init>(int, int[])"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: PrivateKeyContext
       kind: EC
@@ -565,6 +591,7 @@ apis:
   - api: "java.security.spec.ECFieldF2m#<init>(int, java.math.BigInteger)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: PrivateKeyContext
       kind: EC
@@ -581,6 +608,7 @@ apis:
   - api: java.security.spec.ECFieldFp#<init>(java.math.BigInteger)
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: PrivateKeyContext
       kind: EC
@@ -595,6 +623,7 @@ apis:
   - api: java.security.spec.ECGenParameterSpec#<init>(java.lang.String)
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: KeyContext
       kind: EC
@@ -607,6 +636,7 @@ apis:
   - api: "java.security.spec.ECParameterSpec#<init>(java.security.spec.EllipticCurve, java.security.spec.ECPoint, java.math.BigInteger, int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: PrivateKeyContext
       kind: EC
@@ -628,6 +658,7 @@ apis:
   - api: "java.security.spec.ECPrivateKeySpec#<init>(java.math.BigInteger, java.security.spec.ECParameterSpec)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: KeyContext
       kind: EC
@@ -641,6 +672,7 @@ apis:
   - api: "java.security.spec.EllipticCurve#<init>(java.security.spec.ECField, java.math.BigInteger, java.math.BigInteger)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: PrivateKeyContext
       kind: EC
@@ -664,6 +696,7 @@ apis:
   - api: "java.security.spec.EllipticCurve#<init>(java.security.spec.ECField, java.math.BigInteger, java.math.BigInteger, byte[])"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: PrivateKeyContext
       kind: EC
@@ -689,6 +722,7 @@ apis:
   - api: java.security.spec.MGF1ParameterSpec#<init>(java.lang.String)
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SignatureContext
       kind: MGF1
@@ -701,6 +735,7 @@ apis:
   - api: java.security.spec.PSSParameterSpec#<init>(int)
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SignatureContext
       kind: PSS
@@ -715,6 +750,7 @@ apis:
   - api: "java.security.spec.PSSParameterSpec#<init>(java.lang.String, java.lang.String, java.security.spec.AlgorithmParameterSpec, int, int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SignatureContext
       kind: PSS
@@ -744,6 +780,7 @@ apis:
   - api: javax.crypto.Cipher#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -765,6 +802,7 @@ apis:
   - api: "javax.crypto.Cipher#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -788,6 +826,7 @@ apis:
   - api: "javax.crypto.Cipher#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -973,6 +1012,7 @@ apis:
   - api: javax.crypto.KeyAgreement#generateSecret(java.lang.String)
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: SecretKeyContext
       kind: NONE
@@ -985,6 +1025,7 @@ apis:
   - api: javax.crypto.KeyAgreement#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: KeyAgreementContext
     root: true
@@ -1003,6 +1044,7 @@ apis:
   - api: "javax.crypto.KeyAgreement#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: KeyAgreementContext
     root: true
@@ -1023,6 +1065,7 @@ apis:
   - api: "javax.crypto.KeyAgreement#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: KeyAgreementContext
     root: true
@@ -1093,6 +1136,7 @@ apis:
   - api: javax.crypto.KeyGenerator#generateKey()
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: KeyContext
       kind: NONE
@@ -1101,6 +1145,7 @@ apis:
   - api: javax.crypto.KeyGenerator#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -1118,6 +1163,7 @@ apis:
   - api: "javax.crypto.KeyGenerator#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -1137,6 +1183,7 @@ apis:
   - api: "javax.crypto.KeyGenerator#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -1218,6 +1265,7 @@ apis:
   - api: javax.crypto.Mac#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -1229,6 +1277,7 @@ apis:
   - api: "javax.crypto.Mac#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -1242,6 +1291,7 @@ apis:
   - api: "javax.crypto.Mac#getInstance(java.lang.String, java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -1257,6 +1307,7 @@ apis:
   - api: javax.crypto.SecretKeyFactory#generateSecret(java.security.spec.KeySpec)
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: SecretKeyContext
       kind: NONE
@@ -1272,6 +1323,7 @@ apis:
   - api: javax.crypto.SecretKeyFactory#getInstance(java.lang.String)
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: SecretKeyContext
       kind: NONE
@@ -1287,6 +1339,7 @@ apis:
   - api: "javax.crypto.SecretKeyFactory#getInstance(java.lang.String, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: SecretKeyContext
       kind: NONE
@@ -1304,6 +1357,7 @@ apis:
   - api: "javax.crypto.SecretKeyFactory#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
+    creates: factory
     context:
       type: SecretKeyContext
       kind: NONE
@@ -1321,6 +1375,7 @@ apis:
   - api: javax.crypto.SecretKeyFactory#translateKey(javax.crypto.SecretKey)
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: SecretKeyContext
       kind: NONE
@@ -1332,6 +1387,7 @@ apis:
   - api: "javax.crypto.spec.DESKeySpec#<init>(byte[])"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SecretKeyContext
       kind: DES
@@ -1346,6 +1402,7 @@ apis:
   - api: "javax.crypto.spec.DESKeySpec#<init>(byte[], int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SecretKeyContext
       kind: DES
@@ -1362,6 +1419,7 @@ apis:
   - api: "javax.crypto.spec.DESedeKeySpec#<init>(byte[])"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SecretKeyContext
       kind: DESede
@@ -1376,6 +1434,7 @@ apis:
   - api: "javax.crypto.spec.DESedeKeySpec#<init>(byte[], int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SecretKeyContext
       kind: DESede
@@ -1392,6 +1451,7 @@ apis:
   - api: "javax.crypto.spec.DHGenParameterSpec#<init>(int, int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -1407,6 +1467,7 @@ apis:
   - api: "javax.crypto.spec.DHParameterSpec#<init>(java.math.BigInteger, java.math.BigInteger)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -1422,6 +1483,7 @@ apis:
   - api: "javax.crypto.spec.DHParameterSpec#<init>(java.math.BigInteger, java.math.BigInteger, int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -1439,6 +1501,7 @@ apis:
   - api: "javax.crypto.spec.DHPrivateKeySpec#<init>(java.math.BigInteger, java.math.BigInteger, java.math.BigInteger)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: KeyContext
       kind: DH
@@ -1457,6 +1520,7 @@ apis:
   - api: "javax.crypto.spec.GCMParameterSpec#<init>(int, byte[])"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -1481,6 +1545,7 @@ apis:
   - api: "javax.crypto.spec.GCMParameterSpec#<init>(int, byte[], int, int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -1509,6 +1574,7 @@ apis:
   - api: "javax.crypto.spec.IvParameterSpec#<init>(byte[])"
     subtypes: true
     library: Jca
+    creates: material
     context:
       type: AlgorithmParameterContext
     root: false
@@ -1524,6 +1590,7 @@ apis:
   - api: "javax.crypto.spec.IvParameterSpec#<init>(byte[], int, int)"
     subtypes: true
     library: Jca
+    creates: material
     context:
       type: AlgorithmParameterContext
     root: false
@@ -1543,6 +1610,7 @@ apis:
   - api: "javax.crypto.spec.PBEKeySpec#<init>(char[])"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SecretKeyContext
       kind: PBE
@@ -1557,6 +1625,7 @@ apis:
   - api: "javax.crypto.spec.PBEKeySpec#<init>(char[], byte[], int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SecretKeyContext
       kind: PBE
@@ -1579,6 +1648,7 @@ apis:
   - api: "javax.crypto.spec.PBEKeySpec#<init>(char[], byte[], int, int)"
     subtypes: true
     library: Jca
+    creates: parameters
     context:
       type: SecretKeyContext
       kind: PBE
@@ -1607,6 +1677,7 @@ apis:
   - api: "javax.crypto.spec.SecretKeySpec#<init>(byte[], int, int, java.lang.String)"
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: SecretKeyContext
       kind: NONE
@@ -1626,6 +1697,7 @@ apis:
   - api: "javax.crypto.spec.SecretKeySpec#<init>(byte[], java.lang.String)"
     subtypes: true
     library: Jca
+    creates: key
     context:
       type: SecretKeyContext
       kind: NONE
@@ -1645,6 +1717,7 @@ apis:
   - api: javax.net.ssl.SSLContext#getInstance(java.lang.String)
     subtypes: false
     library: SSL
+    creates: protocol
     context:
       type: ProtocolContext
       kind: TLS
@@ -1657,6 +1730,7 @@ apis:
   - api: "javax.net.ssl.SSLContext#getInstance(java.lang.String, java.lang.String)"
     subtypes: false
     library: SSL
+    creates: protocol
     context:
       type: ProtocolContext
       kind: TLS
@@ -1671,6 +1745,7 @@ apis:
   - api: "javax.net.ssl.SSLContext#getInstance(java.lang.String, java.security.Provider)"
     subtypes: false
     library: SSL
+    creates: protocol
     context:
       type: ProtocolContext
       kind: TLS
@@ -1732,6 +1807,7 @@ apis:
   - api: org.apache.xml.security.encryption.XMLCipher#getInstance(java.lang.String)
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1746,6 +1822,7 @@ apis:
   - api: "org.apache.xml.security.encryption.XMLCipher#getInstance(java.lang.String, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1762,6 +1839,7 @@ apis:
   - api: "org.apache.xml.security.encryption.XMLCipher#getInstance(java.lang.String, java.lang.String, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1780,6 +1858,7 @@ apis:
   - api: "org.apache.xml.security.encryption.XMLCipher#getInstance(org.apache.xml.security.encryption.Serializer, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1796,6 +1875,7 @@ apis:
   - api: "org.apache.xml.security.encryption.XMLCipher#getProviderInstance(java.lang.String, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1812,6 +1892,7 @@ apis:
   - api: "org.apache.xml.security.encryption.XMLCipher#getProviderInstance(java.lang.String, java.lang.String, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1830,6 +1911,7 @@ apis:
   - api: "org.apache.xml.security.encryption.XMLCipher#getProviderInstance(java.lang.String, java.lang.String, java.lang.String, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1850,6 +1932,7 @@ apis:
   - api: "org.apache.xml.security.encryption.XMLCipher#getProviderInstance(org.apache.xml.security.encryption.Serializer, java.lang.String, java.lang.String, java.lang.String)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -1926,6 +2009,7 @@ apis:
   - api: org.bouncycastle.crypto.BufferedAsymmetricBlockCipher#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -1960,6 +2044,7 @@ apis:
   - api: org.bouncycastle.crypto.BufferedBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2009,6 +2094,7 @@ apis:
   - api: org.bouncycastle.crypto.DefaultBufferedBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2027,6 +2113,7 @@ apis:
   - api: org.bouncycastle.crypto.EncapsulatedSecretGenerator#generateEncapsulated(org.bouncycastle.crypto.params.AsymmetricKeyParameter)
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: KeyContext
       kind: NONE
@@ -2110,6 +2197,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.DHBasicAgreement#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2125,6 +2213,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.ECDHBasicAgreement#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2140,6 +2229,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.ECDHCBasicAgreement#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2155,6 +2245,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.ECDHCStagedAgreement#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2170,6 +2261,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.ECMQVBasicAgreement#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2185,6 +2277,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.MQVBasicAgreement#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2200,6 +2293,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.XDHBasicAgreement#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2215,6 +2309,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.kdf.ConcatenationKDFGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2232,6 +2327,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.kdf.DHKEKGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2249,6 +2345,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.kdf.ECDHKEKGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2266,6 +2363,7 @@ apis:
   - api: org.bouncycastle.crypto.agreement.kdf.GSKKFDGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -2283,6 +2381,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.AsconDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2293,6 +2392,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.AsconXof#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2303,6 +2403,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Blake2bDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2313,6 +2414,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Blake2bpDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2323,6 +2425,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Blake2sDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2333,6 +2436,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Blake2spDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2343,6 +2447,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Blake2xsDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2353,6 +2458,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Blake3Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2363,6 +2469,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.CSHAKEDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2373,6 +2480,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.DSTU7564Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2383,6 +2491,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.GOST3411Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2393,6 +2502,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.GOST3411_2012_256Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2403,6 +2513,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.GOST3411_2012_512Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2413,6 +2524,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Haraka256Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2423,6 +2535,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Haraka512Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2433,6 +2546,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.HarakaBase#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2443,6 +2557,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.ISAPDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2453,6 +2568,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Kangaroo$KangarooTwelve#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2463,6 +2579,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.Kangaroo$MarsupilamiFourteen#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2473,6 +2590,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.KeccakDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2483,6 +2601,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.MD2Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2493,6 +2612,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.MD4Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2503,6 +2623,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.MD5Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2513,6 +2634,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.NonMemoableDigest#<init>(org.bouncycastle.crypto.Digest)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2540,6 +2662,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.NullDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2550,6 +2673,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.ParallelHash#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2560,6 +2684,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.PhotonBeetleDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2570,6 +2695,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.RIPEMD128Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2580,6 +2706,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.RIPEMD160Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2590,6 +2717,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.RIPEMD256Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2600,6 +2728,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.RIPEMD320Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2610,6 +2739,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHA1Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2620,6 +2750,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHA224Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2630,6 +2761,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHA256Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2640,6 +2772,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHA384Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2650,6 +2783,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHA3Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2660,6 +2794,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHA512Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2670,6 +2805,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHA512tDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2680,6 +2816,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHAKEDigest#<init>()
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2690,6 +2827,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SHAKEDigest#<init>(int)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2708,6 +2846,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SM3Digest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2718,6 +2857,7 @@ apis:
   - api: "org.bouncycastle.crypto.digests.ShortenedDigest#<init>(org.bouncycastle.crypto.Digest, int)"
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2751,6 +2891,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SkeinDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2761,6 +2902,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.SparkleDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2771,6 +2913,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.TigerDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2781,6 +2924,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.TupleHash#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2791,6 +2935,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.WhirlpoolDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2801,6 +2946,7 @@ apis:
   - api: org.bouncycastle.crypto.digests.XoodyakDigest#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -2811,6 +2957,7 @@ apis:
   - api: org.bouncycastle.crypto.encodings.ISO9796d1Encoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2838,6 +2985,7 @@ apis:
   - api: org.bouncycastle.crypto.encodings.OAEPEncoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2865,6 +3013,7 @@ apis:
   - api: "org.bouncycastle.crypto.encodings.OAEPEncoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2895,6 +3044,7 @@ apis:
   - api: "org.bouncycastle.crypto.encodings.OAEPEncoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, byte[])"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2927,6 +3077,7 @@ apis:
   - api: "org.bouncycastle.crypto.encodings.OAEPEncoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.Digest, byte[])"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2967,6 +3118,7 @@ apis:
   - api: org.bouncycastle.crypto.encodings.PKCS1Encoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -2994,6 +3146,7 @@ apis:
   - api: "org.bouncycastle.crypto.encodings.PKCS1Encoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, byte[])"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3023,6 +3176,7 @@ apis:
   - api: "org.bouncycastle.crypto.encodings.PKCS1Encoding#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3052,6 +3206,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.AESEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3066,6 +3221,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.AESEngine#newInstance()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3080,6 +3236,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.AESFastEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3094,6 +3251,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.AESLightEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3108,6 +3266,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.AESWrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3122,6 +3281,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.AESWrapPadEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3136,6 +3296,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ARIAEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3150,6 +3311,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ARIAWrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3164,6 +3326,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ARIAWrapPadEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3178,6 +3341,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.AsconEngine#<init>(org.bouncycastle.crypto.engines.AsconEngine$AsconParameters)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3200,6 +3364,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.BlowfishEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3214,6 +3379,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.CAST5Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3228,6 +3394,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.CAST6Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3242,6 +3409,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.CamelliaEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3256,6 +3424,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.CamelliaLightEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3270,6 +3439,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.CamelliaWrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3284,6 +3454,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ChaCha7539Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3298,6 +3469,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ChaChaEngine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3312,6 +3484,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.CryptoProWrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3326,6 +3499,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.DESEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3340,6 +3514,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.DESedeEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3354,6 +3529,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.DESedeWrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3368,6 +3544,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.DSTU7624Engine#<init>(int)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3390,6 +3567,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.DSTU7624WrapEngine#<init>(int)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3412,6 +3590,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ElGamalEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3426,6 +3605,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ElephantEngine#<init>(org.bouncycastle.crypto.engines.ElephantEngine$ElephantParameters)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3448,6 +3628,7 @@ apis:
   - api: "org.bouncycastle.crypto.engines.EthereumIESEngine$HandshakeKDFFunction#<init>(int, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -3465,6 +3646,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.GOST28147Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3479,6 +3661,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.GOST28147WrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3493,6 +3676,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.GOST3412_2015Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3507,6 +3691,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.Grain128AEADEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3521,6 +3706,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.Grain128Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3535,6 +3721,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.Grainv1Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3549,6 +3736,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.HC128Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3563,6 +3751,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.HC256Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3577,6 +3766,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.IDEAEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3591,6 +3781,7 @@ apis:
   - api: "org.bouncycastle.crypto.engines.IESEngine#<init>(org.bouncycastle.crypto.BasicAgreement, org.bouncycastle.crypto.DerivationFunction, org.bouncycastle.crypto.Mac)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3617,6 +3808,7 @@ apis:
   - api: "org.bouncycastle.crypto.engines.IESEngine#<init>(org.bouncycastle.crypto.BasicAgreement, org.bouncycastle.crypto.DerivationFunction, org.bouncycastle.crypto.Mac, org.bouncycastle.crypto.BufferedBlockCipher)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3696,6 +3888,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ISAACEngine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3710,6 +3903,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.IsapEngine#<init>(org.bouncycastle.crypto.engines.IsapEngine$IsapType)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3732,6 +3926,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.LEAEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3746,6 +3941,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.NTRUEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3760,6 +3956,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.NaccacheSternEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3774,6 +3971,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.NoekeonEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3788,6 +3986,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.NullEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3802,6 +4001,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.NullEngine#<init>(int)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3824,6 +4024,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.PhotonBeetleEngine#<init>(org.bouncycastle.crypto.engines.PhotonBeetleEngine$PhotonBeetleParameters)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3846,6 +4047,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RC2Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3860,6 +4062,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RC2WrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3874,6 +4077,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RC4Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3888,6 +4092,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RC532Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3902,6 +4107,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RC564Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3916,6 +4122,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RC6Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3930,6 +4137,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RFC3394WrapEngine#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3948,6 +4156,7 @@ apis:
   - api: "org.bouncycastle.crypto.engines.RFC3394WrapEngine#<init>(org.bouncycastle.crypto.BlockCipher, boolean)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3968,6 +4177,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RFC5649WrapEngine#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -3986,6 +4196,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RSABlindedEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4000,6 +4211,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RSABlindingEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4014,6 +4226,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RSAEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4028,6 +4241,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RijndaelEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4042,6 +4256,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.RijndaelEngine#<init>(int)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4064,6 +4279,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SEEDEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4078,6 +4294,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SEEDWrapEngine#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4092,6 +4309,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SM2Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4106,6 +4324,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SM2Engine#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4124,6 +4343,7 @@ apis:
   - api: "org.bouncycastle.crypto.engines.SM2Engine#<init>(org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.engines.SM2Engine$Mode)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4144,6 +4364,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SM2Engine#<init>(org.bouncycastle.crypto.engines.SM2Engine$Mode)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4177,6 +4398,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SM4Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4191,6 +4413,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.Salsa20Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4205,6 +4428,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SerpentEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4219,6 +4443,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.Shacal2Engine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4233,6 +4458,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SkipjackEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4247,6 +4473,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.SparkleEngine#<init>(org.bouncycastle.crypto.engines.SparkleEngine$SparkleParameters)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4269,6 +4496,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.TEAEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4283,6 +4511,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.ThreefishEngine#<init>(int)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4305,6 +4534,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.TnepresEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4319,6 +4549,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.TwofishEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4333,6 +4564,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.VMPCEngine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4347,6 +4579,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.VMPCKSA3Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4361,6 +4594,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.XSalsa20Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4375,6 +4609,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.XTEAEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4389,6 +4624,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.XoodyakEngine#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4403,6 +4639,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.Zuc128Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4417,6 +4654,7 @@ apis:
   - api: org.bouncycastle.crypto.engines.Zuc256Engine#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4431,6 +4669,7 @@ apis:
   - api: "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyUnwrapper(org.bouncycastle.crypto.SymmetricKey, org.bouncycastle.crypto.fips.FipsAES$WrapParameters)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -4443,6 +4682,7 @@ apis:
   - api: "org.bouncycastle.crypto.fips.FipsAES$KeyWrapOperatorFactory#createKeyWrapper(org.bouncycastle.crypto.SymmetricKey, org.bouncycastle.crypto.fips.FipsAES$WrapParameters)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -4455,6 +4695,7 @@ apis:
   - api: "org.bouncycastle.crypto.fips.FipsEC$DHAgreementFactory#createAgreement(org.bouncycastle.crypto.AsymmetricPrivateKey, org.bouncycastle.crypto.fips.FipsEC$AgreementParameters)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: KeyAgreementContext
     root: true
@@ -4465,6 +4706,7 @@ apis:
   - api: "org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#createKeyUnwrapper(org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey, org.bouncycastle.crypto.fips.FipsRSA$WrapParameters)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -4477,6 +4719,7 @@ apis:
   - api: "org.bouncycastle.crypto.fips.FipsRSA$KeyWrapOperatorFactory#createKeyWrapper(org.bouncycastle.crypto.asymmetric.AsymmetricRSAKey, org.bouncycastle.crypto.fips.FipsRSA$WrapParameters)"
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: CipherContext
     root: true
@@ -4489,6 +4732,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.Argon2BytesGenerator#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4503,6 +4747,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.HKDFBytesGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4520,6 +4765,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.KDF1BytesGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4537,6 +4783,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.KDF2BytesGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4554,6 +4801,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.KDFCounterBytesGenerator#<init>(org.bouncycastle.crypto.Mac)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4571,6 +4819,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.KDFDoublePipelineIterationBytesGenerator#<init>(org.bouncycastle.crypto.Mac)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4588,6 +4837,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.KDFFeedbackBytesGenerator#<init>(org.bouncycastle.crypto.Mac)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4605,6 +4855,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.MGF1BytesGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4622,6 +4873,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.OpenSSLPBEParametersGenerator#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4634,6 +4886,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.OpenSSLPBEParametersGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4650,6 +4903,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.PKCS12ParametersGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4666,6 +4920,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.PKCS5S1ParametersGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4682,6 +4937,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4694,6 +4950,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -4710,6 +4967,7 @@ apis:
   - api: org.bouncycastle.crypto.generators.RSAKeyPairGenerator#<init>(...)
     subtypes: true
     library: Bc
+    creates: factory
     context:
       type: KeyContext
       kind: NONE
@@ -4742,6 +5000,7 @@ apis:
   - api: "org.bouncycastle.crypto.kems.ECIESKEMExtractor#<init>(org.bouncycastle.crypto.params.ECPrivateKeyParameters, int, org.bouncycastle.crypto.DerivationFunction)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4769,6 +5028,7 @@ apis:
   - api: "org.bouncycastle.crypto.kems.ECIESKEMExtractor#<init>(org.bouncycastle.crypto.params.ECPrivateKeyParameters, int, org.bouncycastle.crypto.DerivationFunction, boolean, boolean, boolean)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4802,6 +5062,7 @@ apis:
   - api: "org.bouncycastle.crypto.kems.ECIESKEMGenerator#<init>(int, org.bouncycastle.crypto.DerivationFunction, java.security.SecureRandom)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4828,6 +5089,7 @@ apis:
   - api: "org.bouncycastle.crypto.kems.ECIESKEMGenerator#<init>(int, org.bouncycastle.crypto.DerivationFunction, java.security.SecureRandom, boolean, boolean, boolean)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4860,6 +5122,7 @@ apis:
   - api: "org.bouncycastle.crypto.kems.RSAKEMExtractor#<init>(org.bouncycastle.crypto.params.RSAKeyParameters, int, org.bouncycastle.crypto.DerivationFunction)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4887,6 +5150,7 @@ apis:
   - api: "org.bouncycastle.crypto.kems.RSAKEMGenerator#<init>(int, org.bouncycastle.crypto.DerivationFunction, java.security.SecureRandom)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -4913,6 +5177,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.Blake3Mac#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -4925,6 +5190,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.BlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -4941,6 +5207,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.BlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -4964,6 +5231,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.CBCBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -4980,6 +5248,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CBCBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5003,6 +5272,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CBCBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher, int, org.bouncycastle.crypto.paddings.BlockCipherPadding)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5029,6 +5299,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CBCBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.paddings.BlockCipherPadding)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5048,6 +5319,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.CFBBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5064,6 +5336,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CFBBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher, int, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5094,6 +5367,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CFBBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher, int, int, org.bouncycastle.crypto.paddings.BlockCipherPadding)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5127,6 +5401,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CFBBlockCipherMac#<init>(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.paddings.BlockCipherPadding)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5146,6 +5421,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.CMac#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5162,6 +5438,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CMac#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5185,6 +5462,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.CMacWithIV#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5201,6 +5479,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.CMacWithIV#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5224,6 +5503,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.DSTU7564Mac#<init>(int)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5244,6 +5524,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.DSTU7624Mac#<init>(int, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5266,6 +5547,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.GMac#<init>(org.bouncycastle.crypto.modes.GCMModeCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5282,6 +5564,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.GMac#<init>(org.bouncycastle.crypto.modes.GCMModeCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5305,6 +5588,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.GOST28147Mac#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5317,6 +5601,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.HMac#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5333,6 +5618,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.ISO9797Alg3Mac#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5349,6 +5635,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.ISO9797Alg3Mac#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5372,6 +5659,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.ISO9797Alg3Mac#<init>(org.bouncycastle.crypto.BlockCipher, int, org.bouncycastle.crypto.paddings.BlockCipherPadding)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5398,6 +5686,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.ISO9797Alg3Mac#<init>(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.paddings.BlockCipherPadding)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5417,6 +5706,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.KGMac#<init>(org.bouncycastle.crypto.modes.KGCMBlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5433,6 +5723,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.KGMac#<init>(org.bouncycastle.crypto.modes.KGCMBlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5456,6 +5747,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.KMAC#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -5466,6 +5758,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.KMAC#<init>(int, byte[])"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5486,6 +5779,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.OldHMac#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5502,6 +5796,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.Poly1305#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5514,6 +5809,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.Poly1305#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5530,6 +5826,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.SipHash#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5542,6 +5839,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.SipHash128#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5554,6 +5852,7 @@ apis:
   - api: "org.bouncycastle.crypto.macs.SkeinMac#<init>(int, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5581,6 +5880,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.SkeinMac#<init>(org.bouncycastle.crypto.macs.SkeinMac)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5596,6 +5896,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.VMPCMac#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5608,6 +5909,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.Zuc128Mac#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5620,6 +5922,7 @@ apis:
   - api: org.bouncycastle.crypto.macs.Zuc256Mac#<init>(int)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: MacContext
     root: true
@@ -5656,6 +5959,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.CBCBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5674,6 +5978,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.CBCBlockCipher#newInstance(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5692,6 +5997,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.CCMBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5715,6 +6021,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.CCMBlockCipher#newInstance(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5738,6 +6045,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.CFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5763,6 +6071,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.CFBBlockCipher#newInstance(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5788,6 +6097,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.CTSBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5806,6 +6116,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.ChaCha20Poly1305#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5820,6 +6131,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.ChaCha20Poly1305#<init>(org.bouncycastle.crypto.Mac)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5838,6 +6150,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.EAXBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5861,6 +6174,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.G3413CBCBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5879,6 +6193,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.G3413CFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5897,6 +6212,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.G3413CFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5922,6 +6238,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.G3413CTRBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5940,6 +6257,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.G3413CTRBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5965,6 +6283,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.G3413OFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -5983,6 +6302,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.GCFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6001,6 +6321,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.GCMBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6024,6 +6345,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.GCMBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.modes.gcm.GCMMultiplier)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6049,6 +6371,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.GCMBlockCipher#newInstance(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6072,6 +6395,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.GCMBlockCipher#newInstance(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.modes.gcm.GCMMultiplier)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6097,6 +6421,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.GCMSIVBlockCipher#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6111,6 +6436,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.GCMSIVBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6134,6 +6460,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.GCMSIVBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.modes.gcm.GCMMultiplier)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6159,6 +6486,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.GOFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6177,6 +6505,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.KCCMBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6200,6 +6529,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.KCCMBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6225,6 +6555,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.KCTRBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6243,6 +6574,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.KGCMBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6266,6 +6598,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.KXTSBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6284,6 +6617,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.NISTCTSBlockCipher#<init>(int, org.bouncycastle.crypto.BlockCipher)"
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6304,6 +6638,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.OCBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.BlockCipher)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6335,6 +6670,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.OFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6360,6 +6696,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.OldCTSBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6378,6 +6715,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.OpenPGPCFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6396,6 +6734,7 @@ apis:
   - api: "org.bouncycastle.crypto.modes.PGPCFBBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, boolean)"
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6416,6 +6755,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.PaddedBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6434,6 +6774,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.SICBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6452,6 +6793,7 @@ apis:
   - api: org.bouncycastle.crypto.modes.SICBlockCipher#newInstance(org.bouncycastle.crypto.BlockCipher)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6470,6 +6812,7 @@ apis:
   - api: org.bouncycastle.crypto.paddings.ISO10126d2Padding#<init>()
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: CipherContext
       properties:
@@ -6482,6 +6825,7 @@ apis:
   - api: org.bouncycastle.crypto.paddings.ISO7816d4Padding#<init>()
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: CipherContext
       properties:
@@ -6494,6 +6838,7 @@ apis:
   - api: org.bouncycastle.crypto.paddings.PKCS7Padding#<init>()
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: CipherContext
       properties:
@@ -6506,6 +6851,7 @@ apis:
   - api: org.bouncycastle.crypto.paddings.PaddedBufferedBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6524,6 +6870,7 @@ apis:
   - api: "org.bouncycastle.crypto.paddings.PaddedBufferedBlockCipher#<init>(org.bouncycastle.crypto.BlockCipher, org.bouncycastle.crypto.paddings.BlockCipherPadding)"
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: CipherContext
       properties:
@@ -6545,6 +6892,7 @@ apis:
   - api: org.bouncycastle.crypto.paddings.TBCPadding#<init>()
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: CipherContext
       properties:
@@ -6557,6 +6905,7 @@ apis:
   - api: org.bouncycastle.crypto.paddings.X923Padding#<init>()
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: CipherContext
       properties:
@@ -6569,6 +6918,7 @@ apis:
   - api: org.bouncycastle.crypto.paddings.ZeroBytePadding#<init>()
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: CipherContext
       properties:
@@ -6581,6 +6931,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.AEADParameters#<init>(org.bouncycastle.crypto.params.KeyParameter, int, byte[])"
     subtypes: false
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6599,6 +6950,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.AEADParameters#<init>(org.bouncycastle.crypto.params.KeyParameter, int, byte[], byte[])"
     subtypes: false
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6619,6 +6971,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.CCMParameters#<init>(org.bouncycastle.crypto.params.KeyParameter, int, byte[], byte[])"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6639,6 +6992,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.CramerShoupParameters#<init>(java.math.BigInteger, java.math.BigInteger, java.math.BigInteger, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6655,6 +7009,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.CramerShoupPrivateKeyParameters#<init>(org.bouncycastle.crypto.params.CramerShoupParameters, java.math.BigInteger, java.math.BigInteger, java.math.BigInteger, java.math.BigInteger, java.math.BigInteger)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6675,6 +7030,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.CramerShoupPublicKeyParameters#<init>(org.bouncycastle.crypto.params.CramerShoupParameters, java.math.BigInteger, java.math.BigInteger, java.math.BigInteger)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6691,6 +7047,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.IESParameters#<init>(byte[], byte[], int)"
     subtypes: false
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6709,6 +7066,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.IESWithCipherParameters#<init>(byte[], byte[], int, int)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6733,6 +7091,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.KeyParameter#<init>(byte[], int, int)"
     subtypes: false
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6751,6 +7110,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithID#<init>(org.bouncycastle.crypto.CipherParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6763,6 +7123,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithIV#<init>(org.bouncycastle.crypto.CipherParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6777,6 +7138,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithIV#<init>(org.bouncycastle.crypto.CipherParameters, byte[], int, int)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6795,6 +7157,7 @@ apis:
   - api: org.bouncycastle.crypto.params.ParametersWithRandom#<init>(org.bouncycastle.crypto.CipherParameters)
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6805,6 +7168,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithRandom#<init>(org.bouncycastle.crypto.CipherParameters, java.security.SecureRandom)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6817,6 +7181,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithSBox#<init>(org.bouncycastle.crypto.CipherParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6829,6 +7194,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithSalt#<init>(org.bouncycastle.crypto.CipherParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6841,6 +7207,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithSalt#<init>(org.bouncycastle.crypto.CipherParameters, byte[], int, int)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6857,6 +7224,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithUKM#<init>(org.bouncycastle.crypto.CipherParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6869,6 +7237,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.ParametersWithUKM#<init>(org.bouncycastle.crypto.CipherParameters, byte[], int, int)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -6885,6 +7254,7 @@ apis:
   - api: "org.bouncycastle.crypto.params.RSAKeyGenerationParameters#<init>(java.math.BigInteger, java.security.SecureRandom, int, int)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: KeyContext
       kind: NONE
@@ -6908,6 +7278,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.DSADigestSigner#<init>(org.bouncycastle.crypto.DSA, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -6928,6 +7299,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.DSADigestSigner#<init>(org.bouncycastle.crypto.DSAExt, org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.signers.DSAEncoding)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -6950,6 +7322,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.DSASigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -6965,6 +7338,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.DSTU4145Signer#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -6980,6 +7354,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.ECDSASigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -6995,6 +7370,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.ECGOST3410Signer#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7010,6 +7386,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.ECGOST3410_2012Signer#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7025,6 +7402,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.ECNRSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7040,6 +7418,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.Ed25519Signer#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7053,6 +7432,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.Ed25519ctxSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7066,6 +7446,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.Ed25519phSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7079,6 +7460,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.Ed448Signer#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7092,6 +7474,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.Ed448phSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7105,6 +7488,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.GOST3410Signer#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7120,6 +7504,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.GenericSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7211,6 +7596,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.ISO9796d2PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7239,6 +7625,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.ISO9796d2PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, int, boolean)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7269,6 +7656,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.ISO9796d2Signer#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7289,6 +7677,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.ISO9796d2Signer#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, boolean)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7311,6 +7700,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, byte[])"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7333,6 +7723,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7361,6 +7752,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, int, byte)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7391,6 +7783,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.Digest, byte[])"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7421,6 +7814,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.Digest, byte[], byte)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7453,6 +7847,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.Digest, int)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7489,6 +7884,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.PSSSigner#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.Digest, int, byte)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7527,6 +7923,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.RSADigestSigner#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7544,6 +7941,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.RSADigestSigner#<init>(org.bouncycastle.crypto.Digest, org.bouncycastle.asn1.ASN1ObjectIdentifier)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7563,6 +7961,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.SM2Signer#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7576,6 +7975,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.SM2Signer#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7593,6 +7993,7 @@ apis:
   - api: org.bouncycastle.crypto.signers.SM2Signer#<init>(org.bouncycastle.crypto.signers.DSAEncoding)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7609,6 +8010,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.SM2Signer#<init>(org.bouncycastle.crypto.signers.DSAEncoding, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7628,6 +8030,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.X931Signer#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7648,6 +8051,7 @@ apis:
   - api: "org.bouncycastle.crypto.signers.X931Signer#<init>(org.bouncycastle.crypto.AsymmetricBlockCipher, org.bouncycastle.crypto.Digest, boolean)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7670,6 +8074,7 @@ apis:
   - api: org.bouncycastle.jce.provider.BrokenKDF2BytesGenerator#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7687,6 +8092,7 @@ apis:
   - api: org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(java.lang.String)
     subtypes: false
     library: Jca
+    creates: factory
     context:
       type: SignatureContext
       kind: NONE
@@ -7702,6 +8108,7 @@ apis:
   - api: "org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(java.lang.String, java.security.PublicKey)"
     subtypes: false
     library: Jca
+    creates: factory
     context:
       type: SignatureContext
       kind: NONE
@@ -7719,6 +8126,7 @@ apis:
   - api: "org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(java.lang.String, java.security.spec.AlgorithmParameterSpec)"
     subtypes: false
     library: Jca
+    creates: factory
     context:
       type: SignatureContext
       kind: NONE
@@ -7736,6 +8144,7 @@ apis:
   - api: "org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(java.lang.String, java.security.spec.AlgorithmParameterSpec, org.bouncycastle.asn1.x509.AlgorithmIdentifier)"
     subtypes: false
     library: Jca
+    creates: factory
     context:
       type: SignatureContext
       kind: NONE
@@ -7755,6 +8164,7 @@ apis:
   - api: "org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#<init>(java.lang.String, org.bouncycastle.asn1.x509.AlgorithmIdentifier)"
     subtypes: false
     library: Jca
+    creates: factory
     context:
       type: SignatureContext
       kind: NONE
@@ -7772,6 +8182,7 @@ apis:
   - api: org.bouncycastle.operator.jcajce.JcaContentSignerBuilder#build(java.security.PrivateKey)
     subtypes: false
     library: Jca
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7807,6 +8218,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.DigestingMessageSigner#<init>(org.bouncycastle.pqc.crypto.MessageSigner, org.bouncycastle.crypto.Digest)"
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7827,6 +8239,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.DigestingStateAwareMessageSigner#<init>(org.bouncycastle.pqc.crypto.StateAwareMessageSigner, org.bouncycastle.crypto.Digest)"
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7847,6 +8260,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.bike.BIKEKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7860,6 +8274,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.bike.BIKEKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7878,6 +8293,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.cmce.CMCEKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7891,6 +8307,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.cmce.CMCEKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7909,6 +8326,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.crystals.dilithium.DilithiumSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7924,6 +8342,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.crystals.kyber.KyberKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7937,6 +8356,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.crystals.kyber.KyberKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7955,6 +8375,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.falcon.FalconSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -7970,6 +8391,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.frodo.FrodoKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -7983,6 +8405,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.frodo.FrodoKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8001,6 +8424,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.gemss.GeMSSSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8016,6 +8440,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.hqc.HQCKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8029,6 +8454,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.hqc.HQCKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8047,6 +8473,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.lms.HSSSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8062,6 +8489,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.lms.LMSContext#<init>(...)
     subtypes: false
     library: Bc
+    creates: algorithm
     context:
       type: DigestContext
     root: true
@@ -8072,6 +8500,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.lms.LMSSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8087,6 +8516,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.mldsa.HashMLDSASigner#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8100,6 +8530,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mldsa.MLDSAKeyParameters#<init>(boolean, org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: SignatureContext
       kind: NONE
@@ -8116,6 +8547,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mldsa.MLDSAPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -8134,6 +8566,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mldsa.MLDSAPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters, byte[], byte[], byte[], byte[], byte[], byte[], byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -8164,6 +8597,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mldsa.MLDSAPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters, byte[], byte[], byte[], byte[], byte[], byte[], byte[], byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -8196,6 +8630,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mldsa.MLDSAPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters, byte[], org.bouncycastle.pqc.crypto.mldsa.MLDSAPublicKeyParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -8217,6 +8652,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mldsa.MLDSAPublicKeyParameters#<init>(org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PublicKeyContext
       kind: NONE
@@ -8235,6 +8671,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mldsa.MLDSAPublicKeyParameters#<init>(org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters, byte[], byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PublicKeyContext
       kind: NONE
@@ -8255,6 +8692,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.mldsa.MLDSASigner#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8268,6 +8706,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.mlkem.MLKEMExtractor#<init>(org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8285,6 +8724,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.mlkem.MLKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8303,6 +8743,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mlkem.MLKEMKeyParameters#<init>(boolean, org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: KeyContext
       kind: NONE
@@ -8319,6 +8760,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -8337,6 +8779,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters, byte[], byte[], byte[], byte[], byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -8363,6 +8806,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters, byte[], byte[], byte[], byte[], byte[], byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: PrivateKeyContext
       kind: NONE
@@ -8391,6 +8835,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mlkem.MLKEMPublicKeyParameters#<init>(org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: KeyContext
       kind: NONE
@@ -8407,6 +8852,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.mlkem.MLKEMPublicKeyParameters#<init>(org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters, byte[], byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: KeyContext
       kind: NONE
@@ -8425,6 +8871,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.ntru.NTRUKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8438,6 +8885,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.ntru.NTRUKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8456,6 +8904,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.ntruprime.NTRULPRimeKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8469,6 +8918,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.ntruprime.NTRULPRimeKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8487,6 +8937,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.ntruprime.SNTRUPrimeKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8500,6 +8951,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.ntruprime.SNTRUPrimeKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8518,6 +8970,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.picnic.PicnicSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8533,6 +8986,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.rainbow.RainbowSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8548,6 +9002,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.saber.SABERKEMExtractor#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8561,6 +9016,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.saber.SABERKEMGenerator#<init>(java.security.SecureRandom)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE
@@ -8579,6 +9035,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.saber.SABERKeyParameters#<init>(boolean, org.bouncycastle.pqc.crypto.saber.SABERParameters)"
     subtypes: false
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8591,6 +9048,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.saber.SABERParameters#<init>(java.lang.String, int, int, boolean, boolean)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8612,6 +9070,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.saber.SABERPrivateKeyParameters#<init>(org.bouncycastle.pqc.crypto.saber.SABERParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8624,6 +9083,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.saber.SABERPublicKeyParameters#<init>(org.bouncycastle.pqc.crypto.saber.SABERParameters, byte[])"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8636,6 +9096,7 @@ apis:
   - api: "org.bouncycastle.pqc.crypto.sphincs.SPHINCS256Signer#<init>(org.bouncycastle.crypto.Digest, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8668,6 +9129,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.sphincsplus.SPHINCSPlusSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8683,6 +9145,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.xmss.XMSSMTSigner#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8698,6 +9161,7 @@ apis:
   - api: org.bouncycastle.pqc.crypto.xmss.XMSSSigner#<init>()
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8713,6 +9177,7 @@ apis:
   - api: "org.bouncycastle.pqc.jcajce.provider.gmss.BCGMSSPublicKey#<init>(byte[], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8725,6 +9190,7 @@ apis:
   - api: org.bouncycastle.pqc.jcajce.provider.gmss.BCGMSSPublicKey#<init>(org.bouncycastle.pqc.legacy.crypto.gmss.GMSSPublicKeyParameters)
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8735,6 +9201,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.gmss.GMSSKeyParameters#<init>(boolean, org.bouncycastle.pqc.legacy.crypto.gmss.GMSSParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8747,6 +9214,7 @@ apis:
   - api: org.bouncycastle.pqc.legacy.crypto.gmss.GMSSParameters#<init>(int)
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8761,6 +9229,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.gmss.GMSSPrivateKeyParameters#<init>(byte[][], byte[][], byte[][][], byte[][][], byte[][][], org.bouncycastle.pqc.legacy.crypto.gmss.Treehash[][], org.bouncycastle.pqc.legacy.crypto.gmss.Treehash[][], java.util.Vector[], java.util.Vector[], java.util.Vector[][], java.util.Vector[][], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSLeaf[], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSLeaf[], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSLeaf[], int[], byte[][], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSRootCalc[], byte[][], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSRootSig[], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSParameters, org.bouncycastle.pqc.legacy.crypto.gmss.GMSSDigestProvider)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8811,6 +9280,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.gmss.GMSSPrivateKeyParameters#<init>(byte[][], byte[][], byte[][][], byte[][][], org.bouncycastle.pqc.legacy.crypto.gmss.Treehash[][], org.bouncycastle.pqc.legacy.crypto.gmss.Treehash[][], java.util.Vector[], java.util.Vector[], java.util.Vector[][], java.util.Vector[][], byte[][], byte[][], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSParameters, org.bouncycastle.pqc.legacy.crypto.gmss.GMSSDigestProvider)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8847,6 +9317,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.gmss.GMSSPublicKeyParameters#<init>(byte[], org.bouncycastle.pqc.legacy.crypto.gmss.GMSSParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8859,6 +9330,7 @@ apis:
   - api: org.bouncycastle.pqc.legacy.crypto.gmss.GMSSSigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8874,6 +9346,7 @@ apis:
   - api: org.bouncycastle.pqc.legacy.crypto.gmss.GMSSStateAwareSigner#<init>(org.bouncycastle.crypto.Digest)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -8893,6 +9366,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionKeyParameters#<init>(boolean, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters)"
     subtypes: false
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8905,6 +9379,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters#<init>(int, int, int, int, int, int, int, int, boolean, byte[], boolean, boolean, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8939,6 +9414,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters#<init>(int, int, int, int, int, int, int, int, int, int, boolean, byte[], boolean, boolean, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8977,6 +9453,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionPrivateKeyParameters#<init>(byte[], org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -8989,6 +9466,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionPrivateKeyParameters#<init>(java.io.InputStream, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9001,6 +9479,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionPrivateKeyParameters#<init>(org.bouncycastle.pqc.legacy.math.ntru.polynomial.IntegerPolynomial, org.bouncycastle.pqc.legacy.math.ntru.polynomial.Polynomial, org.bouncycastle.pqc.legacy.math.ntru.polynomial.IntegerPolynomial, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9017,6 +9496,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionPublicKeyParameters#<init>(byte[], org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9029,6 +9509,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionPublicKeyParameters#<init>(java.io.InputStream, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9041,6 +9522,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionPublicKeyParameters#<init>(org.bouncycastle.pqc.legacy.math.ntru.polynomial.IntegerPolynomial, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUEncryptionParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9053,6 +9535,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningKeyGenerationParameters#<init>(int, int, int, int, int, double, double, double, boolean, boolean, int, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9085,6 +9568,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningKeyGenerationParameters#<init>(int, int, int, int, int, int, int, double, double, double, boolean, boolean, int, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9121,6 +9605,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningParameters#<init>(int, int, int, int, double, double, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9143,6 +9628,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningParameters#<init>(int, int, int, int, int, int, double, double, double, org.bouncycastle.crypto.Digest)"
     subtypes: true
     library: Bc
+    creates: parameters
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9171,6 +9657,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningPrivateKeyParameters#<init>(byte[], org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningKeyGenerationParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9183,6 +9670,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningPrivateKeyParameters#<init>(java.io.InputStream, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningKeyGenerationParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9195,6 +9683,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningPrivateKeyParameters#<init>(java.util.List, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningPublicKeyParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9207,6 +9696,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningPublicKeyParameters#<init>(byte[], org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9219,6 +9709,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningPublicKeyParameters#<init>(java.io.InputStream, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9231,6 +9722,7 @@ apis:
   - api: "org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningPublicKeyParameters#<init>(org.bouncycastle.pqc.legacy.math.ntru.polynomial.IntegerPolynomial, org.bouncycastle.pqc.legacy.crypto.ntru.NTRUSigningParameters)"
     subtypes: true
     library: Bc
+    creates: key
     context:
       type: AlgorithmParameterContext
     root: false
@@ -9243,6 +9735,7 @@ apis:
   - api: org.bouncycastle.pqc.legacy.crypto.qtesla.QTESLASigner#<init>(...)
     subtypes: true
     library: Bc
+    creates: algorithm
     context:
       type: SignatureContext
       kind: NONE
@@ -9258,6 +9751,7 @@ apis:
   - api: org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder#<init>(...)
     subtypes: true
     library: Jca
+    creates: algorithm
     context:
       type: KeyContext
       kind: NONE

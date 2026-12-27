@@ -62,7 +62,7 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | --- | --- | --- | --- |
 | Some lengths in bytes are read as bits | `AES-16` for AES-128 | specs' `correction` | 2026-11-09 |
 | APIs missing: `SecureRandom` creation, key stores, certificates, Bouncy Castle FIPS | not reported | our own specs, partly | [coverage gaps](coverage-gaps.md) |
-| A context mixes kinds of objects: `KeyContext` covers factories, generators, derivations, KEMs, curves | the specs don't say what a call creates | none yet: D11 | 2026-12-27 |
+| A context mixes kinds of objects: `KeyContext` covers factories, generators, derivations, KEMs, curves | a context doesn't say what a call creates | the specs' own `creates` (D11) | 2026-12-27 |
 
 ## Keeping it out of our design
 
@@ -79,7 +79,7 @@ Its types are confined, but these came from it. Each needs replacing or a reason
 
 | Where | What | Then |
 | --- | --- | --- |
-| Specs | `context`, value `factory` names, the order of `next`, and tables of names "the translators read" | say in our terms what a call creates and what an argument means; D11 is the first part |
+| Specs | `context`, value `factory` names, the order of `next`, and tables of names "the translators read" | say in our terms what an argument means; what a call creates is said since 2026-12-27 (`creates`) |
 | Detection | one event for all calls of an API on an object | one event per call (D8) |
 | Detection | a finding for each combination of values, up to 16, partly because "translation would keep one of them" | decide on its own merits (D12) |
 | Detection | `registered` asks the translators whether they know a name | our own knowledge of names |

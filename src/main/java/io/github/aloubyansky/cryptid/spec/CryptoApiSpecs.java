@@ -4,11 +4,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import com.fasterxml.jackson.annotation.JsonValue;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 
 /**
@@ -133,13 +135,48 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
     }
 
     /**
+     * What an object a specified API creates is, by the Java APIs' and CycloneDX's terms: with the
+     * kind of the object it is given to or made by, it says what the link between them means.
+     */
+    public enum ObjectKind {
+        /** Does cryptography itself, e.g. a cipher, a digest, a mode over an engine, a key derivation. */
+        ALGORITHM,
+        /** Makes other objects, e.g. a key pair generator: not an algorithm, though it's asked for by one's name. */
+        FACTORY,
+        /** A key, or several made at once. */
+        KEY,
+        /** Material that isn't a key, e.g. an initialization vector. */
+        MATERIAL,
+        /**
+         * Describes another object, e.g. a curve, a padding, or the specification a key factory makes a
+         * key from. It may hold material too, which {@link ApiSpec#material()} says.
+         */
+        PARAMETERS,
+        /** A protocol, e.g. TLS. */
+        PROTOCOL;
+
+        /**
+         * The kind as the specs write it.
+         *
+         * @return the name in lower case
+         */
+        @JsonValue
+        public String value() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /**
      * What calls to one API method contribute.
      *
      * @param api the method pattern: {@code owner#name(parameter types)}, with binary class names, or
      *        {@code owner#name(...)} for a method with any parameter types
      * @param subtypes whether calls on subtypes of the owner match too
      * @param library the API family, e.g. {@code Jca}, {@code Bc}, {@code SSL}
-     * @param context the kind of crypto object, and the default role of what the call contributes
+     * @param creates what the object the call creates is, or {@code null} if the call creates none,
+     *        e.g. {@code init}: our own classification, from what the API is documented to return
+     * @param context the kind of crypto object, and the default role of what the call contributes, as
+     *        sonar-cryptography's translators need it; it doesn't say what the call creates
      * @param root whether a call reports a finding on its own; otherwise it only contributes to an
      *        object reported through another API
      * @param action what the call itself states, e.g. the algorithm a constructor implements
@@ -171,13 +208,14 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      *        why it differs from what the rules say, e.g. a length in bytes the rule reads as bits
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    @JsonPropertyOrder({ "api", "subtypes", "library", "context", "root", "action", "args", "next", "nextRoles",
+    @JsonPropertyOrder({ "api", "subtypes", "library", "creates", "context", "root", "action", "args", "next", "nextRoles",
             "returnsReceiver",
             "model", "keys", "material", "correction" })
     public record ApiSpec(
             String api,
             boolean subtypes,
             String library,
+            ObjectKind creates,
             Context context,
             boolean root,
             Factory action,
@@ -225,12 +263,14 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
          * @param args what the arguments contribute
          * @param next API methods called on the created object that contribute to it
          * @param nextRoles roles of those calls that differ from their own context
-         * @see #ApiSpec(String, boolean, String, Context, boolean, Factory, List, List, List, boolean, String, List, String,
+         * @see #ApiSpec(String, boolean, String, ObjectKind, Context, boolean, Factory, List, List, List, boolean, String,
+         *      List, String,
          *      String)
          */
         public ApiSpec(String api, boolean subtypes, String library, Context context, boolean root, Factory action,
                 List<Arg> args, List<String> next, List<Role> nextRoles) {
-            this(api, subtypes, library, context, root, action, args, next, nextRoles, false, null, List.of(), null, null);
+            this(api, subtypes, library, null, context, root, action, args, next, nextRoles, false, null, List.of(), null,
+                    null);
         }
     }
 

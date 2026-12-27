@@ -88,7 +88,7 @@ class RuleSpecDriftTest {
                 missing.add(api);
                 return;
             }
-            final boolean differs = !withoutCorrection(own).equals(spec);
+            final boolean differs = !asInRules(own).equals(spec);
             if (differs && own.correction() == null) {
                 unlisted.add(api);
             } else if (!differs && own.correction() != null) {
@@ -141,10 +141,10 @@ class RuleSpecDriftTest {
         return result;
     }
 
-    /** A spec without its correction, as the rules' export has none. */
-    private static ApiSpec withoutCorrection(ApiSpec s) {
-        return s.correction() == null ? s
-                : new ApiSpec(s.api(), s.subtypes(), s.library(), s.context(), s.root(), s.action(), s.args(), s.next(),
+    /** A spec without its correction and what its call creates, as the rules' export has neither. */
+    private static ApiSpec asInRules(ApiSpec s) {
+        return s.correction() == null && s.creates() == null ? s
+                : new ApiSpec(s.api(), s.subtypes(), s.library(), null, s.context(), s.root(), s.action(), s.args(), s.next(),
                         s.nextRoles(), s.returnsReceiver(), s.model(), s.keys(), s.material(), null);
     }
 }

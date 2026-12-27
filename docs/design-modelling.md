@@ -53,16 +53,23 @@ These six nouns are the vocabulary we test every lower level against:
 | **program** | the classes, their hierarchy and their calls, read from the artifacts without interpreting them |
 | **reach** | what of the program can run: entry points, the walk from them, and availability |
 | **values** | what arguments, fields and results may be, across methods and artifacts |
-| **finding** | a tree of *events* on crypto objects, rooted at an API that reports on its own |
-| **asset** | an algorithm, key or protocol, with its occurrences |
+| **finding** | one use of cryptography in the code: a crypto *object* to report, with the objects linked to it |
+| **asset** | an algorithm, key, other material or protocol the application uses, wherever it uses it, with its occurrences |
 | **inventory** | the assets of all artifacts, with how each occurrence is reached |
 
-An *event* is part of a finding: the calls of one specified API on an object. Providers and service names are supporting concepts, not nouns of this level.
+A finding holds **crypto objects**. A crypto object states **asset content**. The inventory merges equal content into **crypto assets**, with an occurrence for each place. So each side has words of its own (2026-12-27):
+
+- The code: *finding*, *object*, *event* (a call on an object), *link*. An object is identified by where it's created.
+- The CBOM: *content*, *asset*, *occurrence*, *dependency*. An asset is identified by what it is.
+
+ Providers and service names are supporting concepts, not nouns of this level.
 
 Today the code's vocabulary is phases ("phase A", "phase B") and mechanisms ("scan", "prepare", "closure", "call index") more than these nouns. The code itself works; what's missing is that a reader can't find these nouns in it.
 
 Names that follow from it:
 
+- `CryptoObject` is an object of a finding (D8). Today's `CryptoObjectGraph.CryptoObject`, a creation site in a method with the calls on what it creates, becomes `CreationSite`.
+- `AssetContent` is an asset's name and properties, which decide equality. `CryptoAsset` is that content with its occurrences and dependencies. No class is called just `Asset`: `ModeledFinding.Asset` goes with D8.
 - `Detection` becomes `CryptoEvent`, the name agreed on 2026-11-08, which the older docs still use.
 - `ProviderRegistrations` has a private nested class `Program`, to rename when the program model takes that name.
 - `AssetOccurrence.Reach`, in the API, is how one occurrence is reached. The run's value for the whole program needs a name of its own (D2).
@@ -321,9 +328,9 @@ Findings modeled as nothing: 312 of 6,723 on Keycloak. 177 hold no value, mostly
 A finding holds **objects**, what the code does with each (**uses**), and the **links** between objects. The graph is in our own types; sonar-cryptography is behind one interface that takes an algorithm's name, the kind of API and its parts, and gives back our own algorithm properties. It never sees a key together with its cipher.
 
 ```java
-record Finding(FoundObject root, List<FoundObject> objects, ...) {}
+record Finding(CryptoObject root, List<CryptoObject> objects, ...) {}
 
-record FoundObject(ObjectId id, Kind kind, List<CryptoEvent> events, List<Link> links) {}
+record CryptoObject(ObjectId id, Kind kind, List<CryptoEvent> events, List<Link> links) {}
 
 enum Kind { ALGORITHM, FACTORY, KEY, MATERIAL, PROTOCOL, PARAMETERS }
 
@@ -332,6 +339,9 @@ record ObjectId(int method, int origin, CallChain path, int product) {}
 
 /** at: the call making the link. A call's events and links together are one use. */
 record Link(LinkKind kind, ObjectId to, DetectionSite at) {}
+
+/** What an object states: no place, no relations. */
+record AssetContent(String name, CryptoAssetProperties properties) {}
 ```
 
 An event becomes one call. Today it holds all calls of one API on an object, so two `init` calls are one event before any tree is built.
@@ -341,7 +351,7 @@ The kinds of the two objects give the kind of link:
 | Link | Between | Example | In the inventory |
 | --- | --- | --- | --- |
 | uses | algorithm → key, material | `init(mode, key, iv)` | two assets, and a dependency |
-| part of | algorithm → algorithm | `new GCMBlockCipher(new AESEngine())`, a signer's digest | one name, translated together |
+| part of | algorithm → algorithm | `new GCMBlockCipher(new AESEngine())`, a signer's digest | translated together; an asset of its own if it keeps its own role |
 | described by | any → parameters | `GCMParameterSpec`, `ECGenParameterSpec` | properties of the object, no asset; an IV among them is material |
 | makes | factory, algorithm → key | `KeyFactory.generatePublic`, `KeyGenerator.generateKey`, a key derivation | a key for that algorithm, where it's made |
 
@@ -364,11 +374,23 @@ flowchart LR
   end
 ```
 
+**What makes an object an asset**: being cryptography in its own right, not only making or describing it.
+
+| Object | States |
+| --- | --- |
+| algorithm, key, material, protocol | itself |
+| factory | the algorithm it names, e.g. `EC` for `KeyFactory.getInstance("EC")` |
+| parameters | nothing: they're properties of what they describe, but for an IV they hold, which is material |
+
+A part of an algorithm is an asset of its own if it's a complete algorithm keeping its own role, e.g. the digest of a signature, which the signature depends on. An engine under a mode isn't: together they're the one algorithm used, `AES-GCM`. To check against the reference CBOM and CycloneDX's names.
+
+So objects and assets aren't one to one: ten ciphers created alike are one asset with ten occurrences, a mode and its engine are one asset, a signature and its digest two. An object stating nothing says why (D10).
+
 From finding to inventory:
 
 1. Each algorithm, with its parts and parameters, gets its properties through that interface, today from the translators, reorganizer and enricher. One they don't know is still reported, under the name the code gives. Each key and material is made by our own code.
 2. A key's size reaches the algorithm using it over the *uses* link, e.g. `AES-192-GCM`. With keys of two sizes, proposed: an asset for each size, as for an argument with two values.
-3. Each object gives one asset, with its events' locations; each *uses* and *makes* link gives a relation at its place. Until D9, the inventory keeps relations per asset.
+3. Objects state asset content, which the inventory merges by equality; the events' locations become occurrences. Each *uses* and *makes* link gives a relation at its place. Until D9, the inventory keeps relations per asset.
 
 What goes: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, algorithms found by name within a finding, matching keys to algorithms by name, and locations looked up by string. What stays for now: the translators, one finding per combination of values (D12), and `CryptoObjectGraph`, which finds the calls.
 
@@ -377,7 +399,14 @@ To check when building it:
 - Reorganizer rules that look at an algorithm and a key together: those for signatures, key agreement and padding refer to private keys, by their classes. What they do there has to be done over links.
 - Keys made by a factory move from the factory's line to the line making them. By the location rule the algorithm stays where it's chosen; to be checked against the reference CBOM.
 
-The specs don't say today what a call creates: `KeyContext` covers key factories, key generators, key derivations, key agreements, KEMs and curve parameters alike. How they should is the next call (D11).
+What a call creates is in the specs since 2026-12-27 (D11): `creates`, one of `algorithm`, `factory`, `key`, `material`, `parameters`, `protocol`, on the 494 of 548 APIs whose calls create an object; the others are calls on one, e.g. `init`. It's our own classification, by what the API is documented to give. `ApiCreatesTest` fails if a call creating an object doesn't say what, and checks 334 of them against the object's Java type, e.g. `java.security.Key` or Bouncy Castle's `Digest`. sonar-cryptography's contexts, compared afterwards, mix kinds: `KeyContext` has algorithms, factories, keys and parameters. Settled with it:
+
+- A `KeySpec` is `parameters`, what a factory makes a key from; `SecretKeySpec` is a `key`, as it implements `Key`.
+- `GCMParameterSpec` and `ParametersWithIV` are `parameters`, and `material` says they hold an IV; `IvParameterSpec` is the IV, `material`.
+- A `SecretKeyFactory` is a `factory` whatever it's asked for. For `PBKDF2WithHmacSHA256` the algorithm it names is itself used, not only what the key is for: the graph has to tell these apart by the algorithm.
+- A `factory` may also make parameters (`AlgorithmParameterGenerator`) or an algorithm (`JcaContentSignerBuilder`).
+
+Nothing reads `creates` yet; building the graph will.
 
 ### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`
 
@@ -433,8 +462,8 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D8 | A finding as a graph of crypto objects with our own links, sonar-cryptography's translators kept for one algorithm at a time | 3.5, 3.6 | decided 2026-12-27, sketched |
 | D9 | Dependencies of an occurrence, rather than of an asset | 1, 3.6 | open, after D8 |
 | D10 | Say why a finding or a choice gives no asset, e.g. a name no translator knows | 3.6 | open, after D8 |
-| D11 | How the specs say, in our own terms, what kind of object a call creates | 3.5 | open, next |
-| D12 | One finding for each combination of values, or one holding the alternatives | 3.5 | open, before D8 is built |
+| D11 | How the specs say, in our own terms, what kind of object a call creates | 3.5 | decided 2026-12-27: `creates`; done |
+| D12 | One finding for each combination of values, or one holding the alternatives | 3.5 | open, next, before D8 is built |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
@@ -464,3 +493,5 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: read findings and assets (3.5, 3.6). They don't meet guarantees 3 and 4: the relations are lost in sonar-cryptography's trees, which hold one child of a kind.
 - 2026-12-27: D8 decided: a graph of our own, sketched on the three examples. The specs' contexts don't tell a key from a key derivation or a curve, so D11 was added.
 - 2026-12-27: recorded sonar-cryptography's limitations and [design rules](sonar-cryptography.md) to keep it from shaping ours. The sketch of D8 changed for them: a factory isn't an algorithm, an unknown name is still reported, translation is behind an interface in our types; D12 added.
+- 2026-12-27: D11 decided and done: the specs say what a call creates.
+- 2026-12-27: names reviewed by what they carry: `CryptoObject`, `CreationSite`, `AssetContent`, `CryptoAsset`; what makes an object an asset.
