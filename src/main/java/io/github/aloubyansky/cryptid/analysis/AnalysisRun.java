@@ -29,8 +29,6 @@ import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.reach.ProgramReach;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 import io.github.aloubyansky.cryptid.scan.BytecodeScanner;
-import io.github.aloubyansky.cryptid.spec.EntryPointSpecs;
-import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import io.github.aloubyansky.cryptid.spec.Specs;
 import io.github.aloubyansky.cryptid.util.Parallel;
 
@@ -47,11 +45,10 @@ public final class AnalysisRun {
 
     private static final Logger log = Logger.getLogger(AnalysisRun.class);
 
-    private final BytecodeScanner scanner;
+    private final Specs specs;
     private final Path cacheDir;
     private final AnalysisOptions options;
     private final AnalysisInput input;
-    private final EntryPointSpecs entryPointSpecs;
     private final List<InputArtifact> artifacts;
     private final Parallel parallel;
 
@@ -66,8 +63,7 @@ public final class AnalysisRun {
      * @throws IllegalArgumentException if two artifacts have the same coordinates
      */
     public AnalysisRun(Specs specs, Path cacheDir, AnalysisOptions options, AnalysisInput input) {
-        this.scanner = new BytecodeScanner(specs);
-        this.entryPointSpecs = specs.entryPoints();
+        this.specs = specs;
         this.cacheDir = cacheDir;
         this.options = options;
         this.input = input;
@@ -110,19 +106,18 @@ public final class AnalysisRun {
         final ProgramReach reach;
         final List<ArtifactScan> scans;
         final Served served;
-        try (Program program = Program.read(artifacts, entryPointSpecs.annotationTypes(), parallel)) {
+        try (Program program = Program.read(artifacts, specs.entryPoints().annotationTypes(), parallel)) {
             // the program is read also when every scan is cached: reachability, availability and
             // failing without entry points come from it and aren't in the scans, so a cached run would
             // differ from a first one
-            reach = ProgramReach.of(program, input, options, entryPointSpecs);
+            reach = ProgramReach.of(program, input, options, specs.entryPoints());
             final DemandCallIndex callers = new DemandCallIndex(program);
 
-            // detect per artifact, interpreting its candidate methods and the callers asked about,
-            // with names of registries read from the copy of their class each artifact sees
             final Providers providers = providers(program);
-            // only scanning needs the names
-            final RegistryTables registries = cached.size() == artifacts.size() ? null
-                    : new RegistryTables(scanner.registries(), program, providers.names(parallel));
+            // not needed when every scan is cached, nor are the names it translates with
+            final BytecodeScanner scanner = cached.size() == artifacts.size() ? null
+                    : new BytecodeScanner(specs, program, callers, new RegistryTables(specs.cryptoApis().registries(), program,
+                            providers.names(parallel))::of);
             final long t1 = System.currentTimeMillis();
             scans = parallel.apply(program.artifacts(), a -> {
                 final ArtifactScan reused = cached.get(a.coordinates());
@@ -131,8 +126,7 @@ public final class AnalysisRun {
                             reused.uses(), reused.served(), reused.installs());
                 }
                 try {
-                    final ArtifactScan scan = scanner.scan(a.jar(), a.coordinates(), a.types(), program.jars(), callers, null,
-                            registries == null ? RegistryNames.NONE : registries.of(a.view()));
+                    final ArtifactScan scan = scanner.scan(a);
                     if (resultsDir != null) {
                         InventoryJson.write(scan, resultFile(resultsDir, a.coordinates()));
                     }

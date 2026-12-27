@@ -139,7 +139,9 @@ Costs: a fully cached run with no application artifact, `--no-reachability` incl
 
 `Served` is done, 2026-12-27: `Providers`, a program's security providers, reads each one's registrations once, gives the service names scans need and resolves the reached uses to a `Served`, the classes serving them and the JDK consulted; not known, with reachability off or nothing to ask, is a value too. `AnalysisRun` has no mutable field left. The provider classes moved to `jca`, except `RegistrationsCache`, which stays with the run's other caching in `analysis`, as it needs `CacheKey`: `Providers` is given how to read registrations.
 
-**Status**: decided (D2). The bug is fixed, `Program`, `ProgramReach` and `Served` are done; the scanner per run and the merge are to do, without changing behaviour.
+The scanner per run is done, 2026-12-27: `new BytecodeScanner(specs, program, values, names)` and `scan(artifact)`, which production uses; `names` gives an artifact's `RegistryNames` by its view of the classes. It isn't created when every scan is cached.
+
+**Status**: decided (D2). The bug is fixed, `Program`, `ProgramReach`, `Served` and the scanner per run are done; the merge is to do, without changing behaviour.
 
 ## Level 3: the subsystems
 
@@ -265,7 +267,7 @@ Program.Artifact           // one artifact, as it sees the program
 
 `Program` exposes `CallGraph`'s `int` method ids, one per copy of a class, and takes strings only where locations and entry points come in. Tests read a small program and call the same `scan`, so they run the production path. The alternatives were passing values and names on each call, and a context object, which would only bundle the constructor's arguments. The screen becomes a `CryptoApiMatcher` predicate. Roles come from a small `Roles` object.
 
-**Status**: decided (D6). D2 adds the new `scan` and moves production to it; D6 moves the tests and removes the overloads. A test whose result changes is looked at, not just updated.
+**Status**: decided (D6). Production uses the new `scan` since 2026-12-27 (D2); D6 moves the tests and removes the constructor and the overloads left for them. A test whose result changes is looked at, not just updated.
 
 ### 3.5 Findings: `CryptoDetector`, `CryptoObjectGraph`, `MethodSummary`, `CallChain`, `Detection`, `Finding`; specs: `CryptoApiSpecs`, `CryptoApiMatcher`
 
@@ -328,7 +330,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | --- | --- | --- | --- |
 | D0 | The vocabulary: program, reach, values, finding, asset, inventory; an event is part of a finding | 0 | decided 2026-12-26 |
 | D1 | API: drop `AnalysisEngine`, hide `CryptoInventory.Builder`, report limit counts | 1 | decided 2026-12-26; `AnalysisEngine` dropped, builder with D2 and D6, counts after D3 |
-| D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; bug fixed, `Program`, `ProgramReach` and `Served` done |
+| D2 | `AnalysisRun` as steps returning values (`Program`, `ProgramReach`, scans, `Served`), the program always read | 2 | decided 2026-12-26; bug fixed, all done but the merge |
 | D3 | One analyzer per artifact; one "rest of the program" interface; rename `DemandCallIndex` | 3.3 | open, measure first |
 | D4 | Split `Analyzer` into named parts behind a small facade | 3.2 | open |
 | D5 | One method identity (`int`) and one class-name convention inside the engine | 3.1 | open, measure first |
@@ -357,3 +359,4 @@ D3 and D6 come first in value: they remove a second way of doing the same thing,
 - 2026-12-26: `Program` written, with the run, the call index and the tests on it. Asked whether the ClassFile API could replace our own types: mostly not, since `ClassInfo`, `MethodFacts` and the declarations are what's kept of the whole program, where class models would keep every class file's bytes; it did give the two improvements listed.
 - 2026-12-26: `ProgramReach` written, `Availability` moved to `reach`.
 - 2026-12-27: `Providers` and `Served` written, the provider classes moved to `jca`.
+- 2026-12-27: one scanner per run, `scan(artifact)`, in production; the tests still use the overloads.

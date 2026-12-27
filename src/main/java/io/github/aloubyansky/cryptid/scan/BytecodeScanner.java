@@ -31,16 +31,17 @@ import io.github.aloubyansky.cryptid.jca.ProviderInstall;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
 import io.github.aloubyansky.cryptid.model.ModeledFinding;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
-import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
 import io.github.aloubyansky.cryptid.spec.Specs;
 
 /**
- * Detects cryptographic assets in a binary JAR by analyzing its bytecode with the crypto API
- * specs, models them with sonar-cryptography's translation, and returns them as an {@link
+ * Detects cryptographic assets in the artifacts of a program by analyzing their bytecode with the
+ * crypto API specs, models them with sonar-cryptography's translation, and returns them as an {@link
  * ArtifactScan}. No source code and no SonarSource analyzer is involved.
  *
  * <p>
@@ -55,6 +56,10 @@ public final class BytecodeScanner {
 
     private static final Logger log = Logger.getLogger(BytecodeScanner.class);
 
+    /** The program scanned, how values passed in from callers are resolved, and registries' names as an artifact sees them. */
+    private final Program program;
+    private final CallResolver values;
+    private final Function<Hierarchy.View, RegistryNames> names;
     private final CryptoApiMatcher matcher;
     /** Binary names of the types crypto is implemented through: occurrences in their subtypes are provisions. */
     private final Set<String> implementationTypes;
@@ -67,13 +72,50 @@ public final class BytecodeScanner {
     });
 
     /**
-     * Creates a scanner.
+     * Creates a scanner of a program's artifacts.
+     *
+     * @param specs the specs, shared by all threads
+     * @param program the program, open for as long as artifacts are scanned
+     * @param values resolves values passed in from callers, possibly in other artifacts. Values
+     *        resolved at a caller are located at the caller's call site, so a scan may hold
+     *        occurrences in other artifacts.
+     * @param names the names of the specs' registries and of JCA services, by how an artifact sees
+     *        the classes
+     */
+    public BytecodeScanner(Specs specs, Program program, CallResolver values, Function<Hierarchy.View, RegistryNames> names) {
+        this.program = program;
+        this.values = values;
+        this.names = names;
+        this.matcher = specs.cryptoApis();
+        this.implementationTypes = specs.implementationTypes();
+    }
+
+    /**
+     * Creates a scanner of single JARs, for tests only: production scans a program's artifacts,
+     * see {@link #scan(Program.Artifact)}.
      *
      * @param specs the specs, shared by all threads
      */
     public BytecodeScanner(Specs specs) {
+        this.program = null;
+        this.values = null;
+        this.names = null;
         this.matcher = specs.cryptoApis();
         this.implementationTypes = specs.implementationTypes();
+    }
+
+    /**
+     * Scans an artifact of the program: interprets its candidate methods, with the methods their
+     * values depend on, and detects on them.
+     *
+     * @param artifact the artifact
+     * @return what scanning it amounted to, and the assets found
+     */
+    public ArtifactScan scan(Program.Artifact artifact) {
+        final Types types = artifact.types();
+        return detect(artifact.jar(), artifact.coordinates(), types, program.jars(), values,
+                prepare(artifact.jar(), types, program.jars(), values.returns(artifact.path())),
+                names.apply(artifact.view()));
     }
 
     /**
@@ -243,37 +285,10 @@ public final class BytecodeScanner {
      */
     public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
             CandidateMethods candidates) {
-        return scan(jar, artifact, types, jarCache, callIndex, candidates, RegistryNames.NONE);
-    }
-
-    /**
-     * Scans a JAR, with supertypes from the class table, and names translated with the specs'
-     * registries as read from the analyzed artifacts.
-     *
-     * @param jar the JAR to scan
-     * @param artifact the JAR's artifact
-     * @param types the class hierarchy as the JAR sees it
-     * @param jarCache the shared JAR cache
-     * @param callIndex resolves values passed in from callers, or {@code null}
-     * @param candidates the JAR's candidate methods from {@link #prepare}, or {@code null}
-     * @param registries the registries' names as the JAR sees the analyzed classes
-     * @return what scanning the JAR amounted to, and the assets found
-     */
-    public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache, CallResolver callIndex,
-            CandidateMethods candidates, RegistryNames registries) {
         final CandidateMethods c = candidates != null ? candidates
                 : prepare(jar, types, jarCache, callIndex == null || artifact == null ? ExternalReturns.NONE
                         : callIndex.returns(artifact.path()));
-        return detect(jar, artifact, types, jarCache, callIndex, c, registries);
-    }
-
-    /**
-     * The registries the specs read names from.
-     *
-     * @return the registries, by table name
-     */
-    public Map<String, CryptoApiSpecs.Registry> registries() {
-        return matcher.registries();
+        return detect(jar, artifact, types, jarCache, callIndex, c, RegistryNames.NONE);
     }
 
     private ArtifactScan detect(Path jar, ArtifactCoordinates artifact, Types types, JarCache jarCache,
