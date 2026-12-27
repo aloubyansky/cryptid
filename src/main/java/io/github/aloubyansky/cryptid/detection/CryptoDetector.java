@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
 
@@ -66,7 +67,7 @@ public final class CryptoDetector {
     private final Flow flow;
     private final RegistryNames registries;
     /** Whether the model reads a value added to an event, for choosing among the registered names of a service. */
-    private final BiPredicate<Detection, Detection.Value> understood;
+    private final BiPredicate<Detection, CryptoEvent.Value> understood;
 
     /**
      * A choice in a finding: the constant of a detectable argument, or the object of a linking
@@ -108,7 +109,7 @@ public final class CryptoDetector {
      *        of a service, the first it reads is taken
      */
     public CryptoDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow,
-            RegistryNames registries, BiPredicate<Detection, Detection.Value> understood) {
+            RegistryNames registries, BiPredicate<Detection, CryptoEvent.Value> understood) {
         this.registries = registries;
         this.understood = understood;
         this.matcher = matcher;
@@ -204,7 +205,7 @@ public final class CryptoDetector {
      * Records an argument's marks where its values are chosen, for the occurrences of the assets
      * they give, and returns where nothing is known about an algorithm: at the call, if its value is
      * nothing known and no constant is chosen there, and at each caller passing such a value or
-     * method nothing calls, which take {@link Detection#UNKNOWN_ALGORITHM} as their value. The
+     * method nothing calls, which take {@link CryptoEvent#UNKNOWN_ALGORITHM} as their value. The
      * call's values are open if its own value is, e.g. a runtime value on some path; an
      * algorithm's causes are recorded at each gap, another argument's, e.g. a key's bytes, only
      * where its constants are marked open.
@@ -237,7 +238,7 @@ public final class CryptoDetector {
                 if (sites.isEmpty()) {
                     sites = new ArrayList<>();
                 }
-                sites.add(new Callers.Hit(Detection.UNKNOWN_ALGORITHM, g.at(), null, false));
+                sites.add(new Callers.Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), null, false));
             }
         }
         return sites;
@@ -414,10 +415,7 @@ public final class CryptoDetector {
             final CallSite cs = reached.call().site();
             final CallChain path = reached.path();
             final DetectionSite loc = DetectionSite.of(cs, artifact(reached.call(), graph));
-            store.at(loc);
-            if (spec.action() != null) {
-                store.action(new Detection.Action(spec.action(), loc));
-            }
+            Map<Integer, List<CryptoEvent.Value>> stated = Map.of();
             for (Arg arg : spec.args()) {
                 final int k = arg.index();
                 if (k >= cs.args().length) {
@@ -433,21 +431,22 @@ public final class CryptoDetector {
                     final DetectionSite here = loc.withMarks(marks.get(loc.code()));
                     Collection<Object> constants = values(cs, k, values.local());
                     if (constants.isEmpty() && unknownHere[0]) {
-                        constants = List.of(Detection.UNKNOWN_ALGORITHM);
+                        constants = List.of(CryptoEvent.UNKNOWN_ALGORITHM);
                     }
                     for (Object constant : constants) {
-                        final Object c = constant == Detection.UNKNOWN_ALGORITHM ? constant
+                        final Object c = constant == CryptoEvent.UNKNOWN_ALGORITHM ? constant
                                 : registered(spec, context, arg, matcher.name(arg.value(), constant, registries), loc);
                         if (c == null) {
                             continue;
                         }
-                        final Detection.Value v = new Detection.Value(arg.value(), c, here);
+                        final CryptoEvent.Value v = new CryptoEvent.Value(arg.value(), c, here);
+                        if (stated.isEmpty()) {
+                            stated = new TreeMap<>();
+                        }
+                        stated.computeIfAbsent(k, i -> new ArrayList<>(1)).add(v);
                         if (arg.movedUnder() != null) {
-                            final Detection sub = Detection.of(spec, context, file);
-                            sub.addValue(arg.movedUnder(), v);
-                            store.attach(arg.movedUnder(), sub);
-                        } else {
-                            store.addValue(k, v);
+                            store.attach(arg.movedUnder(),
+                                    Detection.ofValue(spec, context, file, arg.movedUnder(), v));
                         }
                     }
                     fromCallers(spec, context, arg, cs, values.fromCallers(), graph, chain, marks);
@@ -460,6 +459,7 @@ public final class CryptoDetector {
             if (!spec.next().isEmpty() && cs.created() >= 0) {
                 follow(store, -1, next(spec, cs, path, graph), spec.nextRoles(), context, graph, chain);
             }
+            store.add(new CryptoEvent(spec, loc, stated));
         }
     }
 
@@ -672,7 +672,7 @@ public final class CryptoDetector {
         final List<String> candidates = new ArrayList<>(List.of(s));
         candidates.addAll(others);
         for (String candidate : candidates) {
-            if (understood.test(probe, new Detection.Value(arg.value(), candidate, loc))) {
+            if (understood.test(probe, new CryptoEvent.Value(arg.value(), candidate, loc))) {
                 return candidate;
             }
         }
@@ -696,13 +696,13 @@ public final class CryptoDetector {
             final CodeLocation code = CodeLocations.of(site);
             final DetectionSite at = new DetectionSite(site.file(), site.line(), site.signature(), site.name(), code,
                     marks.get(code));
-            final Object c = hit.value() == Detection.UNKNOWN_ALGORITHM ? hit.value()
+            final Object c = hit.value() == CryptoEvent.UNKNOWN_ALGORITHM ? hit.value()
                     : registered(spec, context, arg, matcher.name(arg.value(), hit.value(), registries), at);
             if (c == null) {
                 continue;
             }
-            final Detection d = Detection.of(spec, context, site.file());
-            d.addValue(index, new Detection.Value(arg.value(), c, at));
+            final Detection d = Detection.ofValue(spec, context, site.file(), index,
+                    new CryptoEvent.Value(arg.value(), c, at));
             // the object as the caller passing the value receives it, e.g. the cipher a
             // helper creates with the caller's name, initialized there with the caller's key
             if (!spec.next().isEmpty() && cs.created() >= 0) {

@@ -46,6 +46,7 @@ import com.ibm.mapper.utils.DetectionLocation;
 
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.Detection;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
 
@@ -280,7 +281,7 @@ public final class CryptoAssetModeler {
      * @return the node, or empty if the value doesn't translate
      */
     Optional<INode> translate(IBundle library, IValue<DetectionSite> value, IDetectionContext context, String file) {
-        if (Detection.UNKNOWN_ALGORITHM.equals(value.asString())) {
+        if (CryptoEvent.UNKNOWN_ALGORITHM.equals(value.asString())) {
             return Optional.of(new Algorithm("unknown", unknownKind(context), locate(library, value.getLocation(), file)));
         }
         final IContextTranslation<DetectionSite> t = translators.get(context.type().getSimpleName());
@@ -376,7 +377,7 @@ public final class CryptoAssetModeler {
      * @param value the value
      * @return whether it translates to a specific node
      */
-    public boolean understood(Detection event, Detection.Value value) {
+    public boolean understood(Detection event, CryptoEvent.Value value) {
         final IDetectionContext context = CryptoContexts.context(event.context());
         final IContextTranslation<DetectionSite> t = translators.get(context.type().getSimpleName());
         if (t == null) {

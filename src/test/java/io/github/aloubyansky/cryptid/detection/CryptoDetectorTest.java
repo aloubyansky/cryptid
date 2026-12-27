@@ -102,6 +102,38 @@ class CryptoDetectorTest {
         assertEquals(Set.of("SHA-256", "SHA-384", "SHA-512"), digests);
     }
 
+    private static final String TWO_INITS = """
+            package org.acme;
+
+            import java.security.Key;
+            import javax.crypto.Cipher;
+
+            public class Twice {
+                public static void use(Key a, Key b) throws Exception {
+                    Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                    cipher.init(Cipher.ENCRYPT_MODE, a);
+                    cipher.init(Cipher.DECRYPT_MODE, b);
+                }
+            }
+            """;
+
+    /** Two calls of one API on an object are two events, each with its own place and values. */
+    @Test
+    void oneEventPerCall() throws Exception {
+        final CryptoDetector detector = new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()),
+                new Types(getClass().getClassLoader()), null, Flow.of(null));
+        final List<Finding> findings = detector.detect(analyze("org/acme/Twice.java", TWO_INITS));
+        assertEquals(1, findings.size(), findings.toString());
+        final List<Detection> next = findings.get(0).detection().children().get(-1);
+        assertEquals(1, next.size(), "one node for the calls of an API");
+        final List<String> events = new ArrayList<>();
+        for (CryptoEvent e : next.get(0).events()) {
+            events.add(e.at().line() + ": " + e.values().get(0).stream().map(CryptoEvent.Value::constant).toList());
+        }
+        assertEquals(List.of("9: [1]", "10: [2]"), events);
+        assertEquals(2, next.get(0).values().get(0).size(), "the node holds both calls' values");
+    }
+
     private static final String ALTERNATIVES = """
             package org.acme;
 

@@ -36,6 +36,7 @@ import com.ibm.engine.model.factory.SignatureActionFactory;
 import com.ibm.engine.model.factory.TagSizeFactory;
 import com.ibm.engine.model.factory.ValueActionFactory;
 
+import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.Detection;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
@@ -93,7 +94,7 @@ final class ValueFactories {
      * @return the value, or empty if the factory produces none
      */
     @SuppressWarnings("unchecked")
-    static Optional<IValue<DetectionSite>> value(Detection.Value value) {
+    static Optional<IValue<DetectionSite>> value(CryptoEvent.Value value) {
         final IValueFactory<DetectionSite> factory = (IValueFactory<DetectionSite>) create(value.spec());
         return factory.apply(new ResolvedValue<>(value.constant(), value.location()));
     }

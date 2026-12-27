@@ -22,6 +22,7 @@ import com.ibm.mapper.model.collections.AbstractAssetCollection;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
+import io.github.aloubyansky.cryptid.detection.CryptoEvent;
 import io.github.aloubyansky.cryptid.detection.Detection;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
 
@@ -205,7 +206,7 @@ final class AssetAssembler {
                 : translator.translate(library, a, context, d.file()))
                 .ifPresent(n -> nodes.computeIfAbsent(-1, k -> new ArrayList<>()).add(n)));
         d.values().forEach((index, values) -> {
-            for (Detection.Value value : values) {
+            for (CryptoEvent.Value value : values) {
                 ValueFactories.value(value).ifPresent(v -> (d.model().isPresent()
                         ? OwnModels.named(d.model().get(), v.asString(), locator.locate(library, v.getLocation(), d.file()))
                         : translator.translate(library, v, context, d.file()))
