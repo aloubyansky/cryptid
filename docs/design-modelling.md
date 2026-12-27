@@ -70,7 +70,7 @@ Names that follow from it:
 
 - `CryptoObject` is an object of a finding (D8). Today's `CryptoObjectGraph.CryptoObject`, a creation site in a method with the calls on what it creates, becomes `CreationSite`.
 - `AssetContent` is an asset's name and properties, which decide equality. `CryptoAsset` is that content with its occurrences and dependencies. No class is called just `Asset`: `ModeledFinding.Asset` goes with D8.
-- `Detection` becomes `CryptoEvent`, the name agreed on 2026-11-08, which the older docs still use.
+- `CryptoEvent` is one call on an object. `Detection`, a tree node holding all calls of one API on an object, goes with the trees (D8).
 - `ProviderRegistrations` has a private nested class `Program`, to rename when the program model takes that name.
 - `AssetOccurrence.Reach`, in the API, is how one occurrence is reached. The run's value for the whole program needs a name of its own (D2).
 
@@ -337,8 +337,8 @@ enum Kind { ALGORITHM, FACTORY, KEY, MATERIAL, PROTOCOL, PARAMETERS }
 /** The method and site creating it, the path it was reached by, and which product of that site it is. */
 record ObjectId(int method, int origin, CallChain path, int product) {}
 
-/** at: the call making the link. A call's events and links together are one use. */
-record Link(LinkKind kind, ObjectId to, DetectionSite at) {}
+/** at: the call making the link, to one of the objects. A call's events and links together are one use. */
+record Link(LinkKind kind, List<ObjectId> to, DetectionSite at) {}
 
 /** What an object states: no place, no relations. */
 record AssetContent(String name, CryptoAssetProperties properties) {}
@@ -386,17 +386,35 @@ A part of an algorithm is an asset of its own if it's a complete algorithm keepi
 
 So objects and assets aren't one to one: ten ciphers created alike are one asset with ten occurrences, a mode and its engine are one asset, a signature and its digest two. An object stating nothing says why (D10).
 
+**Alternatives** (D12): a finding isn't split by the values its calls may have. Each object holds its own:
+
+```java
+/** One call on an object: what each argument may be. */
+record CryptoEvent(ApiSpec spec, DetectionSite at, Map<Integer, Argument> arguments) {}
+
+/** One of the options; each option's values apply together. */
+record Argument(List<List<Value>> options) {}
+```
+
+- A cipher with 3 names and 4 possible keys is one object stating 3 algorithms, linked to 4 keys, where today it's 12 findings.
+- Values are combined within an object only, and over a link only where one object's content needs the other's, as a key's size in an algorithm's name. A limit applies there, and reaching it is reported.
+- A value that doesn't fit its API is dropped from its object, not with a whole combination.
+- Values from different callers stay in findings of their own, as what belongs together is known there.
+- Choices known to depend on each other, e.g. made in one branch, could later be recorded on the options.
+- *One of* and *all of* are different: `setEnabledProtocols(new String[] {"TLSv1.2", "TLSv1.3"})` enables both, `b ? "AES" : "DES"` is one. An option therefore holds a list. Today both give the same result; to say *all of*, the values have to tell an array's elements from a choice.
+
 From finding to inventory:
 
 1. Each algorithm, with its parts and parameters, gets its properties through that interface, today from the translators, reorganizer and enricher. One they don't know is still reported, under the name the code gives. Each key and material is made by our own code.
-2. A key's size reaches the algorithm using it over the *uses* link, e.g. `AES-192-GCM`. With keys of two sizes, proposed: an asset for each size, as for an argument with two values.
+2. A key's size reaches the algorithm using it over the *uses* link, e.g. `AES-192-GCM`. With keys of two sizes, an asset for each size, as for a name with two values.
 3. Objects state asset content, which the inventory merges by equality; the events' locations become occurrences. Each *uses* and *makes* link gives a relation at its place. Until D9, the inventory keeps relations per asset.
 
-What goes: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, algorithms found by name within a finding, matching keys to algorithms by name, and locations looked up by string. What stays for now: the translators, one finding per combination of values (D12), and `CryptoObjectGraph`, which finds the calls.
+What goes: `oneIvPerAlgorithm`, `keptInstead`, `withKeys`, algorithms found by name within a finding, matching keys to algorithms by name, and locations looked up by string, and one finding per combination of values with its limit of 16. What stays for now: the translators, and `CryptoObjectGraph`, which finds the calls.
 
 To check when building it:
 
 - Reorganizer rules that look at an algorithm and a key together: those for signatures, key agreement and padding refer to private keys, by their classes. What they do there has to be done over links.
+- Cipher suites: `setEnabledCipherSuites` with two suites gives their algorithms today, but a `TLS` without any suite (probed 2026-12-27, not traced).
 - Keys made by a factory move from the factory's line to the line making them. By the location rule the algorithm stays where it's chosen; to be checked against the reference CBOM.
 
 What a call creates is in the specs since 2026-12-27 (D11): `creates`, one of `algorithm`, `factory`, `key`, `material`, `parameters`, `protocol`, on the 494 of 548 APIs whose calls create an object; the others are calls on one, e.g. `init`. It's our own classification, by what the API is documented to give. `ApiCreatesTest` fails if a call creating an object doesn't say what, and checks 334 of them against the object's Java type, e.g. `java.security.Key` or Bouncy Castle's `Digest`. sonar-cryptography's contexts, compared afterwards, mix kinds: `KeyContext` has algorithms, factories, keys and parameters. Settled with it:
@@ -407,6 +425,14 @@ What a call creates is in the specs since 2026-12-27 (D11): `creates`, one of `a
 - A `factory` may also make parameters (`AlgorithmParameterGenerator`) or an algorithm (`JcaContentSignerBuilder`).
 
 Nothing reads `creates` yet; building the graph will.
+
+Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, Keycloak and WildFly:
+
+1. One event per call, today's trees made from the events. No CBOM change.
+2. The graph, built and tested beside the trees, on the three examples first. No CBOM change.
+3. The interface giving an algorithm's properties, over today's translators. No CBOM change.
+4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained.
+5. What it replaces is removed.
 
 ### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`
 
@@ -463,14 +489,14 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D9 | Dependencies of an occurrence, rather than of an asset | 1, 3.6 | open, after D8 |
 | D10 | Say why a finding or a choice gives no asset, e.g. a name no translator knows | 3.6 | open, after D8 |
 | D11 | How the specs say, in our own terms, what kind of object a call creates | 3.5 | decided 2026-12-27: `creates`; done |
-| D12 | One finding for each combination of values, or one holding the alternatives | 3.5 | open, next, before D8 is built |
+| D12 | One finding whose objects hold their alternatives, rather than one for each combination of values | 3.5 | decided 2026-12-27, sketched |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
-1. Findings (3.5) and assets (3.6) reviewed 2026-12-27, which added D8 to D10. D8 decided and sketched, which added D11.
-2. Count the objects lost between artifacts on Jenkins, Keycloak and WildFly.
+1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). Ahead of D3 since 2026-12-27: an object is identified by where it's created, not by the analyzer that found it. D3 may change how the graph reads other artifacts.
+2. Count the objects lost between artifacts on Jenkins, Keycloak and WildFly, on the graph's results.
 3. A throwaway version of D3, measured, and judged also on whether objects can then be followed across artifacts. If memory grows too much, D3 changes shape, and D4 with it.
-4. The shape of findings and assets, before features there.
+4. D9 and D10, on the graph.
 5. D3, then D1's limit counts, and what remains of D6: the screen as a `CryptoApiMatcher` predicate and `Roles`.
 6. Later, as they make the code cleaner or faster rather than the results better: D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
 
@@ -495,3 +521,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: recorded sonar-cryptography's limitations and [design rules](sonar-cryptography.md) to keep it from shaping ours. The sketch of D8 changed for them: a factory isn't an algorithm, an unknown name is still reported, translation is behind an interface in our types; D12 added.
 - 2026-12-27: D11 decided and done: the specs say what a call creates.
 - 2026-12-27: names reviewed by what they carry: `CryptoObject`, `CreationSite`, `AssetContent`, `CryptoAsset`; what makes an object an asset.
+- 2026-12-27: D12 decided: one finding, its objects holding their alternatives. Probed: an array's elements and a choice between two arrays are reported alike.

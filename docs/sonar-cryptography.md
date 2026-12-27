@@ -81,7 +81,7 @@ Its types are confined, but these came from it. Each needs replacing or a reason
 | --- | --- | --- |
 | Specs | `context`, value `factory` names, the order of `next`, and tables of names "the translators read" | say in our terms what an argument means; what a call creates is said since 2026-12-27 (`creates`) |
 | Detection | one event for all calls of an API on an object | one event per call (D8) |
-| Detection | a finding for each combination of values, up to 16, partly because "translation would keep one of them" | decide on its own merits (D12) |
+| Detection | a finding for each combination of values, up to 16, partly because "translation would keep one of them" | one finding, its objects holding their alternatives (D12, decided) |
 | Detection | `registered` asks the translators whether they know a name | our own knowledge of names |
 | Detection | signatures in sonar-java's format in locations | a format of our own |
 | Results | names such as `secret-key`, and an algorithm's name with its key's size in it | decide by CycloneDX's conventions |
