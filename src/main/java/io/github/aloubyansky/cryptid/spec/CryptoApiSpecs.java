@@ -232,17 +232,6 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
                 List<Arg> args, List<String> next, List<Role> nextRoles) {
             this(api, subtypes, library, context, root, action, args, next, nextRoles, false, null, List.of(), null, null);
         }
-
-        /**
-         * This spec without its {@link #correction()}, for comparing it with the rules' export.
-         *
-         * @return a copy without the correction, or this spec if it has none
-         */
-        public ApiSpec withoutCorrection() {
-            return correction == null ? this
-                    : new ApiSpec(api, subtypes, library, context, root, action, args, next, nextRoles, returnsReceiver, model,
-                            keys, material, null);
-        }
     }
 
     /**

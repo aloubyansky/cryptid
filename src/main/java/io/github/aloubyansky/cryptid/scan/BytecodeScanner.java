@@ -255,23 +255,6 @@ public final class BytecodeScanner {
     }
 
     /**
-     * Scans a JAR from its candidate methods, without analyzing it again.
-     *
-     * @param jar the JAR to scan
-     * @param artifact the JAR's artifact
-     * @param classpath JARs to resolve the scanned classes' supertypes from
-     * @param jarCache the shared JAR cache
-     * @param callIndex resolves values passed in from callers, or {@code null}
-     * @param candidates the JAR's candidate methods, e.g. from {@link #prepare}
-     * @return what scanning the JAR amounted to, and the assets found
-     * @see #scan(Path, ArtifactCoordinates, List, JarCache, CallResolver)
-     */
-    public ArtifactScan scan(Path jar, ArtifactCoordinates artifact, List<Path> classpath, JarCache jarCache,
-            CallResolver callIndex, CandidateMethods candidates) {
-        return detect(jar, artifact, types(jar, classpath, jarCache), jarCache, callIndex, candidates, RegistryNames.NONE);
-    }
-
-    /**
      * Scans a JAR, with supertypes from the class table.
      *
      * @param jar the JAR to scan

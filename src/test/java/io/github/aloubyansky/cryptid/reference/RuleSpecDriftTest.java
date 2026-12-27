@@ -88,7 +88,7 @@ class RuleSpecDriftTest {
                 missing.add(api);
                 return;
             }
-            final boolean differs = !own.withoutCorrection().equals(spec);
+            final boolean differs = !withoutCorrection(own).equals(spec);
             if (differs && own.correction() == null) {
                 unlisted.add(api);
             } else if (!differs && own.correction() != null) {
@@ -139,5 +139,12 @@ class RuleSpecDriftTest {
             result.put(spec.api(), spec);
         }
         return result;
+    }
+
+    /** A spec without its correction, as the rules' export has none. */
+    private static ApiSpec withoutCorrection(ApiSpec s) {
+        return s.correction() == null ? s
+                : new ApiSpec(s.api(), s.subtypes(), s.library(), s.context(), s.root(), s.action(), s.args(), s.next(),
+                        s.nextRoles(), s.returnsReceiver(), s.model(), s.keys(), s.material(), null);
     }
 }

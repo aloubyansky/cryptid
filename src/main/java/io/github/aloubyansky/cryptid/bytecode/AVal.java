@@ -89,8 +89,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
     /**
      * Why a value may be something nothing is known about: where the interpreter lost what it may
-     * be. Kinds that are {@link Cause#outside()} say the value is chosen outside the analyzed
-     * code, the others that the analysis didn't follow it.
+     * be. {@link Cause#CALL}, {@link Cause#LOOKUP}, {@link Cause#FIELD} and {@link
+     * Cause#NO_CALLERS} say the value is chosen outside the analyzed code, the others that the
+     * analysis didn't follow it.
      *
      * @param kind how it was lost
      * @param detail what it was lost to, e.g. the method called or the field read
@@ -213,15 +214,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         OBJECT,
         /** A limit of the analysis; the detail is which. */
         LIMIT;
-
-        /**
-         * Whether the value is chosen outside the analyzed code, rather than left by the analysis.
-         *
-         * @return {@code true} for {@link #CALL}, {@link #LOOKUP}, {@link #FIELD}, {@link #NO_CALLERS}
-         */
-        public boolean outside() {
-            return ordinal() <= NO_CALLERS.ordinal();
-        }
 
         /**
          * The kind as the CBOM writes it.
@@ -580,17 +572,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             }
         }
         return c.isEmpty() ? OrderedSet.of(operation, CAUSE_ORDER) : c;
-    }
-
-    /**
-     * The value, also for causes.
-     *
-     * @param more the causes
-     * @return {@code this} if it has them already
-     */
-    AVal withCauses(Set<Unknown> more) {
-        final Set<Unknown> c = causes(causes, more);
-        return c == causes ? this : new AVal(consts, completeness, params, stored, objects, selectors, c);
     }
 
     /** The enclosing method's receiver, {@code this}. */

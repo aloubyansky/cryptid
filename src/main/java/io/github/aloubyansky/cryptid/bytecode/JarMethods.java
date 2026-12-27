@@ -40,8 +40,6 @@ public final class JarMethods implements MethodSource {
     private final List<Callers.Call> others = new ArrayList<>();
     private final Map<Analyzer.MethodResult, Integer> otherIds = new IdentityHashMap<>();
     private final Map<Integer, List<Caller>> callers = new HashMap<>();
-    /** Methods of other JARs asked about and calls found, for logging. */
-    private int asked;
 
     /**
      * Creates the methods of a JAR.
@@ -84,7 +82,6 @@ public final class JarMethods implements MethodSource {
         if (method < ownCount) {
             result.addAll(own.callers(method));
         }
-        asked++;
         for (Callers.Call c : reaching.apply(result(method).method())) {
             // this JAR's calls are its own methods', found above
             if (!c.prefix().equals(ownPrefix)) {
@@ -125,23 +122,5 @@ public final class JarMethods implements MethodSource {
         final String prefix = others.get(method - ownCount).prefix();
         return prefix.isEmpty() ? own.types(0)
                 : types.computeIfAbsent(prefix.substring(0, prefix.length() - 1), typesOf);
-    }
-
-    /**
-     * The methods of other JARs reached, for logging.
-     *
-     * @return their number
-     */
-    public int othersReached() {
-        return others.size();
-    }
-
-    /**
-     * The methods whose callers in other JARs were asked for, for logging.
-     *
-     * @return their number
-     */
-    public int callersAsked() {
-        return asked;
     }
 }

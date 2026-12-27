@@ -328,7 +328,7 @@ public final class Analyzer {
      * @param method the method, {@code owner.name+descriptor}
      * @return its summary, or {@code null} if no call runs it exactly or it wasn't interpreted
      */
-    public AVal.Passed returnSummary(String method) {
+    AVal.Passed returnSummary(String method) {
         final AVal returned = models.isExact(method) ? returns.get(method) : null;
         return returned == null ? null : returned.passed();
     }

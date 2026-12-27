@@ -6,12 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
-import org.cyclonedx.model.Dependency;
 import org.cyclonedx.model.Hash;
 import org.cyclonedx.model.Metadata;
 import org.junit.jupiter.api.Test;
@@ -122,8 +119,6 @@ class SbomReaderTest {
                 "pkg:maven/io.netty/netty-transport-native-epoll@4.1.115.Final?classifier=linux-x86_64&type=jar");
         assertNotEquals(plain.artifactKey(), native64.artifactKey());
         assertEquals("io.netty:netty-transport-native-epoll::jar:4.1.115.Final", plain.artifactKey());
-        assertEquals("io.netty/netty-transport-native-epoll/4.1.115.Final", plain.artifactPath());
-        assertEquals("io.netty/netty-transport-native-epoll/4.1.115.Final/linux-x86_64", native64.artifactPath());
         assertEquals("linux-x86_64", native64.binaryArtifact().getClassifier());
     }
 
@@ -134,7 +129,6 @@ class SbomReaderTest {
         assertEquals("tests", c.binaryArtifact().getClassifier());
         assertEquals("jar", c.binaryArtifact().getExtension());
         assertEquals("org.acme:lib:tests:jar:1.0", c.artifactKey());
-        assertEquals("org.acme/lib/1.0/tests", c.artifactPath());
     }
 
     @Test
@@ -155,26 +149,5 @@ class SbomReaderTest {
         final Component c = new Component();
         c.setPurl(purl);
         return SbomReader.toMavenComponent(c);
-    }
-
-    @Test
-    void transitiveClosure() {
-        final Bom bom = new Bom();
-        bom.addDependency(dep("a", "b"));
-        bom.addDependency(dep("b", "c"));
-        bom.addDependency(dep("c", "a")); // cycle
-        bom.addDependency(dep("d"));
-        final Map<String, Set<String>> closure = reader.dependencyClosure(bom);
-        assertEquals(Set.of("a", "b", "c"), closure.get("a"));
-        assertEquals(Set.of(), closure.get("d"));
-        assertEquals(null, closure.get("unknown"));
-    }
-
-    private static Dependency dep(String ref, String... deps) {
-        final Dependency d = new Dependency(ref);
-        for (String child : deps) {
-            d.addDependency(new Dependency(child));
-        }
-        return d;
     }
 }

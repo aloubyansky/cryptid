@@ -4,14 +4,10 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -157,40 +153,6 @@ public class SbomReader {
             }
         }
         return direct;
-    }
-
-    /**
-     * Computes the transitive dependency closure of every component in an SBOM's dependency
-     * graph. Cycles in the graph are tolerated.
-     *
-     * @param bom the SBOM
-     * @return for each bom-ref with an entry in the SBOM's {@code dependencies}, the bom-refs of
-     *         all its direct and transitive dependencies, which may be empty; bom-refs missing from the
-     *         graph have no key in the map, so callers can tell "no dependencies" from "unknown"
-     */
-    public Map<String, Set<String>> dependencyClosure(Bom bom) {
-        final Map<String, Set<String>> direct = new HashMap<>();
-        if (bom.getDependencies() != null) {
-            for (Dependency d : bom.getDependencies()) {
-                final Set<String> deps = direct.computeIfAbsent(d.getRef(), k -> new HashSet<>());
-                if (d.getDependencies() != null) {
-                    d.getDependencies().forEach(child -> deps.add(child.getRef()));
-                }
-            }
-        }
-        final Map<String, Set<String>> closure = new HashMap<>(direct.size());
-        for (String ref : direct.keySet()) {
-            final Set<String> visited = new LinkedHashSet<>();
-            final Deque<String> todo = new ArrayDeque<>(direct.get(ref));
-            while (!todo.isEmpty()) {
-                final String next = todo.pop();
-                if (visited.add(next)) {
-                    todo.addAll(direct.getOrDefault(next, Set.of()));
-                }
-            }
-            closure.put(ref, visited);
-        }
-        return closure;
     }
 
     /**

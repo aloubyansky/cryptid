@@ -39,14 +39,4 @@ public record ArtifactDeclarations(List<ClassDeclaration> classes, Map<String, L
         services = Map.copyOf(services);
         missingReferences = Map.copyOf(missingReferences);
     }
-
-    /**
-     * These declarations with the classes' missing references.
-     *
-     * @param missing internal name of a class -> the missing classes it references
-     * @return the declarations
-     */
-    public ArtifactDeclarations withMissingReferences(Map<String, Set<String>> missing) {
-        return missing.isEmpty() ? this : new ArtifactDeclarations(classes, services, mainClass, missing);
-    }
 }

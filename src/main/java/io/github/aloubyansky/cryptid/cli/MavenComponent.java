@@ -105,19 +105,6 @@ public record MavenComponent(
     }
 
     /**
-     * Returns the relative path identifying the binary artifact. It is the prefix of occurrence
-     * locations in the CBOM, so that findings can be traced back to the artifact and its sources,
-     * and names the artifact's CBOM in the work directory.
-     *
-     * @return {@code groupId/artifactId/version}, followed by {@code /classifier} if the artifact
-     *         has one, e.g. {@code org.bouncycastle/bcprov-jdk18on/1.78.1}
-     */
-    public String artifactPath() {
-        final String c = artifactClassifier();
-        return groupId + "/" + artifactId + "/" + version + (c.isEmpty() ? "" : "/" + c);
-    }
-
-    /**
      * Returns the coordinates of the binary artifact, which identify it in the analysis's results.
      *
      * @return the coordinates, with the artifact's classifier and extension
