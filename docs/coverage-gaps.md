@@ -1,5 +1,7 @@
 # Coverage gaps against a source scanner
 
+A record of its time: what's still open of it is in the [roadmap](roadmap.md).
+
 Keycloak 26.8.2, measured on 2026-11-09, against [crypto-finder](https://github.com/scanoss/crypto-finder) 1.26.10 run on the source tree at tag `26.8.2`. The two inputs overlap only in part: cryptid analyzes the 548 JARs of the distribution's SBOM, including dependencies; crypto-finder analyzes the source tree, including modules the distribution doesn't ship (`adapters`, `operator`, `testsuite`, `test-framework`, `crypto/elytron`, `util/embedded-ldap`, `distribution`, `js`). Misses in those modules aren't cryptid misses.
 
 | | cryptid | crypto-finder |

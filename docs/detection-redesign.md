@@ -1,5 +1,7 @@
 # Detection redesign (proposal)
 
+A record of its time: what's still open of it is in the [roadmap](roadmap.md).
+
 Status: for discussion, 2026-11-08. Builds on the [architecture](architecture.md) and the [design review](design-review.md).
 
 Replacing `DetectionStore` with an equivalent tree of our own would only re-implement sonar-cryptography's engine. This proposal goes further. It changes what detection produces, so that the design is simpler, faster and easier to extend to new libraries and patterns. It also lets the SonarSource libraries go away.

@@ -1,5 +1,7 @@
 # Design review
 
+A record of its time: what's still open of it is in the [roadmap](roadmap.md).
+
 Findings from reviewing the implementation against its [architecture](architecture.md), and a plan for a more direct design for Java. Reviewed 2026-11-08; the status column is kept up to date.
 
 | | Finding | Kind | Status |

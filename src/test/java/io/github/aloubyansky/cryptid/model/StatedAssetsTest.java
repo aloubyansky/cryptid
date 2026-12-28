@@ -360,7 +360,7 @@ class StatedAssetsTest {
 
     /** What the code does; the branches tell which size is of which name. */
     @Test
-    @Disabled("precision set aside, P1 in docs/precision.md: a size isn't paired with the name chosen with it")
+    @Disabled("P1 in docs/roadmap.md: a size isn't paired with the name chosen with it")
     void sizesArePairedWithTheNamesChosenWithThem() throws Exception {
         final String text = first(NAMES_AND_SIZES);
         assertTrue(text.contains("RSA-2048") && text.contains("EC-256") && !text.contains("RSA-256"), text);
@@ -384,7 +384,7 @@ class StatedAssetsTest {
     }
 
     @Test
-    @Disabled("precision set aside, P4 in docs/precision.md: the analysis doesn't know an array's length")
+    @Disabled("P4 in docs/roadmap.md: the analysis doesn't know an array's length")
     void aKeyOfAnArraysLength() throws Exception {
         assertTrue(first("SecretKeySpec k = new SecretKeySpec(new byte[32], \"AES\");").contains("secret-key 256"));
     }

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import io.github.aloubyansky.cryptid.jca.JdkProviders;
 
 /**
- * Research, roadmap step 3, provider resolution: the running JDK's providers read from its runtime
+ * Research, provider resolution: the running JDK's providers read from its runtime
  * image ({@link JdkProviders}), compared with the services the same providers register in this
  * JVM. Services only, as {@code Type.Algorithm}; aliases aren't read yet.
  *

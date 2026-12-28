@@ -24,7 +24,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 
 /**
- * Research, roadmap step 3b, approach 7: the JCA as the floor. Bouncy Castle's provider
+ * Research, approach 7: the JCA as the floor. Bouncy Castle's provider
  * registrations, read from bytecode ({@link BcRegistrationsTest}), name an SPI class per JCA
  * service; the SPI class's construction builds lightweight objects, e.g. {@code AES$ECB} builds an
  * {@code AESEngine}. This measures how many of the Bouncy Castle classes the specs construct are

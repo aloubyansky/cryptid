@@ -33,7 +33,7 @@ import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.MethodModel;
 
 /**
- * Research, roadmap step 3b, approach 1: how many of the Bouncy Castle entries of
+ * Research, approach 1: how many of the Bouncy Castle entries of
  * {@code crypto-api-specs.yaml} match each Bouncy Castle release, to see how fast hand-maintained
  * specs drift.
  *

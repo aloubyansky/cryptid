@@ -1,5 +1,7 @@
 # WildFly benchmark
 
+A record of its time: what's still open of it is in the [roadmap](roadmap.md).
+
 WildFly EE 42.0.1.Final, measured on 2026-12-03 at `4d93d68`, the third benchmark beside Keycloak 26.8.2 and Jenkins 2.580.3. It's a different kind of program: an application server with no application deployed. It still runs. Its own code is a few hundred artifacts loaded by JBoss Modules, and Elytron is its security layer: SASL and HTTP authentication mechanisms, password storage, credential stores, keystores and TLS. `WildFlyEndToEndIT` checks the stable facts below.
 
 ## The SBOM

@@ -1,6 +1,6 @@
 # Types that cryptography is implemented through, as opposed to used. A crypto asset occurrence is
 # a provision when the method it's in belongs to a subtype of one of these, in the artifact's view
-# of the classes and the JDK, and a use otherwise. See docs/roadmap.md, Uses and provisions.
+# of the classes and the JDK, and a use otherwise. See docs/architecture.md.
 # Hand-maintained; keep sorted.
 specVersion: 1
 implementationTypes:

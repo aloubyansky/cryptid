@@ -19,7 +19,7 @@ Phase 1 covers 1, 2, 3 and 5. Relations and provenance get entries once 5.3 (dep
 
 ## What the reference describes
 
-The release, not the SBOM: the files of `keycloak-26.8.2.zip`, as Keycloak publishes it. Measured on 2026-12-03 ([roadmap](roadmap.md), step 7.1):
+The release, not the SBOM: the files of `keycloak-26.8.2.zip`, as Keycloak publishes it. Measured on 2026-12-03:
 
 - the JARs cryptid resolves from Maven are byte for byte the ZIP's, 478 of 480, so today's SBOM-driven run analyzes what ships; the two others are `lib/app/keycloak.jar`, a launcher Quarkus generates, and H2;
 - the test SBOM is derived from the ZIP (`src/test/scripts/ReleaseSbom.java`): it came from a build of keycloak/keycloak#51743 (distribution SBOM generation, open) with the versions changed, listing 57 components the release doesn't ship, what that build adds, which are removed, and the PR build's SHA-256, which are the ZIP's files' now; every file of the ZIP is listed and every hash matches;

@@ -158,6 +158,16 @@ Two kinds of tables are read from the analyzed code, never run. A spec's registr
 
 Crypto objects are followed across the methods of a JAR (`CryptoCallIndex`, through arguments and return values, as far as they go; a call site already on the chain, `CallChain`, isn't entered again); constant values across methods and JARs. Since 2026-12-06 the graph reads methods by `int` id from a `MethodSource`, today one JAR's interpreted methods (`MethodSource.of`, calls matched by exact signature), and walks each method's `MethodSummary` (its calls to specified APIs, objects, calls on parameters, results returning their receiver or a callee's object), made once, the JAR's own up front. Since 2026-12-06 an object a JAR's method returns is also followed to its callers in other JARs (`JarMethods`): the calls that may run the method, through supertypes too, come from `CallResolver.callsReaching` with their callers interpreted on demand, as for values, and the caller's calls are matched with its own JAR's class table and located in its artifact, e.g. Keycloak's crypto provider creating an AES-GCM cipher in `keycloak-crypto-default` that `keycloak-core` initializes. Calls in another JAR's method aren't followed into its callees yet.
 
+## What specs hold, and what is read from the code
+
+Decided 2026-11-28. Specs are maintained by hand, and hold only what code can't tell:
+
+- the contracts of the JCA and of the crypto APIs applications call outside it: which argument carries the algorithm, in what unit, what links to what;
+- the contracts of frameworks: entry points, and the types cryptography is implemented through (`crypto-implementation-specs.yaml`). An occurrence in a class implementing cryptography is a *provision*, any other a *use*;
+- meanings no code states, such as security levels.
+
+Everything else is read from the analyzed JARs, never run: values where they're chosen, how objects are composed, the names a provider registers, and what is reached. A provider's catalog isn't reported as such: its provisions are reported where a reached use resolves to them.
+
 ## What the runner JAR contains
 
 The build produces `target/cryptid.jar`, an uber-jar tree-shaken with `quarkus.package.jar.tree-shake.mode=classes`: 10,581 classes, 19.6 MB (15,871 classes and 27.4 MB without tree-shaking, with the same CBOM output). Each class was mapped to the dependency it comes from:

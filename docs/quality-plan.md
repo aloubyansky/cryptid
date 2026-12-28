@@ -1,0 +1,105 @@
+# Knowing how good the CBOM is
+
+A research plan, proposed 2026-12-28, for review. It decides nothing about how cryptid finds cryptography: it says how we learn what's worth improving. Its place in the order of work is in the [roadmap](roadmap.md).
+
+## The goal it serves
+
+Agreed 2026-12-28:
+
+> For the cryptography an application can reach, the CBOM is complete and correct, and says so when it can't know.
+
+## Why now
+
+Improvements were chosen from examples found on the way, and judged by comparing one version's CBOM with the next. That says what changed, not whether it's better. At `845093d`:
+
+| | Jenkins | Keycloak | WildFly |
+| --- | ---: | ---: | ---: |
+| Occurrences | 935 | 5,365 | 6,672 |
+| in Bouncy Castle itself | 542 | 2,967 | 3,709 |
+| reached by the application | 80 | 1,141 | 543 |
+| reached, but `unknown` | 1 | 70 | 99 |
+
+- Most of what the totals count isn't reached. Giving a table lookup's rows (D17) made it 56 occurrences more on Jenkins and 306 on WildFly, and not one more reached. On Keycloak it was 261 more reached, nearly all xmlsec's `JCEMapper` rows, and nothing says how many of those are used.
+- The [reference CBOM](reference-cbom.md) scores Keycloak's own JARs only: 273 sites, recall 88.8%, precision 97.3%. It doesn't score dependencies, parameters such as key sizes, or reachability, and every entry says `reached: unknown`.
+- Jenkins and WildFly have no reference at all.
+
+So a change in a dependency, where most recent work was, can't move any score.
+
+## What we want to know
+
+For each application, over reached uses:
+
+1. **Missed**: used, and not in the CBOM.
+2. **Wrong**: reported with a name, parameter or relation it doesn't have.
+3. **Unproven**: possible as far as the code says, but not seen used, e.g. a table's rows. Not an error, but its size matters to a reader.
+4. **`unknown`**, split into what the bytecode does say and we don't follow, and what it can't say: configuration, or data from a request or a file.
+5. **Reachability**: uses said not to be reached that are, and the other way round.
+
+## Check A: record what an application really asks for
+
+The JDK records each request for a security service as a Flight Recorder event, `jdk.SecurityProviderService`, with the service's type, the algorithm, the provider and the stack. The application isn't changed.
+
+Tried on a small program with JDK 21: `Cipher.getInstance("AES/GCM/NoPadding")` gives `Cipher`, `AES/GCM/NoPadding`, `SunJCE` and the calling line.
+
+**Matching.** The frame that called the JCA, or a caller further up the stack, since the CBOM reports a value where it's chosen, is looked up in the CBOM by class and line. A recorded request then is:
+
+- found, with the right name;
+- found, but `unknown` or with other names only;
+- missed;
+- found, but marked not reached, which proves the mark wrong.
+
+**What it can't show:**
+
+- anything the run didn't exercise, so it proves misses and never false findings;
+- key sizes, `SecretKeySpec`, IVs, and requests that failed: they have no event;
+- Bouncy Castle called directly rather than through the JCA;
+- which requests are the application's, by itself: the JDK makes its own, e.g. when it verifies signed JARs, and one call can give several events. Requests without a frame of an analyzed JAR are left out and counted.
+
+**Runs.** Keycloak 26.8.2 from its release ZIP, first: start-up, an admin's login, a realm created, and tokens signed with each family of algorithms. What each scenario did is recorded with the result, since the result depends on it. Jenkins second, from its WAR. WildFly third, if the first two were worth it.
+
+## Check B: review a sample of what is reached
+
+The recording can't find false findings, and sees no parameters. A review can.
+
+- **Which sites.** Every reached site in Jenkins, which has 80 reached occurrences, and 100 in Keycloak's dependencies, drawn at random by artifact. A sample of 100 gives a share to within about 10 points.
+- **Where they come from.** The calls to crypto APIs in the JARs, listed by a version of `src/test/scripts/CryptoCallSites.java` that takes any artifact, and not from the CBOM, which can't show what it lacks.
+- **How they're judged.** From bytecode, and source where it's published, *before* looking at what cryptid reports. The entry says what a correct CBOM has, with sizes, and whether the site is reached and by what path.
+- **Who checks.** The same author writes cryptid and the entries, so a part of them, picked at random, is for the user to check.
+
+Entries take the reference CBOM's format and are scored by the same test, which starts to score parameters and reachability. Its scope then says "dependencies, a sample", with a score of its own, so that Keycloak's 88.8% stays comparable.
+
+## What comes out: errors ranked by cause
+
+Each miss, wrong result and `unknown` gets one cause:
+
+| Cause | What would fix it |
+| --- | --- |
+| API without a spec | a spec |
+| Value not followed | the value analysis |
+| Object or relation not followed | findings |
+| Too many possibilities | narrowing, or saying that they're only possible |
+| Name or parameter misread | the catalog |
+| Reachability | entry points or the walk |
+| Configuration or runtime data | a source of values besides code, or saying so |
+
+The result is a table of causes by reached uses affected, per application, kept in this document. It decides three things:
+
+1. **The order of the accuracy work** in the roadmap. Each improvement starts by naming the uses it should fix and is checked against them. One that fixes far fewer is reviewed before it's kept.
+2. **What the value analysis needs.** Following values and objects is the hardest part of the code to read, 10,450 lines in `bytecode`. Mechanisms that no reached use needs are candidates to remove, measured the same way. The rest is then simplified, with the scores to show that nothing was lost.
+3. **Whether to go on this way.** If most errors are configuration, more analysis of bytecode won't help, and reading configuration comes first.
+
+## Steps
+
+Each is reviewed before the next.
+
+1. Record Keycloak and match the recording with its CBOM. Scripts only, no change to cryptid.
+2. Review Jenkins' reached sites, and score them.
+3. Review the sample of Keycloak's dependencies, and score it.
+4. Rank the causes, and propose the order of work from it.
+
+Step 1 alone may show that the matching rule or the scenarios need changing, so 2 and 3 are planned in detail after it.
+
+## Open
+
+- How the scenarios are driven: a script kept in the repository, so that a new release can be recorded again, is proposed.
+- Whether the recordings are kept in the repository, or only what they matched.

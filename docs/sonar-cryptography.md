@@ -1,6 +1,6 @@
 # sonar-cryptography: why we replace it, and its limitations
 
-cryptid started from [sonar-cryptography](https://github.com/cbomkit/sonar-cryptography) (1.7.0, Apache-2.0) and still uses part of it. This page records why we mean to replace it, what limits us as we find it, and how to keep it from shaping cryptid's design meanwhile. The steps of replacing it are in the [roadmap](roadmap.md#5-independence-from-sonar-cryptography).
+cryptid started from [sonar-cryptography](https://github.com/cbomkit/sonar-cryptography) (1.7.0, Apache-2.0) and still uses part of it. This page records why we mean to replace it, what limits us as we find it, and how to keep it from shaping cryptid's design meanwhile. The steps of replacing it are in the [roadmap](roadmap.md#the-shape-of-the-code).
 
 ## Why replace it
 

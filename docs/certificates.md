@@ -1,5 +1,7 @@
 # Certificates in a CBOM
 
+A record of its time: what's still open of it is in the [roadmap](roadmap.md).
+
 cryptid doesn't report certificates, and `certificate` is one of the four asset types CycloneDX defines. This records what a certificate entry in a CBOM is specified to contain, what other tools do, and what is actually present in the artifacts — the ones cryptid reads, and the ones it could be made to. Measured on 2026-11-10 against Keycloak 26.8.2, and against the 26.5.4 container image, the nearest one to hand.
 
 ## What the specification asks for

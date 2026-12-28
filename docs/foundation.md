@@ -1,6 +1,6 @@
 # Foundation: model, API and endpoints
 
-Status: review and proposal, 2026-11-26. It places foundation work before reachability step 3 of the [roadmap](roadmap.md). It builds on the [architecture](architecture.md), the [design review](design-review.md) and the [reachability design](reachability-design.md).
+Status: review and proposal, 2026-11-26. It places foundation work before reachability. What's still open of it is in the [roadmap](roadmap.md). It builds on the [architecture](architecture.md), the [design review](design-review.md) and the [reachability design](reachability-design.md).
 
 ## Why
 

@@ -113,7 +113,7 @@ class PackagingTest {
     }
 
     @Test
-    @Disabled("precision set aside, P16 in docs/precision.md: an object from a getter that could be overridden")
+    @Disabled("P16 in docs/roadmap.md: an object from a getter that could be overridden")
     void rowFromAGetterThatCouldBeOverridden() throws Exception {
         assertDigests(List.of("SHA-256 @ org.lib/Suite.java:7", "SHA-512 @ org.lib/Suite.java:8"),
                 suite("type = TYPES.get(name);", ""), SUITE_USER);

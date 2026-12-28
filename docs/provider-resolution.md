@@ -1,6 +1,15 @@
 # Provider resolution
 
-Roadmap step 3, 3b's approach 5: a use, `getInstance(name[, provider])`, linked to the registration that serves it, so that a provider's provisions are reported where reached uses resolve to them, and no others. Decided rules are in the roadmap's step 3; this records what's built and measured.
+A record of its time: what's still open of it is in the [roadmap](roadmap.md).
+
+A use, `getInstance(name[, provider])`, linked to the registration that serves it, so that a provider's provisions are reported where reached uses resolve to them, and no others. This records the rules, and what's built and measured.
+
+## Which provider serves a use (decided 2026-11-29)
+
+- An explicit provider argument, a name or a `Provider` object: that provider.
+- Otherwise the order of the JDK's `java.security`, then the installs the reached code makes: `Security.addProvider` appends, `insertProviderAt` with a constant position inserts. The first provider registering the name serves the use.
+- Where reached code sets up conflicting orders, e.g. Keycloak's default crypto appending Bouncy Castle and its FIPS mode inserting BC-FIPS first, or a position isn't constant: every candidate that could serve the name.
+- The JDK is the one cryptid runs on. Decided and not built (R4 in the [roadmap](roadmap.md)): `--jdk <version or path>`, a version being the running JDK's and a path an existing JDK home, read and never run; and `--java-security <file>`, overriding the JDK's as `-Djava.security.properties=<file>` does.
 
 ## 3.1 Registrations read in the pipeline (2026-11-29)
 

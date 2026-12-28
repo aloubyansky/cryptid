@@ -30,7 +30,7 @@ import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.JarCache;
 
 /**
- * Research, roadmap step 3b, approach 2: Bouncy Castle's provider registrations read from bcprov's
+ * Research, approach 2: Bouncy Castle's provider registrations read from bcprov's
  * bytecode, compared with the providers' own service tables.
  *
  * <p>

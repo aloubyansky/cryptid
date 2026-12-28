@@ -1,6 +1,6 @@
 # Heap abstraction: our own engine or a framework
 
-The research step 3b of the [roadmap](roadmap.md) set on 2026-11-29 (*Direction: a heap abstraction*). Objects named by allocation site, fields per object and collections by contract are the direction; this record decides what builds them. The criteria are the roadmap's. Status stays in the roadmap, findings are recorded here as they come in.
+Research started 2026-11-29. Objects named by allocation site, fields per object and collections by contract are the direction; this record decides what builds them. What's still open is in the [roadmap](roadmap.md).
 
 ## Candidates, from their repositories (2026-11-29)
 
