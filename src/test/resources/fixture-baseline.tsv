@@ -54,7 +54,7 @@ bc/mac/BcGOST28147MacTestFile.java	OK	1	1	0
 bc/mac/BcHMacTestFile.java	OK	2	2	0
 bc/mac/BcISO9797Alg3MacTestFile.java	OK	2	2	0
 bc/mac/BcKGMacTestFile.java	OK	3	3	0
-bc/mac/BcKMACTestFile.java	OK	2	2	0
+bc/mac/BcKMACTestFile.java	DIFF	1	2	0
 bc/mac/BcPoly1305TestFile.java	OK	3	3	0
 bc/mac/BcSipHash128TestFile.java	OK	2	2	0
 bc/mac/BcSkeinMacTestFile.java	OK	1	1	0

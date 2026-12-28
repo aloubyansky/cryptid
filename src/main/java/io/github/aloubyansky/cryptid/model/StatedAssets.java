@@ -327,29 +327,19 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private List<Named> names(CryptoObject o) {
             ApiSpec creation = null;
             DetectionSite created = null;
-            List<Named> ofAny = List.of();
             for (CryptoEvent e : o.events()) {
                 if (e.spec().creates() == null) {
                     continue;
                 }
                 final List<Named> names = names(e);
                 if (!names.isEmpty()) {
-                    if (!e.spec().api().endsWith("(...)")) {
-                        // of constructors calling each other, one says it
-                        return names;
-                    }
-                    // a spec for any signature says less than one for the call's own, e.g. of KMAC's constructors
-                    if (ofAny.isEmpty()) {
-                        ofAny = names;
-                    }
+                    // of constructors calling each other, one says it
+                    return names;
                 }
                 if (creation == null) {
                     creation = e.spec();
                     created = e.at();
                 }
-            }
-            if (!ofAny.isEmpty()) {
-                return ofAny;
             }
             if (o.kind() != ObjectKind.ALGORITHM) {
                 return List.of();

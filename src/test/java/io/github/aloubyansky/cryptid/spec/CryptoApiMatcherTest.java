@@ -40,6 +40,12 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
  */
 class CryptoApiMatcherTest {
 
+    /** The rules' APIs matching calls that another spec says more about. */
+    private static final Set<String> LESS_SPECIFIC = Set.of(
+            "org.bouncycastle.crypto.engines.CAST5Engine#<init>()",
+            "org.bouncycastle.crypto.engines.GOST28147WrapEngine#<init>(...)",
+            "org.bouncycastle.crypto.macs.KMAC#<init>(...)");
+
     @Test
     void loadsTheShippedSpecs() throws Exception {
         final CryptoApiSpecs specs = CryptoApiSpecs.load();
@@ -63,6 +69,29 @@ class CryptoApiMatcherTest {
         assertEquals(List.of(), matcher.match(wide, types));
     }
 
+    /** What a call matches is what it says itself: not what its superclass's spec, or one for any signature, would. */
+    @Test
+    void mostSpecificSpecWins() throws Exception {
+        final CryptoApiMatcher matcher = new CryptoApiMatcher(CryptoApiSpecs.load());
+        final Types types = new Types(CryptoApiMatcherTest.class.getClassLoader());
+        assertEquals(List.of("org.bouncycastle.crypto.macs.KMAC#<init>(int, byte[])"),
+                constructor(matcher, types, "org/bouncycastle/crypto/macs/KMAC", "(I[B)V"));
+        // any other signature is still matched
+        assertEquals(List.of("org.bouncycastle.crypto.macs.KMAC#<init>(...)"),
+                constructor(matcher, types, "org/bouncycastle/crypto/macs/KMAC", "(Lorg/bouncycastle/crypto/macs/KMAC;)V"));
+        // extends CAST5Engine
+        assertEquals(List.of("org.bouncycastle.crypto.engines.CAST6Engine#<init>()"),
+                constructor(matcher, types, "org/bouncycastle/crypto/engines/CAST6Engine", "()V"));
+        // extends GOST28147WrapEngine
+        assertEquals(List.of("org.bouncycastle.crypto.engines.CryptoProWrapEngine#<init>(...)"),
+                constructor(matcher, types, "org/bouncycastle/crypto/engines/CryptoProWrapEngine", "()V"));
+    }
+
+    private static List<String> constructor(CryptoApiMatcher matcher, Types types, String owner, String descriptor) {
+        return matcher.match(new CallSite(0, "m", "X.java", owner, "<init>", descriptor, false, 1, 2), types).stream()
+                .map(ApiSpec::api).toList();
+    }
+
     @Test
     void matchesWhatTheRulesMatch() throws Exception {
         final Path bcprov = Path.of(AESEngine.class.getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -72,6 +101,7 @@ class CryptoApiMatcherTest {
         final Types types = new Types(CryptoApiMatcherTest.class.getClassLoader());
         final Set<String> ruleApis = SonarCryptographyRules.apiMethods();
 
+        final Set<String> lessSpecific = new TreeSet<>();
         int calls = 0;
         int matched = 0;
         final List<String> differences = new ArrayList<>();
@@ -86,6 +116,11 @@ class CryptoApiMatcherTest {
                     // entries the rules don't have are ours, beyond what the rules match
                     bySpecs.retainAll(ruleApis);
                     final Set<String> byRules = byRules(cs, ruleTable, types);
+                    // the rules match every spec that accepts the call, ours the most specific
+                    if (!bySpecs.isEmpty()) {
+                        byRules.stream().filter(a -> !bySpecs.contains(a)).forEach(lessSpecific::add);
+                        byRules.removeIf(a -> LESS_SPECIFIC.contains(a) && !bySpecs.contains(a));
+                    }
                     if (!bySpecs.isEmpty()) {
                         matched++;
                     }
@@ -96,6 +131,7 @@ class CryptoApiMatcherTest {
             }
         }
         assertTrue(differences.isEmpty(), "specs and rules match differently:\n  " + String.join("\n  ", differences));
+        assertEquals(LESS_SPECIFIC, lessSpecific, "rules' APIs a more specific spec took a call from");
         assertTrue(matched > 1000, "call sites matched: " + matched + " of " + calls);
     }
 

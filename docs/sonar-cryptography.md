@@ -72,6 +72,7 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | Some lengths in bytes are read as bits | `AES-16` for AES-128 | specs' `correction` | 2026-11-09 |
 | APIs missing: `SecureRandom` creation, key stores, certificates, Bouncy Castle FIPS | not reported | our own specs, partly | [coverage gaps](coverage-gaps.md) |
 | A context mixes kinds of objects: `KeyContext` covers factories, generators, derivations, KEMs, curves | a context doesn't say what a call creates | the specs' own `creates` (D11) | 2026-12-27 |
+| Every rule accepting a call reports it, also a superclass's or one for any signature | `new CAST6Engine()` is also CAST5, as it extends `CAST5Engine`; `KMAC` is also a digest | `CryptoApiMatcher` takes the most specific spec | comparing the graph with the trees, 2026-12-28 |
 
 ## Keeping it out of our design
 

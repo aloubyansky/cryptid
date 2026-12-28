@@ -26,6 +26,11 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
  * {@link CryptoApiSpecs#ANY_PARAMETERS} accepts any parameters.
  *
  * <p>
+ * Of the specs accepting a call, the most specific says what it is: a type's over its supertype's,
+ * and one for the call's signature over the type's for any. Bouncy Castle's {@code CAST6Engine}
+ * extends {@code CAST5Engine}, but creating one doesn't use CAST5.
+ *
+ * <p>
  * Immutable and thread-safe once built.
  */
 public final class CryptoApiMatcher {
@@ -33,11 +38,18 @@ public final class CryptoApiMatcher {
     /**
      * A spec split for matching.
      *
+     * @param owner the type declaring the method, as in the specs
      * @param parameters the parameter types, or {@code null} for any
      * @param spec the spec
      * @param order the spec's position in {@link ApiSpec#api()} order
      */
-    private record Entry(List<String> parameters, ApiSpec spec, int order) {
+    private record Entry(String owner, List<String> parameters, ApiSpec spec, int order) {
+
+        /** Whether this spec says more about a call both accept than another. */
+        boolean isMoreSpecificThan(Entry other, Types types) {
+            return owner.equals(other.owner) ? parameters != null && other.parameters == null
+                    : types.supertypeNames(owner.replace('.', '/')).contains(other.owner);
+        }
     }
 
     /** method name -> owner type, as in the specs -> specs, in api order. */
@@ -83,8 +95,9 @@ public final class CryptoApiMatcher {
             final String params = api.substring(paren + 1, api.length() - 1);
             final List<String> types = params.equals(CryptoApiSpecs.ANY_PARAMETERS) ? null
                     : params.isEmpty() ? List.of() : List.of(params.split(", "));
-            byName.computeIfAbsent(name, k -> new HashMap<>()).computeIfAbsent(api.substring(0, hash), k -> new ArrayList<>(1))
-                    .add(new Entry(types, spec, order++));
+            final String owner = api.substring(0, hash);
+            byName.computeIfAbsent(name, k -> new HashMap<>()).computeIfAbsent(owner, k -> new ArrayList<>(1))
+                    .add(new Entry(owner, types, spec, order++));
         }
         this.size = order;
     }
@@ -163,7 +176,9 @@ public final class CryptoApiMatcher {
     }
 
     /**
-     * Returns the specs a call matches.
+     * Returns the most specific specs a call matches: one, unless its type has several specified
+     * supertypes of which none is another's, e.g. Bouncy Castle's {@code CFBBlockCipher}, both a
+     * {@code BlockCipher} and a {@code StreamCipher}.
      *
      * @param cs the call site
      * @param types the class hierarchy
@@ -202,6 +217,8 @@ public final class CryptoApiMatcher {
             return List.of();
         }
         if (found.size() > 1) {
+            final List<Entry> all = List.copyOf(found);
+            found.removeIf(e -> all.stream().anyMatch(o -> o != e && o.isMoreSpecificThan(e, types)));
             found.sort(Comparator.comparingInt(Entry::order));
         }
         final List<ApiSpec> result = new ArrayList<>(found.size());
