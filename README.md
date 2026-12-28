@@ -231,6 +231,7 @@ More detail:
 - [Design review](docs/design-review.md): findings, the refactoring plan and the backlog;
 - [Heap abstraction](docs/heap-abstraction.md): fields per object, maps by contract, registries read from the analyzed code, and why it's built in cryptid rather than on a framework;
 - [WildFly benchmark](docs/wildfly-benchmark.md): what cryptid reports on a WildFly server and what it misses: APIs without specs, values not followed, Elytron's own algorithms, classes created by reflection, configuration, and parents cryptid can't analyze;
+- [Precision set aside](docs/precision.md): what cryptid could say more precisely and doesn't yet, with what each takes and the tests that show it;
 - [Reference CBOM](docs/reference-cbom.md): a reviewed list of what a correct CBOM of the Keycloak 26.8.2 release contains, and how cryptid's CBOM is scored against it (design, proposed 2026-12-03);
 - [Provider resolution](docs/provider-resolution.md): providers' registrations read from bytecode, and reached JCA uses linked to the classes serving them;
 - [Reachability design](docs/reachability-design.md): what a complete CBOM needs and what cryptid covers of it, and marking findings as reached from the application's entry points, which the CBOM has since 2026-11-27 (see [Reachability](#reachability) above).

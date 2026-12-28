@@ -43,7 +43,7 @@ cryptid.analysis    AnalysisRun: phases A and B over all artifacts, the merge, t
 cryptid.cyclonedx   API too: CbomWriter, writing an inventory as a CycloneDX CBOM
 cryptid.scan        BytecodeScanner: phases A and B for one JAR; AssetCollector: sonar-cryptography's
                     output to the result model; ArtifactScan, the result of one JAR
-cryptid.model       CryptoAssetModeler, AssetAssembler: event trees to asset trees
+cryptid.model       StatedAssets: findings to assets; TranslatedAlgorithms: what an algorithm is, over sonar-cryptography
 cryptid.detection   CryptoEventDetector, CryptoEvent, CryptoCallIndex, Finding, Loc,
                     ValueFactories, CryptoContexts, KnownClasses
 cryptid.reach       ProgramReach: what of a program can run; Availability: code missing classes

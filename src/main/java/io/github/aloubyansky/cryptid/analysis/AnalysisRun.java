@@ -147,6 +147,12 @@ public final class AnalysisRun {
             }
             log.infof("Field reads on objects of unknown origin, which give nothing: %d in %d artifacts scanned in this run",
                     unknownOrigin, withUnknownOrigin);
+            if (scanner != null) {
+                final BytecodeScanner.LeftOut leftOut = scanner.leftOut();
+                log.infof("Left out in this run: %d names their API would reject, the sizes of %d findings as which of"
+                        + " several algorithms each is of isn't known, and alternatives of %d findings with too many",
+                        leftOut.rejectedNames(), leftOut.unpairedFindings(), leftOut.limitedFindings());
+            }
             served = resolve(providers, scans, reach);
             log.infof(
                     "Detected in %d ms, interpreting %d methods of %d artifacts in %d ms over all threads;"
@@ -180,7 +186,7 @@ public final class AnalysisRun {
         for (ArtifactScan s : scans) {
             uses.addAll(s.uses());
             installs.addAll(s.installs());
-            asked.addAll(s.served().values());
+            s.served().values().forEach(byLocation -> byLocation.values().forEach(asked::addAll));
         }
         return providers.resolve(uses, installs, asked, reach);
     }

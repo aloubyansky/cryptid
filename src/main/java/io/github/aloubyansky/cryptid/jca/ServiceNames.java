@@ -103,6 +103,11 @@ public final class ServiceNames {
     public boolean rejects(String type, String name) {
         final String n = name.toUpperCase(Locale.ROOT);
         final String t = type.toUpperCase(Locale.ROOT);
+        if (n.equals("DEFAULT")) {
+            // a provider's choice, which any service may have, e.g. the JDK's SSLContext and Bouncy Castle
+            // FIPS's SecureRandom: registered for one, it doesn't say another has none
+            return false;
+        }
         final Set<String> types = typesByName.get(n);
         if (types != null) {
             return !types.contains(t);

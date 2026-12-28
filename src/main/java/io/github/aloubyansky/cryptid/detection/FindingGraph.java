@@ -8,7 +8,7 @@ import java.util.Map;
  * are alternatives its events hold, and objects it may be linked to alternatives of its links.
  *
  * <p>
- * To replace {@link Finding}'s tree of {@link Detection}s; not used by scans yet.
+ * Scans use these; {@link Finding}'s trees of {@link Detection}s are to go.
  *
  * @param root the identity of the object to report
  * @param objects the objects by identity, in the order they were reached

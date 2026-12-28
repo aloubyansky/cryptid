@@ -139,7 +139,7 @@ final class FindingGraphBuilder {
                 final List<CryptoEvent> events = new ArrayList<>(1);
                 final List<Link> links = new ArrayList<>(1);
                 objects.put(id, null);
-                event(new Reached(root, path), events, links);
+                event(new Reached(root, path), false, events, links);
                 objects.put(id, new CryptoObject(id, kind, null, List.copyOf(events), List.copyOf(links)));
             } else {
                 id = new ObjectId(root.method(), root.site().created(), path, 0);
@@ -173,7 +173,8 @@ final class FindingGraphBuilder {
             final List<Reached> later = new ArrayList<>();
             ApiSpec creation = null;
             DetectionSite created = null;
-            for (Reached r : callIndex.calls(id)) {
+            final List<Reached> calls = callIndex.calls(id);
+            for (Reached r : calls) {
                 final CryptoApiCall c = r.call();
                 if (c.spec().creates() == null || c.method() == id.method() && c.site().created() == id.origin()) {
                     if (c.spec().creates() == null) {
@@ -184,7 +185,7 @@ final class FindingGraphBuilder {
                         creation = c.spec();
                         created = site(c);
                     }
-                    event(r, events, links);
+                    event(r, false, events, links);
                     if (!makerKnown) {
                         maker(r, id);
                     }
@@ -195,7 +196,7 @@ final class FindingGraphBuilder {
             }
             for (Reached r : later) {
                 if (r.call().spec().creates() == null) {
-                    event(r, events, links);
+                    event(r, again(r, calls), events, links);
                 } else if (root && r.call().site().created() >= 0) {
                     final ObjectId made = new ObjectId(r.call().method(), r.call().site().created(), r.path(), 0);
                     add(made, false, true);
@@ -241,8 +242,20 @@ final class FindingGraphBuilder {
             return new Link(link, List.of(id), at, -1);
         }
 
+        /** Whether another call of the API on the same object runs before or after a call; branches' are alternatives. */
+        private static boolean again(Reached r, List<Reached> calls) {
+            final CallSite cs = r.call().site();
+            for (Reached other : calls) {
+                final CallSite o = other.call().site();
+                if (o != cs && other.call().spec() == r.call().spec() && o.method().equals(cs.method()) && o.ordered(cs)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** Adds a call to the events of its object, with the objects its arguments link. */
-        private void event(Reached r, List<CryptoEvent> events, List<Link> links) {
+        private void event(Reached r, boolean again, List<CryptoEvent> events, List<Link> links) {
             final CryptoApiCall c = r.call();
             final CallSite cs = c.site();
             final DetectionSite at = site(c);
@@ -264,7 +277,7 @@ final class FindingGraphBuilder {
                     link(r, arg.index(), at, links);
                 }
             }
-            events.add(new CryptoEvent(c.spec(), at, stated));
+            events.add(new CryptoEvent(c.spec(), at, stated, again));
         }
 
         /**

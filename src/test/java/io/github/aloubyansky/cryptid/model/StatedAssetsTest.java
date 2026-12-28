@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +14,7 @@ import java.util.stream.Collectors;
 import javax.tools.ToolProvider;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -45,13 +47,13 @@ class StatedAssetsTest {
         catalog = new TranslatedAlgorithms(new CryptoAssetModeler(), RegistryNames.NONE);
     }
 
-    /** The trees report the private key only. */
+    /** Both, where their algorithm is chosen (D19); the trees reported the private key only. */
     @Test
     void oneFactoryBothKeys() throws Exception {
         assertEquals("""
                 EC @4
-                public-key for EC @5
-                private-key for EC @6""", first("""
+                public-key for EC @4
+                private-key for EC @4""", first("""
                 KeyFactory kf = KeyFactory.getInstance("EC");
                 PublicKey p = kf.generatePublic(new X509EncodedKeySpec(x));
                 PrivateKey q = kf.generatePrivate(new PKCS8EncodedKeySpec(x));
@@ -63,7 +65,7 @@ class StatedAssetsTest {
     void aKeyOfAnAlgorithmChosenAtRuntime() throws Exception {
         assertEquals("""
                 unknown @4
-                public-key for unknown @5""", first("""
+                public-key for unknown @4""", first("""
                 KeyFactory kf = KeyFactory.getInstance(System.getProperty("algorithm"));
                 PublicKey p = kf.generatePublic(null);
                 """));
@@ -88,7 +90,7 @@ class StatedAssetsTest {
         assertEquals("""
                 AES-256-GCM [ENCRYPT] @7 -> iv for AES-256-GCM, secret-key 256 for AES-256
                 AES-256 [KEYGEN] @4
-                secret-key 256 for AES-256 @6
+                secret-key 256 for AES-256 @4
                 iv for AES-256-GCM @8""", of("AES-256-GCM", """
                 KeyGenerator g = KeyGenerator.getInstance("AES");
                 g.init(256);
@@ -199,7 +201,7 @@ class StatedAssetsTest {
                 PBKDF2-HMAC-SHA-256 [KEYDERIVE] @4 -> HMAC-SHA-256
                 HMAC-SHA-256 [TAG] @4 -> SHA-256
                 SHA-256 [DIGEST] @4
-                secret-key 256 for PBKDF2-HMAC-SHA-256 @5""", first("""
+                secret-key 256 for PBKDF2-HMAC-SHA-256 @4""", first("""
                 SecretKeyFactory f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
                 f.generateSecret(new PBEKeySpec("".toCharArray(), x, 1000, 256));
                 """));
@@ -265,6 +267,62 @@ class StatedAssetsTest {
         final StatedAssets stated = state("new org.bouncycastle.crypto.macs.KMAC(128, new byte[0]);").get(0);
         assertEquals(CryptoAssetProperties.Primitive.MAC,
                 ((CryptoAssetProperties.Algorithm) stated.assets().get(0).content().properties()).primitive());
+    }
+
+    /** Several names and several sizes: which belong together isn't known, so no size is given (D18). */
+    @Test
+    void sizesOfSeveralNamesAreLeftOut() throws Exception {
+        final StatedAssets stated = state(NAMES_AND_SIZES).get(0);
+        assertEquals("""
+                EC [KEYGEN] @4
+                RSA [KEYGEN] @4
+                public-key for EC @4
+                public-key for RSA @4
+                private-key for EC @4
+                private-key for RSA @4""", render(stated));
+        assertTrue(stated.unpaired());
+    }
+
+    /** Names may be of the engines a mode is built on, as in Bouncy Castle's OpenSSHPrivateKeyUtil. */
+    @Test
+    void sizesOfSeveralEnginesAreLeftOut() throws Exception {
+        final String text = state("""
+                var c = CBCBlockCipher.newInstance(b ? new AESEngine() : new DESedeEngine());
+                c.init(true, new KeyParameter(x, 0, b ? 32 : 24));
+                """).stream().map(StatedAssetsTest::render).filter(t -> t.contains("CBC")).findFirst().orElseThrow();
+        assertTrue(text.contains("AES-CBC") && text.contains("DESede-CBC"), text);
+        assertTrue(!text.contains("256") && !text.contains("192"), text);
+    }
+
+    /** What the code does; the branches tell which size is of which name. */
+    @Test
+    @Disabled("precision set aside, P1 in docs/precision.md: a size isn't paired with the name chosen with it")
+    void sizesArePairedWithTheNamesChosenWithThem() throws Exception {
+        final String text = first(NAMES_AND_SIZES);
+        assertTrue(text.contains("RSA-2048") && text.contains("EC-256") && !text.contains("RSA-256"), text);
+    }
+
+    private static final String NAMES_AND_SIZES = """
+            KeyPairGenerator g = KeyPairGenerator.getInstance(b ? "RSA" : "EC");
+            g.initialize(b ? 2048 : 256);
+            g.generateKeyPair();
+            """;
+
+    /** One name goes with every size, and one size with every name. */
+    @Test
+    void sizesOfOneNameAreKept() throws Exception {
+        final String text = first("""
+                KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
+                g.initialize(b ? 2048 : 4096);
+                g.generateKeyPair();
+                """);
+        assertTrue(text.contains("RSA-2048 [KEYGEN]") && text.contains("RSA-4096 [KEYGEN]"), text);
+    }
+
+    @Test
+    @Disabled("precision set aside, P4 in docs/precision.md: the analysis doesn't know an array's length")
+    void aKeyOfAnArraysLength() throws Exception {
+        assertTrue(first("SecretKeySpec k = new SecretKeySpec(new byte[32], \"AES\");").contains("secret-key 256"));
     }
 
     private String first(String body) throws Exception {

@@ -71,7 +71,7 @@ public final class InventoryMerge {
         final List<CryptoAsset> kept = new ArrayList<>(scan.assets().size());
         for (CryptoAsset a : scan.assets()) {
             for (AssetOccurrence o : a.occurrences()) {
-                if (keeps(scan, o)) {
+                if (keeps(scan, a, o)) {
                     kept.add(a);
                     break;
                 }
@@ -83,7 +83,7 @@ public final class InventoryMerge {
         for (CryptoAsset a : kept) {
             final CryptoAsset mine = merged(a, merged);
             for (AssetOccurrence o : a.occurrences()) {
-                if (keeps(scan, o)) {
+                if (keeps(scan, a, o)) {
                     final Code c = code.computeIfAbsent(o.location(), this::code);
                     inventory.occurrence(mine, o.location(), o.role(), new OccurrenceMarks(o.openValues(), o.unresolved()),
                             c.reach(), c.missing());
@@ -99,9 +99,17 @@ public final class InventoryMerge {
         }
     }
 
-    private boolean keeps(ArtifactScan scan, AssetOccurrence o) {
-        final String servedClass = scan.served().get(o.location());
-        return servedClass == null || served.mayServe(servedClass);
+    private boolean keeps(ArtifactScan scan, CryptoAsset a, AssetOccurrence o) {
+        final Set<String> classes = scan.served().getOrDefault(a, Map.of()).get(o.location());
+        if (classes == null) {
+            return true;
+        }
+        for (String c : classes) {
+            if (served.mayServe(c)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Code code(CodeLocation location) {

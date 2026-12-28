@@ -388,15 +388,19 @@ class HeapPrecisionTest {
     /**
      * A library's object handed out by a public method and used by a public method, with no caller
      * in the JAR: the receiver of {@code digest} is the objects its callers call it on, and it has
-     * none. It's a provision: reported where a caller in another JAR resolves it, as decided on
-     * 2026-11-28, and not from the library alone. Before reads on the receiver were resolved through
+     * none. It's a provision: which algorithm is reported where a caller in another JAR resolves it,
+     * as decided on 2026-11-28, and the library alone says that nothing calls it. Before reads on the receiver were resolved
+     * through
      * the callers' objects, the value came from every caller of the constructor.
      */
     @Test
     void libraryObjectWithoutCallers() throws Exception {
-        pin(scan("api", Map.of("Api", LIBRARY_API)),
-                List.of(),
-                List.of());
+        final Bom bom = scan("api", Map.of("Api", LIBRARY_API));
+        final List<String> unknown = List.of("unknown" + AT + "Api.java:17");
+        pin(bom, unknown, unknown);
+        final List<String> causes = bom.getComponents().get(0).getProperties().stream()
+                .filter(p -> p.getName().equals("cryptid:unresolved")).map(Property::getValue).toList();
+        assertTrue(causes.size() == 1 && causes.get(0).contains("no-callers"), causes.toString());
     }
 
     private static final String KIND = """
@@ -453,9 +457,10 @@ class HeapPrecisionTest {
      */
     @Test
     void getterOfEnumConstants() throws Exception {
-        // the lookup's: an unknown key pair generator, chosen by the document
+        // the lookup's: an unknown key pair generator with its keys, chosen by the document
         final List<String> rsa = List.of("RSA" + AT + "Kind.java:6", RSA_PRIVATE_KEY + AT + "Kind.java:6",
-                RSA_PUBLIC_KEY + AT + "Kind.java:6", "unknown" + AT + "Keys.java:11");
+                "private-key@unknown" + AT + "Keys.java:11", RSA_PUBLIC_KEY + AT + "Kind.java:6",
+                "public-key@unknown" + AT + "Keys.java:11", "unknown" + AT + "Keys.java:11");
         pin(scan("kind", Map.of("Kind", KIND, "Keys", KEYS)), rsa, rsa);
     }
 

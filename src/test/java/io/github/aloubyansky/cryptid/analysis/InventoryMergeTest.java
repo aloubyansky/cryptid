@@ -103,8 +103,9 @@ class InventoryMergeTest {
         final CryptoAsset key = b.asset("secret-key", new RelatedMaterial(MaterialType.SECRET_KEY, null, hmac, null));
         b.occurrence(sha, at(LIB, 1)).occurrence(sha, at(LIB, 2)).occurrence(md5, at(LIB, 2)).occurrence(hmac, at(LIB, 2))
                 .occurrence(key, at(LIB, 3)).dependency(sha, md5).dependency(key, sha);
+        final Map<CodeLocation, Set<String>> unused = Map.of(at(LIB, 2), Set.of("org.acme.Unused"));
         final ArtifactScan scan = new ArtifactScan(analysis(LIB), b.build().assets(), 0, List.of(),
-                Map.of(at(LIB, 2), "org.acme.Unused", at(LIB, 3), "org.acme.Used"), List.of());
+                Map.of(sha, unused, md5, unused, hmac, unused, key, Map.of(at(LIB, 3), Set.of("org.acme.Used"))), List.of());
 
         final CryptoInventory merged = InventoryMerge.merge(List.of(scan), Inventories.unknownReach(),
                 new Served(Optional.of(Set.of("org.acme.Used")), Optional.of("Acme 21")));
@@ -119,5 +120,24 @@ class InventoryMergeTest {
 
         // any class may serve if it isn't known which do
         assertEquals(List.of("SHA-256", "MD5", "HMAC", "secret-key"), names(Inventories.of(scan)));
+    }
+
+    /** Keys of several algorithms made at one place, each for another class: those of the used class only. */
+    @Test
+    void leavesOutByAssetAtOnePlace() {
+        final CryptoInventory.Builder b = CryptoInventory.builder();
+        final CryptoAsset aes = b.asset("AES", new Algorithm(Primitive.BLOCK_CIPHER, null, null, null, null, Set.of(), null));
+        final CryptoAsset des = b.asset("DES", new Algorithm(Primitive.BLOCK_CIPHER, null, null, null, null, Set.of(), null));
+        final CryptoAsset aesKey = b.asset("secret-key", new RelatedMaterial(MaterialType.SECRET_KEY, null, aes, null));
+        final CryptoAsset desKey = b.asset("secret-key", new RelatedMaterial(MaterialType.SECRET_KEY, null, des, null));
+        b.occurrence(aes, at(LIB, 1)).occurrence(des, at(LIB, 2)).occurrence(aesKey, at(LIB, 3)).occurrence(desKey, at(LIB, 3));
+        final ArtifactScan scan = new ArtifactScan(analysis(LIB), b.build().assets(), 0, List.of(),
+                Map.of(des, Map.of(at(LIB, 2), Set.of("org.acme.Des")), desKey, Map.of(at(LIB, 3), Set.of("org.acme.Des")),
+                        aesKey, Map.of(at(LIB, 3), Set.of("org.acme.Aes", "org.acme.Des"))),
+                List.of());
+        final CryptoInventory merged = InventoryMerge.merge(List.of(scan), Inventories.unknownReach(),
+                new Served(Optional.of(Set.of("org.acme.Aes")), Optional.empty()));
+        assertEquals(List.of("AES", "secret-key"), names(merged));
+        assertEquals(List.of(at(LIB, 3)), locations(merged.assets().get(1)));
     }
 }

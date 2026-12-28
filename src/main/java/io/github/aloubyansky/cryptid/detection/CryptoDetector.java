@@ -194,17 +194,19 @@ public final class CryptoDetector {
     }
 
     /**
-     * Detects findings as graphs of crypto objects, to replace the trees {@link #detect} gives; not
-     * used by scans yet.
+     * Detects the findings of a source's methods as graphs of crypto objects, following the objects
+     * between the methods and into the others the source has, e.g. callers in other JARs.
      *
      * @param methods the methods
-     * @return the findings, by method, call site and then API
+     * @return the findings, by method, call site and then API; an occurrence in another artifact
+     *         is located there
      */
     public List<FindingGraph> graphs(MethodSource methods) {
         final CryptoCallIndex callIndex = CryptoCallIndex.of(methods, matcher);
         final FindingGraphBuilder builder = new FindingGraphBuilder(callIndex, this::argument, artifact);
         final List<FindingGraph> findings = new ArrayList<>();
         for (CryptoApiCall root : callIndex.roots()) {
+            use(root.site());
             findings.addAll(builder.build(root));
         }
         return findings;
@@ -257,7 +259,7 @@ public final class CryptoDetector {
      * The JCA uses among the calls detected, in detection order: each root call to an engine
      * class's {@code getInstance}, once.
      *
-     * @return the uses found by the {@link #detect} calls so far
+     * @return the uses found by the {@link #graphs} and {@link #detect} calls so far
      */
     public List<JcaUse> uses() {
         return List.copyOf(uses);
@@ -521,7 +523,7 @@ public final class CryptoDetector {
             if (!spec.next().isEmpty() && cs.created() >= 0) {
                 follow(store, -1, next(spec, cs, path, callIndex), spec.nextRoles(), context, callIndex, chain);
             }
-            store.add(new CryptoEvent(spec, loc, stated));
+            store.add(new CryptoEvent(spec, loc, stated, false));
         }
     }
 

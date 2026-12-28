@@ -491,7 +491,7 @@ Measure: Keycloak's CBOM from `--distribution` with its ZIP equals today's from 
 
 ## Detection backlog
 
-Pull from this list between steps, or when a coverage comparison points at an item. It is ordered by value: Keycloak misses first, then precision, then breadth.
+Pull from this list between steps, or when a coverage comparison points at an item. It is ordered by value: Keycloak misses first, then precision, then breadth. Precision a decision put off has its own list, [Precision set aside](precision.md).
 
 | Item | Why now | Source |
 | --- | --- | --- |

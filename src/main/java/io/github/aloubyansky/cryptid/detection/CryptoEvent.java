@@ -14,8 +14,10 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
  * @param at where the call is
  * @param values what the arguments may be, by the argument's position in the call, ascending; no
  *        entry for an argument nothing is known of or that says nothing by itself, e.g. a key
+ * @param again whether another call of the API on the object runs before or after this one, not
+ *        instead of it, e.g. a generator initialized twice: what the object made is of one of them
  */
-public record CryptoEvent(ApiSpec spec, DetectionSite at, Map<Integer, List<Value>> values) {
+public record CryptoEvent(ApiSpec spec, DetectionSite at, Map<Integer, List<Value>> values, boolean again) {
 
     /**
      * The name an algorithm value has where nothing is known about it but the API choosing it:

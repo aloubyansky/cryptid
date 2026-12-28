@@ -138,6 +138,26 @@ class TranslatedAlgorithmsTest {
         assertEquals(Match.KNOWN, describe(key, "HmacSHA256").match());
     }
 
+    /** A signature the translators don't know, registered for signatures only: no key is for it. */
+    @Test
+    void aSecretKeyIsForNoSignature() throws ReflectiveOperationException {
+        final RegistryNames names = new RegistryNames() {
+            @Override
+            public Map<String, String> table(String table) {
+                return Map.of();
+            }
+
+            @Override
+            public boolean rejects(String type, String name) {
+                return name.equals("SHA256withRSAandMGF1") && !type.equals("Signature");
+            }
+        };
+        final AlgorithmCatalog registered = new TranslatedAlgorithms(new CryptoAssetModeler(), names);
+        final ApiSpec key = api("javax.crypto.spec.SecretKeySpec#<init>(byte[], java.lang.String)");
+        assertEquals(Match.MISFIT, registered.describe(new AlgorithmQuery(key, "SHA256withRSAandMGF1")).match());
+        assertEquals(Match.UNKNOWN, registered.describe(new AlgorithmQuery(key, "Acme")).match());
+    }
+
     @Test
     void aSignaturesDigestIsItsOwnAsset() {
         final AlgorithmDescription d = describe("java.security.Signature#getInstance(java.lang.String)", "SHA256withECDSA");

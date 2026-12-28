@@ -11,6 +11,7 @@ import java.util.Set;
 
 import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.IDetectionContext;
+import com.ibm.engine.model.context.SecretKeyContext;
 import com.ibm.engine.rule.IBundle;
 import com.ibm.mapper.mapper.ssl.CipherSuiteMapper;
 import com.ibm.mapper.model.Algorithm;
@@ -43,7 +44,7 @@ import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
 /**
  * The algorithms sonar-cryptography's translators know, one at a time: its rules see an algorithm
- * with its parts, never with a key. Not used by scans yet. Not thread-safe, as {@link
+ * with its parts, never with a key. Not thread-safe, as {@link
  * CryptoAssetModeler} isn't.
  */
 public final class TranslatedAlgorithms implements AlgorithmCatalog {
@@ -105,7 +106,21 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
                 return false;
             }
         }
-        return !CryptoAssetModeler.fitsApi(CryptoContexts.context(context), finished);
+        final IDetectionContext c = CryptoContexts.context(context);
+        return c instanceof SecretKeyContext && noSecretKey(query.name()) || !CryptoAssetModeler.fitsApi(c, finished);
+    }
+
+    /** The services whose algorithms take a secret key, or make one. */
+    private static final List<String> SECRET_KEY_SERVICES = List.of("Cipher", "Mac", "KeyGenerator", "SecretKeyFactory", "KDF");
+
+    /** Whether providers have a name only for services without secret keys, e.g. SHA256withRSAandMGF1 for signatures. */
+    private boolean noSecretKey(String name) {
+        for (String type : SECRET_KEY_SERVICES) {
+            if (!names.rejects(type, name)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -210,7 +225,8 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         final INode node = own(query, c, library, site, at)
                 // what an API states may be only what the call does, e.g. sign
                 .filter(n -> algorithm(n) != null)
-                .orElseGet(() -> new Algorithm(query.name() == null ? "unknown" : query.name(),
+                .orElseGet(() -> new Algorithm(
+                        query.name() == null || CryptoEvent.UNKNOWN_ALGORITHM.equals(query.name()) ? "unknown" : query.name(),
                         CryptoAssetModeler.unknownKind(c), at));
         // a key factory's or generator's algorithm is under the key the translators make of it
         final INode algorithm = algorithm(node);
@@ -268,6 +284,10 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
             return api.model() != null ? OwnModels.create(api.model(), at)
                     : ValueFactories.action(new Detection.Action(api.action(), site))
                             .flatMap(a -> modeler.translate(library, a, context, ""));
+        }
+        if (api.model() != null && CryptoEvent.UNKNOWN_ALGORITHM.equals(query.name())) {
+            // a model of our own would take the marker for a name
+            return Optional.empty();
         }
         for (Arg arg : api.args()) {
             if (AlgorithmQuery.isName(arg)) {

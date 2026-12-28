@@ -46,13 +46,16 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
  * describe. An object with alternatives states an asset for each.
  *
  * <p>
- * To replace {@link ModeledFinding}; not used by scans yet.
+ * An object with several names and several key sizes states the names without a size: which size
+ * is of which name isn't known (D18), and a pair of the wrong ones, e.g. RSA with EC's 256, is worse
+ * than none. So does what a generator made that is initialized with one size after the other.
  *
  * @param assets the assets, each content once, in the order stated
  * @param rejected the names dropped as their API would reject them
  * @param limited whether an object had more than {@link #MAX_ALTERNATIVES}, of which the rest is left out
+ * @param unpaired whether key sizes were left out, as which of several algorithms or keys each is of isn't known
  */
-public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean limited) {
+public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean limited, boolean unpaired) {
 
     /** The most algorithms one object states, over its names, sizes, parameters and parts. */
     public static final int MAX_ALTERNATIVES = 16;
@@ -200,6 +203,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private final Map<Content, Asset> assets = new LinkedHashMap<>();
         private final Set<Rejected> rejected = new LinkedHashSet<>(0);
         private boolean limited;
+        private boolean unpaired;
         /** The algorithms objects state or are for, by object. */
         private final Map<ObjectId, List<Asset>> algorithms = new HashMap<>();
         private final Map<ObjectId, List<Asset>> material = new HashMap<>();
@@ -249,7 +253,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                     given(o, stated);
                 }
             }
-            return new StatedAssets(List.copyOf(assets.values()), List.copyOf(rejected), limited);
+            return new StatedAssets(List.copyOf(assets.values()), List.copyOf(rejected), limited, unpaired);
         }
 
         private boolean isPart(CryptoObject o) {
@@ -298,8 +302,10 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             final Set<CryptoFunction> functions = functions(o);
             final Set<Asset> result = new LinkedHashSet<>(2);
             final List<Named> misfits = new ArrayList<>(0);
-            for (Candidate c : candidates(o, names, new HashSet<>())) {
-                for (Candidate sized : sizedByKey(o, c)) {
+            final List<Candidate> candidates = candidates(o, names, new HashSet<>());
+            final boolean several = several(candidates);
+            for (Candidate c : candidates) {
+                for (Candidate sized : sizedByKey(o, c, several)) {
                     final AlgorithmDescription d = catalog.describe(sized.query());
                     if (d.match() == Match.MISFIT) {
                         misfits.add(new Named(c.query().api(), c.query().name(), c.at()));
@@ -386,7 +392,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             for (Named n : names) {
                 result.add(new Candidate(new AlgorithmQuery(n.api(), n.name()), n.at(), List.of()));
             }
-            if (!f.keySizes.isEmpty()) {
+            if (!f.keySizes.isEmpty() && paired(severalNames(names), f.keySizes)) {
                 result = combined(result, List.copyOf(f.keySizes), Stating::sized);
             }
             for (Map.Entry<Parameter, Set<Object>> e : f.parameters.entrySet()) {
@@ -533,7 +539,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         }
 
         /** An algorithm without a size of its own, with each its keys have, if that is the algorithm's too. */
-        private List<Candidate> sizedByKey(CryptoObject o, Candidate c) {
+        private List<Candidate> sizedByKey(CryptoObject o, Candidate c, boolean several) {
             if (o.kind() != ObjectKind.ALGORITHM || c.query().keySize() != null) {
                 return List.of(c);
             }
@@ -542,10 +548,44 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             // null is a key of unknown size
             if (sizes.isEmpty() || sizes.size() == 1 && sizes.contains(null)
                     || !(catalog.describe(c.query()).algorithm().properties() instanceof CryptoAssetProperties.Algorithm a)
-                    || !SIZED_BY_KEY.contains(a.primitive())) {
+                    || !SIZED_BY_KEY.contains(a.primitive()) || !paired(several, sizes)) {
                 return List.of(c);
             }
             return combined(List.of(c), new ArrayList<>(sizes), Stating::sized);
+        }
+
+        /** Whether an algorithm states a size, which then says which of a key's are for it. */
+        private static boolean sized(Asset algorithm) {
+            return algorithm.content().properties() instanceof CryptoAssetProperties.Algorithm a && a.parameterSet() != null;
+        }
+
+        /** Whether it's known which size goes with which name: one of either goes with all of the other. */
+        private boolean paired(boolean severalNames, Set<Integer> sizes) {
+            if (sizes.size() < 2 || !severalNames) {
+                return true;
+            }
+            unpaired = true;
+            return false;
+        }
+
+        private static boolean severalNames(List<Named> names) {
+            return names.stream().map(Named::name).distinct().limit(2).count() > 1;
+        }
+
+        /** Whether candidates are of several algorithms, by their own names or their parts', e.g. a mode's engines. */
+        private boolean several(List<Candidate> candidates) {
+            return candidates.size() > 1
+                    && candidates.stream().map(c -> catalog.describe(c.query()).algorithm().name()).distinct().limit(2)
+                            .count() > 1;
+        }
+
+        /** Whether what an object made may be of any of its sizes: not if it's given them one after the other. */
+        private boolean madeWith(CryptoObject maker, Set<Integer> sizes) {
+            if (sizes.size() < 2 || maker.events().stream().noneMatch(CryptoEvent::again)) {
+                return true;
+            }
+            unpaired = true;
+            return false;
         }
 
         private void keySizes(CryptoObject o, Set<ObjectId> seen, Set<Integer> sizes) {
@@ -580,12 +620,15 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private Set<Integer> keySizes(CryptoObject key) {
             final Set<Integer> own = facts(key).keySizes;
             if (!own.isEmpty()) {
-                return own;
+                return paired(severalNames(names(key)), own) ? own : Set.of();
             }
             final Set<Integer> made = new LinkedHashSet<>(2);
             for (Incoming i : incoming(key)) {
                 if (i.link().kind() == LinkKind.MAKES) {
-                    made.addAll(facts(i.from()).keySizes);
+                    final Set<Integer> sizes = facts(i.from()).keySizes;
+                    if (paired(severalNames(names(i.from())), sizes) && madeWith(i.from(), sizes)) {
+                        made.addAll(sizes);
+                    }
                 }
             }
             return made;
@@ -655,9 +698,17 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             final Set<Asset> result = new LinkedHashSet<>(2);
             final boolean key = o.kind() == ObjectKind.KEY;
             final List<Asset> of = algorithms(o);
-            final Set<Integer> sizes = key ? keySizes(o) : ivSizes(o);
-            for (Place at : places(o)) {
-                for (Asset algorithm : of.isEmpty() ? Collections.<Asset> singletonList(null) : of) {
+            Set<Integer> sizes = key ? keySizes(o) : ivSizes(o);
+            if (key && !paired(of.stream().filter(a -> !sized(a)).map(a -> a.content().name()).distinct().limit(2).count() > 1,
+                    sizes)) {
+                sizes = Set.of();
+            }
+            final boolean named = key && named(o);
+            for (Asset algorithm : of.isEmpty() ? Collections.<Asset> singletonList(null) : of) {
+                // where its algorithm is chosen, as any value is reported where what selects it is
+                // chosen: the call creating it may be a helper's shared by many, even in another JAR,
+                // e.g. Keycloak's KeyUtils.loadSecretKey, which doesn't say who wants the key
+                for (Place at : named && !algorithm.places.isEmpty() ? List.copyOf(algorithm.places) : places(o)) {
                     for (MaterialType type : key ? keyTypes(o, algorithm) : List.of(MaterialType.INITIALIZATION_VECTOR)) {
                         boolean stated = false;
                         for (Integer size : sizes) {
@@ -683,8 +734,31 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private Asset material(MaterialType type, Integer size, Asset algorithm, Place at) {
             final String name = type == MaterialType.INITIALIZATION_VECTOR ? "iv"
                     : type.name().toLowerCase(Locale.ROOT).replace('_', '-');
-            return asset(new AssetContent(name, new CryptoAssetProperties.RelatedMaterial(type, size, null)), algorithm,
-                    List.of(), at);
+            final AssetContent content = new AssetContent(name, new CryptoAssetProperties.RelatedMaterial(type, size, null));
+            Asset asset = null;
+            for (Place p : counted(at, algorithm)) {
+                asset = asset(content, algorithm, List.of(), p);
+            }
+            return asset;
+        }
+
+        /**
+         * A place of material for an algorithm: it counts where the algorithm does. A provider's class
+         * naming an algorithm makes its keys in code it shares with others, e.g. Bouncy Castle's
+         * BaseKeyGenerator, which by itself would have keys of algorithms nothing uses.
+         */
+        private static List<Place> counted(Place at, Asset algorithm) {
+            if (at.servedClass() != null || algorithm == null || algorithm.places.isEmpty()) {
+                return List.of(at);
+            }
+            final Set<Place> result = new LinkedHashSet<>(2);
+            for (Place p : algorithm.places) {
+                if (p.servedClass() == null) {
+                    return List.of(at);
+                }
+                result.add(new Place(at.at(), p.servedClass()));
+            }
+            return List.copyOf(result);
         }
 
         /** Whether an algorithm may have a key of a size: it's of another only if its own says so. */
@@ -696,6 +770,20 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         }
 
         /** The calls creating an object, or for what comes with another, those creating that one. */
+        /** Whether a key's algorithm is named by its own creation or by what makes it, not by what uses it. */
+        private boolean named(CryptoObject key) {
+            if (!names(key).isEmpty()) {
+                return true;
+            }
+            for (Incoming i : incoming(key)) {
+                if (i.link().kind() == LinkKind.MAKES && !names(i.from()).isEmpty()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Where the calls creating an object are, or those linking one without a call of its own. */
         private List<Place> places(CryptoObject o) {
             for (CryptoEvent e : o.events()) {
                 if (e.spec().creates() != null) {

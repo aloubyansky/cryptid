@@ -2,12 +2,11 @@ package io.github.aloubyansky.cryptid.scan;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -26,10 +25,12 @@ import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
-import io.github.aloubyansky.cryptid.detection.Finding;
+import io.github.aloubyansky.cryptid.detection.FindingGraph;
 import io.github.aloubyansky.cryptid.jca.ProviderInstall;
+import io.github.aloubyansky.cryptid.model.AlgorithmCatalog;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
-import io.github.aloubyansky.cryptid.model.ModeledFinding;
+import io.github.aloubyansky.cryptid.model.StatedAssets;
+import io.github.aloubyansky.cryptid.model.TranslatedAlgorithms;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.Program;
@@ -69,6 +70,29 @@ public final class BytecodeScanner {
             throw new IllegalStateException("Failed to load sonar-cryptography's Java translators", e);
         }
     });
+
+    private final LongAdder rejectedNames = new LongAdder();
+    private final LongAdder limitedFindings = new LongAdder();
+    private final LongAdder unpairedFindings = new LongAdder();
+
+    /**
+     * What the scans so far left out of the assets, to be logged: what more precision would give.
+     *
+     * @param rejectedNames the names dropped as their API would reject them
+     * @param limitedFindings the findings with an object of more alternatives than are stated
+     * @param unpairedFindings the findings with key sizes left out, as which algorithm each is of isn't known
+     */
+    public record LeftOut(long rejectedNames, long limitedFindings, long unpairedFindings) {
+    }
+
+    /**
+     * What the scans so far left out.
+     *
+     * @return the counts
+     */
+    public LeftOut leftOut() {
+        return new LeftOut(rejectedNames.sum(), limitedFindings.sum(), unpairedFindings.sum());
+    }
 
     /**
      * Creates a scanner of a program's artifacts.
@@ -186,9 +210,9 @@ public final class BytecodeScanner {
         final Types types = scanned.types();
         final List<Analyzer.MethodResult> methods = candidates.methods();
         final CryptoAssetModeler modeler = modelers.get();
+        final RegistryNames registries = names.apply(scanned.view());
         final CryptoDetector detector = new CryptoDetector(matcher, types, artifact,
-                Flow.of(values, candidates.closure(), artifact, artifact.path() + "/"), names.apply(scanned.view()),
-                modeler::understood);
+                Flow.of(values, candidates.closure(), artifact, artifact.path() + "/"), registries, modeler::understood);
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
         // a provision where the occurrence's class implements crypto, as the JAR sees the classes,
@@ -206,32 +230,24 @@ public final class BytecodeScanner {
         };
         int findings = 0;
         // all methods at once, so that crypto objects are followed between them
-        final Map<CodeLocation, String> served = new HashMap<>();
-        final Set<CodeLocation> unconditional = new HashSet<>();
         // all methods interpreted, not the candidates alone: an object is lost at a helper passing it
         // on that calls no specified API itself, and with it what is called on the object further
         // down, e.g. the key size given to a generator. Objects returned to callers in other JARs
         // are followed there
         final MethodSource source = new JarMethods(methods, candidates.closure(), types, artifact.path(), values::callsReaching,
                 a -> Types.of(values.view(a)));
-        for (Finding f : detector.detect(source)) {
-            final Optional<ModeledFinding> modeled = modeler.model(f.detection(), f.fromChoice());
-            if (modeled.isPresent()) {
-                final ModeledFinding m = modeled.get();
-                output.add(m, roles);
-                findings++;
-                // a value only the JDK's callback on a registered class reads: reported where a
-                // reached use resolves to that class
-                for (CodeLocation l : m.locations()) {
-                    if (f.servedClass() == null) {
-                        unconditional.add(l);
-                    } else {
-                        served.putIfAbsent(l, f.servedClass());
-                    }
-                }
+        final AlgorithmCatalog catalog = new TranslatedAlgorithms(modeler, registries);
+        for (FindingGraph f : detector.graphs(source)) {
+            final StatedAssets stated = StatedAssets.of(f, catalog);
+            rejectedNames.add(stated.rejected().size());
+            limitedFindings.add(stated.limited() ? 1 : 0);
+            unpairedFindings.add(stated.unpaired() ? 1 : 0);
+            if (stated.assets().isEmpty()) {
+                continue;
             }
+            output.add(stated, roles);
+            findings++;
         }
-        served.keySet().removeAll(unconditional);
         final List<ProviderInstall> installs = new ArrayList<>();
         candidates.installs().forEach((m, inserts) -> installs.add(new ProviderInstall(inserts, new CodeLocation(artifact, "",
                 ProviderInstall.method(m), 0, ProviderInstall.method(ProviderInstall.SECURITY + "."
@@ -239,7 +255,7 @@ public final class BytecodeScanner {
                                 : "addProvider(Ljava/security/Provider;)I"))))));
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
                 ownClasses.size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
-                candidates.unknownOriginReads(), detector.uses(), served, installs);
+                candidates.unknownOriginReads(), detector.uses(), output.served(), installs);
     }
 
     /** Whether the call at a location is to a specified crypto API declared in the location's own artifact. */

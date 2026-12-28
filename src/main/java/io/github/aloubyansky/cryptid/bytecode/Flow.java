@@ -204,8 +204,14 @@ public interface Flow {
                     }
                 }
                 if (refs.remove(AVal.RECEIVER)) {
-                    hits.addAll(callers.resolveOnReceiver(site.method(),
-                            new AVal.StoredParam(p.method(), p.index(), List.of(AVal.RECEIVER))));
+                    final List<Callers.Hit> onReceiver = callers.resolveOnReceiver(site.method(),
+                            new AVal.StoredParam(p.method(), p.index(), List.of(AVal.RECEIVER)));
+                    hits.addAll(onReceiver);
+                    if (onReceiver.isEmpty() && callers.callsReaching(site.method()).isEmpty()) {
+                        // a library's method its users call on an object it hands out: chosen there
+                        gaps.add(value.consts().isEmpty() ? Kind.UNKNOWN : Kind.OPEN, site.method(), null, null,
+                                Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, site.method(), site.method(), -1)));
+                    }
                     if (refs.isEmpty()) {
                         continue;
                     }

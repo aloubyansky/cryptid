@@ -37,7 +37,7 @@ import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 final class InventoryJson {
 
     /** The format version; files of another version aren't read. */
-    static final int FORMAT = 8;
+    static final int FORMAT = 9;
 
     private static final ObjectMapper JSON = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
@@ -48,8 +48,8 @@ final class InventoryJson {
             List<ProviderInstall> installs) {
     }
 
-    /** An occurrence reported only where a reached use resolves to a provider's class. */
-    record Served(CodeLocation location, String servedClass) {
+    /** An asset's occurrence reported only where a reached use resolves to one of providers' classes. */
+    record Served(int asset, CodeLocation location, List<String> servedClasses) {
     }
 
     /** An asset, with references by index. */
@@ -101,10 +101,14 @@ final class InventoryJson {
         final Path dir = file.toAbsolutePath().getParent();
         Files.createDirectories(dir);
         final Path tmp = Files.createTempFile(dir, file.getFileName().toString(), ".tmp");
-        final List<Served> served = scan.served().entrySet().stream()
-                .map(e -> new Served(e.getKey(), e.getValue()))
-                .sorted(Comparator.comparing((Served x) -> x.location().toString()))
-                .toList();
+        final List<Served> served = new ArrayList<>();
+        for (int i = 0; i < scan.assets().size(); i++) {
+            final int asset = i;
+            scan.served().getOrDefault(scan.assets().get(i), Map.of()).entrySet().stream()
+                    .map(e -> new Served(asset, e.getKey(), e.getValue().stream().sorted().toList()))
+                    .sorted(Comparator.comparing((Served x) -> x.location().toString()))
+                    .forEach(served::add);
+        }
         JSON.writeValue(tmp.toFile(), new Doc(FORMAT, scan.analysis(), assets, scan.uses(), served, scan.installs()));
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
@@ -136,9 +140,10 @@ final class InventoryJson {
                 builder.dependency(assets[i], assets[d]);
             }
         }
-        final Map<CodeLocation, String> served = new HashMap<>();
+        final Map<CryptoAsset, Map<CodeLocation, Set<String>>> served = new HashMap<>();
         if (doc.served() != null) {
-            doc.served().forEach(x -> served.put(x.location(), x.servedClass()));
+            doc.served().forEach(x -> served.computeIfAbsent(assets[x.asset()], k -> new HashMap<>())
+                    .put(x.location(), Set.copyOf(x.servedClasses())));
         }
         return new ArtifactScan(doc.analysis(), builder.build().assets(), 0, doc.uses() == null ? List.of() : doc.uses(),
                 served,

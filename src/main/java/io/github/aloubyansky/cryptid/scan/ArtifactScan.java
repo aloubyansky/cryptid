@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.scan;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import io.github.aloubyansky.cryptid.ArtifactAnalysis;
 import io.github.aloubyansky.cryptid.CodeLocation;
@@ -19,12 +20,13 @@ import io.github.aloubyansky.cryptid.jca.ProviderInstall;
  * @param unknownOriginReads the field reads on objects of unknown origin, which gave nothing; 0
  *        if not scanned in this run
  * @param uses the JCA uses detected, which provider resolution resolves
- * @param served occurrences reported only if a reached use resolves to the class given, a
- *        provider's SPI class the JCA creates from a registration: location -> binary class name
+ * @param served occurrences reported only if a reached use resolves to one of the classes given,
+ *        providers' SPI classes the JCA creates from registrations: asset -> location -> binary class
+ *        names. By asset, as keys of many algorithms, each of another class, may be made at one place
  * @param installs the methods installing a security provider
  */
 public record ArtifactScan(ArtifactAnalysis analysis, List<CryptoAsset> assets, int unknownOriginReads, List<JcaUse> uses,
-        Map<CodeLocation, String> served, List<ProviderInstall> installs) {
+        Map<CryptoAsset, Map<CodeLocation, Set<String>>> served, List<ProviderInstall> installs) {
 
     /** Copies the assets, the uses, the served occurrences and the installs. */
     public ArtifactScan {

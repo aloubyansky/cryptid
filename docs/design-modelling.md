@@ -455,7 +455,7 @@ The kinds of the two objects give the kind of link:
 | uses | algorithm → key, material | `init(mode, key, iv)` | two assets, and a dependency |
 | part of | algorithm → algorithm | `new GCMBlockCipher(new AESEngine())`, a signer's digest | translated together; an asset of its own if it keeps its own role |
 | described by | any → parameters | `GCMParameterSpec`, `ECGenParameterSpec` | properties of the object, no asset; an IV among them is material |
-| makes | factory, algorithm → key | `KeyFactory.generatePublic`, `KeyGenerator.generateKey`, a key derivation | a key for that algorithm, where it's made |
+| makes | factory, algorithm → key | `KeyFactory.generatePublic`, `KeyGenerator.generateKey`, a key derivation | a key for that algorithm, where the algorithm is chosen (D19) |
 
 A factory or generator isn't an algorithm: sonar-cryptography models `KeyFactory.getInstance("EC")` as `EC` itself. It's a factory of `EC` keys, and `EC` is reported as the algorithm the keys are for.
 
@@ -552,7 +552,7 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
    - `match` says whether the algorithm is known, with its parts: a mode is none without its engine. An unknown one keeps the name the code gives. A known one the API doesn't create is a misfit (D14); parts aren't checked on their own.
    - Asked for the algorithms in the trees of Jenkins, Keycloak and WildFly that a query can be made of, it gave the same names and properties for 4,730 and others for 71: nearly all where the trees give nothing and it says `unknown`, and a few with two alternative engines. Functions weren't compared: they come from the object's events. Neither were about 12,000 findings with keys, parameters or values from callers; step 4 will.
    - A cipher suite is no algorithm but a named set of them, so it has a question of its own (D15): `cipherSuite(name)` gives a `CipherSuiteDescription`, its identifiers and algorithms. It's no asset: the protocol enabling it lists it. Its digest is its own, for deriving keys, not its signature algorithm's.
-4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained. **First part built** 2026-12-27, used by tests only: `StatedAssets.of(FindingGraph, AlgorithmCatalog)` gives a finding's assets with their places and dependencies, the names rejected, and whether an object had more than 16 alternatives. **Compared** with the trees on the three applications 2026-12-27, see below; next, switch. Settled while building it:
+4. Objects state asset content, and scans use it. The CBOMs change here; each difference is explained. **First part built** 2026-12-27, used by tests only: `StatedAssets.of(FindingGraph, AlgorithmCatalog)` gives a finding's assets with their places and dependencies, the names rejected, and whether an object had more than 16 alternatives. **Compared** with the trees on the three applications 2026-12-27, see below. **Switched** 2026-12-28; the trees are still there for their own tests, until step 5. Settled while building it:
    - Only a generator says `keygen`: a `KeyFactory`, like a `SecretKeySpec` (D13), makes a key of what the code has.
    - A key that names no algorithm, e.g. Bouncy Castle's `KeyParameter`, is for the one using it.
    - A key's size is the algorithm's for ciphers only, not for signatures, MACs or key agreement. The key a cipher wraps doesn't count.
@@ -638,10 +638,12 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D15 | Cipher suites are asked for on their own, not as algorithms | 3.6 | decided 2026-12-27; `cipherSuite` in the catalog. After step 4: specs for the suites and protocols set on `SSLSocket`, `SSLEngine` and `SSLParameters`, where only `SSLServerSocket`'s suites are covered |
 | D16 | What a value says of the objects a field was read on when it leaves its artifact | 3.2 | decided 2026-12-28: the same as within it, an object has one identity in the program |
 | D17 | What a lookup by a key known at run time only gives | 3.2 | decided 2026-12-28: the table's rows, as alternatives of one finding; built after the switch to the graph |
+| D18 | Sizes of an object with several names | 3.6 | decided 2026-12-28: left out where there are several of both, as is what a generator initialized again makes; pairing them is P1 of [Precision set aside](precision.md) |
+| D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
-1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). Built and compared with the trees; the scans aren't switched yet.
+1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). The scans use them since 2026-12-28; next, the trees go (step 5), then a table's rows as alternatives (D17).
 2. D3, measured and decided 2026-12-27, in the three steps of [3.3](#33-values-across-artifacts-demandcallindex-workers-externalreturns-callresolver-callers-flow-jarmethods-methodsource-objectcalls), ahead of the switch: after it, it could change the graph's results again.
 3. Values again, on paper: what a value should say about its possibilities, what they depend on and how they belong together. Table lookups, choices depending on each other and arrays all miss this, and a source such as configuration would test guarantee 5. Then only what the switch needs, likely one finding for the values stored in an object that isn't known, and gap 3 of the comparison, one spec for each call. Then the switch of the scans to the graph, kept near: until then none of the graph's gains reach a CBOM, and both ways are maintained.
 4. D9 and D10, on the graph.
@@ -685,3 +687,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-28: reviewed what a value says about its possibilities. No new shape is needed for the cases that prompted it: two defects after or around the values account for most of what was lost. Fixed, with a third.
 - 2026-12-28: traced WSS4J's table lookups: a value crossing artifacts loses its objects, so answers depend on packaging. D16 added.
 - 2026-12-28: getters give the same across artifacts as within one; D17 added and decided. One spec for each call, the most specific.
+- 2026-12-28: the scans use the graph. Switching found what comparing next to the trees couldn't: a provider's class that serves no use was left out by location, which let the keys of all of Bouncy Castle's generators through once they were at the call they share, so the condition is now of an asset at a location; and the reference CBOM lost 30 keys reported at the call creating them (D19). What's put off is listed in [Precision set aside](precision.md).
