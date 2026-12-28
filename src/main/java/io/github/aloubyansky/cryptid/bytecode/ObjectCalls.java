@@ -134,7 +134,7 @@ final class ObjectCalls {
         final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
         expand(p, artifact, prefix, visited, hits, rest);
         for (AVal.StoredParam r : rest) {
-            hits.addAll(callers.resolve(r.method(), 1L << r.index()));
+            hits.addAll(callers.resolveStored(r));
         }
     }
 
@@ -180,7 +180,7 @@ final class ObjectCalls {
                     final Callers.Site at = arg.consts().isEmpty() ? null : Callers.site(on.method(), cs, artifact, prefix);
                     if (at != null) {
                         for (Object c : arg.consts()) {
-                            hits.add(new Callers.Hit(c, at, null, arg.completeness() != AVal.Completeness.EXACT));
+                            hits.add(new Callers.Hit(c, at, null, null, arg.completeness() != AVal.Completeness.EXACT));
                         }
                     }
                     for (AVal.StoredParam sp : arg.stored()) {
@@ -196,7 +196,8 @@ final class ObjectCalls {
                                 : Callers.site(via.method(), via.call(), artifact, prefix);
                         if (viaAt != null) {
                             for (Object c : outer.consts()) {
-                                hits.add(new Callers.Hit(c, viaAt, null, outer.completeness() != AVal.Completeness.EXACT));
+                                hits.add(
+                                        new Callers.Hit(c, viaAt, null, null, outer.completeness() != AVal.Completeness.EXACT));
                             }
                         }
                         params(outer.params(), via.call().method(), rest);

@@ -91,7 +91,7 @@ public final class JarMethods implements MethodSource {
 
     @Override
     public int target(int caller, CallSite call) {
-        return caller < ownCount ? own.target(caller, call) : -1;
+        return isOwn(caller) ? own.target(caller, call) : -1;
     }
 
     @Override
@@ -105,9 +105,11 @@ public final class JarMethods implements MethodSource {
             result.addAll(own.callers(method));
         }
         for (Callers.Call c : reaching.apply(result(method).method())) {
-            // this JAR's calls are its own methods', found above
             if (!c.prefix().equals(ownPrefix)) {
                 result.add(new Caller(other(c), c.call()));
+            } else if (method >= ownCount) {
+                // of a method on a value's route only; for the others this JAR's calls are found above
+                result.add(new Caller(id(c.caller(), c.artifact()), c.call()));
             }
         }
         final List<Caller> found = List.copyOf(result);
@@ -116,21 +118,18 @@ public final class JarMethods implements MethodSource {
     }
 
     @Override
-    public List<Reaching> reaching(String method) {
-        final List<Callers.Call> calls = reaching.apply(method);
-        final List<Reaching> result = new ArrayList<>(calls.size());
-        for (Callers.Call c : calls) {
-            result.add(new Reaching(c.call(), c.prefix().equals(ownPrefix) ? null : c.artifact()));
-        }
-        return result;
+    public int id(Analyzer.MethodResult method, ArtifactCoordinates artifact) {
+        final String prefix = artifact == null ? ownPrefix : artifact.path() + "/";
+        final int id = prefix.equals(ownPrefix) ? own.id(method, null) : -1;
+        return id >= 0 ? id : other(new Callers.Call(null, null, method, null, artifact, prefix));
     }
 
-    @Override
-    public int id(String method) {
-        return own.id(method);
+    /** Whether a method is of this JAR, also one on a value's route that wasn't among those interpreted for it. */
+    private boolean isOwn(int method) {
+        return method < ownCount || others.get(method - ownCount).prefix().equals(ownPrefix);
     }
 
-    /** The id of the method a call of another JAR is in. */
+    /** The id of the method a call is in, of another JAR or not among this one's interpreted for it. */
     private int other(Callers.Call c) {
         Integer id = otherIds.get(c.caller());
         if (id == null) {
@@ -148,13 +147,13 @@ public final class JarMethods implements MethodSource {
 
     @Override
     public ArtifactCoordinates artifact(int method) {
-        return method < ownCount ? null : others.get(method - ownCount).artifact();
+        return isOwn(method) ? null : others.get(method - ownCount).artifact();
     }
 
     @Override
     public Types types(int method) {
-        if (method < ownCount) {
-            return own.types(method);
+        if (isOwn(method)) {
+            return own.types(0);
         }
         final String prefix = others.get(method - ownCount).prefix();
         return prefix.isEmpty() ? own.types(0)

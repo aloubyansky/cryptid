@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -60,23 +59,10 @@ final class FindingGraphBuilder {
      * A value a caller passes.
      *
      * @param caller the call passing it
+     * @param route the calls it came down through, {@code null} if not known
      * @param value the value, located there
      */
-    record CallerValue(Caller caller, CryptoEvent.Value value) {
-    }
-
-    /** A call passing values, identified by its place: a {@link Callers.Site} holds arrays. */
-    record Caller(String method, ArtifactCoordinates artifact, int line, String signature, int index) {
-
-        static Caller of(Callers.Site s) {
-            return new Caller(s.callerMethod(), s.artifact(), s.line(), s.signature(), s.index());
-        }
-
-        /** Whether a call is this one, in any interpretation of its method. */
-        boolean is(CallSite call) {
-            return line == call.line() && (index < 0 || index == call.index()) && method.equals(call.method())
-                    && signature.equals(call.signature());
-        }
+    record CallerValue(CallSite caller, Callers.Route route, CryptoEvent.Value value) {
     }
 
     private final CryptoCallIndex callIndex;
@@ -103,12 +89,15 @@ final class FindingGraphBuilder {
      * @return one finding, or one for each caller passing values of the call
      */
     List<FindingGraph> build(CryptoApiCall root) {
-        final Set<Caller> callers = new LinkedHashSet<>();
+        // with the first route known of a value it passes
+        final Map<CallSite, Callers.Route> callers = new LinkedHashMap<>();
         final DetectionSite at = site(root);
         for (Arg arg : root.spec().args()) {
             if (arg.value() != null && arg.index() < root.site().args().length) {
                 for (CallerValue p : arguments.of(root, arg, at).fromCallers()) {
-                    callers.add(p.caller());
+                    if (callers.get(p.caller()) == null) {
+                        callers.put(p.caller(), p.route());
+                    }
                 }
             }
         }
@@ -116,14 +105,9 @@ final class FindingGraphBuilder {
             return List.of(new One(null).build(root, CallChain.ROOT));
         }
         final List<FindingGraph> result = new ArrayList<>(callers.size());
-        for (Caller c : callers) {
-            // the object as the caller receives it, also through others passing the value on: without the
-            // calls between them, it would be followed to all callers, mixing their objects
-            final ArtifactCoordinates in = c.artifact() == null || c.artifact().equals(artifact) ? null : c.artifact();
-            final CallChain path = callIndex.chain(root.site(), (call, a) -> Objects.equals(a, in) && c.is(call))
-                    .orElse(CallChain.ROOT);
-            result.add(new One(c).build(root, path));
-        }
+        // the object as the caller receives it, also through others passing the value on: without the
+        // calls between them, it would be followed to all callers, mixing their objects
+        callers.forEach((caller, route) -> result.add(new One(caller).build(root, callIndex.chain(route))));
         return result;
     }
 
@@ -135,12 +119,12 @@ final class FindingGraphBuilder {
     /** One finding being built. */
     private final class One {
         /** The caller whose values it is for, or {@code null}. */
-        private final Caller caller;
+        private final CallSite caller;
         private final Map<ObjectId, CryptoObject> objects = new LinkedHashMap<>();
         /** Object -> what it made of the finding's objects, where it was reached from those. */
         private final Map<ObjectId, List<Link>> made = new LinkedHashMap<>();
 
-        One(Caller caller) {
+        One(CallSite caller) {
             this.caller = caller;
         }
 
@@ -296,7 +280,7 @@ final class FindingGraphBuilder {
             final int local = own.size();
             final List<CallSite> way = path.frames();
             for (CallerValue p : v.fromCallers()) {
-                if (caller != null && caller.equals(p.caller()) || way.stream().anyMatch(p.caller()::is)) {
+                if (caller == p.caller() || way.contains(p.caller())) {
                     own.add(p.value());
                 }
             }

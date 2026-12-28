@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +38,24 @@ public interface CallResolver {
     List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps);
 
     /**
+     * Resolves a value kept in a field, from all callers of the method that stored it, e.g. a
+     * constructor. The values have no {@link Callers.Hit#route}: the calls down to the storing method
+     * aren't on the way to the call reading the field, as that method has returned. With them as the
+     * route, what's made with the value would be followed back into the constructor, and lost.
+     *
+     * @param stored the field's stored parameter
+     * @return the constants passed by callers, each with the call site passing it
+     */
+    default List<Callers.Hit> resolveStored(AVal.StoredParam stored) {
+        final List<Callers.Hit> hits = resolve(stored.method(), 1L << stored.index());
+        final List<Callers.Hit> result = new ArrayList<>(hits.size());
+        for (Callers.Hit h : hits) {
+            result.add(h.route() == null ? h : new Callers.Hit(h.value(), h.site(), null, h.servedClass(), h.open()));
+        }
+        return result;
+    }
+
+    /**
      * Resolves where constants selected by a method's parameters are chosen: up its callers as far
      * as the arguments passed for those parameters depend on the callers' own parameters, each
      * caller passing constants given those the call evaluates to with them, where the resolver can
@@ -65,7 +84,7 @@ public interface CallResolver {
      * @return the constants chosen for the callers' objects, each with the call site choosing it
      */
     default List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-        return resolve(stored.method(), 1L << stored.index());
+        return resolveStored(stored);
     }
 
     /**

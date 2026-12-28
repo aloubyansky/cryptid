@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
@@ -62,22 +63,91 @@ public final class Callers {
     }
 
     /**
-     * A call into an analyzed class.
+     * A call into an analyzed class. A site is equal to itself only.
      *
-     * @param callerMethod the calling method, {@code owner.name+descriptor}
+     * @param caller the calling method's interpretation
+     * @param call the call, one of the caller's
      * @param artifact the caller's artifact, or {@code null} if not known
-     * @param sourceFile the caller's source file, without the artifact path
      * @param file the caller's source file, prefixed with its artifact path
-     * @param line the call's line
-     * @param signature the invoked method in sonar-java's format
-     * @param name the invoked method's name
      * @param args per parameter position: the argument, or {@code null} if not tracked
-     * @param index the call's element index in the caller's code, for finding it in another
-     *        interpretation of the caller; -1 if not known
      */
-    public record Site(String callerMethod, ArtifactCoordinates artifact, String sourceFile, String file, int line,
-            String signature, String name, Arg[] args,
-            int index) {
+    public record Site(Analyzer.MethodResult caller, CallSite call, ArtifactCoordinates artifact, String file, Arg[] args) {
+
+        /**
+         * The calling method.
+         *
+         * @return {@code owner.name+descriptor}
+         */
+        public String callerMethod() {
+            return caller.method();
+        }
+
+        /**
+         * The caller's source file.
+         *
+         * @return the file, without the artifact path
+         */
+        public String sourceFile() {
+            return caller.sourceFile();
+        }
+
+        /**
+         * The call's line.
+         *
+         * @return the line
+         */
+        public int line() {
+            return call.line();
+        }
+
+        /**
+         * The invoked method.
+         *
+         * @return its signature in sonar-java's format
+         */
+        public String signature() {
+            return call.signature();
+        }
+
+        /**
+         * The invoked method's name.
+         *
+         * @return the name
+         */
+        public String name() {
+            return call.name();
+        }
+
+        /**
+         * The call's element index in the caller's code.
+         *
+         * @return the index, or -1 if not known
+         */
+        public int index() {
+            return call.index();
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return this == o;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(this);
+        }
+    }
+
+    /**
+     * The calls a value came down through as an argument, from the one in the method where it's
+     * chosen to the one into the method of the call asked about. Of several ways down from one
+     * place, the first in the order of the call sites.
+     *
+     * @param site the call
+     * @param below the calls from the method it calls on, {@code null} if that's the method of the
+     *        call asked about
+     */
+    public record Route(Site site, Route below) {
     }
 
     /**
@@ -85,6 +155,8 @@ public final class Callers {
      *
      * @param value the constant
      * @param site the call site passing it
+     * @param route the calls it came down through, {@code null} if not known, e.g. for a value kept in
+     *        a field on the way
      * @param servedClass for a value of a callback only the JDK calls, e.g. a provider's {@code
      *     engineGenerateKey}, on objects the JCA creates from registrations: the class the value is
      *        chosen in, which a registration serving a reached use has to name for the value to be
@@ -92,17 +164,7 @@ public final class Callers {
      * @param open whether the value the site passes may also be other than its constants, e.g. a
      *        runtime value on some path: the constants found there aren't all it may choose
      */
-    public record Hit(Object value, Site site, String servedClass, boolean open) {
-
-        /**
-         * A value resolved from a caller, passed with no other possibility.
-         *
-         * @param value the constant
-         * @param site the call site passing it
-         */
-        public Hit(Object value, Site site) {
-            this(value, site, null, false);
-        }
+    public record Hit(Object value, Site site, Route route, String servedClass, boolean open) {
     }
 
     /**
@@ -169,7 +231,7 @@ public final class Callers {
         for (Call c : calls) {
             if (c.analyzer() == null) {
                 // the caller's objects aren't known: every caller of the storing method
-                hits.addAll(params.resolve(stored.method(), 1L << stored.index()));
+                hits.addAll(params.resolveStored(stored));
                 continue;
             }
             final int before = hits.size();
@@ -192,7 +254,7 @@ public final class Callers {
                 c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), c.artifact(),
                         c.prefix(), new HashSet<>(), hits, rest);
                 for (AVal.StoredParam r : rest) {
-                    hits.addAll(params.resolve(r.method(), 1L << r.index()));
+                    hits.addAll(params.resolveStored(r));
                 }
             }
             unknown |= !ownReceiverOnly && hits.size() == before;
@@ -206,14 +268,15 @@ public final class Callers {
      * the JCA create the object.
      */
     private static List<Hit> everyStoring(Hierarchy hierarchy, CallResolver params, String method, AVal.StoredParam stored) {
-        final List<Hit> found = params.resolve(stored.method(), 1L << stored.index());
+        final List<Hit> found = params.resolveStored(stored);
         if (found.isEmpty() || !overridesJdk(hierarchy, method)) {
             return found;
         }
         final List<Hit> served = new ArrayList<>(found.size());
         for (Hit h : found) {
             final String caller = h.site().callerMethod();
-            served.add(new Hit(h.value(), h.site(), caller.substring(0, caller.indexOf('.')).replace('/', '.'), h.open()));
+            served.add(new Hit(h.value(), h.site(), h.route(), caller.substring(0, caller.indexOf('.')).replace('/', '.'),
+                    h.open()));
         }
         return served;
     }
@@ -305,9 +368,7 @@ public final class Callers {
                     List.copyOf(chosen));
         }
         return args == null ? null
-                : new Site(m.method(), artifact, m.sourceFile(), prefix + m.sourceFile(), cs.line, cs.signature(), cs.name,
-                        args,
-                        cs.index);
+                : new Site(m, cs, artifact, prefix + m.sourceFile(), args);
     }
 
     /**
@@ -393,7 +454,17 @@ public final class Callers {
      */
     static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
             long params, Flow.Gaps gaps) {
-        final Walk walk = new Walk(hierarchy, sitesOf, Walk.VALUES, gaps);
+        return resolve(hierarchy, sitesOf, method, params, gaps, new LongAdder());
+    }
+
+    /**
+     * {@link #resolve(Hierarchy, Function, String, long, Flow.Gaps)}, counting what routes leave out.
+     *
+     * @param otherWays incremented for each other way down from a method already walked up from
+     */
+    static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
+            long params, Flow.Gaps gaps, LongAdder otherWays) {
+        final Walk walk = new Walk(hierarchy, sitesOf, Walk.VALUES, gaps, otherWays);
         walk.up(method, params, null);
         return walk.hits;
     }
@@ -469,7 +540,7 @@ public final class Callers {
      */
     static Selected select(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method, long selectors,
             Set<Object> consts, boolean open) {
-        return select(hierarchy, sitesOf, method, selectors, consts, open, null);
+        return select(hierarchy, sitesOf, method, selectors, consts, open, null, new LongAdder());
     }
 
     /**
@@ -478,10 +549,11 @@ public final class Callers {
      * constants given what they evaluate to.
      *
      * @param evaluator evaluates the constants on a caller's, or {@code null} for all at each
+     * @param otherWays incremented for each other way down from a method already walked up from
      * @return where they're chosen
      */
     static Selected select(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method, long selectors,
-            Set<Object> consts, boolean open, Evaluator evaluator) {
+            Set<Object> consts, boolean open, Evaluator evaluator, LongAdder otherWays) {
         final long naming = naming(hierarchy, method, selectors);
         if (naming == 0) {
             // selected by objects' state, e.g. a message's: chosen where the mapping is
@@ -489,7 +561,7 @@ public final class Callers {
         }
         final boolean[] atCall = new boolean[1];
         final Flow.Gaps gaps = new Flow.Gaps();
-        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall, evaluator), gaps);
+        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall, evaluator), gaps, otherWays);
         walk.up(method, naming, null);
         return new Selected(walk.hits, atCall[0], gaps.list());
     }
@@ -558,7 +630,8 @@ public final class Callers {
              * @param via the site in it passing the parameters on, {@code null} for the call asked about
              */
             default void noCallers(Walk walk, String method, Site via) {
-                walk.gap(Flow.Kind.UNKNOWN, method, via, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
+                walk.gap(Flow.Kind.UNKNOWN, method, via, walk.current.route(),
+                        Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
             }
         }
 
@@ -583,7 +656,7 @@ public final class Callers {
                         chosenAt(walk, site);
                         if (!v.causes().isEmpty()) {
                             // chosen there by what may be anything: the range, and why
-                            walk.gap(Flow.Kind.OPEN, site.callerMethod(), site, v.causes());
+                            walk.gap(Flow.Kind.OPEN, site.callerMethod(), site, walk.current.from(site), v.causes());
                         }
                     }
                     // chosen where the field the caller passes was stored from a parameter
@@ -597,17 +670,19 @@ public final class Callers {
                 public void noCallers(Walk walk, String method, Site via) {
                     // chosen outside the analyzed code: where the constants are
                     atCall[0] = true;
-                    walk.gap(Flow.Kind.UNKNOWN, method, via,
+                    walk.gap(Flow.Kind.UNKNOWN, method, via, walk.current.route(),
                             Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
                 }
 
                 private void chosenAt(Walk walk, Site site) {
                     // what the caller passes, through the calls down to the call, evaluates to
                     final Evaluated e = evaluator == null ? null : walk.evaluate(evaluator, site);
+                    final boolean orOther = e == null ? open : e.open();
+                    final Route route = walk.current.from(site);
                     for (Object c : e == null ? consts : e.consts()) {
-                        final Hit h = new Hit(c, site, null, e == null ? open : e.open());
-                        if (!walk.hits.contains(h)) {
-                            walk.hits.add(h);
+                        // once, whatever other way it comes down: the first is kept
+                        if (walk.hits.stream().noneMatch(h -> h.site() == site && h.open() == orOther && h.value().equals(c))) {
+                            walk.hits.add(new Hit(c, site, route, null, orOther));
                         }
                     }
                 }
@@ -623,11 +698,14 @@ public final class Callers {
                     : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Kind.TOO_MANY
                             : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.OPEN : null;
             if (gap != null) {
-                walk.gap(gap, site.callerMethod(), site, a.value().causes());
+                walk.gap(gap, site.callerMethod(), site, walk.current.from(site), a.value().causes());
             }
             final boolean open = a.value().completeness() != AVal.Completeness.EXACT;
-            for (Object c : a.value().consts()) {
-                walk.hits.add(new Hit(c, site, null, open));
+            if (!a.value().consts().isEmpty()) {
+                final Route route = walk.current.from(site);
+                for (Object c : a.value().consts()) {
+                    walk.hits.add(new Hit(c, site, route, null, open));
+                }
             }
             walk.hits.addAll(a.chosen());
             // a field the caller passes on: from the callers of the method that stored it
@@ -641,8 +719,9 @@ public final class Callers {
         private final Function<String, List<Site>> sitesOf;
         private final Step step;
         private final Flow.Gaps gaps;
+        private final LongAdder otherWays;
         private final Set<String> visited = new HashSet<>();
-        /** The method and parameters whose callers are being read, for {@link #evaluate}. */
+        /** The method and parameters whose callers are being read, for {@link #evaluate} and routes. */
         private Frame current;
 
         /**
@@ -657,8 +736,18 @@ public final class Callers {
          * @param method the method
          * @param stored whether the values come from the method's parameters through fields read in
          *        the method of {@code via}
+         * @param routed whether the values come down as arguments all the way, so that the calls
+         *        from the method are their route
+         * @param route those calls; {@code null} if not {@code routed}, or for the method of the call
+         *        asked about
          */
-        private record Frame(long params, Site via, Frame below, boolean passed, String method, boolean stored) {
+        private record Frame(long params, Site via, Frame below, boolean passed, String method, boolean stored,
+                boolean routed, Route route) {
+
+            /** The route of a value chosen at a site calling the method, {@code null} if not known. */
+            Route from(Site site) {
+                return routed ? new Route(site, route) : null;
+            }
         }
 
         /** What the walk found, in the order found. */
@@ -667,18 +756,20 @@ public final class Callers {
         /**
          * @param sitesOf the call sites reaching a method, by its declaring key, in {@link #SITE_ORDER}
          * @param gaps receives the gaps, or {@code null}
+         * @param otherWays incremented for each other way down from a method already walked up from
          */
-        Walk(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, Step step, Flow.Gaps gaps) {
+        Walk(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, Step step, Flow.Gaps gaps, LongAdder otherWays) {
             this.hierarchy = hierarchy;
             this.sitesOf = sitesOf;
             this.step = step;
             this.gaps = gaps;
+            this.otherWays = otherWays;
         }
 
         /** Adds a gap, if collected. */
-        void gap(Flow.Kind kind, String method, Site at, Set<AVal.Unknown> causes) {
+        void gap(Flow.Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
             if (gaps != null) {
-                gaps.add(kind, method, at, causes);
+                gaps.add(kind, method, at, route, causes);
             }
         }
 
@@ -721,12 +812,27 @@ public final class Callers {
             return evaluator.at(top, current.params(), below);
         }
 
+        /** Whether a method is among those walked up from to a frame: a recursion, not another way. */
+        private static boolean walkingUpFrom(String method, Frame frame) {
+            for (Frame f = frame; f != null; f = f.below()) {
+                if (f.method().equals(method)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void up(String method, long params, Site via, Frame below, boolean passed, boolean stored) {
             // as far up the callers as values are passed on: each method and parameter set once
             if (!visited.add(method + "#" + params)) {
+                if (!walkingUpFrom(method, below)) {
+                    otherWays.increment();
+                }
                 return;
             }
-            final Frame frame = new Frame(params, via, below, passed, method, stored);
+            final boolean routed = via == null || !stored && below != null && below.routed();
+            final Frame frame = new Frame(params, via, below, passed, method, stored, routed,
+                    routed && via != null ? below.from(via) : null);
             final List<Site> sites = new ArrayList<>();
             for (String source : dispatchSources(hierarchy, method)) {
                 for (Site s : sitesOf.apply(source)) {
@@ -739,6 +845,7 @@ public final class Callers {
             }
             if (sites.isEmpty()) {
                 // called from outside the analyzed code: chosen there
+                current = frame;
                 step.noCallers(this, method, via);
             }
             for (Site site : sites) {

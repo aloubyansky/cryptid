@@ -153,6 +153,8 @@ public final class AnalysisRun {
                             + " %d methods summarized for callers in other artifacts",
                     System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
                     callers.millis(), callers.methodsSummarized());
+            log.debugf("Values coming down to a call another way than the first, which is the one followed: %d",
+                    callers.otherWays());
             callers.cappedMethods().forEach((artifact, methods) -> log.warnf(
                     "%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
                     artifact, methods));

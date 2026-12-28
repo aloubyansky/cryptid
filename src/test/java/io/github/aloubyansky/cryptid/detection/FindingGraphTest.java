@@ -226,6 +226,68 @@ class FindingGraphTest {
                 findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
     }
 
+    /** The object is followed back out through such a method too, to its caller only. */
+    @Test
+    void anObjectReturnedThroughAMethodNotDetectedOnReachesItsCaller() throws Exception {
+        final List<String> findings = withCallers("""
+                static Cipher cipher(String name) throws Exception { return Cipher.getInstance(name); }
+                static Cipher through(String name) throws Exception { return cipher(name); }
+                static void one(Key k) throws Exception { through("AES").init(1, k); }
+                static void two(Key k) throws Exception { through("DES").init(2, k); }
+                """, Set.of("through"));
+        assertEquals(List.of("""
+                0 ALGORITHM 3:getInstance{0=[AES]} 5:init{0=[1]}""", """
+                0 ALGORITHM 3:getInstance{0=[DES]} 6:init{0=[2]}"""),
+                findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
+    }
+
+    /**
+     * A name kept in a field didn't come down through the constructor storing it, which has returned:
+     * its route isn't known, and the object is followed to all callers.
+     */
+    @Test
+    void aNameKeptInAFieldDoesNotComeThroughTheConstructor() throws Exception {
+        final List<String> findings = withCallers("""
+                static class Named {
+                    final String name;
+                    Named(String name) { this.name = name; }
+                    Cipher cipher() throws Exception { return Cipher.getInstance(name); } }
+                static void one(Key k) throws Exception { new Named("AES").cipher().init(1, k); }
+                """);
+        assertEquals(List.of("""
+                0 ALGORITHM 6:getInstance{0=[AES]} 7:init{0=[1]}"""),
+                findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
+    }
+
+    /** And handed over in an object, as xmlsec's {@code JCEMapper.Algorithm}. */
+    @Test
+    void aNameHandedOverInAnObjectDoesNotComeThroughItsConstructor() throws Exception {
+        final List<String> findings = withCallers("""
+                static class Named { final String name; Named(String name) { this.name = name; } }
+                static Cipher cipher(Named n) throws Exception { return Cipher.getInstance(n.name); }
+                static void one(Key k, Named n) throws Exception { cipher(n).init(1, k); }
+                static Named named() { return new Named("AES"); }
+                """);
+        assertEquals(List.of("""
+                0 ALGORITHM 4:getInstance{0=[AES]} 5:init{0=[1]}"""),
+                findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
+    }
+
+    /** Of two ways a name comes down, the first is followed: one finding, with what's called on the object there. */
+    @Test
+    void ofTwoWaysDownTheFirstIsFollowed() throws Exception {
+        final List<String> findings = withCallers("""
+                static Cipher cipher(String name) throws Exception { return Cipher.getInstance(name); }
+                static void either(String name, Key k, boolean e) throws Exception {
+                    if (e) { cipher(name).init(1, k); }
+                    else { cipher(name).init(2, k); } }
+                static void one(Key k, boolean e) throws Exception { either("AES", k, e); }
+                """);
+        assertEquals(List.of("""
+                0 ALGORITHM 3:getInstance{0=[AES]} 5:init{0=[1]}"""),
+                findings.stream().filter(f -> f.contains("getInstance")).sorted().toList());
+    }
+
     /** And where the helper is called through its interface, as Bouncy Castle's {@code JcaJceHelper}. */
     @Test
     void aNamePassedThroughAnInterfaceKeepsToItsCaller() throws Exception {

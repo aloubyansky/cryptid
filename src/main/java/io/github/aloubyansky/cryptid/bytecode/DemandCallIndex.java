@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -62,6 +63,7 @@ public final class DemandCallIndex implements CallResolver {
     /** Held by one evaluation of selected constants at a time, see {@link #evaluate}. */
     private final Object evaluations = new Object();
     private final AtomicLong nanos = new AtomicLong();
+    private final LongAdder otherWays = new LongAdder();
 
     /**
      * Creates an index over a program.
@@ -89,11 +91,19 @@ public final class DemandCallIndex implements CallResolver {
 
     @Override
     public Closure closure(String artifact, Set<String> methods) {
-        interpret(artifact, List.copyOf(methods));
+        final Map<String, Analyzer.MethodResult> done = interpret(artifact, List.copyOf(methods));
         final Analyzer analyzer = analyzer(artifact);
+        final Closure closure;
         synchronized (analyzer) {
-            return analyzer.closureResults(methods);
+            closure = analyzer.closureResults(methods);
         }
+        // the interpretations callers are found in, not equal ones another question may have made since:
+        // a value's route is calls of theirs, compared by identity
+        final List<Analyzer.MethodResult> kept = new ArrayList<>(closure.methods().size());
+        for (Analyzer.MethodResult m : closure.methods()) {
+            kept.add(done.merge(m.method(), m, (known, latest) -> known == EMPTY ? latest : known));
+        }
+        return new Closure(kept, closure.failedMethods(), closure.unknownOriginReads());
     }
 
     /** The analyzer of an artifact of the program, its classes read if they aren't yet. */
@@ -107,7 +117,7 @@ public final class DemandCallIndex implements CallResolver {
 
     @Override
     public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
-        return Callers.resolve(hierarchy, this::sitesOf, method, params, gaps);
+        return Callers.resolve(hierarchy, this::sitesOf, method, params, gaps, otherWays);
     }
 
     @Override
@@ -117,7 +127,7 @@ public final class DemandCallIndex implements CallResolver {
             return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open);
         }
         return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open,
-                (top, params, below) -> evaluate(top, params, below, artifact, method, call.index, arg));
+                (top, params, below) -> evaluate(top, params, below, artifact, method, call.index, arg), otherWays);
     }
 
     /**
@@ -307,6 +317,16 @@ public final class DemandCallIndex implements CallResolver {
      */
     public long methodsInterpreted() {
         return workers.interpretations();
+    }
+
+    /**
+     * The number of times a value came down to a call another way than its {@link Callers.Route}
+     * says, for logging: what happens to an object made with it there isn't followed.
+     *
+     * @return the other ways, over all questions
+     */
+    public long otherWays() {
+        return otherWays.sum();
     }
 
     /**

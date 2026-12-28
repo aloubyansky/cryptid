@@ -49,10 +49,11 @@ public interface Flow {
      * @param at the site the value is reported at there: {@code null} for the call itself, the
      *        caller's site passing the value, or, for a method without callers, the site in it passing
      *        the value on, {@code null} if it's the call's method
+     * @param route the calls from {@code at} down to the call itself, see {@link Callers.Hit#route}
      * @param causes why the value there may be something nothing is known about, see {@link
      *        AVal#causes()}: a method without callers is one, {@link AVal.Cause#NO_CALLERS}
      */
-    record Gap(Kind kind, String method, Callers.Site at, Set<AVal.Unknown> causes) {
+    record Gap(Kind kind, String method, Callers.Site at, Callers.Route route, Set<AVal.Unknown> causes) {
 
         /** The order gaps are listed in, independent of the order they were found in. */
         static final Comparator<Gap> ORDER = Comparator.comparing(Gap::kind)
@@ -101,7 +102,7 @@ public interface Flow {
         private record Key(Kind kind, String method, Callers.Site at) {
         }
 
-        private final Map<Key, Set<AVal.Unknown>> found = new LinkedHashMap<>();
+        private final Map<Key, Gap> found = new LinkedHashMap<>();
 
         /**
          * Adds a gap.
@@ -109,15 +110,17 @@ public interface Flow {
          * @param kind why
          * @param method the method where it is
          * @param at the site the value is reported at there, {@code null} for the call itself
+         * @param route the calls from there down to the call itself, or {@code null}; the first
+         *        known is kept
          * @param causes why the value there may be something nothing is known about
          */
-        void add(Kind kind, String method, Callers.Site at, Set<AVal.Unknown> causes) {
-            found.merge(new Key(kind, method, at), causes, AVal::causes);
+        void add(Kind kind, String method, Callers.Site at, Callers.Route route, Set<AVal.Unknown> causes) {
+            found.merge(new Key(kind, method, at), new Gap(kind, method, at, route, causes), (a, b) -> new Gap(kind, method, at,
+                    a.route() == null ? b.route() : a.route(), AVal.causes(a.causes(), b.causes())));
         }
 
         List<Gap> list() {
-            final List<Gap> gaps = new ArrayList<>(found.size());
-            found.forEach((k, c) -> gaps.add(new Gap(k.kind(), k.method(), k.at(), c)));
+            final List<Gap> gaps = new ArrayList<>(found.values());
             gaps.sort(Gap.ORDER);
             return List.copyOf(gaps);
         }
@@ -162,9 +165,9 @@ public interface Flow {
             final Gaps gaps = new Gaps();
             if (value.consts().isEmpty() && value.params() == 0 && value.stored().isEmpty() && !value.anyConst()) {
                 // nothing known here, and nothing to ask callers
-                gaps.add(Kind.UNKNOWN, site.method(), null, value.causes());
+                gaps.add(Kind.UNKNOWN, site.method(), null, null, value.causes());
             } else if (value.completeness() != AVal.Completeness.EXACT) {
-                gaps.add(value.anyConst() ? Kind.TOO_MANY : Kind.OPEN, site.method(), null, value.causes());
+                gaps.add(value.anyConst() ? Kind.TOO_MANY : Kind.OPEN, site.method(), null, null, value.causes());
             }
             if (callers == null) {
                 return new Values(value.consts(), List.of(), gaps.list());
@@ -178,7 +181,7 @@ public interface Flow {
                         prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1));
                 hits.addAll(selected.atCallers());
                 for (Gap g : selected.gaps()) {
-                    gaps.add(g.kind(), g.method(), g.at(), g.causes());
+                    gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
                 }
                 if (!selected.atCall()) {
                     local = Set.of();

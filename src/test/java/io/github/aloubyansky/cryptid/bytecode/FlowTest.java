@@ -83,7 +83,7 @@ class FlowTest {
 
         final String unusedMethod = "org/acme/Digests.unused(Ljava/lang/String;)Ljava/security/MessageDigest;";
         final Flow.Values unused = flow.values(getInstance(methods, "unused"), 0);
-        assertEquals(List.of(new Flow.Gap(Flow.Kind.UNKNOWN, unusedMethod, null,
+        assertEquals(List.of(new Flow.Gap(Flow.Kind.UNKNOWN, unusedMethod, null, null,
                 Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, unusedMethod, unusedMethod, -1)))), unused.gaps());
 
         final Flow.Values unknown = flow.values(getInstance(methods, "unknown"), 0);

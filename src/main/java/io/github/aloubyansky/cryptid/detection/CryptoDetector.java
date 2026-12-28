@@ -29,7 +29,6 @@ import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.Alternative;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.Reached;
 import io.github.aloubyansky.cryptid.detection.FindingGraphBuilder.ArgumentValues;
-import io.github.aloubyansky.cryptid.detection.FindingGraphBuilder.Caller;
 import io.github.aloubyansky.cryptid.detection.FindingGraphBuilder.CallerValue;
 import io.github.aloubyansky.cryptid.jca.JcaUse;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
@@ -247,7 +246,8 @@ public final class CryptoDetector {
             final Object c = hit.value() == CryptoEvent.UNKNOWN_ALGORITHM ? hit.value()
                     : registered(spec, spec.context(), arg, matcher.name(arg.value(), hit.value(), registries), at);
             if (c != null) {
-                fromCallers.add(new CallerValue(Caller.of(site), new CryptoEvent.Value(arg.value(), c, at, hit.servedClass())));
+                fromCallers.add(new CallerValue(site.call(), hit.route(),
+                        new CryptoEvent.Value(arg.value(), c, at, hit.servedClass())));
             }
         }
         return new ArgumentValues(local, fromCallers);
@@ -300,7 +300,7 @@ public final class CryptoDetector {
                 if (sites.isEmpty()) {
                     sites = new ArrayList<>();
                 }
-                sites.add(new Callers.Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), null, false));
+                sites.add(new Callers.Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), g.route(), null, false));
             }
         }
         return sites;

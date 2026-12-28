@@ -280,7 +280,7 @@ A **route** is the calls a value came down through, from the call in the method 
 
 ```java
 /** A call a value came down through, and those below it; the last is into the method of the call asked about. */
-record Route(CallSite call, ArtifactCoordinates artifact, Route below) {}
+record Route(Site site, Route below) {}   // Site: the call, its caller's interpretation and artifact
 
 record Hit(Object value, Site site, Route route, String servedClass, boolean open) {}   // route null: not known
 ```
@@ -311,7 +311,10 @@ Measured 2026-12-27, the findings the graph makes for a caller's value:
 
 **A value coming down several ways** from one place, e.g. through two helpers: the first way is kept, in the order of the call sites, and the others are counted (decided 2026-12-27). The walk visits each method once, so it finds the first today. What happens to the object on another way may be missed; the count tells whether that matters. Not taken: a finding for each way, up to a limit, which multiplies findings as D12 avoids; one route holding all ways, as a finding would need several root objects, an object's identity being one chain of calls.
 
-Order: routes of arguments, replacing the search; then of values in fields; each compared on the three applications.
+Order, each compared on the three applications:
+
+1. **Arguments: done** 2026-12-27. The search is gone, with the matching of calls by index: a scan gets the interpretations the caller index answers with, and calls are compared by identity. Methods on a route that weren't interpreted for the scan are taken from the route, so objects are followed through them. CBOMs and trees are the same; the graph's assets differ in 9 places over the three applications (7 usages, 2 dependencies of MySQL's RSA ciphers on their public key), each more than before, mostly objects now followed through such a method, e.g. a signature Bouncy Castle's `X509CertificateImpl.doVerify` creates is now known to verify. Other ways left out: 149, 4,262 and 12,609 (each question about each call counts its own).
+2. **Values in fields**: next. They have no route yet, so the object is followed to all callers as before. A walk up from the method that stored the value isn't its route: that method has returned (`CallResolver.resolveStored`).
 
 ### 3.4 Per-artifact scan: `BytecodeScanner`, `ArtifactScan`, `AssetCollector`
 
@@ -630,3 +633,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: D3 measured and decided: the same results with a quarter fewer interpretations; the memory it adds is halved by repacking class models, which comes first.
 - 2026-12-27: one analyzer per artifact; registrations and registries keep their own. The trees, the graph's assets, the CBOMs and the counts are the same.
 - 2026-12-27: sketched a value's route. Counted what the graph's search for it misses: 43 to 64% of the findings of a caller, nearly all for values stored by a constructor.
+- 2026-12-27: values passed as arguments carry their route, in place of the graph's search for it.
