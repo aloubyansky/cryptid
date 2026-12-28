@@ -186,7 +186,7 @@ public final class Analyzer {
                 fixpoint.changed(fixpoint.key(kind, name));
             }
         }
-    }, site -> this.numbering.owns(site));
+    }, site -> this.numbering.owns(site), site -> this.numbering.methodOf(site));
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
     /** method -> the objects it returns, for callers in other artifacts, see {@link AVal.Passed#objects} */
@@ -1186,6 +1186,16 @@ public final class Analyzer {
         } finally {
             heap.frozen--;
         }
+    }
+
+    /**
+     * What a lookup by a method's parameters may return where no call says what they are.
+     *
+     * @param key the lookup's pending key, of this analysis
+     * @return the objects the map holds, ascending
+     */
+    synchronized List<AVal.Ref> rows(AVal.PendingKey key) {
+        return heap.rows(key);
     }
 
     /**

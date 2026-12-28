@@ -169,9 +169,17 @@ public final class CryptoDetector {
                     marks.get(code));
             final Object c = hit.value() == CryptoEvent.UNKNOWN_ALGORITHM ? hit.value()
                     : registered(spec, arg, matcher.name(arg.value(), hit.value(), registries), at);
-            if (c != null) {
-                fromCallers.add(new CallerValue(site.call(), hit.route(),
-                        new CryptoEvent.Value(arg.value(), c, at, hit.servedClass())));
+            if (c == null) {
+                continue;
+            }
+            final CryptoEvent.Value value = new CryptoEvent.Value(arg.value(), c, at, hit.servedClass());
+            if (hit.row() == null) {
+                fromCallers.add(new CallerValue(site.call(), hit.route(), value));
+            } else if (hit.row().by() == null) {
+                // looked up in the call's method: its alternatives, each located where its row is made
+                local.add(value);
+            } else {
+                fromCallers.add(new CallerValue(hit.row().by().call(), hit.route(), value));
             }
         }
         return new ArgumentValues(local, fromCallers);

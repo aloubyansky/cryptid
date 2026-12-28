@@ -68,6 +68,11 @@ final class SiteIds {
             return r != null && Objects.equals(r.artifact(), artifact);
         }
 
+        /** The method a site is in, whatever artifact's. */
+        String methodOf(int site) {
+            return SiteIds.this.methodOf(site);
+        }
+
         /** The number of another site of a method. */
         int next(String method) {
             if ((id & (RANGE - 1)) == 0) {

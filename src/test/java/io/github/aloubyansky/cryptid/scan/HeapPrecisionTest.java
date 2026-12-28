@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
 
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Property;
@@ -200,10 +199,14 @@ class HeapPrecisionTest {
             }
             """;
 
+    /** The document's key gives any row, the constant one's among them. */
+    private static final List<String> ROWS = List.of("MD5" + AT + "Registry.java:13", "SHA-256" + AT + "Registry.java:11",
+            "SHA-512" + AT + "Registry.java:12");
+
     /**
      * xmlsec's {@code JCEMapper}: objects registered in a map under constant keys, looked up with a
      * constant key ({@code known}) or a key from a document ({@code fromDocument}). Precise: the
-     * registered row for the constant key, and unknown for the document's, at the lookup. Before fields
+     * registered row for the constant key, and all rows as alternatives for the document's (D17). Before fields
      * per allocation site, every row was reported; with them alone, a lookup's result was of
      * unknown origin, and neither lookup reported a row. With maps by contract, the key passed to
      * {@code translate} is the lookup's, resolved at the call.
@@ -211,8 +214,7 @@ class HeapPrecisionTest {
     @Test
     void registryLookups() throws Exception {
         pin(scan("registry", Map.of("Algorithm", ALGORITHM, "Registry", REGISTRY)),
-                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"),
-                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"));
+                ROWS, ROWS);
     }
 
     private static final String DELEGATING_ALGORITHM = """
@@ -239,8 +241,7 @@ class HeapPrecisionTest {
     @Test
     void registryRowsOfADelegatingConstructor() throws Exception {
         pin(scan("delegating", Map.of("Algorithm", DELEGATING_ALGORITHM, "Registry", REGISTRY)),
-                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"),
-                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"));
+                ROWS, ROWS);
     }
 
     private static final String SUBCLASSES = """
@@ -349,18 +350,12 @@ class HeapPrecisionTest {
         assertTrue(found.stream().allMatch(n -> n.startsWith("SHA-256 @ ")), found.toString());
     }
 
-    /** More keys than are tracked: nothing is looked up, and the limit is said to be why. */
+    /** More keys than are tracked: it may be any row. */
     @Test
-    void lookupByTooManyKeysSaysSo() throws Exception {
-        final Bom bom = lookupsBySubclasses(70);
-        assertEquals(1, names(bom).size(), names(bom).toString());
-        assertTrue(names(bom).get(0).startsWith("unknown @ "), names(bom).toString());
-        final List<String> causes = bom.getComponents().stream()
-                .flatMap(c -> c.getProperties() == null ? Stream.empty() : c.getProperties().stream())
-                .filter(p -> p.getName().equals("cryptid:unresolved"))
-                .map(Property::getValue)
-                .toList();
-        assertTrue(causes.stream().anyMatch(c -> c.contains("limit too-many")), causes.toString());
+    void lookupByTooManyKeysGivesAllRows() throws Exception {
+        final List<String> found = names(lookupsBySubclasses(70));
+        assertEquals(71, found.size(), found.toString());
+        assertEquals(1, found.stream().filter(n -> n.startsWith("MD5 @ ")).count(), found.toString());
     }
 
     private static final String LIBRARY_API = """

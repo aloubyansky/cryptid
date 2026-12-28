@@ -50,7 +50,7 @@ public interface CallResolver {
         final List<Callers.Hit> hits = resolve(stored.method(), 1L << stored.index());
         final List<Callers.Hit> result = new ArrayList<>(hits.size());
         for (Callers.Hit h : hits) {
-            result.add(h.route() == null ? h : new Callers.Hit(h.value(), h.site(), null, h.servedClass(), h.open()));
+            result.add(h.route() == null ? h : new Callers.Hit(h.value(), h.site(), null, h.servedClass(), h.open(), h.row()));
         }
         return result;
     }
@@ -158,6 +158,17 @@ public interface CallResolver {
      */
     default ObjectCalls callsAt(String artifact, int site) {
         return null;
+    }
+
+    /**
+     * What a lookup by a method's parameters may return where no call says what they are.
+     *
+     * @param artifact the path of the artifact the method is in
+     * @param key the lookup's pending key, of that artifact's analysis
+     * @return the objects the map holds, ascending; empty if none are known
+     */
+    default List<AVal.Ref> rows(String artifact, AVal.PendingKey key) {
+        return List.of();
     }
 
     /**

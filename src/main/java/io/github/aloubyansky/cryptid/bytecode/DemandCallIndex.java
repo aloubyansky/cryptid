@@ -468,6 +468,11 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
+    public List<AVal.Ref> rows(String artifact, AVal.PendingKey key) {
+        return analyzer(artifact).rows(key);
+    }
+
+    @Override
     public ObjectCalls callsOf(String artifact, String method) {
         final Node n = methodNode(artifact, method);
         return n == null ? null : objectsFor(n.artifact(), interpret(n.artifact(), List.of(method)));

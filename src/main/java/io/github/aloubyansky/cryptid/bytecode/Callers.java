@@ -163,8 +163,38 @@ public final class Callers {
      *        reported (roadmap: provider resolution); {@code null} otherwise
      * @param open whether the value the site passes may also be other than its constants, e.g. a
      *        runtime value on some path: the constants found there aren't all it may choose
+     * @param row for a value of one of the objects a map holds, looked up by a key that isn't known,
+     *        the lookup; {@code null} otherwise. The site is where the row is made, which doesn't
+     *        choose it for the call: it's one of the lookup's alternatives
      */
-    public record Hit(Object value, Site site, Route route, String servedClass, boolean open) {
+    public record Hit(Object value, Site site, Route route, String servedClass, boolean open, Lookup row) {
+
+        /** A value its site chooses. */
+        public Hit(Object value, Site site, Route route, String servedClass, boolean open) {
+            this(value, site, route, servedClass, open, null);
+        }
+
+        /** The value as a row of a lookup, unless it's one of another already. */
+        Hit asRow(Lookup lookup) {
+            return row != null ? this : new Hit(value, site, route, servedClass, open, lookup);
+        }
+
+        /** A row's value an argument passes, with the call passing it and that call's route. */
+        Hit passedBy(Site by, Route down) {
+            return row.by() != null ? this
+                    : new Hit(value, site, down, servedClass, open, new Lookup(by));
+        }
+    }
+
+    /**
+     * A lookup in a map by a key that isn't known, whose value a call passes on.
+     *
+     * @param by the call passing it, {@code null} for the call asked about itself
+     */
+    public record Lookup(Site by) {
+
+        /** A lookup in the method of the call asked about. */
+        static final Lookup HERE = new Lookup(null);
     }
 
     /**
@@ -250,12 +280,8 @@ public final class Callers {
                     }
                 }
                 ownReceiverOnly = false;
-                final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
-                c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)),
-                        new HashSet<>(), hits, rest);
-                for (AVal.StoredParam r : rest) {
-                    hits.addAll(params.resolveStored(r));
-                }
+                c.objects().resolve(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), params,
+                        new HashSet<>(), hits);
             }
             unknown |= !ownReceiverOnly && hits.size() == before;
         }
@@ -276,7 +302,7 @@ public final class Callers {
         for (Hit h : found) {
             final String caller = h.site().callerMethod();
             served.add(new Hit(h.value(), h.site(), h.route(), caller.substring(0, caller.indexOf('.')).replace('/', '.'),
-                    h.open()));
+                    h.open(), h.row()));
         }
         return served;
     }
@@ -707,7 +733,9 @@ public final class Callers {
                     walk.hits.add(new Hit(c, site, route, null, open));
                 }
             }
-            walk.hits.addAll(a.chosen());
+            for (Hit h : a.chosen()) {
+                walk.hits.add(h.row() == null ? h : h.passedBy(site, walk.current.from(site)));
+            }
             // a field the caller passes on: from the callers of the method that stored it
             for (AVal.StoredParam sp : a.value().stored()) {
                 walk.up(sp.method(), 1L << sp.index(), site);

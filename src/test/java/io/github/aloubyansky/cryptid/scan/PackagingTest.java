@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.cyclonedx.model.Bom;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -61,10 +62,11 @@ class PackagingTest {
         assertDigests(List.of("SHA-384 @ org.lib/Registry.java:6"), "Registry.fixed()");
     }
 
-    /** What isn't known is said, where the name is used, not guessed from all the table holds. */
+    /** It returns one of the table's rows, whichever: all are given, each where it's made (D17). */
     @Test
     void lookupByAKeyKnownAtRunTimeOnly() throws Exception {
-        assertDigests(List.of("unknown @ org.app/User.java:6"), "Registry.translate(System.getProperty(\"uri\"))");
+        assertDigests(List.of("MD5 @ org.lib/Registry.java:10", "SHA-256 @ org.lib/Registry.java:8",
+                "SHA-512 @ org.lib/Registry.java:9"), "Registry.translate(System.getProperty(\"uri\"))");
     }
 
     /**
@@ -100,6 +102,60 @@ class PackagingTest {
                 """);
         assertDigests(List.of("SHA-256 @ org.app/User.java:7", "SHA-512 @ org.app/User.java:7"), names, user);
     }
+
+    /** WSS4J's {@code AlgorithmSuite}: a copy of the row looked up, kept in a field set by a setter. */
+    @Test
+    void rowKeptInAField() throws Exception {
+        assertDigests(List.of("SHA-256 @ org.lib/Suite.java:7", "SHA-512 @ org.lib/Suite.java:8"),
+                suite("type = TYPES.get(name);", "final"), SUITE_USER);
+        assertDigests(List.of("SHA-256 @ org.lib/Suite.java:7", "SHA-512 @ org.lib/Suite.java:8"),
+                suite("setType(new Type(TYPES.get(name)));", "final"), SUITE_USER);
+    }
+
+    @Test
+    @Disabled("precision set aside, P16 in docs/precision.md: an object from a getter that could be overridden")
+    void rowFromAGetterThatCouldBeOverridden() throws Exception {
+        assertDigests(List.of("SHA-256 @ org.lib/Suite.java:7", "SHA-512 @ org.lib/Suite.java:8"),
+                suite("type = TYPES.get(name);", ""), SUITE_USER);
+    }
+
+    private static Map<String, String> suite(String set, String getter) {
+        return Map.of("org/lib/Suite.java", """
+                package org.lib;
+                import java.util.HashMap;
+                import java.util.Map;
+                public class Suite {
+                    private static final Map<String, Type> TYPES = new HashMap<>();
+                    static {
+                        TYPES.put("a", new Type("SHA-256"));
+                        TYPES.put("b", new Type("SHA-512"));
+                    }
+                    private Type type;
+                    public Suite(String name) { %s }
+                    public %s Type getType() { return type; }
+                    void setType(Type t) { this.type = t; }
+                    public static final class Type {
+                        private final String digest;
+                        public Type(String digest) { this.digest = digest; }
+                        public Type(Type other) { this.digest = other.digest; }
+                        public String getDigest() { return digest; }
+                    }
+                }
+                """.formatted(set, getter));
+    }
+
+    private static final Map<String, String> SUITE_USER = Map.of("org/app/User.java", """
+            package org.app;
+            import java.security.MessageDigest;
+            import org.lib.Suite;
+            public class User {
+                private final Suite suite;
+                public User(Suite suite) { this.suite = suite; }
+                public MessageDigest digest() throws Exception {
+                    return MessageDigest.getInstance(suite.getType().getDigest());
+                }
+            }
+            """);
 
     private static final Map<String, String> GETTERS = Map.of("org/lib/Algorithm.java", """
             package org.lib;

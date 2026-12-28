@@ -321,6 +321,20 @@ class FindingTest {
                 "0 FACTORY 4:getInstance{0=[Blowfish]} 4:init{0=[256]}"), findings.stream().sorted().toList());
     }
 
+    /** The rows a caller may pass from a table are alternatives of one finding, with that caller's key; D17. */
+    @Test
+    void rowsOfATableAreAlternatives() throws Exception {
+        final List<String> findings = withCallers("""
+                record Row(String name) {} static final java.util.Map<String, Row> ROWS = new java.util.HashMap<>();
+                static { ROWS.put("a", new Row("AES")); ROWS.put("d", new Row("DES")); }
+                static Cipher cipher(String name) throws Exception { return Cipher.getInstance(name); }
+                static void one(Key k) throws Exception { cipher(ROWS.get(System.getProperty("n")).name).init(1, k); }
+                static void two(Key k) throws Exception { cipher("RC2").init(2, k); }
+                """);
+        assertEquals(List.of("0 ALGORITHM 5:getInstance{0=[AES, DES]} 6:init{0=[1]}",
+                "0 ALGORITHM 5:getInstance{0=[RC2]} 7:init{0=[2]}"), findings.stream().sorted().toList());
+    }
+
     private List<String> findings(String body) throws Exception {
         return findings(body, 0);
     }

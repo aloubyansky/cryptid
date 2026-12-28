@@ -283,6 +283,31 @@ class StatedAssetsTest {
         assertTrue(stated.unpaired());
     }
 
+    /** Even one size may be meant for one of several names only, as the 1024 bytes xmlsec cuts a key to. */
+    @Test
+    void theSizeOfSeveralNamesIsLeftOut() throws Exception {
+        final String text = state("SecretKeySpec k = new SecretKeySpec(x, 0, 1024, b ? \"AES\" : \"HmacSHA256\");").stream()
+                .map(StatedAssetsTest::render).collect(Collectors.joining());
+        assertTrue(text.contains("AES") && text.contains("HMAC-SHA-256") && !text.contains("8192"), text);
+    }
+
+    /** Names an API rejects don't count against the limit, nor is a name beyond it lost: a table's rows of all kinds. */
+    @Test
+    void theLimitLosesNoName() throws Exception {
+        final List<String> others = List.of("MD5", "SHA-1", "SHA-224", "SHA-256", "SHA-384", "SHA-512", "SHA3-224", "SHA3-256",
+                "SHA3-384", "SHA3-512", "HmacMD5", "HmacSHA1", "HmacSHA224", "HmacSHA256", "HmacSHA384", "HmacSHA512");
+        final StringBuilder names = new StringBuilder("\"RSASSA-PSS\"");
+        for (int i = 0; i < others.size(); i++) {
+            names.insert(0, "x[" + i + "] == 0 ? \"" + others.get(i) + "\" : ");
+        }
+        final StatedAssets stated = state("Signature s = Signature.getInstance(" + names + ");\n"
+                + "s.setParameter(new PSSParameterSpec(b ? \"SHA-256\" : \"SHA-512\", \"MGF1\", MGF1ParameterSpec.SHA256, 32, 1));")
+                .get(0);
+        final String text = render(stated);
+        assertTrue(text.contains("RSA-PSS") && !text.contains("unknown"), text);
+        assertEquals(others.size(), stated.rejected().size());
+    }
+
     /** Names may be of the engines a mode is built on, as in Bouncy Castle's OpenSSHPrivateKeyUtil. */
     @Test
     void sizesOfSeveralEnginesAreLeftOut() throws Exception {
@@ -347,7 +372,7 @@ class StatedAssetsTest {
             g.generateKeyPair();
             """;
 
-    /** One name goes with every size, and one size with every name. */
+    /** One name goes with every size. */
     @Test
     void sizesOfOneNameAreKept() throws Exception {
         final String text = first("""

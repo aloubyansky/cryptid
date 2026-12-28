@@ -300,8 +300,20 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param site the id of the {@code new}
      * @param via the id of the call to the exact method returning them, e.g. a factory's, whose
      *        arguments are the method's parameters for them; -1 for any call
+     * @param row whether it's one of all a map holds, looked up by a key that isn't known: it may be
+     *        any of them, and nothing in the code says which
      */
-    public record Alloc(int site, int via) implements Created {
+    public record Alloc(int site, int via, boolean row) implements Created {
+
+        /**
+         * The objects a {@code new} creates that a call returned.
+         *
+         * @param site the id of the {@code new}
+         * @param via the id of the call, -1 for any
+         */
+        public Alloc(int site, int via) {
+            this(site, via, false);
+        }
 
         /**
          * The objects a {@code new} creates, however they were returned.
@@ -315,12 +327,21 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         @Override
         public int compareTo(Ref o) {
             final int c = Created.super.compareTo(o);
-            return c != 0 || !(o instanceof Alloc a) ? c : Integer.compare(via, a.via);
+            if (c != 0 || !(o instanceof Alloc a)) {
+                return c;
+            }
+            final int v = Integer.compare(via, a.via);
+            return v != 0 ? v : Boolean.compare(row, a.row);
+        }
+
+        /** The same objects, as one of all a map holds. */
+        Alloc asRow() {
+            return row ? this : new Alloc(site, via, true);
         }
 
         @Override
         public String toString() {
-            return via < 0 ? String.valueOf(site) : site + "@" + via;
+            return (via < 0 ? String.valueOf(site) : site + "@" + via) + (row ? "?" : "");
         }
     }
 

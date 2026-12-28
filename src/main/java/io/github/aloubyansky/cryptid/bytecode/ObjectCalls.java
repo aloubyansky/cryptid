@@ -196,6 +196,26 @@ final class ObjectCalls {
      * for any object or objects without such calls here, through all callers of that method.
      */
     void resolve(AVal.StoredParam p, CallResolver callers, Set<AVal.StoredParam> visited, List<Callers.Hit> hits) {
+        final List<AVal.Ref> rows = new ArrayList<>();
+        final List<AVal.Ref> others = new ArrayList<>(p.objects().size());
+        for (AVal.Ref o : p.objects()) {
+            (o instanceof AVal.Alloc a && a.row() ? rows : others).add(o);
+        }
+        if (rows.isEmpty()) {
+            resolveAll(p, callers, visited, hits);
+            return;
+        }
+        // apart, so that what callers of a method making a row pass is known to be a row's too
+        final int from = hits.size();
+        resolveAll(new AVal.StoredParam(p.method(), p.index(), List.copyOf(rows)), callers, visited, hits);
+        asRows(hits, from);
+        if (!others.isEmpty()) {
+            resolveAll(new AVal.StoredParam(p.method(), p.index(), List.copyOf(others)), callers, visited, hits);
+        }
+    }
+
+    private void resolveAll(AVal.StoredParam p, CallResolver callers, Set<AVal.StoredParam> visited,
+            List<Callers.Hit> hits) {
         final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
         expand(p, visited, hits, rest);
         for (AVal.StoredParam r : rest) {
@@ -203,12 +223,29 @@ final class ObjectCalls {
         }
     }
 
+    /** Marks the values found from an index on as one lookup's. */
+    private static void asRows(List<Callers.Hit> hits, int from) {
+        for (int i = from; i < hits.size(); i++) {
+            hits.set(i, hits.get(i).asRow(Callers.Lookup.HERE));
+        }
+    }
+
+    /**
+     * What a lookup by a method's parameters may return, where no call says what they are.
+     *
+     * @param key the lookup's pending key, of these calls' artifact
+     * @return all the objects the map holds
+     */
+    List<AVal.Ref> rows(AVal.PendingKey key) {
+        return program == null ? List.of() : program.rows(path(), key);
+    }
+
     /**
      * Expands a stored parameter through the calls of its objects to the storing method: the
      * constants passed there, located at those calls, and, as untagged stored parameters, the
      * parameters of the calling methods passed on, and the parameter itself for any object or
      * objects without such calls here. A lookup keyed by a parameter, which no call resolved,
-     * adds nothing.
+     * gives all its map holds.
      *
      * @param hits the constants found
      * @param rest the stored parameters left to resolve through all callers of their methods
@@ -222,8 +259,12 @@ final class ObjectCalls {
             if (ref == AVal.ANY_OBJECT) {
                 continue;
             }
-            if (ref instanceof AVal.PendingKey) {
-                // a lookup keyed by a parameter of the method, which no call here resolved: nothing
+            if (ref instanceof AVal.PendingKey k) {
+                // a lookup keyed by a parameter of the method, which no call here resolved
+                final List<AVal.Ref> rows = rows(k);
+                if (!rows.isEmpty()) {
+                    expand(new AVal.StoredParam(p.method(), p.index(), rows), visited, hits, rest);
+                }
                 continue;
             }
             if (!(ref instanceof AVal.Alloc alloc)) {
@@ -231,7 +272,11 @@ final class ObjectCalls {
                 anyObject = true;
                 continue;
             }
+            final int from = hits.size();
             anyObject |= !at(alloc.site()).expand(p, alloc, visited, hits, rest);
+            if (alloc.row()) {
+                asRows(hits, from);
+            }
         }
         if (anyObject) {
             rest.add(new AVal.StoredParam(p.method(), p.index()));

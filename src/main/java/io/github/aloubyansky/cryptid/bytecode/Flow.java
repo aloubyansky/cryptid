@@ -194,14 +194,21 @@ public interface Flow {
             // read on this, from the objects the method's callers call it on
             for (AVal.StoredParam p : value.stored()) {
                 final List<AVal.Ref> refs = new ArrayList<>(p.objects());
-                if (refs.removeIf(AVal.PendingKey.class::isInstance)) {
-                    // a lookup by what the method's callers pass, which isn't followed up to them
-                    gaps.add(p.objects().size() > 1 || !value.consts().isEmpty() ? Kind.OPEN : Kind.UNKNOWN, site.method(),
-                            null,
-                            null, Set.of(Heap.UNRESOLVED_KEY));
-                    if (refs.isEmpty()) {
+                for (AVal.Ref o : p.objects()) {
+                    if (!(o instanceof AVal.PendingKey k)) {
                         continue;
                     }
+                    // a lookup by what the method's callers pass, which isn't followed up to them: any row
+                    refs.remove(k);
+                    final List<AVal.Ref> rows = objects.rows(k);
+                    if (rows.isEmpty()) {
+                        gaps.add(p.objects().size() > 1 || !value.consts().isEmpty() ? Kind.OPEN : Kind.UNKNOWN,
+                                site.method(), null, null, Set.of(Heap.UNRESOLVED_KEY));
+                    }
+                    refs.addAll(rows);
+                }
+                if (refs.isEmpty()) {
+                    continue;
                 }
                 if (refs.remove(AVal.RECEIVER)) {
                     final List<Callers.Hit> onReceiver = callers.resolveOnReceiver(site.method(),

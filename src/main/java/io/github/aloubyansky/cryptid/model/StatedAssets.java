@@ -46,18 +46,18 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
  * describe. An object with alternatives states an asset for each.
  *
  * <p>
- * An object with several names and several key sizes states the names without a size: which size
- * is of which name isn't known (D18), and a pair of the wrong ones, e.g. RSA with EC's 256, is worse
- * than none. So does what a generator made that is initialized with one size after the other.
+ * An object with several names and a key size states the names without it: which name it's of isn't
+ * known (D18), and a pair of the wrong ones, e.g. RSA with EC's 256, is worse than none. So does what a generator made that is
+ * initialized with one size after the other.
  *
  * @param assets the assets, each content once, in the order stated
  * @param rejected the names dropped as their API would reject them
- * @param limited whether an object had more than {@link #MAX_ALTERNATIVES}, of which the rest is left out
+ * @param limited whether an object had more than {@link #MAX_ALTERNATIVES}, of which the rest is left out, but no name
  * @param unpaired whether key sizes were left out, as which of several algorithms or keys each is of isn't known
  */
 public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean limited, boolean unpaired) {
 
-    /** The most algorithms one object states, over its names, sizes, parameters and parts. */
+    /** The most algorithms one object states, over its names, sizes, parameters and parts, unless it has more names. */
     public static final int MAX_ALTERNATIVES = 16;
 
     /**
@@ -303,7 +303,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             final List<Named> sets = parameterSets(o, names);
             final Set<Asset> result = new LinkedHashSet<>(2);
             final List<Named> misfits = new ArrayList<>(0);
-            final List<Candidate> candidates = candidates(o, names, new HashSet<>());
+            final List<Candidate> candidates = candidates(o, fitting(names, misfits), new HashSet<>());
             final boolean several = several(candidates);
             for (Candidate c : candidates) {
                 for (Candidate sized : sizedByKey(o, c, several)) {
@@ -337,6 +337,22 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                 }
             }
             return List.copyOf(result);
+        }
+
+        /**
+         * The names their API takes, before they're combined with sizes and parts: of a table's rows few
+         * may be of its kind, which would be left out if the others counted against the limit.
+         */
+        private List<Named> fitting(List<Named> names, List<Named> misfits) {
+            if (names.size() == 1) {
+                return names;
+            }
+            final List<Named> result = new ArrayList<>(names.size());
+            for (Named n : names) {
+                final boolean misfit = catalog.describe(new AlgorithmQuery(n.api(), n.name())).match() == Match.MISFIT;
+                (misfit ? misfits : result).add(n);
+            }
+            return result;
         }
 
         /**
@@ -526,14 +542,21 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             Candidate of(Candidate c, T option);
         }
 
+        /**
+         * Candidates, each with the options it may have: up to the limit, and from there each with its first
+         * only, as a candidate left out would be a name lost.
+         */
         private <T> List<Candidate> combined(List<Candidate> candidates, List<T> options, Combination<T> combination) {
-            final List<Candidate> result = new ArrayList<>(candidates.size() * options.size());
+            final List<Candidate> result = new ArrayList<>(Math.min(candidates.size() * options.size(),
+                    candidates.size() + MAX_ALTERNATIVES));
             for (Candidate c : candidates) {
+                boolean first = true;
                 for (T option : options) {
-                    if (result.size() == MAX_ALTERNATIVES) {
+                    if (!first && result.size() >= MAX_ALTERNATIVES) {
                         limited = true;
-                        return result;
+                        break;
                     }
+                    first = false;
                     result.add(combination.of(c, option));
                 }
             }
@@ -600,9 +623,12 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             return algorithm.content().properties() instanceof CryptoAssetProperties.Algorithm a && a.parameterSet() != null;
         }
 
-        /** Whether it's known which size goes with which name: one of either goes with all of the other. */
+        /**
+         * Whether it's known which name a size goes with: only of a single one. Even one size may be meant
+         * for one of several names, e.g. the 1024 bytes xmlsec cuts a key to, for the HMACs of its table's rows.
+         */
         private boolean paired(boolean severalNames, Set<Integer> sizes) {
-            if (sizes.size() < 2 || !severalNames) {
+            if (!severalNames || sizes.isEmpty()) {
                 return true;
             }
             unpaired = true;

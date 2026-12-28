@@ -49,7 +49,7 @@ final class FindingBuilder {
     /**
      * An argument's values.
      *
-     * @param local those chosen in the call's method
+     * @param local those chosen in the call's method, and the rows of a table looked up there
      * @param fromCallers those callers pass
      */
     record ArgumentValues(List<CryptoEvent.Value> local, List<CallerValue> fromCallers) {
@@ -60,7 +60,7 @@ final class FindingBuilder {
      *
      * @param caller the call passing it
      * @param route the calls it came down through, {@code null} if not known
-     * @param value the value, located there
+     * @param value the value, located there, or where its row is made if the caller looks it up in a table
      */
     record CallerValue(CallSite caller, Callers.Route route, CryptoEvent.Value value) {
     }
