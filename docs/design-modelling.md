@@ -314,7 +314,17 @@ Measured 2026-12-27, the findings the graph makes for a caller's value:
 Order, each compared on the three applications:
 
 1. **Arguments: done** 2026-12-27. The search is gone, with the matching of calls by index: a scan gets the interpretations the caller index answers with, and calls are compared by identity. Methods on a route that weren't interpreted for the scan are taken from the route, so objects are followed through them. CBOMs and trees are the same; the graph's assets differ in 9 places over the three applications (7 usages, 2 dependencies of MySQL's RSA ciphers on their public key), each more than before, mostly objects now followed through such a method, e.g. a signature Bouncy Castle's `X509CertificateImpl.doVerify` creates is now known to verify. Other ways left out: 149, 4,262 and 12,609 (each question about each call counts its own).
-2. **Values in fields**: next. They have no route yet, so the object is followed to all callers as before. A walk up from the method that stored the value isn't its route: that method has returned (`CallResolver.resolveStored`).
+2. **Values in fields**: counted 2026-12-28 and dropped, as it would give 5 findings a route. The findings of a caller without a route:
+
+   | Why there's no route | Jenkins | Keycloak | WildFly |
+   |---|---|---|---|
+   | Read on a known object, whose calls would be the route | 0 | 0 | 5 |
+   | Read from a field of an object not known, every storing call taken | 21 | 895 | 1,825 |
+   | The same, read further up and passed down: only the calls below the read are known | 20 | 129 | 110 |
+   | In a method the JDK calls on an object it creates, e.g. an SPI's | 248 | 252 | 254 |
+   | Nothing known at a caller | 10 | 24 | 39 |
+
+   The case the sketch has a route for, an object followed as receiver, hardly occurs. What's missing is which object is read, not its calls: 720 of Keycloak's 895, and as many of WildFly's, are xmlsec's algorithm table, all its entries at each of ten lookups. Following such an object to all callers of the reading method is right, as they don't choose the value.
 
 ### 3.4 Per-artifact scan: `BytecodeScanner`, `ArtifactScan`, `AssetCollector`
 
@@ -597,7 +607,7 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 
 1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). Built and compared with the trees; the scans aren't switched yet.
 2. D3, measured and decided 2026-12-27, in the three steps of [3.3](#33-values-across-artifacts-demandcallindex-workers-externalreturns-callresolver-callers-flow-jarmethods-methodsource-objectcalls), ahead of the switch: after it, it could change the graph's results again.
-3. Gaps 2 and 3 of the comparison, then the switch of the scans to the graph.
+3. Values again, on paper: what a value should say about its possibilities, what they depend on and how they belong together. Table lookups, choices depending on each other and arrays all miss this, and a source such as configuration would test guarantee 5. Then only what the switch needs, likely one finding for the values stored in an object that isn't known, and gap 3 of the comparison, one spec for each call. Then the switch of the scans to the graph, kept near: until then none of the graph's gains reach a CBOM, and both ways are maintained.
 4. D9 and D10, on the graph.
 5. D1's limit counts, after D3, and what remains of D6: the screen as a `CryptoApiMatcher` predicate and `Roles`.
 6. Later, as they make the code cleaner or faster rather than the results better: D4, then D5's conversion of the hot paths, once measured, then D7's moves of existing classes.
@@ -634,3 +644,5 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: one analyzer per artifact; registrations and registries keep their own. The trees, the graph's assets, the CBOMs and the counts are the same.
 - 2026-12-27: sketched a value's route. Counted what the graph's search for it misses: 43 to 64% of the findings of a caller, nearly all for values stored by a constructor.
 - 2026-12-27: values passed as arguments carry their route, in place of the graph's search for it.
+- 2026-12-28: counted why values in fields have no route: the object read isn't known, hardly ever its calls.
+- 2026-12-28: asked whether the design holds up. From findings to assets it does: what comparing found was fixed without changing its shape. Guarantee 1 is met; 2 and 4 in part, objects not being followed into other artifacts and D10 open; 3 in the graph but not in the inventory (D9); 5 isn't tested. Routes for values in fields dropped; what a value says about its possibilities is reviewed next.
