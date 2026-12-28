@@ -57,6 +57,39 @@ Tried on a small program with JDK 21: `Cipher.getInstance("AES/GCM/NoPadding")` 
 
 **Runs.** Keycloak 26.8.2 from its release ZIP, first: start-up, an admin's login, a realm created, and tokens signed with each family of algorithms. What each scenario did is recorded with the result, since the result depends on it. Jenkins second, from its WAR. WildFly third, if the first two were worth it.
 
+### Keycloak, recorded 2026-12-28
+
+Keycloak 26.8.2 on JDK 21.0.2 through 26 scenarios, all of which passed: start-up, administration, tokens signed, verified, introspected and refreshed with 13 algorithms, client authentication, SAML responses signed and encrypted, a request over TLS. Matched with the CBOM as of `845093d`.
+
+```
+tools/measure/record-keycloak.py <unpacked keycloak> <output> <JDK home>
+jfr print --json --stack-depth 512 --events jdk.SecurityProviderService <output>/recording.jfr > events.json
+tools/measure/match-recording.py events.json <cbom.json> --all
+```
+
+Of 6,540 requests, 2,495 were made by the JDK itself on the way, e.g. verifying signed JARs. The other 4,045 are 83 distinct ones, by service, name and calling line:
+
+| Outcome | Requests |
+| --- | --- |
+| Found, by name and at a place on the stack | 55 |
+| Found by hand: chosen at a place no longer on the stack | 4 |
+| Found, but marked not reached | 3 |
+| A service the CBOM has no assets for | 22 |
+| Missed, among the services covered | 0 |
+
+One request counts twice: `SHA-384` at `HashUtils:59` is found on some stacks, by hand on others.
+
+- **By hand:** `HashUtils:59`'s digests are chosen in `SHA256HashProviderFactory:36` and its siblings, which have returned by then; `SHA256WithRSAEncryption` is chosen at `BCCertificateUtilsProvider:200` and used at line 220. The CBOM has them there, reached.
+- **Wrongly not reached:** `MD5` at `MD5Util:55` (Liquibase's checksums), `TLS` in the initializer of Vert.x's `DefaultJDKCipherSuite`, the random generator at `MigrationModelAdapter:90`. All three run at start-up. Why the walk doesn't get there isn't traced yet.
+- **Not covered:** 8 requests for a `KeyStore` (A1 in the [roadmap](roadmap.md)), 5 for a `CertificateFactory`, 4 each for a `KeyManagerFactory` and a `TrustManagerFactory`, 1 for an `XMLSignatureFactory`. Only key stores were decided to be reported.
+
+**What this doesn't show**, besides the limits above:
+
+- Little was exercised: about 98 of the 1,045 reached occurrences outside Bouncy Castle are at a place seen on a stack. Identity brokering, WebAuthn, LDAP, X.509 logins, verifiable credentials, key stores as key providers and FIPS mode weren't run.
+- Bouncy Castle keeps the services it has looked up, so only the first request for each of its algorithms is recorded, wherever later ones come from.
+- For a transformation without a service of its own the event has the plain algorithm: `AES`, where the code asked for `AES/CBC/ISO10126Padding`. The mode isn't checked then.
+- Names are compared, not parameters: `SHA256withRSAandMGF1` counts as found at `RSA-PSS`, whatever its digest.
+
 ## Check B: review a sample of what is reached
 
 The recording can't find false findings, and sees no parameters. A review can.
@@ -92,7 +125,7 @@ The result is a table of causes by reached uses affected, per application, kept 
 
 Each is reviewed before the next.
 
-1. Record Keycloak and match the recording with its CBOM. Scripts only, no change to cryptid.
+1. Record Keycloak and match the recording with its CBOM. Done 2026-12-28, see [above](#keycloak-recorded-2026-12-28).
 2. Review Jenkins' reached sites, and score them.
 3. Review the sample of Keycloak's dependencies, and score it.
 4. Rank the causes, and propose the order of work from it.
@@ -101,5 +134,4 @@ Step 1 alone may show that the matching rule or the scenarios need changing, so 
 
 ## Open
 
-- How the scenarios are driven: a script kept in the repository, so that a new release can be recorded again, is proposed.
-- Whether the recordings are kept in the repository, or only what they matched.
+- Whether the recordings are kept in the repository, or only what they matched, as now.
