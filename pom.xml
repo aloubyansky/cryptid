@@ -28,9 +28,9 @@
         <it.excludedGroups>e2e</it.excludedGroups>
 
         <compiler-plugin.version>3.16.0</compiler-plugin.version>
-        <surefire-plugin.version>3.6.1</surefire-plugin.version>
-        <templating-plugin.version>3.1.1</templating-plugin.version>
-        <license-plugin.version>2.7.1</license-plugin.version>
+        <surefire-plugin.version>3.7.0</surefire-plugin.version>
+        <templating-plugin.version>3.2.1</templating-plugin.version>
+        <license-plugin.version>2.10.1</license-plugin.version>
         <version.formatter.plugin>2.29.0</version.formatter.plugin>
         <version.impsort.plugin>1.13.0</version.impsort.plugin>
         <quarkus-ide-config.version>4.0.0</quarkus-ide-config.version>
