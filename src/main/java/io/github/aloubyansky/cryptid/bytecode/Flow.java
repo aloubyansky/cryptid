@@ -159,7 +159,8 @@ public interface Flow {
      * @return the flow
      */
     static Flow of(CallResolver callers, List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String prefix) {
-        final ObjectCalls objects = new ObjectCalls(methods);
+        final ObjectCalls objects = new ObjectCalls(methods, callers,
+                prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1));
         return (site, index) -> {
             final AVal value = site.args()[index];
             final Gaps gaps = new Gaps();
@@ -194,6 +195,15 @@ public interface Flow {
             // read on this, from the objects the method's callers call it on
             for (AVal.StoredParam p : value.stored()) {
                 final List<AVal.Ref> refs = new ArrayList<>(p.objects());
+                if (refs.removeIf(AVal.PendingKey.class::isInstance)) {
+                    // a lookup by what the method's callers pass, which isn't followed up to them
+                    gaps.add(p.objects().size() > 1 || !value.consts().isEmpty() ? Kind.OPEN : Kind.UNKNOWN, site.method(),
+                            null,
+                            null, Set.of(Heap.UNRESOLVED_KEY));
+                    if (refs.isEmpty()) {
+                        continue;
+                    }
+                }
                 if (refs.remove(AVal.RECEIVER)) {
                     hits.addAll(callers.resolveOnReceiver(site.method(),
                             new AVal.StoredParam(p.method(), p.index(), List.of(AVal.RECEIVER))));

@@ -265,6 +265,9 @@ Asked because table lookups, choices depending on each other and arrays seemed t
 
   About 850 of WildFly's 902 other findings of this kind are WSS4J's lookups in `JCEMapper`, by a URI. Dropping what crosses, as a trial, takes 298 occurrences from WildFly's CBOM and 38 from Keycloak's, e.g. a secret key for `SHA3-384`, and gives 16 and 1 `unknown` ones, at the lookups. Jenkins has none.
 - **D16, decided 2026-12-28: an object has one identity in the program**, whatever JAR creates it. The program's bytecode is all its JARs; which one a class is in says where code is reported and how work is divided, never what a value is. So a value keeps its objects wherever it's read, and a lookup by a key known at run time only says so, in one JAR as in two.
+  Built 2026-12-28: sites are numbered for the whole program (`SiteIds`); a lookup by a method's parameter leaves its artifact with the table's rows (`AVal.Row`), and the call chooses among them; an object's constructor call is found in the artifact creating it (`CallResolver.createdIn`). The three lookups above give the same in one JAR and in two (`PackagingTest`). WildFly's CBOM goes from 6,030 to 5,763 occurrences, Keycloak's from 4,716 to 4,699: 298 and 30 of `JCEMapper`'s rows are gone, 31 and 13 `unknown` ones are new, at the lookups. No measurable cost.
+
+  Left: a field a method reads on its own receiver, e.g. a getter's, is still any object's when the call is in another artifact; and a lookup by what a method's callers pass isn't followed up to them, in one JAR or two, but now says so.
 - **Configuration** as a source of values (guarantee 5) wasn't looked at yet.
 
 ### 3.3 Values across artifacts: `DemandCallIndex`, `Workers`, `ExternalReturns`, `CallResolver`, `Callers`, `Flow`, `JarMethods`, `MethodSource`, `ObjectCalls`

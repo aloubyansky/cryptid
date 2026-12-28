@@ -1,0 +1,139 @@
+package io.github.aloubyansky.cryptid.scan;
+
+import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.bom;
+import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.coords;
+import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.names;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.cyclonedx.model.Bom;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.TestJars;
+import io.github.aloubyansky.cryptid.program.JarCache;
+
+/**
+ * An object is the same whatever JAR creates it: a table of algorithms gives the same values to a
+ * caller in its own JAR and to one in another.
+ */
+class PackagingTest {
+
+    private static final Map<String, String> TABLE = Map.of("org/lib/Algorithm.java", """
+            package org.lib;
+            public class Algorithm {
+                public final String jceName;
+                public Algorithm(String jceName) { this.jceName = jceName; }
+            }
+            """, "org/lib/Registry.java", """
+            package org.lib;
+            import java.util.HashMap;
+            import java.util.Map;
+            public class Registry {
+                private static final Map<String, Algorithm> ALGORITHMS = new HashMap<>();
+                private static final Algorithm FIXED = new Algorithm("SHA-384");
+                static {
+                    ALGORITHMS.put("urn:sha256", new Algorithm("SHA-256"));
+                    ALGORITHMS.put("urn:sha512", new Algorithm("SHA-512"));
+                    ALGORITHMS.put("urn:md5", new Algorithm("MD5"));
+                }
+                public static String translate(String uri) { return ALGORITHMS.get(uri).jceName; }
+                public static String fixed() { return FIXED.jceName; }
+            }
+            """);
+
+    @TempDir
+    Path tmp;
+
+    @Test
+    void lookupByAConstantKey() throws Exception {
+        assertDigests(List.of("SHA-256 @ org.lib/Registry.java:8"), "Registry.translate(\"urn:sha256\")");
+    }
+
+    @Test
+    void fieldOfAFixedObject() throws Exception {
+        assertDigests(List.of("SHA-384 @ org.lib/Registry.java:6"), "Registry.fixed()");
+    }
+
+    /** What isn't known is said, where the name is used, not guessed from all the table holds. */
+    @Test
+    void lookupByAKeyKnownAtRunTimeOnly() throws Exception {
+        assertDigests(List.of("unknown @ org.app/User.java:6"), "Registry.translate(System.getProperty(\"uri\"))");
+    }
+
+    /**
+     * A name chosen by the called method's parameter isn't chosen by the calling method's of the
+     * same index: here a mode, whose callers have no say in the digest.
+     */
+    @Test
+    void nameChosenByAParameterOfTheCalledMethod() throws Exception {
+        final Map<String, String> names = Map.of("org/lib/Names.java", """
+                package org.lib;
+                public class Names {
+                    public static String of(String kind) {
+                        switch (kind) {
+                            case "short": return "SHA-256";
+                            default: return "SHA-512";
+                        }
+                    }
+                }
+                """);
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.MessageDigest;
+                import org.lib.Names;
+                public class User {
+                    private final String kind = System.getProperty("kind");
+                    private MessageDigest digest(int mode) throws Exception {
+                        return MessageDigest.getInstance(Names.of(kind));
+                    }
+                    public MessageDigest digest() throws Exception {
+                        return digest(1);
+                    }
+                }
+                """);
+        assertDigests(List.of("SHA-256 @ org.app/User.java:7", "SHA-512 @ org.app/User.java:7"), names, user);
+    }
+
+    /** Asserts the digests {@code MessageDigest.getInstance(name)} gives with the table in the same JAR and in another. */
+    private void assertDigests(List<String> expected, String name) throws IOException {
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.MessageDigest;
+                import org.lib.Registry;
+                public class User {
+                    public static MessageDigest digest() throws Exception {
+                        return MessageDigest.getInstance(%s);
+                    }
+                }
+                """.formatted(name));
+        assertDigests(expected, TABLE, user);
+    }
+
+    /** Asserts the digests of a user of a library, in the same JAR and in another. */
+    private void assertDigests(List<String> expected, Map<String, String> library, Map<String, String> user)
+            throws IOException {
+        final Map<String, String> all = new HashMap<>(library);
+        all.putAll(user);
+        final ArtifactCoordinates app = coords("org.app/app/1.0");
+        final Path lib = TestJars.compile(tmp, "lib", library, null);
+        assertEquals(expected, digests(app, Map.of(app, TestJars.compile(tmp, "all", all, null))), "one JAR");
+        assertEquals(expected, digests(app, Map.of(app, TestJars.compile(tmp, "app", user, lib),
+                coords("org.lib/lib/1.0"), lib)), "two JARs");
+    }
+
+    private static List<String> digests(ArtifactCoordinates app, Map<ArtifactCoordinates, Path> jars) throws IOException {
+        try (JarCache cache = new JarCache()) {
+            final Bom bom = bom(Scans.read(cache, jars).scan(app));
+            // the location without its JAR, which is what differs
+            return bom.getComponents() == null ? List.of()
+                    : names(bom).stream().map(n -> n.replaceAll("@ .*/org/(app|lib)/", "@ org.$1/")).toList();
+        }
+    }
+}

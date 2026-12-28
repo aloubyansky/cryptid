@@ -214,7 +214,8 @@ public final class Analyzer {
     /** What a static field of another artifact holds. */
     private static final int EXTERNAL_FIELD = 9;
 
-    private int nextId;
+    /** Numbers new sites: alone, unless told the program's ({@link #siteIds(SiteIds.Numbering)}). */
+    private SiteIds.Numbering numbering = new SiteIds().of(null);
     /** Stable ids for allocation and call sites, by method and element index. */
     private final Map<String, Integer> siteIds = new HashMap<>();
     /** Interpretations again by the last {@link #analyze}, and whether it reached its fixpoint. */
@@ -242,6 +243,15 @@ public final class Analyzer {
     public Analyzer(JarModels models) {
         this.models = models;
         models.ensureIndexed();
+    }
+
+    /**
+     * Numbers the sites of the artifact among those of its program, before anything is interpreted.
+     *
+     * @param numbering the artifact's numbers
+     */
+    void siteIds(SiteIds.Numbering numbering) {
+        this.numbering = numbering;
     }
 
     /**
@@ -326,7 +336,7 @@ public final class Analyzer {
      */
     AVal.Passed returnSummary(String method) {
         final AVal returned = models.isExact(method) ? returns.get(method) : null;
-        return returned == null ? null : returned.passed();
+        return returned == null ? null : heap.leaving(returned, method);
     }
 
     /**
@@ -347,7 +357,7 @@ public final class Analyzer {
         final Set<String> types = !recv && Heap.onlyAllocations(returned)
                 ? heap.returnedTypes(method)
                 : Set.of();
-        return new ExternalReturns.Summary(returned.passed(), recv, types);
+        return new ExternalReturns.Summary(heap.leaving(returned, method), recv, types);
     }
 
     /**
@@ -359,7 +369,7 @@ public final class Analyzer {
      */
     public AVal.Passed fieldSummary(String field) {
         final AVal v = fields.get(field);
-        return v == null ? null : v.passed();
+        return v == null ? null : heap.leaving(v, null);
     }
 
     /**
@@ -1114,7 +1124,7 @@ public final class Analyzer {
             }
         }
         final List<MethodResult> results = analyze(closure(roots));
-        final ObjectCalls calls = new ObjectCalls(results);
+        final ObjectCalls calls = new ObjectCalls(results, null, "");
         final Map<Object, Map<String, Set<Object>>> registry = new TreeMap<>(Comparator.comparing(String::valueOf));
         final AVal map = fields.get(mapField);
         if (map == null) {
@@ -1235,7 +1245,7 @@ public final class Analyzer {
      */
     public AVal.Passed specializedReturn(String method, Object[] bound) {
         final MethodInterpreter.Interpretation in = specializer().interpret(method, bound, null, null);
-        return in == null ? null : in.returned().passed();
+        return in == null ? null : heap.leaving(in.returned(), method);
     }
 
     /**
@@ -1348,7 +1358,7 @@ public final class Analyzer {
     }
 
     private int siteId(String method, int index) {
-        return siteIds.computeIfAbsent(method + "#" + index, k -> nextId++);
+        return siteIds.computeIfAbsent(method + "#" + index, k -> numbering.next(method));
     }
 
     private void putField(String key, AVal stored, String method) {

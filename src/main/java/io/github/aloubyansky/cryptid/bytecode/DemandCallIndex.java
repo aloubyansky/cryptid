@@ -64,6 +64,7 @@ public final class DemandCallIndex implements CallResolver {
     private final Object evaluations = new Object();
     private final AtomicLong nanos = new AtomicLong();
     private final LongAdder otherWays = new LongAdder();
+    private final SiteIds siteIds = new SiteIds();
 
     /**
      * Creates an index over a program.
@@ -421,6 +422,7 @@ public final class DemandCallIndex implements CallResolver {
         return analyses.computeIfAbsent(artifact, k -> {
             final long t0 = System.nanoTime();
             final Analyzer a = new Analyzer();
+            a.siteIds(siteIds.of(artifact));
             a.addJar(src.jar(), program.jars());
             a.recordOrderOf(orderOf.apply(src));
             a.externalReturns(new SiteReturns(artifact));
@@ -453,9 +455,22 @@ public final class DemandCallIndex implements CallResolver {
             return cached.calls();
         }
         final List<Analyzer.MethodResult> snapshot = List.copyOf(results.values());
-        final ObjectCalls built = new ObjectCalls(snapshot);
+        final ObjectCalls built = new ObjectCalls(snapshot, this, artifact);
         objectCalls.put(artifact, new CachedObjects(snapshot.size(), built));
         return built;
+    }
+
+    @Override
+    public ObjectCalls.Home createdIn(String artifact, AVal.Alloc object) {
+        final String creator = siteIds.artifactOf(object.site());
+        if (creator.equals(artifact)) {
+            return null;
+        }
+        // asked for even if interpreted already, for what it returned: only what's asked for is kept
+        final String method = siteIds.methodOf(object.site());
+        final Map<String, Analyzer.MethodResult> results = interpret(creator,
+                object.via() < 0 ? List.of(method) : List.of(method, siteIds.methodOf(object.via())));
+        return new ObjectCalls.Home(objectsFor(creator, results), program.artifact(creator).coordinates(), creator + "/");
     }
 
     /** An {@link ObjectCalls} snapshot paired with the number of methods it was built over. */

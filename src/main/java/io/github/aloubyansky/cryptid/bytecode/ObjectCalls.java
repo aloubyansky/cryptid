@@ -13,8 +13,8 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 /**
  * The calls on each object among one analysis's methods: its constructor call, and the calls on it
  * as receiver. Expands a field stored from a parameter and read on objects of known sites into the
- * constants those calls pass, located there. The object ids are the analysis's: built over its
- * methods, it answers for its tags only.
+ * constants those calls pass, located there. An object created in another artifact is set up there:
+ * its calls are asked of that artifact ({@link CallResolver#createdIn}).
  */
 final class ObjectCalls {
 
@@ -27,8 +27,30 @@ final class ObjectCalls {
     private volatile Map<String, Analyzer.MethodResult> bySignature;
     private volatile Map<Integer, On> byId;
 
-    ObjectCalls(List<Analyzer.MethodResult> methods) {
+    private final CallResolver program;
+    private final String path;
+
+    /**
+     * Creates the calls among methods.
+     *
+     * @param methods an artifact's interpreted methods
+     * @param program answers for the objects other artifacts create, {@code null} for methods alone
+     * @param path the artifact's path, empty if not known
+     */
+    ObjectCalls(List<Analyzer.MethodResult> methods, CallResolver program, String path) {
         this.methods = methods;
+        this.program = program;
+        this.path = path;
+    }
+
+    /**
+     * The calls on objects in the artifact creating them.
+     *
+     * @param calls the calls
+     * @param artifact the artifact
+     * @param prefix its path followed by {@code /}
+     */
+    record Home(ObjectCalls calls, ArtifactCoordinates artifact, String prefix) {
     }
 
     private List<On> on(int object) {
@@ -189,49 +211,57 @@ final class ObjectCalls {
                 anyObject = true;
                 continue;
             }
-            boolean found = false;
-            for (On on : on(alloc.site())) {
-                final CallSite cs = on.call();
-                for (Stored s : stored(on, p.method(), p.index(), new HashSet<>())) {
-                    found = true;
-                    final AVal arg = s.value();
-                    final Callers.Site at = arg.consts().isEmpty() ? null
-                            : Callers.site(s.at().method(), s.at().call(), artifact, prefix);
-                    if (at != null) {
-                        for (Object c : arg.consts()) {
-                            hits.add(new Callers.Hit(c, at, null, null, arg.completeness() != AVal.Completeness.EXACT));
-                        }
-                    }
-                    for (AVal.StoredParam sp : arg.stored()) {
-                        expand(sp, artifact, prefix, visited, hits, rest);
-                    }
-                    // the objects one call to the method creating them returned, e.g. a factory's: its
-                    // parameters are that call's arguments, chosen there
-                    final On via = alloc.via() < 0 || arg.params() == 0 ? null : call(alloc.via());
-                    if (via != null && signature(via.call()).equals(on.method().method())) {
-                        final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, arg.params(), Set.of(), Set.of())
-                                .inCaller(via.call().args());
-                        final Callers.Site viaAt = outer.consts().isEmpty() ? null
-                                : Callers.site(via.method(), via.call(), artifact, prefix);
-                        if (viaAt != null) {
-                            for (Object c : outer.consts()) {
-                                hits.add(
-                                        new Callers.Hit(c, viaAt, null, null, outer.completeness() != AVal.Completeness.EXACT));
-                            }
-                        }
-                        params(outer.params(), via.call().method(), rest);
-                        for (AVal.StoredParam sp : outer.stored()) {
-                            expand(sp, artifact, prefix, visited, hits, rest);
-                        }
-                    } else {
-                        params(arg.params(), cs.method(), rest);
-                    }
-                }
-            }
-            anyObject |= !found;
+            final Home home = program == null ? null : program.createdIn(path, alloc);
+            anyObject |= !(home == null ? expand(p, alloc, artifact, prefix, visited, hits, rest)
+                    : home.calls().expand(p, alloc, home.artifact(), home.prefix(), visited, hits, rest));
         }
         if (anyObject) {
             rest.add(new AVal.StoredParam(p.method(), p.index()));
         }
+    }
+
+    /** Expands a stored parameter through the calls here on one object; whether any stores it. */
+    private boolean expand(AVal.StoredParam p, AVal.Alloc alloc, ArtifactCoordinates artifact, String prefix,
+            Set<AVal.StoredParam> visited, List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
+        boolean found = false;
+        for (On on : on(alloc.site())) {
+            final CallSite cs = on.call();
+            for (Stored s : stored(on, p.method(), p.index(), new HashSet<>())) {
+                found = true;
+                final AVal arg = s.value();
+                final Callers.Site at = arg.consts().isEmpty() ? null
+                        : Callers.site(s.at().method(), s.at().call(), artifact, prefix);
+                if (at != null) {
+                    for (Object c : arg.consts()) {
+                        hits.add(new Callers.Hit(c, at, null, null, arg.completeness() != AVal.Completeness.EXACT));
+                    }
+                }
+                for (AVal.StoredParam sp : arg.stored()) {
+                    expand(sp, artifact, prefix, visited, hits, rest);
+                }
+                // the objects one call to the method creating them returned, e.g. a factory's: its
+                // parameters are that call's arguments, chosen there
+                final On via = alloc.via() < 0 || arg.params() == 0 ? null : call(alloc.via());
+                if (via != null && signature(via.call()).equals(on.method().method())) {
+                    final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, arg.params(), Set.of(), Set.of())
+                            .inCaller(via.call().args());
+                    final Callers.Site viaAt = outer.consts().isEmpty() ? null
+                            : Callers.site(via.method(), via.call(), artifact, prefix);
+                    if (viaAt != null) {
+                        for (Object c : outer.consts()) {
+                            hits.add(
+                                    new Callers.Hit(c, viaAt, null, null, outer.completeness() != AVal.Completeness.EXACT));
+                        }
+                    }
+                    params(outer.params(), via.call().method(), rest);
+                    for (AVal.StoredParam sp : outer.stored()) {
+                        expand(sp, artifact, prefix, visited, hits, rest);
+                    }
+                } else {
+                    params(arg.params(), cs.method(), rest);
+                }
+            }
+        }
+        return found;
     }
 }

@@ -173,9 +173,13 @@ class AValTest {
         assertEquals(Completeness.OPEN, v.completeness());
     }
 
-    /** What leaves an analysis: no objects, stored parameters read on its objects as any object's. */
+    /**
+     * A value where its objects aren't followed: none, and stored parameters read on them as any
+     * object's. One that leaves its analysis may keep the objects those were read on, which are the
+     * same in the whole program, but no key pending there.
+     */
     @Test
-    void passedCarriesNoObjectsOfTheAnalysis() {
+    void passedCarriesNothingOfOneAnalysis() {
         final AVal.StoredParam onObject = new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0, List.of(new AVal.Alloc(5)));
         final AVal.StoredParam onThis = new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0, List.of(AVal.RECEIVER));
         final AVal v = new AVal(Set.of("AES"), Completeness.EXACT, 2, Set.of(onObject), Set.of(new AVal.Alloc(3)));
@@ -184,8 +188,12 @@ class AValTest {
         assertEquals(2, p.params());
         assertEquals(Set.of(new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0)), p.stored());
         assertEquals(Set.of(onThis), new AVal(Set.of(), Completeness.EXACT, 0, Set.of(onThis), Set.of()).passed().stored());
+        assertEquals(Set.of(onObject),
+                new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject), 0, Set.of()).stored());
+        final AVal.StoredParam byKey = new AVal.StoredParam("a.<init>(Ljava/lang/String;)V", 0,
+                List.of(new AVal.PendingKey(-2)));
         assertThrows(IllegalArgumentException.class,
-                () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(onObject), 0, Set.of()));
+                () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(byKey), 0, Set.of()));
     }
 
     /** Any object is said, not left to an empty list. */

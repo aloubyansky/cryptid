@@ -257,14 +257,15 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
     /**
      * An object a value may refer to, or a stored parameter was read on ({@link
-     * StoredParam#objects}): of one analysis, whose ids mean nothing in another. Ordered, and
+     * StoredParam#objects}). An object created at a site is the same in the whole program ({@link
+     * SiteIds}); a pending key means nothing in another analysis, see {@link Row}. Ordered, and
      * printed, by {@link #key()}.
      */
-    public sealed interface Ref extends Comparable<Ref> permits Created, Receiver, PendingKey, AnyObject {
+    public sealed interface Ref extends Comparable<Ref> permits Created, Receiver, PendingKey, Row, AnyObject {
 
         /**
          * The ordering key: a site's id, -1 for the receiver, -2 and less for pending keys, {@link
-         * Integer#MIN_VALUE} for any object.
+         * Integer#MIN_VALUE} for any object, and the next for a row.
          *
          * @return the key
          */
@@ -367,6 +368,44 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         }
     }
 
+    /**
+     * What a map holds, for a lookup in it from another artifact.
+     *
+     * @param rows key -> the objects stored under it, ascending
+     * @param anyKey the objects stored under keys that aren't known, ascending
+     */
+    public record Table(Map<Object, List<Ref>> rows, List<Ref> anyKey) {
+    }
+
+    /**
+     * A {@link PendingKey} that left its analysis with what a method returns: the objects a map
+     * lookup returns for a key that is the method's parameters, chosen where the method is called.
+     *
+     * @param params the method's parameters the key is, one bit each
+     * @param table what the map holds
+     */
+    public record Row(long params, Table table) implements Ref {
+        @Override
+        public int key() {
+            return Integer.MIN_VALUE + 1;
+        }
+
+        @Override
+        public int compareTo(Ref o) {
+            final int c = Ref.super.compareTo(o);
+            if (c != 0 || !(o instanceof Row r)) {
+                return c;
+            }
+            final int p = Long.compare(params, r.params);
+            return p != 0 || table.equals(r.table) ? p : table.toString().compareTo(r.table.toString());
+        }
+
+        @Override
+        public String toString() {
+            return "row by " + params + " of " + table.rows().size();
+        }
+    }
+
     /** In {@link StoredParam#objects}, alone: any object's field, so every caller of the storing method passes it. */
     public record AnyObject() implements Ref {
         @Override
@@ -445,29 +484,31 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * What of a value may leave its analysis: its constants and sources, without objects, and
-     * stored parameters only as read on the receiver or on any object. Callers in other JARs,
+     * What of a value may leave its analysis: its constants and sources, without the objects it
+     * is itself, and stored parameters with the objects they were read on, a {@link PendingKey} as
+     * a {@link Row}. Callers in other JARs,
      * return summaries and the answers to their questions are made of these.
      *
      * @param consts the constants it may be
      * @param completeness whether those and the sources are all it may be
      * @param params the method's parameters it may be passed through from
      * @param stored parameters of other methods it may be passed through from, by way of a field,
-     *        each read on {@link #RECEIVER} or {@link #ANY_OBJECT}
      * @param selectors the method's parameters choosing it, see {@link AVal#selectors()}
      * @param causes why it may be something nothing is known about, see {@link AVal#causes()}
      */
     public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
             Set<Unknown> causes) {
 
-        /** Checks that no object of an analysis is left. */
+        /** Checks that nothing is left that means something in one analysis only. */
         public Passed {
             consts = OrderedSet.copyOf(consts, ORDER);
             stored = OrderedSet.copyOf(stored, STORED_ORDER);
             causes = OrderedSet.copyOf(causes, CAUSE_ORDER);
             for (StoredParam sp : stored) {
-                if (!sp.anyObject() && !sp.objects().equals(List.of(RECEIVER))) {
-                    throw new IllegalArgumentException("objects of an analysis: " + sp);
+                for (Ref o : sp.objects()) {
+                    if (o instanceof PendingKey) {
+                        throw new IllegalArgumentException("a key of an analysis: " + sp);
+                    }
                 }
             }
         }
@@ -718,18 +759,18 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
     /**
      * A value that left another analysis, e.g. what a method of another artifact returns: stored
-     * parameters read on that method's receiver become any object's, its receiver not being an
-     * object of this analysis.
+     * parameters read on that method's receiver become any object's, its receiver not being
+     * followed here; those read on objects created at sites keep them.
      *
      * @param passed the value
-     * @return it, without objects
+     * @return it, without the objects it is itself
      */
     static AVal of(Passed passed) {
         Set<StoredParam> s = passed.stored();
         if (!s.isEmpty()) {
             final List<StoredParam> mapped = new ArrayList<>(s.size());
             for (StoredParam p : s) {
-                mapped.add(p.anyObject() ? p : p.ofAnyObject());
+                mapped.add(Heap.detached(p));
             }
             s = OrderedSet.copyOf(mapped, STORED_ORDER);
         }
@@ -738,8 +779,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * What of the value may leave its analysis: stored parameters read on objects of the analysis
-     * become any object's, as the callers of the storing method see them.
+     * The value without the objects its stored parameters were read on, where those aren't
+     * followed: any object's, as the callers of the storing method see them. What a method returns
+     * or a field holds leaves with them, see {@link Heap#leaving}.
      *
      * @return the value without objects
      */

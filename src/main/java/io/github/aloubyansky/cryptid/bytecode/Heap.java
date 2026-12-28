@@ -17,6 +17,8 @@ import java.util.function.UnaryOperator;
 import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
 import io.github.aloubyansky.cryptid.bytecode.AVal.PendingKey;
 import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
+import io.github.aloubyansky.cryptid.bytecode.AVal.Row;
+import io.github.aloubyansky.cryptid.bytecode.AVal.Table;
 
 /**
  * The objects of one analysis, as {@link Analyzer} interprets its methods: where they're created,
@@ -36,8 +38,9 @@ import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
  * <p>
  * What it learns grows over the fixpoint's rounds, from nothing, as field values and returned
  * constants do; its {@link Tracker} hears what each interpretation reads of it and what changes
- * in it, so that only the methods a change reaches are interpreted again. Its ids, of sites and
- * pending keys, are the analysis's own, and mean nothing in another.
+ * in it, so that only the methods a change reaches are interpreted again. Sites' ids are the
+ * program's ({@link SiteIds}); those of pending keys are the analysis's own, and mean nothing in
+ * another.
  */
 final class Heap {
 
@@ -45,8 +48,13 @@ final class Heap {
     private record Lookup(String method, AVal map, AVal key) {
     }
 
-    /** A lookup whose key is a method's parameters, resolved where the method is called. */
-    private record Pending(int lookup, String method, long params) {
+    /**
+     * A lookup whose key is a method's parameters, resolved where the method is called.
+     *
+     * @param lookup the lookup's site id, -1 for one in another artifact
+     * @param table what the map of a lookup in another artifact holds, else {@code null}
+     */
+    private record Pending(int lookup, AVal.Table table, String method, long params) {
     }
 
     private static final int FIRST_PENDING = -2;
@@ -77,6 +85,8 @@ final class Heap {
     private final Map<Integer, Lookup> lookups = new HashMap<>();
     private final Map<Pending, Integer> pendingIds = new HashMap<>();
     private final Map<Integer, Pending> pendings = new HashMap<>();
+    /** Lookup with a key that is a method's parameters -> what its map holds, as last read. */
+    private final Map<Integer, AVal.Table> tables = new HashMap<>();
     /** Array allocation site -> what its creating method stored into its elements, any index, parameters as stored. */
     private final Map<Integer, AVal> elements = new HashMap<>();
     /** Array allocation site -> the method creating it. */
@@ -617,7 +627,7 @@ final class Heap {
                 receiverObjects = sorted(found);
             }
         }
-        boolean tooManyKeys = false;
+        Set<AVal.Unknown> keyCauses = Set.of();
         final Set<AVal.StoredParam> stored = new HashSet<>();
         for (AVal.StoredParam p : returned.stored()) {
             if (p.anyObject()) {
@@ -634,14 +644,13 @@ final class Heap {
                         objects.addAll(receiverObjects);
                     }
                 } else if (resolvedAt(o, callee)) {
-                    final Pending pending = pendings.get(((PendingKey) o).id());
-                    final Set<Ref> found = new HashSet<>();
+                    final Pending pending = o instanceof Row r ? new Pending(-1, r.table(), callee, r.params())
+                            : pendings.get(((PendingKey) o).id());
                     final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, pending.params(), Set.of(), Set.of())
                             .inCaller(args);
-                    lookupObjects(pending.lookup(), key, found, new HashSet<>(), method);
-                    objects.addAll(found);
-                    // nothing is looked up by keys that aren't tracked: said, or the value would be lost unsaid
-                    tooManyKeys |= key.anyConst();
+                    lookupObjects(pending.lookup(), pending.table(), key, objects, new HashSet<>(), method);
+                    // nothing is looked up by a key that isn't known: said, or the value would be lost unsaid
+                    keyCauses = AVal.causes(keyCauses, unknownKey(key));
                 } else {
                     objects.add(o);
                 }
@@ -659,17 +668,72 @@ final class Heap {
         if (kept.size() < stored.size()) {
             causes = AVal.causes(causes, Set.of(AVal.TOO_MANY_STORED));
         }
-        if (tooManyKeys) {
-            causes = AVal.causes(causes, Set.of(AVal.TOO_MANY_CONSTANTS));
+        if (!keyCauses.isEmpty()) {
+            causes = AVal.causes(causes, keyCauses);
         }
         return new AVal(returned.consts(),
                 causes.isEmpty() ? returned.completeness() : returned.completeness().max(AVal.Completeness.OPEN),
                 returned.params(), kept, returned.objects(), returned.selectors(), causes);
     }
 
+    /** Why a lookup's key may be one that isn't known; none for constants and parameters only. */
+    private static Set<AVal.Unknown> unknownKey(AVal key) {
+        if (key.anyConst()) {
+            return Set.of(AVal.TOO_MANY_CONSTANTS);
+        }
+        if (!key.causes().isEmpty()) {
+            return key.causes();
+        }
+        return key.consts().isEmpty() && key.params() == 0 && !key.stored().isEmpty() ? Set.of(UNRESOLVED_KEY) : Set.of();
+    }
+
+    /** A lookup by a key passed in, which no call resolves here. */
+    static final AVal.Unknown UNRESOLVED_KEY = AVal.Unknown.of(AVal.Cause.LOOKUP, "by a key passed in", null, -1);
+
+    /**
+     * What of a value may leave the analysis, for a reader in another artifact: a lookup keyed by
+     * the method's parameters with what its map holds, so that the reader's calls choose the row.
+     *
+     * @param value what a method returns or a static field holds
+     * @param method the method, or {@code null} for a field
+     * @return the value, without the objects it is itself
+     */
+    AVal.Passed leaving(AVal value, String method) {
+        Set<AVal.StoredParam> stored = value.stored();
+        Set<AVal.Unknown> causes = value.causes();
+        if (stored.stream().anyMatch(p -> p.objects().stream().anyMatch(PendingKey.class::isInstance))) {
+            final List<AVal.StoredParam> left = new ArrayList<>(stored.size());
+            for (AVal.StoredParam p : stored) {
+                final Set<Ref> objects = new HashSet<>();
+                for (Ref o : p.objects()) {
+                    if (!(o instanceof PendingKey k)) {
+                        objects.add(o);
+                        continue;
+                    }
+                    final Pending pending = pendings.get(k.id());
+                    if (pending.method().equals(method)) {
+                        objects.add(new Row(pending.params(),
+                                pending.table() != null ? pending.table() : tables.get(pending.lookup())));
+                    } else {
+                        // another method's parameters, e.g. of the one storing the field: no call of the reader's is its
+                        causes = AVal.causes(causes, Set.of(UNRESOLVED_KEY));
+                    }
+                }
+                if (!objects.isEmpty()) {
+                    left.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
+                }
+            }
+            stored = AVal.ordered(left);
+        }
+        return new AVal.Passed(value.consts(),
+                causes.isEmpty() ? value.completeness() : value.completeness().max(AVal.Completeness.OPEN),
+                value.params(), stored, value.selectors(), causes);
+    }
+
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
     private boolean resolvedAt(Ref o, String callee) {
-        return o instanceof AVal.Receiver || (o instanceof PendingKey k && pendings.get(k.id()).method().equals(callee));
+        return o instanceof AVal.Receiver || o instanceof Row
+                || (o instanceof PendingKey k && pendings.get(k.id()).method().equals(callee));
     }
 
     /**
@@ -739,7 +803,7 @@ final class Heap {
         }
         final Lookup lookup = lookups.get(origin);
         if (lookup != null) {
-            lookupObjects(origin, toIn.apply(lookup.key()), found, visited, in);
+            lookupObjects(origin, null, toIn.apply(lookup.key()), found, visited, in);
             return true;
         }
         final Set<String> extTypes = externalResultTypes.get(origin);
@@ -777,11 +841,18 @@ final class Heap {
      * Collects the objects a lookup may return for a key: those stored under its constants, and
      * under keys that aren't known; a pending key for its parameters; none for a key that isn't
      * known, as for any object of unknown origin.
+     *
+     * @param lookup the lookup, -1 for one in another artifact
+     * @param table what the map of a lookup in another artifact holds, else {@code null}
      */
-    private void lookupObjects(int lookup, AVal key, Set<Ref> found, Set<Integer> visited, String in) {
-        final Lookup l = lookups.get(lookup);
+    private void lookupObjects(int lookup, Table table, AVal key, Set<Ref> found, Set<Integer> visited, String in) {
         if (key.params() != 0 && in != null) {
-            found.add(new PendingKey(pendingIds.computeIfAbsent(new Pending(lookup, in, key.params()), k -> {
+            if (table == null) {
+                // Must be here, read by the interpretation making the key pending: it's interpreted, and what
+                // it returns published, again when the map grows, and readers elsewhere get the rows from it.
+                tables.put(lookup, tableOf(lookups.get(lookup)));
+            }
+            found.add(new PendingKey(pendingIds.computeIfAbsent(new Pending(lookup, table, in, key.params()), k -> {
                 final int id = FIRST_PENDING - pendings.size();
                 pendings.put(id, k);
                 return id;
@@ -790,7 +861,14 @@ final class Heap {
         if (key.consts().isEmpty() || key.anyConst()) {
             return;
         }
-        for (int map : allocationsOf(l.map())) {
+        if (table != null) {
+            for (Object k : key.consts()) {
+                found.addAll(table.rows().getOrDefault(k, List.of()));
+            }
+            found.addAll(table.anyKey());
+            return;
+        }
+        for (int map : allocationsOf(lookups.get(lookup).map())) {
             final List<AVal> values = new ArrayList<>();
             for (Object k : key.consts()) {
                 final AVal v = entries(map).get(k);
@@ -807,6 +885,29 @@ final class Heap {
                     objects(((AVal.Created) o).site(), found, visited, null, x -> x, -2);
                 }
             }
+        }
+    }
+
+    /** All a lookup's map holds, by key. */
+    private Table tableOf(Lookup l) {
+        final Map<Object, Set<Ref>> rows = new HashMap<>();
+        final Set<Ref> anyKey = new HashSet<>();
+        for (int map : allocationsOf(l.map())) {
+            entries(map).forEach((k, v) -> created(v, rows.computeIfAbsent(k, x -> new HashSet<>())));
+            final AVal any = mapAnyKey.get(map); // read with its entries, above
+            if (any != null) {
+                created(any, anyKey);
+            }
+        }
+        final Map<Object, List<Ref>> sorted = new HashMap<>(rows.size() * 2);
+        rows.forEach((k, v) -> sorted.put(k, sorted(v)));
+        return new Table(sorted, sorted(anyKey));
+    }
+
+    /** Collects the objects created at sites a value stored in a map may be. */
+    private void created(AVal stored, Set<Ref> found) {
+        for (Ref o : stored.objects()) {
+            objects(((AVal.Created) o).site(), found, new HashSet<>(), null, x -> x, -2);
         }
     }
 

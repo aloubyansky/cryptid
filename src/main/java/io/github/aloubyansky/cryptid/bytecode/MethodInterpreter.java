@@ -956,9 +956,10 @@ final class MethodInterpreter {
                         ? env.evaluatedExternalReturn(externalTarget, extVal.selectors(), args)
                         : null;
                 // before the arguments go in: only what's lost in the other artifact is reported here
-                result = (evaluated == null ? AVal.of(extVal) : evaluated)
-                        .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line)
-                        .inCaller(args).withObject(new AVal.Result(id));
+                final AVal returned = (evaluated == null ? AVal.of(extVal) : evaluated)
+                        .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line);
+                result = heap.onCall(returned, receiver, args, externalTarget, method, method + "#" + index).inCaller(args)
+                        .withObject(new AVal.Result(id));
                 if (extVal.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }

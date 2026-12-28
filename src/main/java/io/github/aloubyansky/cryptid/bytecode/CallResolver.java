@@ -147,4 +147,15 @@ public interface CallResolver {
      */
     record Closure(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads) {
     }
+
+    /**
+     * The calls on an object, if another artifact creates it: there its constructor is called.
+     *
+     * @param artifact the asking artifact's path
+     * @param object the object
+     * @return the calls in the artifact creating it, or {@code null} if that's the asking one
+     */
+    default ObjectCalls.Home createdIn(String artifact, AVal.Alloc object) {
+        return null;
+    }
 }

@@ -203,7 +203,7 @@ class HeapPrecisionTest {
     /**
      * xmlsec's {@code JCEMapper}: objects registered in a map under constant keys, looked up with a
      * constant key ({@code known}) or a key from a document ({@code fromDocument}). Precise: the
-     * registered row for the constant key, and nothing chosen for the document's. Before fields
+     * registered row for the constant key, and unknown for the document's, at the lookup. Before fields
      * per allocation site, every row was reported; with them alone, a lookup's result was of
      * unknown origin, and neither lookup reported a row. With maps by contract, the key passed to
      * {@code translate} is the lookup's, resolved at the call.
@@ -211,8 +211,8 @@ class HeapPrecisionTest {
     @Test
     void registryLookups() throws Exception {
         pin(scan("registry", Map.of("Algorithm", ALGORITHM, "Registry", REGISTRY)),
-                List.of("SHA-256" + AT + "Registry.java:11"),
-                List.of("SHA-256" + AT + "Registry.java:11"));
+                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"),
+                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"));
     }
 
     private static final String DELEGATING_ALGORITHM = """
@@ -239,8 +239,8 @@ class HeapPrecisionTest {
     @Test
     void registryRowsOfADelegatingConstructor() throws Exception {
         pin(scan("delegating", Map.of("Algorithm", DELEGATING_ALGORITHM, "Registry", REGISTRY)),
-                List.of("SHA-256" + AT + "Registry.java:11"),
-                List.of("SHA-256" + AT + "Registry.java:11"));
+                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"),
+                List.of("SHA-256" + AT + "Registry.java:11", "unknown" + AT + "Registry.java:25"));
     }
 
     private static final String SUBCLASSES = """
