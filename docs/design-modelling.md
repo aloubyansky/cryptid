@@ -255,7 +255,16 @@ Asked because table lookups, choices depending on each other and arrays seemed t
 - **Fixed 2026-12-28**, with a third defect the tests found: a name a constructor passes on itself, `super("SHA-256")`, was lost, as it was located at the `new`, which passes nothing. It's now located where it's written. A closure takes the constructors delegating to one that stores a field; up to 32 constants are tracked; a lookup by more keys says so (`limit too-many`).
 - **In the CBOMs**: Jenkins the same; Keycloak 4,676 to 4,716 occurrences, WildFly 5,783 to 6,030. Gone are rows of the table named by the wrong lookups, and the `unknown` of `SignatureBaseRSA`. New are `Ed25519` and `Ed448` of xmlsec's `DOMSignatureMethod`, the 29 kinds Elytron's `MaskedPassword` maps to a password-based cipher, and, on WildFly, the names Bouncy Castle gives keys read from PKCS#12 files; all had more than 16 names. `HMACRIPEMD160` is gone from the CBOM only: the trees drop a name the translators don't know, the graph has it, as a MAC.
 - **Cost**: 37% more methods interpreted on Jenkins, 12% on Keycloak, 10% on WildFly; scans 0.3 to 0.8 s longer in single runs.
-- **Left**: about 850 of WildFly's 902 other findings of this kind are WSS4J's lookups in the same table from another artifact, by a URI known at run time only. A lookup by an unknown key should give nothing but its cause, as within an artifact; to check why it gives the table there.
+- **Objects don't cross artifacts** (traced 2026-12-28). A value leaving its artifact loses which objects a field was read on (`AVal.passed()`: any object's), as ids meant nothing in another analysis. So the answer depends on packaging, against guarantee 2. The same table and call, in one JAR and with the table in another:
+
+  | Lookup | One JAR | Two JARs |
+  |---|---|---|
+  | by a constant key | its row | every value stored |
+  | of a fixed object | its value | every value stored |
+  | by a key known at run time | nothing, without saying why | every value stored |
+
+  About 850 of WildFly's 902 other findings of this kind are WSS4J's lookups in `JCEMapper`, by a URI. Dropping what crosses, as a trial, takes 298 occurrences from WildFly's CBOM and 38 from Keycloak's, e.g. a secret key for `SHA3-384`, and gives 16 and 1 `unknown` ones, at the lookups. Jenkins has none.
+- **D16, decided 2026-12-28: an object has one identity in the program**, whatever JAR creates it. The program's bytecode is all its JARs; which one a class is in says where code is reported and how work is divided, never what a value is. So a value keeps its objects wherever it's read, and a lookup by a key known at run time only says so, in one JAR as in two.
 - **Configuration** as a source of values (guarantee 5) wasn't looked at yet.
 
 ### 3.3 Values across artifacts: `DemandCallIndex`, `Workers`, `ExternalReturns`, `CallResolver`, `Callers`, `Flow`, `JarMethods`, `MethodSource`, `ObjectCalls`
@@ -621,6 +630,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D13 | A key is for the algorithm it names, not for that of the cipher using it | 3.6 | decided 2026-12-27 |
 | D14 | A name that doesn't fit its API is dropped, but said: `unknown` with the reason if none fits, counted in the log | 3.6 | decided 2026-12-27; the catalog says `MISFIT`, the rest in step 4 |
 | D15 | Cipher suites are asked for on their own, not as algorithms | 3.6 | decided 2026-12-27; `cipherSuite` in the catalog. After step 4: specs for the suites and protocols set on `SSLSocket`, `SSLEngine` and `SSLParameters`, where only `SSLServerSocket`'s suites are covered |
+| D16 | What a value says of the objects a field was read on when it leaves its artifact | 3.2 | decided 2026-12-28: the same as within it, an object has one identity in the program |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
@@ -666,3 +676,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-28: counted why values in fields have no route: the object read isn't known, hardly ever its calls.
 - 2026-12-28: asked whether the design holds up. From findings to assets it does: what comparing found was fixed without changing its shape. Guarantee 1 is met; 2 and 4 in part, objects not being followed into other artifacts and D10 open; 3 in the graph but not in the inventory (D9); 5 isn't tested. Routes for values in fields dropped; what a value says about its possibilities is reviewed next.
 - 2026-12-28: reviewed what a value says about its possibilities. No new shape is needed for the cases that prompted it: two defects after or around the values account for most of what was lost. Fixed, with a third.
+- 2026-12-28: traced WSS4J's table lookups: a value crossing artifacts loses its objects, so answers depend on packaging. D16 added.
