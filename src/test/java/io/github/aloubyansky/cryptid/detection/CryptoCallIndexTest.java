@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
@@ -69,7 +70,7 @@ class CryptoCallIndexTest {
         assertTrue(cipher.events().contains(init), "events: " + cipher.events());
 
         // init's key argument refers to the object SecretKeySpec's constructor creates
-        final List<CryptoApiCall> keyCalls = index.related(init.site(), init.site().args()[1], CallChain.ROOT)
+        final List<CryptoApiCall> keyCalls = related(index, init.site(), init.site().args()[1], CallChain.ROOT)
                 .stream().map(CryptoCallIndex.Reached::call).toList();
         assertEquals(List.of(keySpec), keyCalls);
         final CreationSite key = index.object(keySpec.site(), keySpec.site().created()).orElseThrow();
@@ -127,14 +128,14 @@ class CryptoCallIndexTest {
                 .findFirst().orElseThrow();
 
         // the factory's cipher: init in the caller, reached through the returned object
-        final List<CryptoCallIndex.Reached> aesCalls = index.createdBy(aes.site(), CallChain.ROOT);
+        final List<CryptoCallIndex.Reached> aesCalls = createdBy(index, aes);
         final CryptoCallIndex.Reached aesInit = aesCalls.stream()
                 .filter(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")).findFirst()
                 .orElseThrow(() -> new AssertionError("init after create() not reached: " + aesCalls));
         assertTrue(aesInit.call().site().method().contains(".encrypt("), aesInit.toString());
 
         // the helper's init on the cipher passed in, with the path through configure
-        final List<CryptoCallIndex.Reached> desCalls = index.createdBy(des.site(), CallChain.ROOT);
+        final List<CryptoCallIndex.Reached> desCalls = createdBy(index, des);
         final CryptoCallIndex.Reached desInit = desCalls.stream()
                 .filter(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")).findFirst()
                 .orElseThrow(() -> new AssertionError("init in configure() not reached: " + desCalls));
@@ -143,7 +144,7 @@ class CryptoCallIndexTest {
 
         // the helper's key parameter resolves to this caller's key, through the path
         final CallSite init = desInit.call().site();
-        final List<CryptoApiCall> keys = index.related(init, init.args()[1], desInit.path()).stream()
+        final List<CryptoApiCall> keys = related(index, init, init.args()[1], desInit.path()).stream()
                 .map(CryptoCallIndex.Reached::call).toList();
         assertEquals(1, keys.size(), keys.toString());
         assertTrue(keys.get(0).site().method().contains(".decrypt("), keys.toString());
@@ -152,9 +153,8 @@ class CryptoCallIndexTest {
         // the factory's own index alone doesn't see the caller's init
         final Analyzer.MethodResult create = methods.stream().filter(m -> m.method().contains(".create(")).findFirst()
                 .orElseThrow();
-        assertTrue(CryptoCallIndex
-                .of(create, new CryptoApiMatcher(CryptoApiSpecs.load()), new Types(getClass().getClassLoader()))
-                .createdBy(aes.site(), CallChain.ROOT).stream()
+        assertTrue(createdBy(CryptoCallIndex.of(create, new CryptoApiMatcher(CryptoApiSpecs.load()),
+                new Types(getClass().getClassLoader())), aes).stream()
                 .noneMatch(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")));
     }
 
@@ -206,7 +206,7 @@ class CryptoCallIndexTest {
 
     /**
      * A call's result is the object the callee returns, followed into the callee when it returns
-     * one object, e.g. a key a helper creates; not when it returns one of several, and not back
+     * one object, e.g. a key a helper creates, or one of several, each apart; not back
      * into the callee an object was returned from, whose other objects are other objects.
      */
     @Test
@@ -225,15 +225,12 @@ class CryptoCallIndexTest {
         assertEquals(1, passed.size(), passed.toString());
         assertTrue(passed.get(0).call().site().method().contains(".passedThrough("), passed.toString());
 
-        // one of two keys: neither, rather than both as one, unless one is chosen
-        assertEquals(List.of(), keyOf(index, ".choice("));
-        final CallSite choiceInit = index.calls().stream()
-                .filter(c -> c.site().method().contains(".choice(") && c.spec().api().startsWith("javax.crypto.Cipher#init("))
-                .findFirst().orElseThrow().site();
-        final List<CryptoCallIndex.Alternative> alternatives = index.alternatives(choiceInit, choiceInit.args()[1]);
-        assertEquals(2, alternatives.size(), alternatives.toString());
-        for (CryptoCallIndex.Alternative a : alternatives) {
-            final List<CryptoCallIndex.Reached> one = index.related(choiceInit, choiceInit.args()[1], CallChain.ROOT, a);
+        // one of two keys: each an object of its own
+        final CallSite choice = initOf(index, ".choice(");
+        final List<ObjectId> keys = index.objects(choice, choice.args()[1], CallChain.ROOT);
+        assertEquals(2, keys.size(), keys.toString());
+        for (ObjectId key : keys) {
+            final List<CryptoCallIndex.Reached> one = index.calls(key);
             assertEquals(1, one.size(), one.toString());
             assertTrue(one.get(0).call().site().method().contains(".either("), one.toString());
         }
@@ -244,16 +241,30 @@ class CryptoCallIndexTest {
         assertEquals(2, ciphers.size(), ciphers.toString());
         // in bytecode order: DES, then AES
         final CryptoApiCall aes = ciphers.get(1);
-        assertTrue(index.createdBy(aes.site(), CallChain.ROOT).stream()
+        assertTrue(createdBy(index, aes).stream()
                 .noneMatch(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#getInstance") && r.call() != aes));
     }
 
     /** The calls of the key passed to the {@code Cipher.init} of a method. */
     private static List<CryptoCallIndex.Reached> keyOf(CryptoCallIndex index, String method) {
-        final CallSite init = index.calls().stream()
+        final CallSite init = initOf(index, method);
+        return related(index, init, init.args()[1], CallChain.ROOT);
+    }
+
+    private static CallSite initOf(CryptoCallIndex index, String method) {
+        return index.calls().stream()
                 .filter(c -> c.site().method().contains(method) && c.spec().api().startsWith("javax.crypto.Cipher#init("))
                 .findFirst().orElseThrow().site();
-        return index.related(init, init.args()[1], CallChain.ROOT);
+    }
+
+    /** The calls of the objects a value of a call may be. */
+    private static List<CryptoCallIndex.Reached> related(CryptoCallIndex index, CallSite at, AVal value, CallChain path) {
+        return index.objects(at, value, path).stream().flatMap(id -> index.calls(id).stream()).toList();
+    }
+
+    /** The calls of the object a call creates. */
+    private static List<CryptoCallIndex.Reached> createdBy(CryptoCallIndex index, CryptoApiCall call) {
+        return index.calls(new ObjectId(index.methodOf(call.site()), call.site().created(), CallChain.ROOT, 0));
     }
 
     /**
@@ -303,14 +314,14 @@ class CryptoCallIndexTest {
                 new CryptoApiMatcher(CryptoApiSpecs.load()));
 
         final CryptoApiCall getInstance = call(index, "getInstance");
-        final List<CryptoCallIndex.Reached> reached = index.createdBy(getInstance.site(), CallChain.ROOT);
+        final List<CryptoCallIndex.Reached> reached = createdBy(index, getInstance);
         final CryptoCallIndex.Reached init = reached.stream().filter(r -> r.call().site().name().equals("init")).findFirst()
                 .orElseThrow(() -> new AssertionError("init not reached: " + reached));
         assertTrue(init.call().site().method().startsWith("org/acme/user/User.encrypt("), init.toString());
         assertEquals(userArtifact, index.artifact(init.call()));
         assertEquals(null, index.artifact(getInstance), "the provider's own call is in the JAR the index is for");
         // the GCM parameters, an argument of init, in the caller's method
-        final List<CryptoCallIndex.Reached> spec = index.related(init.call().site(), init.call().site().args()[2],
+        final List<CryptoCallIndex.Reached> spec = related(index, init.call().site(), init.call().site().args()[2],
                 init.path());
         assertTrue(spec.stream().anyMatch(r -> r.call().site().owner().equals("javax/crypto/spec/GCMParameterSpec")),
                 spec.toString());

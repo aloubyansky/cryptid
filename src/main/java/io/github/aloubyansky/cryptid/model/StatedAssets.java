@@ -30,7 +30,7 @@ import io.github.aloubyansky.cryptid.detection.CryptoObject;
 import io.github.aloubyansky.cryptid.detection.CryptoObject.Link;
 import io.github.aloubyansky.cryptid.detection.CryptoObject.LinkKind;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
-import io.github.aloubyansky.cryptid.detection.FindingGraph;
+import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.detection.ObjectId;
 import io.github.aloubyansky.cryptid.model.AlgorithmDescription.Match;
 import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Parameter;
@@ -166,7 +166,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
      * @param catalog says what the algorithms are
      * @return its assets
      */
-    public static StatedAssets of(FindingGraph finding, AlgorithmCatalog catalog) {
+    public static StatedAssets of(Finding finding, AlgorithmCatalog catalog) {
         return new Stating(finding, catalog).state();
     }
 
@@ -198,7 +198,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                 Primitive.KEY_AGREE, Primitive.KEM);
         private static final Pattern VERSION = Pattern.compile("(D?TLS|SSL)v(\\d+(?:\\.\\d+)?)", Pattern.CASE_INSENSITIVE);
 
-        private final FindingGraph finding;
+        private final Finding finding;
         private final AlgorithmCatalog catalog;
         private final Map<Content, Asset> assets = new LinkedHashMap<>();
         private final Set<Rejected> rejected = new LinkedHashSet<>(0);
@@ -214,7 +214,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private record Incoming(CryptoObject from, Link link) {
         }
 
-        Stating(FindingGraph finding, AlgorithmCatalog catalog) {
+        Stating(Finding finding, AlgorithmCatalog catalog) {
             this.finding = finding;
             this.catalog = catalog;
             for (CryptoObject o : finding.objects().values()) {
@@ -300,6 +300,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                 return List.copyOf(others);
             }
             final Set<CryptoFunction> functions = functions(o);
+            final List<Named> sets = parameterSets(o, names);
             final Set<Asset> result = new LinkedHashSet<>(2);
             final List<Named> misfits = new ArrayList<>(0);
             final List<Candidate> candidates = candidates(o, names, new HashSet<>());
@@ -309,6 +310,15 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                     final AlgorithmDescription d = catalog.describe(sized.query());
                     if (d.match() == Match.MISFIT) {
                         misfits.add(new Named(c.query().api(), c.query().name(), c.at()));
+                    } else if (!sets.isEmpty() && d.algorithm().properties() instanceof CryptoAssetProperties.Algorithm a
+                            && a.parameterSet() == null) {
+                        final Set<CryptoFunction> all = EnumSet.noneOf(CryptoFunction.class);
+                        all.addAll(functions);
+                        all.addAll(a.functions());
+                        for (Named n : sets) {
+                            final Candidate of = new Candidate(new AlgorithmQuery(n.api(), n.name()), c.at(), List.of());
+                            result.add(asset(catalog.describe(of.query()), of, all, generates(o, c)));
+                        }
                     } else {
                         result.add(asset(d, sized, functions, generates(o, c)));
                     }
@@ -327,6 +337,26 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                 }
             }
             return List.copyOf(result);
+        }
+
+        /**
+         * The parameter sets of the keys an algorithm works with, where its API says only its family, e.g.
+         * Bouncy Castle's MLKEMExtractor: a key of another algorithm it would reject.
+         */
+        private List<Named> parameterSets(CryptoObject o, List<Named> names) {
+            if (o.kind() != ObjectKind.ALGORITHM || names.get(0).name() != null) {
+                return List.of();
+            }
+            final List<Named> sets = new ArrayList<>(0);
+            keys(o, new HashSet<>(), key -> {
+                for (Named n : names(key)) {
+                    if (!CryptoEvent.UNKNOWN_ALGORITHM.equals(n.name())
+                            && n.api().args().stream().anyMatch(AlgorithmQuery::isParameterSet)) {
+                        sets.add(n);
+                    }
+                }
+            });
+            return sets;
         }
 
         /** The names the calls creating an object give it, or those of what makes it for an algorithm without its own. */
@@ -366,6 +396,10 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             for (Arg arg : e.spec().args()) {
                 if (AlgorithmQuery.isName(arg)) {
                     final List<CryptoEvent.Value> values = e.values().get(arg.index());
+                    if (values == null && e.spec().action() != null) {
+                        // the API says at least the family, e.g. Ascon
+                        continue;
+                    }
                     if (values == null) {
                         return List.of(new Named(e.spec(), CryptoEvent.UNKNOWN_ALGORITHM, new Place(e.at(), null)));
                     }
@@ -544,7 +578,14 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                 return List.of(c);
             }
             final Set<Integer> sizes = new LinkedHashSet<>(2);
-            keySizes(o, new HashSet<>(), sizes);
+            keys(o, new HashSet<>(), key -> {
+                final Set<Integer> own = keySizes(key);
+                if (own.isEmpty()) {
+                    sizes.add(null);
+                } else {
+                    sizes.addAll(own);
+                }
+            });
             // null is a key of unknown size
             if (sizes.isEmpty() || sizes.size() == 1 && sizes.contains(null)
                     || !(catalog.describe(c.query()).algorithm().properties() instanceof CryptoAssetProperties.Algorithm a)
@@ -588,7 +629,8 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             return false;
         }
 
-        private void keySizes(CryptoObject o, Set<ObjectId> seen, Set<Integer> sizes) {
+        /** Passes on the keys an algorithm works with, given to its calls or in parameters. */
+        private void keys(CryptoObject o, Set<ObjectId> seen, Consumer<CryptoObject> to) {
             if (!seen.add(o.id())) {
                 return;
             }
@@ -600,18 +642,16 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                         continue;
                     }
                     for (ObjectId id : l.to()) {
-                        final CryptoObject to = finding.objects().get(id);
-                        if (to.kind() == ObjectKind.KEY) {
-                            final Set<Integer> own = keySizes(to);
-                            if (own.isEmpty()) {
-                                sizes.add(null);
-                            } else {
-                                sizes.addAll(own);
-                            }
+                        final CryptoObject used = finding.objects().get(id);
+                        if (used.kind() == ObjectKind.KEY) {
+                            to.accept(used);
                         }
                     }
                 } else if (l.kind() == LinkKind.DESCRIBED_BY) {
-                    l.to().forEach(id -> keySizes(finding.objects().get(id), seen, sizes));
+                    l.to().forEach(id -> keys(finding.objects().get(id), seen, to));
+                } else if (l.kind() == LinkKind.MAKES && o.kind() == ObjectKind.ALGORITHM) {
+                    // given to the call making something, e.g. the public key a KEM encapsulates a secret for
+                    l.to().forEach(id -> keys(finding.objects().get(id), seen, to));
                 }
             }
         }

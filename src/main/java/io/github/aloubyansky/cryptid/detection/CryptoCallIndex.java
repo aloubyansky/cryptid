@@ -53,8 +53,8 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
  * <li><b>into the method a call's result comes from</b>: the result of a call to one of the
  * methods, matching no spec, is the object the method returns, where it returns one, e.g.
  * the key in {@code init(mode, key())}; where it returns one of several, including a
- * parameter another method stored into a field it returns, e.g. a setter's, they're its
- * {@link #alternatives}, followed one at a time as chosen, not all as one; not back into the
+ * parameter another method stored into a field it returns, e.g. a setter's, each is
+ * one of the {@link #objects} the value may be, followed on its own, not all as one; not back into the
  * method an object was returned from, whose other objects are other objects.
  * </ul>
  *
@@ -155,7 +155,7 @@ public final class CryptoCallIndex {
     }
 
     /** The id of the method a call site of a summarized method is in, or {@code -1}. */
-    private int methodOf(CallSite cs) {
+    int methodOf(CallSite cs) {
         final Integer m = methodOf.get(cs);
         return m == null ? -1 : m;
     }
@@ -296,127 +296,6 @@ public final class CryptoCallIndex {
         return chain;
     }
 
-    /**
-     * Returns the calls of the objects a value of a call may be: the calls creating them and their
-     * events, in the call's method and, following the objects, in other methods.
-     *
-     * @param at the call whose value it is, giving the method the value belongs to
-     * @param value the value: its origins are objects of that method, its parameters those of the
-     *        method
-     * @param path the chain {@code at} was reached by
-     * @return the calls, each once: those of the call's method in bytecode order, then those of
-     *         other methods
-     */
-    public List<Reached> related(CallSite at, AVal value, CallChain path) {
-        return related(at, value.createdSites(), value.params(), path);
-    }
-
-    /**
-     * One of several objects a call's result may be, inside the method of the index returning it:
-     * followed only when chosen, as one finding per object, instead of all as one.
-     */
-    public sealed interface Alternative {
-
-        /**
-         * The call whose result it is.
-         *
-         * @return the call into the method returning the object
-         */
-        CallSite call();
-    }
-
-    /**
-     * An object the method creates.
-     *
-     * @param call the call whose result it is
-     * @param origin the id of the site creating it, within the method
-     */
-    public record Created(CallSite call, int origin) implements Alternative {
-    }
-
-    /**
-     * A parameter the method returns unchanged: the call's argument.
-     *
-     * @param call the call whose result it is
-     * @param param the parameter index
-     */
-    public record Passed(CallSite call, int param) implements Alternative {
-    }
-
-    /**
-     * A parameter another method stored into the field the method returns, e.g. a setter's: what a
-     * call to the storing method passes.
-     *
-     * @param call the call whose result it is
-     * @param storing a call to the storing method
-     * @param param the stored parameter's index
-     */
-    public record Stored(CallSite call, CallSite storing, int param) implements Alternative {
-    }
-
-    /**
-     * Returns the objects a value may be inside the method it's the result of, where it's a
-     * call's result whose method returns one of several: a getter's own key or a setter's, a key
-     * chosen in a {@code switch}.
-     *
-     * @param at the call whose value it is
-     * @param value the value
-     * @return the alternatives; empty if the value isn't one call's result, the method returns one
-     *         object, which is followed without a choice, or a stored parameter has no call storing it
-     *         in the index, where the object may be one the index doesn't see
-     */
-    public List<Alternative> alternatives(CallSite at, AVal value) {
-        if (value.createdSites().size() != 1 || value.params() != 0) {
-            return List.of();
-        }
-        final int method = methodOf(at);
-        final MethodSummary s = summary(method);
-        final CallSite call = s == null ? null : s.returning().get(value.createdSites().iterator().next());
-        if (call == null) {
-            return List.of();
-        }
-        final AVal returned = source.result(source.target(method, call)).returned();
-        if (single(returned)) {
-            return List.of();
-        }
-        final List<Alternative> result = new ArrayList<>();
-        for (int o : returned.createdSites()) {
-            result.add(new Created(call, o));
-        }
-        long params = returned.params();
-        while (params != 0) {
-            result.add(new Passed(call, Long.numberOfTrailingZeros(params)));
-            params &= params - 1;
-        }
-        for (AVal.StoredParam sp : returned.stored()) {
-            boolean stored = false;
-            for (CallSite x : callsTo(sp.method())) {
-                if (sp.index() < x.args().length) {
-                    result.add(new Stored(call, x, sp.index()));
-                    stored = true;
-                }
-            }
-            if (!stored) {
-                return List.of();
-            }
-        }
-        return result;
-    }
-
-    /**
-     * Returns the calls of the objects a value may be, as {@link #related(CallSite, AVal, CallChain)}
-     * does, with its call's result the alternative chosen.
-     *
-     * @param at the call whose value it is
-     * @param value the value
-     * @param path the chain {@code at} was reached by
-     * @param chosen one of the value's {@link #alternatives}
-     * @return the calls, as for {@link #related(CallSite, AVal, CallChain)}
-     */
-    public List<Reached> related(CallSite at, AVal value, CallChain path, Alternative chosen) {
-        return related(at, value.createdSites(), value.params(), path, chosen);
-    }
-
     /** method -> the calls to it in the index's methods, also where it isn't one of them, e.g. a setter */
     private final Map<String, List<CallSite>> callsTo = new HashMap<>();
 
@@ -453,42 +332,13 @@ public final class CryptoCallIndex {
     }
 
     /**
-     * Returns the calls of the object a call creates: the call itself and its events, in its
-     * method and in other methods.
+     * The calls of an object a method creates.
      *
-     * @param at the call
-     * @param path the chain {@code at} was reached by
-     * @return the calls, as for {@link #related(CallSite, AVal, CallChain)}
+     * @return each once: those of the method in bytecode order, then those of other methods
      */
-    public List<Reached> createdBy(CallSite at, CallChain path) {
-        return at.created() < 0 ? List.of() : related(at, Set.of(at.created()), 0, path);
-    }
-
-    /**
-     * Returns the calls of the given objects of a call's method and of the objects its parameters
-     * are, e.g. of one of the objects a value may be.
-     *
-     * @param at the call, giving the method
-     * @param origins ids of sites of that method creating the objects
-     * @param params the method's parameters, as a bit set
-     * @param path the chain {@code at} was reached by
-     * @return the calls, as for {@link #related(CallSite, AVal, CallChain)}
-     */
-    public List<Reached> related(CallSite at, Set<Integer> origins, long params, CallChain path) {
-        return related(at, origins, params, path, null);
-    }
-
-    private List<Reached> related(CallSite at, Set<Integer> origins, long params, CallChain path, Alternative chosen) {
-        if (origins.isEmpty() && params == 0) {
-            return List.of();
-        }
-        return related(methodOf(at), origins, params, path, chosen);
-    }
-
-    private List<Reached> related(int method, Set<Integer> origins, long params, CallChain path, Alternative chosen) {
+    private List<Reached> related(int method, int origin, CallChain path) {
         final Visit v = new Visit();
-        v.chosen = chosen;
-        v.object(method, origins, params, path, 0);
+        v.object(method, Set.of(origin), 0, path, 0);
         final List<CryptoApiCall> local = new ArrayList<>(v.local);
         local.sort((a, b) -> Integer.compare(positions.get(a), positions.get(b)));
         final List<Reached> result = new ArrayList<>();
@@ -603,7 +453,8 @@ public final class CryptoCallIndex {
      * The calls creating an object, and those on it, wherever it's passed or returned to.
      *
      * @param id the object, created at a site
-     * @return the calls, as for {@link #related(CallSite, AVal, CallChain)}
+     * @return the calls, each once: those of the method creating it in bytecode order, then those
+     *         of other methods
      */
     List<Reached> calls(ObjectId id) {
         final MethodSummary s = summary(id.method());
@@ -613,7 +464,7 @@ public final class CryptoCallIndex {
             return s.calls().stream().filter(c -> c.site().created() == id.origin()).map(c -> new Reached(c, id.path()))
                     .toList();
         }
-        return related(id.method(), Set.of(id.origin()), 0, id.path(), null);
+        return related(id.method(), id.origin(), id.path());
     }
 
     /**
@@ -638,8 +489,6 @@ public final class CryptoCallIndex {
          * again from it, as the other objects it returns are other objects, e.g. one per branch.
          */
         final Set<CallSite> returnedThrough = Collections.newSetFromMap(new IdentityHashMap<>());
-        /** The object chosen among those a call's result may be, or {@code null}. */
-        Alternative chosen;
 
         /** The objects of a method, given by origins and parameters, as seen on a chain. */
         void object(int method, Set<Integer> origins, long params, CallChain path, int hops) {
@@ -685,9 +534,7 @@ public final class CryptoCallIndex {
                 if (call != null && !path.contains(call) && !returnedThrough.contains(call)) {
                     final int callee = source.target(method, call);
                     final AVal returned = source.result(callee).returned();
-                    if (chosen != null && chosen.call() == call) {
-                        enter(chosen, path, hops + 1);
-                    } else if (single(returned)) {
+                    if (single(returned)) {
                         object(callee, returned.createdSites(), returned.params(), path.enter(call), hops + 1);
                     }
                 }
@@ -697,20 +544,6 @@ public final class CryptoCallIndex {
                 final int k = Long.numberOfTrailingZeros(p);
                 p &= p - 1;
                 argumentOf(k, path, hops + 1);
-            }
-        }
-
-        /** The object chosen among those a call's result may be. */
-        void enter(Alternative a, CallChain path, int hops) {
-            final int callee = source.target(methodOf(a.call()), a.call());
-            if (a instanceof Created c) {
-                object(callee, Set.of(c.origin()), 0, path.enter(c.call()), hops);
-            } else if (a instanceof Passed p) {
-                object(callee, Set.of(), 1L << p.param(), path.enter(p.call()), hops);
-            } else if (a instanceof Stored st) {
-                // what the storing call passes, as seen in its method: no chain leads there
-                final AVal arg = st.storing().args()[st.param()];
-                object(methodOf(st.storing()), arg.createdSites(), arg.params(), CallChain.ROOT, hops);
             }
         }
 

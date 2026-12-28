@@ -2,17 +2,11 @@ package io.github.aloubyansky.cryptid.detection;
 
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiPredicate;
 
@@ -25,11 +19,9 @@ import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
-import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.Alternative;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
-import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.Reached;
-import io.github.aloubyansky.cryptid.detection.FindingGraphBuilder.ArgumentValues;
-import io.github.aloubyansky.cryptid.detection.FindingGraphBuilder.CallerValue;
+import io.github.aloubyansky.cryptid.detection.FindingBuilder.ArgumentValues;
+import io.github.aloubyansky.cryptid.detection.FindingBuilder.CallerValue;
 import io.github.aloubyansky.cryptid.jca.JcaUse;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Types;
@@ -41,49 +33,25 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Role;
 import io.github.aloubyansky.cryptid.spec.RegistryNames;
 
 /**
- * Detects crypto events from the crypto API specs: each call to an API that reports on its own is
- * a finding, a tree of {@link Detection}s built from the method's {@link CryptoCallIndex}: the
- * events on the created object the spec lists as next, and the events of the objects passed
- * through linking arguments, in the roles the specs give them.
- *
- * <p>
- * Event trees are built the way the rule-based detection built sonar-cryptography's detection
- * stores: multi-valued arguments give one finding per value combination (up to {@link
- * #MAX_VARIANTS}), and arguments passed in from callers, which the {@link Flow} resolves, are
- * findings located at the caller. Unlike rule trees, a link accepts any object a specified
- * API creates, not only those a rule lists, and a link that may be one of several such objects is
- * a choice too, giving one finding per object.
+ * Detects the uses of crypto APIs in the methods of an artifact from the API specs: each call to an API
+ * that reports on its own gives a {@link Finding}, the object it creates with the objects linked to
+ * it, which {@link FindingBuilder} follows with a {@link CryptoCallIndex}. The values of arguments,
+ * and those callers pass, are the {@link Flow}'s; this class says what each is to the spec, and
+ * where, and what isn't known.
  */
 public final class CryptoDetector {
-
-    /**
-     * Most findings one match is split into, one per combination of the possible values of its
-     * detectable arguments; beyond this, the values stay together in one finding.
-     */
-    public static final int MAX_VARIANTS = 16;
 
     private final CryptoApiMatcher matcher;
     private final Types types;
     private final ArtifactCoordinates artifact;
-    private final String locationPrefix;
     private final Flow flow;
     private final RegistryNames registries;
     /** Whether the model reads a value added to an event, for choosing among the registered names of a service. */
-    private final BiPredicate<Detection, CryptoEvent.Value> understood;
+    private final BiPredicate<ApiSpec, CryptoEvent.Value> understood;
 
-    /**
-     * A choice in a finding: the constant of a detectable argument, or the object of a linking
-     * argument, of a call site's parameter.
-     */
-    private record Point(CallSite call, int index, boolean object) {
-    }
-
-    private List<Finding> resolved = new ArrayList<>();
     private final List<JcaUse> uses = new ArrayList<>();
     /** The value factory of arguments naming an algorithm. */
     private static final String ALGORITHM = "AlgorithmFactory";
-    private Map<Point, List<Object>> multiValued;
-    private Map<Point, Object> chosen = Map.of();
 
     /**
      * Creates a detector for one JAR.
@@ -111,13 +79,12 @@ public final class CryptoDetector {
      *        of a service, the first it reads is taken
      */
     public CryptoDetector(CryptoApiMatcher matcher, Types types, ArtifactCoordinates artifact, Flow flow,
-            RegistryNames registries, BiPredicate<Detection, CryptoEvent.Value> understood) {
+            RegistryNames registries, BiPredicate<ApiSpec, CryptoEvent.Value> understood) {
         this.registries = registries;
         this.understood = understood;
         this.matcher = matcher;
         this.types = types;
         this.artifact = artifact;
-        this.locationPrefix = artifact == null ? "" : artifact.path() + "/";
         this.flow = flow;
     }
 
@@ -149,51 +116,6 @@ public final class CryptoDetector {
     }
 
     /**
-     * Detects the findings of a method.
-     *
-     * @param method the method
-     * @return the findings, by call site and then API, followed after each by the findings of
-     *         values its callers pass
-     */
-    public List<Finding> detect(Analyzer.MethodResult method) {
-        return detect(List.of(method));
-    }
-
-    /**
-     * Detects the findings of methods, following crypto objects between them.
-     *
-     * @param methods the methods, e.g. a JAR's methods that may contain crypto events
-     * @return the findings, by method, call site and then API, followed after each by the findings
-     *         of values its callers pass
-     */
-    public List<Finding> detect(List<Analyzer.MethodResult> methods) {
-        return detect(MethodSource.of(methods, types));
-    }
-
-    /**
-     * Detects the findings of a source's methods, following crypto objects between them and into
-     * the other methods the source has, e.g. callers in other JARs.
-     *
-     * @param methods the methods
-     * @return the findings, as for {@link #detect(List)}; an occurrence in another artifact is
-     *         located there
-     */
-    public List<Finding> detect(MethodSource methods) {
-        final CryptoCallIndex callIndex = CryptoCallIndex.of(methods, matcher);
-        final List<Finding> findings = new ArrayList<>();
-        for (CryptoApiCall root : callIndex.roots()) {
-            use(root.site());
-            final List<Detection> events = variants(root, callIndex);
-            for (Detection d : events) {
-                findings.add(new Finding(DetectionSite.of(root.site(), artifact), root.site(), d, events.size() > 1));
-            }
-            findings.addAll(resolved);
-            resolved = new ArrayList<>();
-        }
-        return findings;
-    }
-
-    /**
      * Detects the findings of a source's methods as graphs of crypto objects, following the objects
      * between the methods and into the others the source has, e.g. callers in other JARs.
      *
@@ -201,10 +123,10 @@ public final class CryptoDetector {
      * @return the findings, by method, call site and then API; an occurrence in another artifact
      *         is located there
      */
-    public List<FindingGraph> graphs(MethodSource methods) {
+    public List<Finding> detect(MethodSource methods) {
         final CryptoCallIndex callIndex = CryptoCallIndex.of(methods, matcher);
-        final FindingGraphBuilder builder = new FindingGraphBuilder(callIndex, this::argument, artifact);
-        final List<FindingGraph> findings = new ArrayList<>();
+        final FindingBuilder builder = new FindingBuilder(callIndex, this::argument, artifact);
+        final List<Finding> findings = new ArrayList<>();
         for (CryptoApiCall root : callIndex.roots()) {
             use(root.site());
             findings.addAll(builder.build(root));
@@ -212,7 +134,7 @@ public final class CryptoDetector {
         return findings;
     }
 
-    /** What an argument of a call may be, for {@link #graphs}: as {@link #process} has it, without choosing. */
+    /** What an argument of a call may be, chosen in its method and by callers. */
     private ArgumentValues argument(CryptoApiCall call, Arg arg, DetectionSite loc) {
         final CallSite cs = call.site();
         final ApiSpec spec = call.spec();
@@ -231,7 +153,7 @@ public final class CryptoDetector {
             local.add(new CryptoEvent.Value(arg.value(), CryptoEvent.UNKNOWN_ALGORITHM, loc.withMarks(marks.get(loc.code()))));
         }
         for (Object constant : values.local()) {
-            final Object c = registered(spec, spec.context(), arg, matcher.name(arg.value(), constant, registries), loc);
+            final Object c = registered(spec, arg, matcher.name(arg.value(), constant, registries), loc);
             if (c != null) {
                 local.add(new CryptoEvent.Value(arg.value(), c, loc.withMarks(marks.get(loc.code()))));
             }
@@ -246,7 +168,7 @@ public final class CryptoDetector {
             final DetectionSite at = new DetectionSite(site.file(), site.line(), site.signature(), site.name(), code,
                     marks.get(code));
             final Object c = hit.value() == CryptoEvent.UNKNOWN_ALGORITHM ? hit.value()
-                    : registered(spec, spec.context(), arg, matcher.name(arg.value(), hit.value(), registries), at);
+                    : registered(spec, arg, matcher.name(arg.value(), hit.value(), registries), at);
             if (c != null) {
                 fromCallers.add(new CallerValue(site.call(), hit.route(),
                         new CryptoEvent.Value(arg.value(), c, at, hit.servedClass())));
@@ -259,7 +181,7 @@ public final class CryptoDetector {
      * The JCA uses among the calls detected, in detection order: each root call to an engine
      * class's {@code getInstance}, once.
      *
-     * @return the uses found by the {@link #graphs} and {@link #detect} calls so far
+     * @return the uses found by the {@link #detect} calls so far
      */
     public List<JcaUse> uses() {
         return List.copyOf(uses);
@@ -394,296 +316,6 @@ public final class CryptoDetector {
         return result;
     }
 
-    private List<Detection> variants(CryptoApiCall root, CryptoCallIndex callIndex) {
-        final String file = file(root.site());
-        final List<Reached> start = List.of(new Reached(root, CallChain.ROOT));
-        multiValued = new LinkedHashMap<>();
-        final Detection merged = Detection.of(root.spec(), root.spec().context(), file);
-        process(merged, start, callIndex, Set.of());
-        Map<Point, List<Object>> points = multiValued;
-        multiValued = null;
-        long count = variants(points);
-        if (count > MAX_VARIANTS && points.keySet().stream().anyMatch(p -> p.index() == ALTERNATIVES)) {
-            // values first: alternative calls split a finding only where there's room
-            points = new LinkedHashMap<>(points);
-            points.keySet().removeIf(p -> p.index() == ALTERNATIVES);
-            count = variants(points);
-        }
-        if (points.isEmpty() || count > MAX_VARIANTS) {
-            return List.of(merged);
-        }
-        List<Map<Point, Object>> combinations = List.of(Map.of());
-        for (Map.Entry<Point, List<Object>> e : points.entrySet()) {
-            final List<Map<Point, Object>> next = new ArrayList<>();
-            for (Map<Point, Object> c : combinations) {
-                for (Object v : e.getValue()) {
-                    final Map<Point, Object> m = new LinkedHashMap<>(c);
-                    m.put(e.getKey(), v);
-                    next.add(m);
-                }
-            }
-            combinations = next;
-        }
-        final List<Finding> fromCallers = resolved;
-        resolved = new ArrayList<>();
-        final List<Detection> events = new ArrayList<>();
-        for (Map<Point, Object> c : combinations) {
-            chosen = c;
-            final Detection d = Detection.of(root.spec(), root.spec().context(), file);
-            process(d, start, callIndex, Set.of());
-            events.add(d);
-        }
-        chosen = Map.of();
-        resolved = fromCallers;
-        return events;
-    }
-
-    /** The number of findings choices give, one per combination. */
-    private static long variants(Map<Point, List<Object>> points) {
-        long count = 1;
-        for (List<Object> values : points.values()) {
-            count *= values.size();
-        }
-        return count;
-    }
-
-    private Collection<Object> values(CallSite cs, int index, Set<Object> local) {
-        final Point point = new Point(cs, index, false);
-        final Object v = chosen.get(point);
-        if (v != null) {
-            return List.of(v);
-        }
-        if (multiValued != null && local.size() > 1) {
-            multiValued.putIfAbsent(point, List.copyOf(local));
-        }
-        return local;
-    }
-
-    @SuppressWarnings("unchecked")
-    /**
-     * Fills an event from its calls, and attaches the events of the objects they link.
-     *
-     * @param ancestors the ids of the call sites of the events above this one: a linked call
-     *        among them is a cycle between objects and isn't attached again, which is what bounds
-     *        the tree
-     */
-    private void process(Detection store, List<Reached> calls, CryptoCallIndex callIndex, Set<CallSite> ancestors) {
-        final Set<CallSite> chain = new HashSet<>(ancestors);
-        for (Reached r : calls) {
-            chain.add(r.call().site());
-        }
-        final ApiSpec spec = store.spec();
-        final Context context = store.context();
-        final String file = store.file();
-        for (Reached reached : calls) {
-            final CallSite cs = reached.call().site();
-            final CallChain path = reached.path();
-            final DetectionSite loc = DetectionSite.of(cs, artifact(reached.call(), callIndex));
-            Map<Integer, List<CryptoEvent.Value>> stated = Map.of();
-            for (Arg arg : spec.args()) {
-                final int k = arg.index();
-                if (k >= cs.args().length) {
-                    continue;
-                }
-                if (arg.value() != null) {
-                    final Flow.Values values = flow.values(cs, k);
-                    // an algorithm nothing is known about: an unknown one of the API's kind, where it's chosen
-                    final boolean[] unknownHere = new boolean[1];
-                    final Map<CodeLocation, OccurrenceMarks> marks = new HashMap<>();
-                    final List<Callers.Hit> unknownAtCallers = unresolved(values, loc, ALGORITHM.equals(arg.value().factory()),
-                            unknownHere, marks);
-                    final DetectionSite here = loc.withMarks(marks.get(loc.code()));
-                    Collection<Object> constants = values(cs, k, values.local());
-                    if (constants.isEmpty() && unknownHere[0]) {
-                        constants = List.of(CryptoEvent.UNKNOWN_ALGORITHM);
-                    }
-                    for (Object constant : constants) {
-                        final Object c = constant == CryptoEvent.UNKNOWN_ALGORITHM ? constant
-                                : registered(spec, context, arg, matcher.name(arg.value(), constant, registries), loc);
-                        if (c == null) {
-                            continue;
-                        }
-                        final CryptoEvent.Value v = new CryptoEvent.Value(arg.value(), c, here);
-                        if (stated.isEmpty()) {
-                            stated = new TreeMap<>();
-                        }
-                        stated.computeIfAbsent(k, i -> new ArrayList<>(1)).add(v);
-                        if (arg.movedUnder() != null) {
-                            store.attach(arg.movedUnder(),
-                                    Detection.ofValue(spec, context, file, arg.movedUnder(), v));
-                        }
-                    }
-                    fromCallers(spec, context, arg, cs, values.fromCallers(), callIndex, chain, marks);
-                    fromCallers(spec, context, arg, cs, unknownAtCallers, callIndex, chain, marks);
-                }
-                if (arg.link()) {
-                    follow(store, k, linked(cs, k, cs.args()[k], path, callIndex), arg.roles(), context, callIndex, chain);
-                }
-            }
-            if (!spec.next().isEmpty() && cs.created() >= 0) {
-                follow(store, -1, next(spec, cs, path, callIndex), spec.nextRoles(), context, callIndex, chain);
-            }
-            store.add(new CryptoEvent(spec, loc, stated, false));
-        }
-    }
-
-    /**
-     * The calls on the object a call creates that its spec lists as next, on a path: in the
-     * spec's order, then call order, as translation attaches them in this order, e.g. a
-     * signature's verify action before the parameters set on it.
-     */
-    private static List<Reached> next(ApiSpec spec, CallSite cs, CallChain path, CryptoCallIndex callIndex) {
-        return callIndex.createdBy(cs, path).stream()
-                .filter(r -> spec.next().contains(r.call().spec().api()))
-                .sorted(Comparator.comparingInt(r -> spec.next().indexOf(r.call().spec().api())))
-                .toList();
-    }
-
-    /**
-     * The calls of the objects a linking argument may be. When it may be one of several objects
-     * with calls to specified APIs, e.g. a parameter spec chosen in a {@code switch}, each is a
-     * choice, as each constant of a multi-valued argument is: one finding per object, instead of
-     * one finding holding them all, where translation would keep one of them.
-     */
-    private List<Reached> linked(CallSite cs, int index, AVal value, CallChain path, CryptoCallIndex callIndex) {
-        final List<Alternative> alternatives = callIndex.alternatives(cs, value);
-        if (!alternatives.isEmpty()) {
-            return chosen(cs, index, value, path, callIndex, alternatives);
-        }
-        if (value.createdSites().size() < 2) {
-            return callIndex.related(cs, value, path);
-        }
-        final Point point = new Point(cs, index, true);
-        final Object origin = chosen.get(point);
-        if (origin != null) {
-            return callIndex.related(cs, Set.of((Integer) origin), value.params(), path);
-        }
-        if (multiValued != null) {
-            final List<Object> objects = new ArrayList<>();
-            for (int o : value.createdSites()) {
-                if (!callIndex.related(cs, Set.of(o), 0, path).isEmpty()) {
-                    objects.add(o);
-                }
-            }
-            if (objects.size() > 1) {
-                multiValued.putIfAbsent(point, objects);
-            }
-        }
-        return callIndex.related(cs, value, path);
-    }
-
-    /**
-     * The calls of the object a linking argument is, where it's a call's result that may be one of
-     * several objects inside the method returning it, e.g. a getter's own key or a setter's: one
-     * finding per object with calls to specified APIs, as for an argument that may be several
-     * objects; the one, where only one has; none, where no choice is made.
-     */
-    private List<Reached> chosen(CallSite cs, int index, AVal value, CallChain path, CryptoCallIndex callIndex,
-            List<Alternative> alternatives) {
-        final Point point = new Point(cs, index, true);
-        final Object chosenAlternative = chosen.get(point);
-        if (chosenAlternative != null) {
-            return callIndex.related(cs, value, path, alternatives.get((Integer) chosenAlternative));
-        }
-        final List<Object> options = new ArrayList<>();
-        List<Reached> only = List.of();
-        for (int i = 0; i < alternatives.size(); i++) {
-            final List<Reached> calls = callIndex.related(cs, value, path, alternatives.get(i));
-            if (!calls.isEmpty()) {
-                options.add(i);
-                only = calls;
-            }
-        }
-        if (options.size() == 1) {
-            return only;
-        }
-        if (multiValued != null && options.size() > 1) {
-            multiValued.putIfAbsent(point, options);
-        }
-        return callIndex.related(cs, value, path);
-    }
-
-    /**
-     * Attaches the related calls to the parent, one child event per API, holding all its
-     * calls, as rule trees held all calls of a rule.
-     */
-    private void follow(Detection parent, int index, List<Reached> related, List<Role> roles, Context parentContext,
-            CryptoCallIndex callIndex, Set<CallSite> ancestors) {
-        related = related.stream().filter(r -> !ancestors.contains(r.call().site())).toList();
-        if (related.isEmpty()) {
-            return;
-        }
-        // one child event per API and source file, holding all its calls there, as rule trees
-        // held all calls of a rule; calls in other files are events of their own file
-        final Map<ApiSpec, Map<String, List<Reached>>> byApi = new LinkedHashMap<>();
-        for (Reached r : related) {
-            byApi.computeIfAbsent(r.call().spec(), k -> new LinkedHashMap<>())
-                    .computeIfAbsent(file(r.call(), callIndex), k -> new ArrayList<>()).add(r);
-        }
-        byApi.forEach((spec, byFile) -> byFile.forEach((file, calls) -> {
-            final Detection child = Detection.of(spec, role(roles, parentContext, spec), file);
-            parent.attach(index, child);
-            process(child, alternative(calls), callIndex, ancestors);
-        }));
-    }
-
-    /**
-     * The calls of one API on an object that run, or one of them where they're alternatives: calls
-     * in one method none of which may run after another, e.g. {@code setParameter} with a
-     * different spec in each branch of an {@code if} chain. Each alternative is a choice, as a
-     * value of a multi-valued argument is: one finding per alternative, instead of one finding
-     * holding them all, where translation would keep one.
-     */
-    private List<Reached> alternative(List<Reached> calls) {
-        // calls on one object, in one method: the calls creating several objects are a choice of objects already
-        if (calls.size() < 2 || calls.stream().map(r -> r.call().site().method()).distinct().count() > 1
-                || calls.stream().anyMatch(r -> r.call().site().name().equals("<init>"))
-                || calls.stream().map(r -> r.call().site().receiver().createdSites()).distinct().count() > 1
-                || calls.stream().map(r -> r.call().site().receiver().params()).distinct().count() > 1) {
-            return calls;
-        }
-        for (int i = 0; i < calls.size(); i++) {
-            for (int j = i + 1; j < calls.size(); j++) {
-                if (calls.get(i).call().site().ordered(calls.get(j).call().site())) {
-                    return calls;
-                }
-            }
-        }
-        final Point point = new Point(calls.get(0).call().site(), ALTERNATIVES, true);
-        final Object chosenCall = chosen.get(point);
-        if (chosenCall != null) {
-            return List.of(calls.get((Integer) chosenCall));
-        }
-        if (multiValued != null) {
-            final List<Object> options = new ArrayList<>();
-            for (int i = 0; i < calls.size(); i++) {
-                options.add(i);
-            }
-            multiValued.putIfAbsent(point, options);
-        }
-        return calls;
-    }
-
-    /** The {@link Point} index of a choice among alternative calls. */
-    private static final int ALTERNATIVES = -2;
-
-    /** The source file of a call, prefixed with the artifact path. */
-    private String file(CallSite cs) {
-        return locationPrefix + cs.sourceFile();
-    }
-
-    /** The source file of a call, prefixed with the path of the artifact it's in. */
-    private String file(CryptoApiCall call, CryptoCallIndex callIndex) {
-        final ArtifactCoordinates in = callIndex.artifact(call);
-        return in == null ? file(call.site()) : in.path() + "/" + call.site().sourceFile();
-    }
-
-    /** The artifact a call is in: the JAR's, unless it was reached in another. */
-    private ArtifactCoordinates artifact(CryptoApiCall call, CryptoCallIndex callIndex) {
-        final ArtifactCoordinates in = callIndex.artifact(call);
-        return in == null ? artifact : in;
-    }
-
     /**
      * The context a linked object plays its role in.
      *
@@ -723,7 +355,7 @@ public final class CryptoDetector {
      * SHA256WITHRSASSA-PSS} for Bouncy Castle's {@code SHA256withRSAandMGF1}; the name itself if
      * the model reads none, or no provider registers it.
      */
-    private Object registered(ApiSpec spec, Context context, Arg arg, Object name, DetectionSite loc) {
+    private Object registered(ApiSpec spec, Arg arg, Object name, DetectionSite loc) {
         final String type = arg.value() == null ? null : arg.value().registered();
         if (type == null || !(name instanceof String s)) {
             return name;
@@ -732,51 +364,14 @@ public final class CryptoDetector {
         if (others.isEmpty()) {
             return name;
         }
-        final Detection probe = Detection.of(spec, context, loc.file());
         final List<String> candidates = new ArrayList<>(List.of(s));
         candidates.addAll(others);
         for (String candidate : candidates) {
-            if (understood.test(probe, new CryptoEvent.Value(arg.value(), candidate, loc))) {
+            if (understood.test(spec, new CryptoEvent.Value(arg.value(), candidate, loc))) {
                 return candidate;
             }
         }
         return name;
     }
 
-    private void fromCallers(ApiSpec spec, Context context, Arg arg, CallSite cs,
-            List<Callers.Hit> hits, CryptoCallIndex callIndex, Set<CallSite> chain, Map<CodeLocation, OccurrenceMarks> marks) {
-        final int index = arg.movedUnder() != null ? arg.movedUnder() : arg.index();
-        // the values a caller passes are open if any it passes may be something else
-        for (Callers.Hit hit : hits) {
-            if (hit.open()) {
-                marks.merge(CodeLocations.of(hit.site()), new OccurrenceMarks(true, List.of()), OccurrenceMarks::merge);
-            }
-        }
-        for (Callers.Hit hit : hits) {
-            final Callers.Site site = hit.site();
-            if (reportedAtCaller(site)) {
-                continue;
-            }
-            final CodeLocation code = CodeLocations.of(site);
-            final DetectionSite at = new DetectionSite(site.file(), site.line(), site.signature(), site.name(), code,
-                    marks.get(code));
-            final Object c = hit.value() == CryptoEvent.UNKNOWN_ALGORITHM ? hit.value()
-                    : registered(spec, context, arg, matcher.name(arg.value(), hit.value(), registries), at);
-            if (c == null) {
-                continue;
-            }
-            final Detection d = Detection.ofValue(spec, context, site.file(), index,
-                    new CryptoEvent.Value(arg.value(), c, at));
-            // the object as the caller passing the value receives it, e.g. the cipher a
-            // helper creates with the caller's name, initialized there with the caller's key
-            if (!spec.next().isEmpty() && cs.created() >= 0) {
-                callIndex.call(cs, site.callerMethod(), site.line(),
-                        Objects.equals(site.artifact(), artifact) ? null : site.artifact())
-                        .ifPresent(caller -> follow(d, -1,
-                                next(spec, cs, CallChain.ROOT.enter(caller), callIndex), spec.nextRoles(), context, callIndex,
-                                chain));
-            }
-            resolved.add(new Finding(at, cs, d, true, hit.servedClass()));
-        }
-    }
 }

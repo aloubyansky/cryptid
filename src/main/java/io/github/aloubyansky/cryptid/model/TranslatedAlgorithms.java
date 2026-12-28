@@ -5,9 +5,10 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.ibm.engine.model.IValue;
 import com.ibm.engine.model.context.IDetectionContext;
@@ -26,12 +27,13 @@ import com.ibm.mapper.model.NodeOrigin;
 import com.ibm.mapper.model.ParameterSetIdentifier;
 import com.ibm.mapper.model.TagLength;
 import com.ibm.mapper.model.Unknown;
+import com.ibm.mapper.model.algorithms.MLDSA;
+import com.ibm.mapper.model.algorithms.MLKEM;
 import com.ibm.mapper.utils.DetectionLocation;
 
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
-import io.github.aloubyansky.cryptid.detection.Detection;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.model.AlgorithmDescription.Match;
 import io.github.aloubyansky.cryptid.model.AlgorithmQuery.Parameter;
@@ -51,6 +53,9 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
 
     /** The method creating a JCA service's object, by its name. */
     private static final String GET_INSTANCE = "#getInstance(";
+
+    /** Bouncy Castle's constants for parameter sets, e.g. {@code MLKEMParameters.ml_kem_512}. */
+    private static final Pattern LATTICE = Pattern.compile("ml_(kem|dsa)_(\\d+)");
 
     private final CryptoAssetModeler modeler;
     private final RegistryNames names;
@@ -166,13 +171,13 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
      * @param apart descriptions of parts the nodes couldn't hold; added to
      */
     private static AlgorithmDescription description(List<INode> finished, Match match, List<AlgorithmDescription> apart) {
-        final List<ModeledFinding.Asset> assets = ModeledFinding.of(finished, Map.of()).assets;
-        final Set<ModeledFinding.Asset> done = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<AlgorithmNodes.Node> done = Collections.newSetFromMap(new IdentityHashMap<>());
         AlgorithmDescription result = null;
-        for (ModeledFinding.Asset a : assets) {
+        for (AlgorithmNodes.Node a : AlgorithmNodes.of(finished)) {
             // the first is the algorithm itself, made before its parts
-            if (a.kind == ModeledFinding.Kind.ALGORITHM && !done.contains(a)) {
-                final AlgorithmDescription d = description(a, match, done);
+            if (!done.contains(a)) {
+                final AlgorithmDescription d = description(a, match, done,
+                        Collections.newSetFromMap(new IdentityHashMap<>(4)));
                 if (result == null) {
                     result = d;
                 } else {
@@ -190,25 +195,23 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         return new AlgorithmDescription(result.algorithm(), apart, match);
     }
 
-    /** An asset's description, with those of the algorithms it depends on. */
-    private static AlgorithmDescription description(ModeledFinding.Asset asset, Match match,
-            Set<ModeledFinding.Asset> done) {
-        return description(asset, match, done, Collections.newSetFromMap(new IdentityHashMap<>(4)));
-    }
-
-    /** @param within the assets this one is a part of: two may share one, e.g. a digest, but none is its own */
-    private static AlgorithmDescription description(ModeledFinding.Asset asset, Match match,
-            Set<ModeledFinding.Asset> done, Set<ModeledFinding.Asset> within) {
-        done.add(asset);
-        within.add(asset);
-        final List<AlgorithmDescription> own = new ArrayList<>(asset.dependsOn.size());
-        for (ModeledFinding.Asset a : asset.dependsOn) {
-            if (a.kind == ModeledFinding.Kind.ALGORITHM && !within.contains(a)) {
+    /**
+     * An algorithm's description, with those of the algorithms under it.
+     *
+     * @param within those this one is a part of: two may share one, e.g. a digest, but none is its own
+     */
+    private static AlgorithmDescription description(AlgorithmNodes.Node node, Match match, Set<AlgorithmNodes.Node> done,
+            Set<AlgorithmNodes.Node> within) {
+        done.add(node);
+        within.add(node);
+        final List<AlgorithmDescription> own = new ArrayList<>(node.parts.size());
+        for (AlgorithmNodes.Node a : node.parts) {
+            if (!within.contains(a)) {
                 own.add(description(a, Match.KNOWN, done, within));
             }
         }
-        within.remove(asset);
-        return new AlgorithmDescription(new AssetContent(asset.name, asset.algorithm()), own, match);
+        within.remove(node);
+        return new AlgorithmDescription(new AssetContent(node.name, node.properties()), own, match);
     }
 
     /**
@@ -282,12 +285,18 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
                 return Optional.empty();
             }
             return api.model() != null ? OwnModels.create(api.model(), at)
-                    : ValueFactories.action(new Detection.Action(api.action(), site))
+                    : ValueFactories.action(api.action(), site)
                             .flatMap(a -> modeler.translate(library, a, context, ""));
         }
         if (api.model() != null && CryptoEvent.UNKNOWN_ALGORITHM.equals(query.name())) {
             // a model of our own would take the marker for a name
             return Optional.empty();
+        }
+        final Matcher lattice = LATTICE.matcher(query.name());
+        if (lattice.matches()) {
+            // the translators make only the parameter set of Bouncy Castle's constant, not its algorithm
+            final int set = Integer.parseInt(lattice.group(2));
+            return Optional.of("kem".equals(lattice.group(1)) ? new MLKEM(set, at) : new MLDSA(set, at));
         }
         for (Arg arg : api.args()) {
             if (AlgorithmQuery.isName(arg)) {
@@ -315,7 +324,7 @@ public final class TranslatedAlgorithms implements AlgorithmCatalog {
         if (node instanceof Algorithm) {
             return node;
         }
-        for (INode child : ModeledFinding.children(node)) {
+        for (INode child : AlgorithmNodes.children(node)) {
             if (child instanceof Algorithm) {
                 return child;
             }

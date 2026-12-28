@@ -69,8 +69,8 @@ Today the code's vocabulary is phases ("phase A", "phase B") and mechanisms ("sc
 Names that follow from it:
 
 - `CryptoObject` is an object of a finding (D8). `CreationSite` is a site in a method with the calls on what it creates; `CryptoCallIndex`, until 2026-12-27 `CryptoObjectGraph`, finds them and follows objects between methods, for one artifact's detection.
-- `AssetContent` is an asset's name and properties, which decide equality. `CryptoAsset` is that content with its occurrences and dependencies. No class is called just `Asset`: `ModeledFinding.Asset` goes with D8.
-- `CryptoEvent` is one call on an object. `Detection`, a tree node holding all calls of one API on an object, goes with the trees (D8).
+- `AssetContent` is an asset's name and properties, which decide equality. `CryptoAsset` is that content with its occurrences and dependencies. No class is called just `Asset`.
+- `CryptoEvent` is one call on an object. `Finding` is a graph of them; `Detection`, a tree node holding all calls of one API on an object, went with the trees on 2026-12-28.
 - `ProviderRegistrations` has a private nested class `Program`, to rename when the program model takes that name.
 - `AssetOccurrence.Reach`, in the API, is how one occurrence is reached. The run's value for the whole program needs a name of its own (D2).
 
@@ -182,15 +182,16 @@ flowchart TB
     JarMethods --> DemandCallIndex
   end
   subgraph detect["Findings"]
-    CryptoDetector --> CryptoCallIndex --> MethodSummary
+    CryptoDetector --> FindingBuilder --> CryptoCallIndex --> MethodSummary
     CryptoDetector --> Flow
     CryptoDetector --> CryptoApiMatcher
   end
   subgraph model["Assets"]
-    CryptoAssetModeler --> AssetAssembler
-    AssetCollector
+    StatedAssets --> TranslatedAlgorithms --> CryptoAssetModeler
+    TranslatedAlgorithms --> AlgorithmNodes
+    AssetCollector --> StatedAssets
   end
-  scan["BytecodeScanner"] --> Analyzer & CryptoDetector & CryptoAssetModeler & AssetCollector
+  scan["BytecodeScanner"] --> Analyzer & CryptoDetector & StatedAssets & AssetCollector
 ```
 
 ### 3.1 Program model: `JarCache`, `JarModels`, `Hierarchy`, `Types`, `CallGraph`
@@ -405,7 +406,9 @@ Program.Artifact           // one artifact, as it sees the program
 - `registered` asks the asset model whether it understands a name, so detection depends on what sonar-cryptography's translators know.
 
 
-### 3.6 Assets: `CryptoAssetModeler`, `AssetAssembler`, `ModeledFinding`, `OwnModels`, `ValueFactories`, `CryptoContexts`
+### 3.6 Assets: `StatedAssets`, `TranslatedAlgorithms`, `CryptoAssetModeler`, `AlgorithmNodes`, `OwnModels`, `ValueFactories`, `CryptoContexts`
+
+`AssetAssembler` and `ModeledFinding`, which the observations below are about, went with the trees on 2026-12-28.
 
 The adapter to sonar-cryptography's translators, reorganizer and enricher. The shape is reasonable at this altitude. One thing to note: `CryptoAssetModeler` is thread-local in `BytecodeScanner` because its translators aren't thread-safe.
 
@@ -428,7 +431,6 @@ Findings modeled as nothing: 312 of 6,723 on Keycloak. 177 hold no value, mostly
 A finding holds **objects**, what the code does with each (**uses**), and the **links** between objects. The graph is in our own types; sonar-cryptography is behind one interface that takes an algorithm's name, the kind of API and its parts, and gives back our own algorithm properties. It never sees a key together with its cipher.
 
 ```java
-/** FindingGraph in the code, until it replaces Finding's tree. */
 record Finding(ObjectId root, Map<ObjectId, CryptoObject> objects) {}
 
 /** type: of an object without a call of its own, e.g. a key pair generator's private key. */
@@ -575,7 +577,9 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
      2. Alternatives can't depend on each other (D12), and whether two calls setting the same thing are in different branches or one after the other isn't known, so they are always alternatives.
      3. A call may match two specs, giving two events for one call. Fixed: `CryptoApiMatcher` takes the most specific, a type's own spec over its supertype's, and one for the call's signature over one for any. `CAST6Engine` extends `CAST5Engine` and was reported as both, in the graph as `CAST5` only; `KMAC` was also a hash; `CryptoProWrapEngine` was also its superclass. Left: a type with two unrelated specified supertypes, Bouncy Castle's `CFBBlockCipher`, a `BlockCipher` and a `StreamCipher`, matches the `init` of both. They say the same, but the trees look each up by its own name (`next`), so both stay until the trees go.
      4. The specs don't say in our terms what kind of algorithm an API takes. The registrations tell for JCA's `getInstance`; elsewhere it's still sonar-cryptography's `context`.
-5. What it replaces is removed.
+5. What it replaces is removed. **Done** 2026-12-28, the CBOMs of Jenkins, Keycloak and WildFly unchanged. `Detection`, the tree `Finding` and `AssetAssembler` are gone; `FindingGraph` is `Finding`; `ModeledFinding` is `AlgorithmNodes`, which only reads an algorithm out of the translators' nodes; `CryptoCallIndex` follows each object a value may be, with no choosing among them.
+   - `AssetBaselineTest` replaces the two tests of the trees: the assets stated on sonar-cryptography's fixtures and Bouncy Castle's provider JAR, and which of the fixtures' expected names aren't among them.
+   - Writing it found what the switch had lost, in code using Bouncy Castle's lightweight API, and in none of the three applications: an algorithm named by a parameter set, `AsconParameters.ascon128`, and one named by its key's, ML-KEM and ML-DSA with e.g. `ml_kem_1024`. Fixed.
 
 ### 3.7 Reachability, availability, providers: `reach/*`, `Availability`, `ProviderRegistrations`, `JdkProviders`, `ProviderResolution`, `ServiceNames`, `RegistryTables`
 
@@ -643,7 +647,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 
-1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). The scans use them since 2026-12-28; next, the trees go (step 5), then a table's rows as alternatives (D17).
+1. Findings as graphs of crypto objects: the five steps at the end of the [sketch](#sketch-of-the-object-graph-d8). Done 2026-12-28, the trees with them. Next, a table's rows as alternatives (D17).
 2. D3, measured and decided 2026-12-27, in the three steps of [3.3](#33-values-across-artifacts-demandcallindex-workers-externalreturns-callresolver-callers-flow-jarmethods-methodsource-objectcalls), ahead of the switch: after it, it could change the graph's results again.
 3. Values again, on paper: what a value should say about its possibilities, what they depend on and how they belong together. Table lookups, choices depending on each other and arrays all miss this, and a source such as configuration would test guarantee 5. Then only what the switch needs, likely one finding for the values stored in an object that isn't known, and gap 3 of the comparison, one spec for each call. Then the switch of the scans to the graph, kept near: until then none of the graph's gains reach a CBOM, and both ways are maintained.
 4. D9 and D10, on the graph.
@@ -688,3 +692,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-28: traced WSS4J's table lookups: a value crossing artifacts loses its objects, so answers depend on packaging. D16 added.
 - 2026-12-28: getters give the same across artifacts as within one; D17 added and decided. One spec for each call, the most specific.
 - 2026-12-28: the scans use the graph. Switching found what comparing next to the trees couldn't: a provider's class that serves no use was left out by location, which let the keys of all of Bouncy Castle's generators through once they were at the call they share, so the condition is now of an asset at a location; and the reference CBOM lost 30 keys reported at the call creating them (D19). What's put off is listed in [Precision set aside](precision.md).
+- 2026-12-28: the trees are gone (step 5). The baseline that replaces their tests found parameter sets lost in the switch; fixed.

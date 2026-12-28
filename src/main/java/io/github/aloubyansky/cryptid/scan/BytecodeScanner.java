@@ -25,7 +25,7 @@ import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
-import io.github.aloubyansky.cryptid.detection.FindingGraph;
+import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.jca.ProviderInstall;
 import io.github.aloubyansky.cryptid.model.AlgorithmCatalog;
 import io.github.aloubyansky.cryptid.model.CryptoAssetModeler;
@@ -237,7 +237,7 @@ public final class BytecodeScanner {
         final MethodSource source = new JarMethods(methods, candidates.closure(), types, artifact.path(), values::callsReaching,
                 a -> Types.of(values.view(a)));
         final AlgorithmCatalog catalog = new TranslatedAlgorithms(modeler, registries);
-        for (FindingGraph f : detector.graphs(source)) {
+        for (Finding f : detector.detect(source)) {
             final StatedAssets stated = StatedAssets.of(f, catalog);
             rejectedNames.add(stated.rejected().size());
             limitedFindings.add(stated.limited() ? 1 : 0);

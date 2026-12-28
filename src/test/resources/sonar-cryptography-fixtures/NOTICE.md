@@ -8,7 +8,7 @@ that use test-only rules.
 
 Copyright (C) 2024 PQCA. Licensed under the Apache License, Version 2.0; see `LICENSE.txt`.
 
-`FixtureConformanceTest` compiles them with javac and compares the bytecode engine's findings
+`AssetBaselineTest` compiles them with javac and compares the bytecode engine's findings
 with their `// Noncompliant {{...}}` annotations. For javac, it prepares copies with
 line-preserving edits only; the files here are never changed.
 

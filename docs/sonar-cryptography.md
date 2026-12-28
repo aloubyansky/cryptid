@@ -30,11 +30,11 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 
 | Limitation | Effect | Works around | Found |
 | --- | --- | --- | --- |
-| A node holds one child of each kind | an algorithm can't have two keys, IVs or parameters: the others are merged, replaced, or put in a copy of the parent | `AssetAssembler`: `oneIvPerAlgorithm`, `keptInstead`, alternatives; keys still lost | 2026-12-27, [design modelling 3.6](design-modelling.md) |
-| Nodes have no identity | two objects of one name can't be told apart | none: in a finding, the second algorithm's properties are dropped (Keycloak 10, WildFly 11 cases) | 2026-12-27 |
-| A key from a `KeyContext` has no type | a key pair is written as one secret key | the specs' `keys`, `AssetAssembler.withKeys` | 2026-12-02 |
-| A node's place is file, line and keywords | no artifact, enclosing method, marks or causes | `CryptoAssetModeler` keeps them beside it, by string and by object identity | 2026-12-13 |
-| No node for certificates, key stores, Argon2, bcrypt, or an IV of unknown length | not reported, or as something else | `OwnModels` for Argon2, bcrypt, random generators and IVs; certificates and key stores open | 2026-11-09 on |
+| A node holds one child of each kind | an algorithm can't have two keys, IVs or parameters: the others are merged, replaced, or put in a copy of the parent | our own graph of objects; only one algorithm at a time is given to the translators | 2026-12-27, [design modelling 3.6](design-modelling.md) |
+| Nodes have no identity | two objects of one name can't be told apart | our own graph: an object is where it is created | 2026-12-27 |
+| A key from a `KeyContext` has no type | a key pair is written as one secret key | the specs' `keys`; keys are stated by our own code | 2026-12-02 |
+| A node's place is file, line and keywords | no artifact, enclosing method, marks or causes | places are those of our own events; nodes have none | 2026-12-13 |
+| No node for certificates, key stores, Argon2, bcrypt, or an IV of unknown length | not reported, or as something else | `OwnModels` for Argon2, bcrypt and random generators, `StatedAssets` for IVs; certificates and key stores open | 2026-11-09 on |
 | Classes of the wrong kind: `Poly1305` a digest, `LMS` a digest | wrong primitive | none | roadmap |
 
 ### Names and translation
@@ -44,6 +44,7 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | An unknown name gives nothing, or an algorithm of the mapper's kind under the raw name | algorithms vanish silently (`RIPEMD160`, `WHIRLPOOL`, `HMACRIPEMD160` in Keycloak), or `Argon2BytesGenerator` is a digest | the specs' `model` and `aliases`, providers' registered names; the rest lost | 2026-11-09, 2026-12-27 |
 | Translators don't use the kind the API implies | DH from `KeyAgreement` is public-key encryption | `CryptoAssetModeler.ofApi`, setting a private field through reflection | roadmap |
 | A cipher suite's digest is put under its authentication algorithm | `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` says RSA signs with SHA-256, where the digest derives keys and the signature's is negotiated | `TranslatedAlgorithms.cipherSuite` lifts it to the suite; CBOMs of scans still have it | 2026-12-27 |
+| The parameter set of ML-KEM or ML-DSA gives a parameter set only, not the algorithm | `MLKEMParameters.ml_kem_1024` names nothing by itself | `TranslatedAlgorithms` makes the algorithm of the set's name | 2026-12-28 |
 | An `EC` algorithm given a curve keeps the name `EC` | `EC-secp384r1` is named only where the node is made of the curve itself, so the name depends on how the tree was built | `TranslatedAlgorithms.describe` names it by the curve | 2026-12-27 |
 | A cipher suite's `ECDHE` becomes `ECDH` | that the exchange is ephemeral, which gives forward secrecy, is only in the suite's name | none | 2026-12-27 |
 | A cipher suite it doesn't know is a suite without algorithms, and Java's `SSL_` names aren't known | nothing says it's unknown | `TranslatedAlgorithms.cipherSuite` asks its table, with `TLS_` for `SSL_` | 2026-12-27 |

@@ -30,7 +30,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
  * of the call creating its root object: what one caller passes belongs together, e.g. a name and
  * the key it then initializes the cipher with.
  */
-final class FindingGraphBuilder {
+final class FindingBuilder {
 
     /** What the arguments of calls may be. */
     @FunctionalInterface
@@ -76,7 +76,7 @@ final class FindingGraphBuilder {
      * @param arguments the values of the calls' arguments
      * @param artifact the artifact the index's own methods are in, or {@code null}
      */
-    FindingGraphBuilder(CryptoCallIndex callIndex, Arguments arguments, ArtifactCoordinates artifact) {
+    FindingBuilder(CryptoCallIndex callIndex, Arguments arguments, ArtifactCoordinates artifact) {
         this.callIndex = callIndex;
         this.arguments = arguments;
         this.artifact = artifact;
@@ -88,7 +88,7 @@ final class FindingGraphBuilder {
      * @param root the call
      * @return one finding, or one for each caller passing values of the call
      */
-    List<FindingGraph> build(CryptoApiCall root) {
+    List<Finding> build(CryptoApiCall root) {
         // with the first route known of a value it passes
         final Map<CallSite, Callers.Route> callers = new LinkedHashMap<>();
         final DetectionSite at = site(root);
@@ -104,7 +104,7 @@ final class FindingGraphBuilder {
         if (callers.isEmpty()) {
             return List.of(new One(null).build(root, CallChain.ROOT));
         }
-        final List<FindingGraph> result = new ArrayList<>(callers.size());
+        final List<Finding> result = new ArrayList<>(callers.size());
         // the object as the caller receives it, also through others passing the value on: without the
         // calls between them, it would be followed to all callers, mixing their objects
         callers.forEach((caller, route) -> result.add(new One(caller).build(root, callIndex.chain(route))));
@@ -128,7 +128,7 @@ final class FindingGraphBuilder {
             this.caller = caller;
         }
 
-        FindingGraph build(CryptoApiCall root, CallChain path) {
+        Finding build(CryptoApiCall root, CallChain path) {
             final ObjectId id;
             if (root.site().created() < 0) {
                 // no site creates an object here: a constructor calling another on the object being
@@ -150,7 +150,7 @@ final class FindingGraphBuilder {
                 all.addAll(links);
                 return new CryptoObject(k, o.kind(), o.type(), o.events(), List.copyOf(all));
             }));
-            return new FindingGraph(id, Collections.unmodifiableMap(objects));
+            return new Finding(id, Collections.unmodifiableMap(objects));
         }
 
         /**

@@ -69,8 +69,15 @@ public record AlgorithmQuery(ApiSpec api, String name, Integer keySize, Map<Para
      */
     static boolean isName(Arg arg) {
         // a value moved under another argument's says more of that one, e.g. a mask generation function's digest
-        return arg.value() != null && arg.movedUnder() == null && ("AlgorithmFactory".equals(arg.value().factory())
-                || "AlgorithmParameterFactory".equals(arg.value().factory())
-                        && "ANY".equals(arg.value().config().get("kind")));
+        return arg.value() != null && arg.movedUnder() == null && "AlgorithmFactory".equals(arg.value().factory())
+                || isParameterSet(arg);
+    }
+
+    /** Whether an argument is a parameter set saying which algorithm it is, or whose key. */
+    static boolean isParameterSet(Arg arg) {
+        // the API's own, -1, as an engine's; not one moved under another argument
+        return arg.value() != null && (arg.movedUnder() == null || arg.movedUnder() == -1)
+                && "AlgorithmParameterFactory".equals(arg.value().factory())
+                && "ANY".equals(arg.value().config().get("kind"));
     }
 }

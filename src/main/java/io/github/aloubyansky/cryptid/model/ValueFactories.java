@@ -37,7 +37,6 @@ import com.ibm.engine.model.factory.TagSizeFactory;
 import com.ibm.engine.model.factory.ValueActionFactory;
 
 import io.github.aloubyansky.cryptid.detection.CryptoEvent;
-import io.github.aloubyansky.cryptid.detection.Detection;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.Factory;
 
@@ -73,18 +72,19 @@ final class ValueFactories {
     }
 
     /**
-     * Turns an event's action into sonar-cryptography's {@link IAction}.
+     * Turns what a call states itself into sonar-cryptography's {@link IAction}.
      *
-     * @param action the event's action
+     * @param spec the action's description
+     * @param location the call's location
      * @return the action, or empty if the factory produces none
      */
     @SuppressWarnings("unchecked")
-    static Optional<IAction<DetectionSite>> action(Detection.Action action) {
-        final Object factory = create(action.spec());
+    static Optional<IAction<DetectionSite>> action(Factory spec, DetectionSite location) {
+        final Object factory = create(spec);
         if (factory == null) {
-            return Optional.of((IAction<DetectionSite>) lambdaAction(action.spec(), action.location()));
+            return Optional.of((IAction<DetectionSite>) lambdaAction(spec, location));
         }
-        return ((IActionFactory<DetectionSite>) factory).apply(action.location());
+        return ((IActionFactory<DetectionSite>) factory).apply(location);
     }
 
     /**

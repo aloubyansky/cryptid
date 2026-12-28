@@ -23,7 +23,7 @@ import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
-import io.github.aloubyansky.cryptid.detection.FindingGraph;
+import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -47,7 +47,7 @@ class StatedAssetsTest {
         catalog = new TranslatedAlgorithms(new CryptoAssetModeler(), RegistryNames.NONE);
     }
 
-    /** Both, where their algorithm is chosen (D19); the trees reported the private key only. */
+    /** Both, where their algorithm is chosen (D19); detection by trees reported the private key only. */
     @Test
     void oneFactoryBothKeys() throws Exception {
         assertEquals("""
@@ -60,7 +60,7 @@ class StatedAssetsTest {
                 """));
     }
 
-    /** The trees lose the key. */
+    /** Detection by trees lost the key. */
     @Test
     void aKeyOfAnAlgorithmChosenAtRuntime() throws Exception {
         assertEquals("""
@@ -161,7 +161,7 @@ class StatedAssetsTest {
                 stated.assets().get(0).places().iterator().next().at().marks().causes());
     }
 
-    /** The trees give a TLS without suites when two are enabled. */
+    /** Detection by trees gave a TLS without suites when two were enabled. */
     @Test
     void aProtocolListsItsSuites() throws Exception {
         final StatedAssets stated = state("""
@@ -294,6 +294,45 @@ class StatedAssetsTest {
         assertTrue(!text.contains("256") && !text.contains("192"), text);
     }
 
+    /** A parameter set given to an engine says which algorithm it is. */
+    @Test
+    void aParameterSetNamesTheAlgorithm() throws Exception {
+        assertEquals("Ascon-AEAD128", state("""
+                new org.bouncycastle.crypto.engines.AsconEngine(AsconEngine.AsconParameters.ascon128);
+                """).get(0).assets().get(0).content().name());
+        assertEquals("Ascon", state("""
+                new org.bouncycastle.crypto.engines.AsconEngine(b ? null : (AsconEngine.AsconParameters) (Object) x);
+                """).get(0).assets().get(0).content().name(), "which one isn't known");
+    }
+
+    /** A key's parameter set is that of the algorithm working with it, which its own API doesn't say. */
+    @Test
+    void aKeysParameterSetIsItsUsers() throws Exception {
+        final String kem = state("""
+                var k = new org.bouncycastle.pqc.crypto.mlkem.MLKEMPrivateKeyParameters(
+                    org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters.ml_kem_512, x);
+                new org.bouncycastle.pqc.crypto.mlkem.MLKEMExtractor(k);
+                """).stream().map(StatedAssetsTest::render).findFirst().orElseThrow();
+        assertEquals("""
+                ML-KEM-512 [DECAPSULATE] @6 -> private-key for ML-KEM-512
+                ML-KEM-512 @4
+                private-key for ML-KEM-512 @4""", kem);
+        final String generator = state("""
+                new org.bouncycastle.pqc.crypto.mlkem.MLKEMGenerator(null).generateEncapsulated(
+                    new org.bouncycastle.pqc.crypto.mlkem.MLKEMKeyParameters(false,
+                    org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters.ml_kem_768));
+                """).stream().map(StatedAssetsTest::render).findFirst().orElseThrow();
+        assertTrue(generator.contains("ML-KEM-768 [ENCAPSULATE] @4") && generator.lines().noneMatch(l -> l.contains("ML-KEM ")),
+                generator);
+        final String signature = state("""
+                var s = new org.bouncycastle.pqc.crypto.mldsa.HashMLDSASigner();
+                s.init(true, new org.bouncycastle.pqc.crypto.mldsa.MLDSAKeyParameters(true,
+                    org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters.ml_dsa_44_with_sha512));
+                """).stream().map(StatedAssetsTest::render).findFirst().orElseThrow();
+        assertTrue(signature.contains("SHA-512-ML-DSA-44 [SIGN] @4 -> SHA-512, key for SHA-512-ML-DSA-44"), signature);
+        assertTrue(signature.lines().noneMatch(l -> l.startsWith("ML-DSA ") || l.contains("ml_dsa")), signature);
+    }
+
     /** What the code does; the branches tell which size is of which name. */
     @Test
     @Disabled("precision set aside, P1 in docs/precision.md: a size isn't paired with the name chosen with it")
@@ -363,8 +402,8 @@ class StatedAssetsTest {
         analyzer.addClasses(classes);
         final Types types = new Types(getClass().getClassLoader());
         final List<StatedAssets> result = new ArrayList<>();
-        for (FindingGraph f : new CryptoDetector(new CryptoApiMatcher(specs), types, null, Flow.of(null))
-                .graphs(MethodSource.of(analyzer.analyze(), types))) {
+        for (Finding f : new CryptoDetector(new CryptoApiMatcher(specs), types, null, Flow.of(null))
+                .detect(MethodSource.of(analyzer.analyze(), types))) {
             result.add(StatedAssets.of(f, catalog));
         }
         return result;

@@ -33,7 +33,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
  * number in the order reached, its kind, its events ({@code line:method[values by argument]}) and
  * its links ({@code kind line->numbers}).
  */
-class FindingGraphTest {
+class FindingTest {
 
     @TempDir
     Path tmp;
@@ -345,10 +345,10 @@ class FindingGraphTest {
         final Types types = new Types(getClass().getClassLoader());
         final CryptoDetector detector = new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null,
                 Flow.of(null));
-        return detector.graphs(MethodSource.of(analyzer.analyze(), types)).stream()
-                .filter(f -> line == 0 ? f.rootObject().events().get(0).at().line() < 13
-                        : f.rootObject().events().get(0).at().line() == line)
-                .map(FindingGraphTest::render).toList();
+        return detector.detect(MethodSource.of(analyzer.analyze(), types)).stream()
+                .filter(f -> line == 0 ? f.objects().get(f.root()).events().get(0).at().line() < 13
+                        : f.objects().get(f.root()).events().get(0).at().line() == line)
+                .map(FindingTest::render).toList();
     }
 
     /** The findings of a class's members, which start at line 3, with the values callers pass. */
@@ -384,11 +384,11 @@ class FindingGraphTest {
                 .toList();
         final Types types = new Types(getClass().getClassLoader());
         return new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(callers))
-                .graphs(new JarMethods(own, own, types, "b", reaching, a -> types)).stream().map(FindingGraphTest::render)
+                .detect(new JarMethods(own, own, types, "b", reaching, a -> types)).stream().map(FindingTest::render)
                 .toList();
     }
 
-    private static String render(FindingGraph f) {
+    private static String render(Finding f) {
         final List<ObjectId> ids = new ArrayList<>(f.objects().keySet());
         final List<String> lines = new ArrayList<>();
         for (CryptoObject o : f.objects().values()) {

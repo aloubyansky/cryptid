@@ -204,8 +204,7 @@ mvn verify -Pe2e    # plus the Keycloak, Jenkins and WildFly end-to-end tests (K
 ```
 
 The tests include:
-- sonar-cryptography's own Java test files, compiled and checked against a baseline (`FixtureConformanceTest`);
-- the nodes each call site gives on those files and Bouncy Castle's provider JAR, checked against a baseline (`NodeBaselineTest`, rewritten with `-Dnodes.updateBaseline=true` after a deliberate change, its diff reviewed with the change);
+- the assets stated for sonar-cryptography's own Java test files, compiled, and for Bouncy Castle's provider JAR, checked against a baseline (`AssetBaselineTest`, rewritten with `-Dassets.updateBaseline=true` after a deliberate change, its diff reviewed with the change);
 - the specs checked against sonar-cryptography's rules, which they were exported from, every difference a stated correction (`RuleSpecDriftTest`);
 - reproducibility across runs (`ReproducibilityIT`).
 
@@ -215,8 +214,8 @@ The tests include:
 | --- | --- |
 | root | the CLI (`GenerateCbomCommand`), SBOM reading, artifact resolution, CBOM assembly |
 | `scan` | `BytecodeScanner`: analyzes a JAR, in two phases (an index of calls across all JARs, then detection); `RegistryTables`, `ProviderResolution`: tables read from the analyzed JARs, and reached JCA uses resolved to providers' classes |
-| `model` | `CryptoAssetModeler`, `AssetAssembler`: turn detected events into crypto assets |
-| `detection` | `CryptoEventDetector`, `CryptoObjectGraph`, `CryptoEvent`: crypto objects and the calls on them |
+| `model` | `StatedAssets`: which assets a finding's objects are; `AlgorithmCatalog`, `TranslatedAlgorithms`: what an algorithm is, from sonar-cryptography's knowledge |
+| `detection` | `CryptoDetector`, `CryptoCallIndex`, `Finding`: crypto objects, the calls on them and their links |
 | `spec` | `CryptoApiSpecs`, `CryptoApiMatcher`: the API specs and matching calls to them |
 | `bytecode` | `Analyzer`: the abstract interpretation of bytecode, of a JAR's methods or of the closure of some of them; `Heap`, `ObjectCalls`: objects, fields per object and maps by contract; `Flow`: argument values for detection; `Hierarchy`: the class table; `CallGraph`: the calls between all methods; `DemandCallIndex`, `Callers`: values passed in from callers, found through the call graph and interpreted on demand; `ProviderRegistrations`, `JdkProviders`: providers' JCA registrations, from the analyzed JARs and from a JDK's runtime image |
 
