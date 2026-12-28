@@ -239,6 +239,24 @@ It has one public mutable field (`interpretations`) and one public counter that'
 
 **Status**: open (D4). Behaviour-preserving. The tests that pin interpretation counts and results (`WorklistTest`, `ExternalOrderTest`) are the safety net.
 
+#### What a value says about its possibilities (reviewed 2026-12-28)
+
+Asked because table lookups, choices depending on each other and arrays seemed to share a gap: a value as a flat set of possibilities. Checked on the code and on Keycloak and WildFly, **that isn't so: values mostly hold what's needed, and it's lost after them.**
+
+| Case | What the value holds | Where it's lost |
+|---|---|---|
+| Table: xmlsec's `SignatureECDSA` looks its name up in `JCEMapper` by its own URI | the ten `ECDSA` rows, as objects | `ObjectCalls.expand`: the rows are made by a constructor calling another, `this(...)`, that isn't in the scan's closure, so all 72 rows are taken |
+| Table: `SignatureBaseRSA`, the same | nothing: 17 URIs are one more than `MAX_CONSTS`, and a lookup by too many keys gives nothing, without the limit among its causes | `Heap.lookupObjects` |
+| Dependent choices: Elytron's `createKeyPairCredential` sets the size in a `switch` on the algorithm | the size's constants and that the algorithm's parameter selects them (`selectors`) | the finding combines them freely. To check: whether evaluating the size for each algorithm (`Analyzer.specializedCalls`) is enough |
+| cryptacular's ciphers and modes | both parsed from one string the user gives | nowhere: every combination is possible |
+| Arrays: all elements or a choice | elements by the array's creation site, so one array of two and a choice of two arrays differ | `Flow` gives their constants as one set. Read from the code, not tried |
+
+- **The first two hide each other.** Today's CBOMs name xmlsec's RSA signatures only because the lookups of the ECDSA, DSA, EdDSA and HMAC classes return the whole table; the RSA class itself is `unknown`.
+- **Tried in a scratch copy.** With the delegating constructors in the closure, the 720 findings go, and Keycloak's CBOM loses 44 occurrences, WildFly's 19, RSA's among them. With `MAX_CONSTS` at 32 as well, `SignatureBaseRSA` gets its names, its `unknown` goes, and Keycloak has 40 occurrences more than today, WildFly 247. Not all of those are reviewed: many are password-based ciphers of Elytron and Bouncy Castle that the limit kept out. One loss isn't explained: `HMACRIPEMD160`, which xmlsec has a class for.
+- **Cost of the closure**, one run: 37% more methods interpreted on Jenkins, 12% on Keycloak, 9% on WildFly; scans 0.4 to 0.7 s longer.
+- **Left**: about 850 of WildFly's 902 other findings of this kind are WSS4J's lookups in the same table from another artifact, by a URI known at run time only. A lookup by an unknown key should give nothing but its cause, as within an artifact; to check why it gives the table there.
+- **Configuration** as a source of values (guarantee 5) wasn't looked at yet.
+
 ### 3.3 Values across artifacts: `DemandCallIndex`, `Workers`, `ExternalReturns`, `CallResolver`, `Callers`, `Flow`, `JarMethods`, `MethodSource`, `ObjectCalls`
 
 **As is.** `DemandCallIndex` (998) keeps one `Analyzer` per artifact as a `Workers.Site`. It answers questions about callers (`resolve`, `select`, `resolveOnReceiver`, `callsReaching`), and publishes summaries between sites. Phase B's own `Analyzer` per JAR reads summaries through a second protocol, `ClientReturns`, which ends in `settle()`/`changedFields()`, and then re-interprets the readers whose summaries changed.
@@ -646,3 +664,4 @@ Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the
 - 2026-12-27: values passed as arguments carry their route, in place of the graph's search for it.
 - 2026-12-28: counted why values in fields have no route: the object read isn't known, hardly ever its calls.
 - 2026-12-28: asked whether the design holds up. From findings to assets it does: what comparing found was fixed without changing its shape. Guarantee 1 is met; 2 and 4 in part, objects not being followed into other artifacts and D10 open; 3 in the graph but not in the inventory (D9); 5 isn't tested. Routes for values in fields dropped; what a value says about its possibilities is reviewed next.
+- 2026-12-28: reviewed what a value says about its possibilities. No new shape is needed for the cases that prompted it: two defects after or around the values account for most of what was lost.
