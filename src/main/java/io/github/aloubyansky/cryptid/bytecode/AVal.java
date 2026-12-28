@@ -482,8 +482,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         }
     }
 
-    /** Constants beyond this count are not tracked. */
-    static final int MAX_CONSTS = 16;
+    /**
+     * Constants beyond this count are not tracked. Above the 17 URIs xmlsec's {@code SignatureBaseRSA}
+     * looks its algorithm up by, one for each subclass: beyond it a lookup finds nothing.
+     */
+    static final int MAX_CONSTS = 32;
 
     /** Stored parameters beyond this count are not tracked. */
     static final int MAX_STORED = 16;

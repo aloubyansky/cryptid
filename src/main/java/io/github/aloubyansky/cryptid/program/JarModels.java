@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -89,6 +90,8 @@ public final class JarModels {
     private final Set<String> privateArrayFields = new HashSet<>();
     private final Map<String, Set<String>> fieldsRead = new HashMap<>();
     private final Map<String, List<String>> fieldWriters = new HashMap<>();
+    /** Constructor -> the constructors of its class and direct subclasses that call one like it, usually on {@code this}. */
+    private final Map<String, Set<String>> delegating = new HashMap<>();
     private final Map<String, List<String>> arrayFieldReaders = new HashMap<>();
     private final Map<String, Set<String>> methodsCalled = new HashMap<>();
     private final Map<String, List<String>> mapPutters = new HashMap<>();
@@ -561,6 +564,11 @@ public final class JarModels {
                         invoked = new HashSet<>();
                     }
                     invoked.add(owner + "." + calleeName + calleeDesc);
+                    if (name.equals("<init>") && calleeName.equals("<init>") && (owner.equals(className)
+                            || cm.superclass().isPresent() && owner.equals(cm.superclass().get().asInternalName()))) {
+                        delegating.computeIfAbsent(owner + "." + calleeName + calleeDesc, k -> new LinkedHashSet<>())
+                                .add(method);
+                    }
                     final MapContracts.Method c = MAPS.match(owner, calleeName, calleeDesc);
                     puts |= c != null && c.kind() == MapContracts.Kind.put;
                 }
@@ -691,7 +699,9 @@ public final class JarModels {
         final Set<String> reads = fieldsRead.get(method);
         if (reads != null) {
             for (String field : reads) {
-                giveAll(fieldWriters.get(field), to);
+                final List<String> writers = fieldWriters.get(field);
+                giveAll(writers, to);
+                giveDelegating(writers, to);
                 // an array in a private field is followed if none of its readers lets it leave
                 if (privateArrayFields.contains(field)) {
                     giveAll(arrayFieldReaders.get(field), to);
@@ -712,6 +722,35 @@ public final class JarModels {
                 final Overrides o = exact ? null : overrides(callee);
                 if (o != null) {
                     giveAll(o.methods(), to);
+                }
+            }
+        }
+    }
+
+    /**
+     * Gives the constructors calling one of some methods on the object being constructed, {@code
+     * this(...)} or {@code super(...)}, transitively: an object made by one has its field stored
+     * through it. Without them the call storing it isn't found, and the field is taken to be what any
+     * call stores, e.g. all rows of xmlsec's {@code JCEMapper} for each lookup.
+     */
+    private void giveDelegating(List<String> writers, Consumer<String> to) {
+        if (writers == null) {
+            return;
+        }
+        Set<String> seen = null;
+        final Deque<String> todo = new ArrayDeque<>(writers);
+        while (!todo.isEmpty()) {
+            final Set<String> callers = delegating.get(todo.pop());
+            if (callers == null) {
+                continue;
+            }
+            if (seen == null) {
+                seen = new HashSet<>();
+            }
+            for (String c : callers) {
+                if (seen.add(c)) {
+                    to.accept(c);
+                    todo.add(c);
                 }
             }
         }

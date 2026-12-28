@@ -96,31 +96,53 @@ final class ObjectCalls {
     }
 
     /**
-     * The arguments a call on an object passes to the storing method, also through calls the
-     * called method makes on its own receiver, e.g. a constructor delegating to another with
-     * {@code this(...)}: in the terms of the method making the outer call.
+     * A value a call gives the storing method for its parameter.
      *
-     * @param args the call's arguments, in those terms
-     * @return the arguments of each call to the storing method reached, in those terms
+     * @param value the value, in the terms of the method making the call
+     * @param at the call choosing its constants
      */
-    private List<AVal[]> storingCalls(CallSite cs, AVal[] args, String storing, Set<String> visited) {
-        if ((cs.owner() + "." + cs.name() + cs.descriptor()).equals(storing)) {
-            return List.<AVal[]> of(args);
+    private record Stored(AVal value, On at) {
+    }
+
+    /**
+     * The values a call on an object gives the storing method's parameter, also through calls the
+     * called method makes on its own receiver, e.g. a constructor delegating to another with
+     * {@code this(...)}. Constants such a call passes itself, e.g. {@code super("SHA-256")}, are
+     * chosen there; what it passes on, at the outer call.
+     *
+     * @param on the call
+     * @param storing the storing method
+     * @param index its parameter
+     * @return the values, one or two for each call to the storing method reached; empty if none is
+     */
+    private List<Stored> stored(On on, String storing, int index, Set<String> visited) {
+        final CallSite cs = on.call();
+        final String called = signature(cs);
+        if (called.equals(storing)) {
+            return index < cs.args().length ? List.of(new Stored(cs.args()[index], on)) : List.of();
         }
-        final Analyzer.MethodResult callee = method(cs.owner() + "." + cs.name() + cs.descriptor());
-        if (callee == null || !visited.add(callee.method())) {
+        final Analyzer.MethodResult callee = method(called);
+        if (callee == null || !visited.add(called)) {
             return List.of();
         }
-        final List<AVal[]> result = new ArrayList<>();
+        final List<Stored> result = new ArrayList<>();
         for (CallSite inner : callee.calls()) {
             if (!inner.receiver().mayBeThis() || inner.receiver().hasCreated() || inner.receiver().params() != 0) {
                 continue;
             }
-            final AVal[] outer = new AVal[inner.args().length];
-            for (int k = 0; k < outer.length; k++) {
-                outer[k] = inner.args()[k].inCaller(args);
+            for (Stored s : stored(new On(callee, inner), storing, index, visited)) {
+                final AVal v = s.value();
+                if (!v.consts().isEmpty()) {
+                    // without a call argument choosing them, they'd be lost if located at the outer call
+                    result.add(
+                            new Stored(new AVal(v.consts(), v.completeness(), 0, Set.of(), Set.of(), 0, v.causes()), s.at()));
+                    if (v.params() == 0 && v.stored().isEmpty()) {
+                        continue;
+                    }
+                }
+                result.add(new Stored(new AVal(Set.of(), v.completeness(), v.params(), v.stored(), v.objects(), v.selectors(),
+                        v.causes()).inCaller(cs.args()), on));
             }
-            result.addAll(storingCalls(inner, outer, storing, visited));
         }
         return result;
     }
@@ -170,14 +192,11 @@ final class ObjectCalls {
             boolean found = false;
             for (On on : on(alloc.site())) {
                 final CallSite cs = on.call();
-                for (AVal[] args : storingCalls(cs, cs.args(), p.method(), new HashSet<>())) {
-                    if (p.index() >= args.length) {
-                        continue;
-                    }
+                for (Stored s : stored(on, p.method(), p.index(), new HashSet<>())) {
                     found = true;
-                    final AVal arg = args[p.index()];
-                    // chosen at the call on the object, also where a constructor it calls passes it on
-                    final Callers.Site at = arg.consts().isEmpty() ? null : Callers.site(on.method(), cs, artifact, prefix);
+                    final AVal arg = s.value();
+                    final Callers.Site at = arg.consts().isEmpty() ? null
+                            : Callers.site(s.at().method(), s.at().call(), artifact, prefix);
                     if (at != null) {
                         for (Object c : arg.consts()) {
                             hits.add(new Callers.Hit(c, at, null, null, arg.completeness() != AVal.Completeness.EXACT));

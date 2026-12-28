@@ -5,12 +5,16 @@ import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.names;
 import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.scanWithCallers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.Property;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -209,6 +213,154 @@ class HeapPrecisionTest {
         pin(scan("registry", Map.of("Algorithm", ALGORITHM, "Registry", REGISTRY)),
                 List.of("SHA-256" + AT + "Registry.java:11"),
                 List.of("SHA-256" + AT + "Registry.java:11"));
+    }
+
+    private static final String DELEGATING_ALGORITHM = """
+            package org.acme.hash;
+
+            class Algorithm {
+                final String jceName;
+
+                Algorithm(String jceName) {
+                    this(jceName, 0);
+                }
+
+                Algorithm(String jceName, int keyLength) {
+                    this.jceName = jceName;
+                }
+            }
+            """;
+
+    /**
+     * The registry's rows made by a constructor calling another, as most of {@code JCEMapper}'s are.
+     * The rows were found, but not the call storing their name, since a scan didn't interpret the
+     * constructor delegating to the one that stores it: every row was reported.
+     */
+    @Test
+    void registryRowsOfADelegatingConstructor() throws Exception {
+        pin(scan("delegating", Map.of("Algorithm", DELEGATING_ALGORITHM, "Registry", REGISTRY)),
+                List.of("SHA-256" + AT + "Registry.java:11"),
+                List.of("SHA-256" + AT + "Registry.java:11"));
+    }
+
+    private static final String SUBCLASSES = """
+            package org.acme.hash;
+
+            import java.security.MessageDigest;
+
+            public class Subclasses {
+                public static MessageDigest a() throws Exception {
+                    Holder h = new Sha256();
+                    return MessageDigest.getInstance(h.algorithm);
+                }
+
+                public static String label() {
+                    Holder h = new Sha1();
+                    return h.algorithm;
+                }
+            }
+            """;
+
+    private static String subclassOfHolder(String name, String algorithm) {
+        return """
+                package org.acme.hash;
+
+                class %s extends Holder {
+                    %s() {
+                        super("%s");
+                    }
+                }
+                """.formatted(name, name, algorithm);
+    }
+
+    /**
+     * Objects of subclasses, each passing its value to the superclass's constructor storing it: chosen
+     * in the subclass, as the call creating the object says nothing of it.
+     */
+    @Test
+    void fieldsStoredByASuperclassConstructor() throws Exception {
+        pin(scan("subclasses",
+                Map.of("Holder", HOLDER, "Subclasses", SUBCLASSES, "Sha256", subclassOfHolder("Sha256", "SHA-256"),
+                        "Sha1", subclassOfHolder("Sha1", "SHA-1"))),
+                List.of("SHA-256" + AT + "Sha256.java:5"),
+                List.of("SHA-256" + AT + "Sha256.java:5"));
+    }
+
+    /**
+     * A base class looking its algorithm up by a key each subclass gives, as xmlsec's {@code
+     * SignatureBaseRSA} does for 17 of them.
+     *
+     * @param subclasses their number
+     */
+    private Bom lookupsBySubclasses(int subclasses) throws Exception {
+        final StringBuilder rows = new StringBuilder();
+        final Map<String, String> sources = new HashMap<>(Map.of("Algorithm", ALGORITHM));
+        for (int i = 0; i < subclasses; i++) {
+            rows.append("ALGORITHMS.put(\"urn:%d\", new Algorithm(\"SHA-256\"));\n".formatted(i));
+            sources.put("Digests" + i, """
+                    package org.acme.hash;
+
+                    public class Digests%d extends Digests {
+                        public Digests%d() throws Exception {
+                        }
+
+                        String uri() {
+                            return "urn:%d";
+                        }
+                    }
+                    """.formatted(i, i, i));
+        }
+        sources.put("Digests", """
+                package org.acme.hash;
+
+                import java.security.MessageDigest;
+                import java.util.HashMap;
+                import java.util.Map;
+
+                public abstract class Digests {
+                    private static final Map<String, Algorithm> ALGORITHMS = new HashMap<>();
+
+                    static {
+                        ALGORITHMS.put("urn:other", new Algorithm("MD5"));
+                """ + rows + """
+                    }
+
+                    final MessageDigest digest;
+
+                    Digests() throws Exception {
+                        digest = MessageDigest.getInstance(translate(uri()));
+                    }
+
+                    abstract String uri();
+
+                    static String translate(String uri) {
+                        return ALGORITHMS.get(uri).jceName;
+                    }
+                }
+                """);
+        return scan("subclasses" + subclasses, sources);
+    }
+
+    /** One more than the constants tracked before, which gave nothing. */
+    @Test
+    void lookupByTheKeysOfManySubclasses() throws Exception {
+        final List<String> found = names(lookupsBySubclasses(17));
+        assertEquals(17, found.size(), found.toString());
+        assertTrue(found.stream().allMatch(n -> n.startsWith("SHA-256 @ ")), found.toString());
+    }
+
+    /** More keys than are tracked: nothing is looked up, and the limit is said to be why. */
+    @Test
+    void lookupByTooManyKeysSaysSo() throws Exception {
+        final Bom bom = lookupsBySubclasses(70);
+        assertEquals(1, names(bom).size(), names(bom).toString());
+        assertTrue(names(bom).get(0).startsWith("unknown @ "), names(bom).toString());
+        final List<String> causes = bom.getComponents().stream()
+                .flatMap(c -> c.getProperties() == null ? Stream.empty() : c.getProperties().stream())
+                .filter(p -> p.getName().equals("cryptid:unresolved"))
+                .map(Property::getValue)
+                .toList();
+        assertTrue(causes.stream().anyMatch(c -> c.contains("limit too-many")), causes.toString());
     }
 
     private static final String LIBRARY_API = """

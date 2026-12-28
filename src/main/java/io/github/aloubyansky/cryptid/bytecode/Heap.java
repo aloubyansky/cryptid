@@ -581,6 +581,12 @@ final class Heap {
         }
         if (found.isEmpty()) {
             unknownOriginRead(method, at);
+            for (Ref o : receiver.objects()) {
+                final Lookup l = o instanceof AVal.Created c ? lookups.get(c.site()) : null;
+                if (l != null && l.key().anyConst()) {
+                    return unknown.merge(AVal.unknown(List.of(), AVal.TOO_MANY_CONSTANTS));
+                }
+            }
             return unknown;
         }
         return tag(value, sorted(found));
@@ -611,6 +617,7 @@ final class Heap {
                 receiverObjects = sorted(found);
             }
         }
+        boolean tooManyKeys = false;
         final Set<AVal.StoredParam> stored = new HashSet<>();
         for (AVal.StoredParam p : returned.stored()) {
             if (p.anyObject()) {
@@ -633,6 +640,8 @@ final class Heap {
                             .inCaller(args);
                     lookupObjects(pending.lookup(), key, found, new HashSet<>(), method);
                     objects.addAll(found);
+                    // nothing is looked up by keys that aren't tracked: said, or the value would be lost unsaid
+                    tooManyKeys |= key.anyConst();
                 } else {
                     objects.add(o);
                 }
@@ -646,10 +655,16 @@ final class Heap {
             }
         }
         final Set<AVal.StoredParam> kept = AVal.union(Set.of(), stored);
+        Set<AVal.Unknown> causes = returned.causes();
+        if (kept.size() < stored.size()) {
+            causes = AVal.causes(causes, Set.of(AVal.TOO_MANY_STORED));
+        }
+        if (tooManyKeys) {
+            causes = AVal.causes(causes, Set.of(AVal.TOO_MANY_CONSTANTS));
+        }
         return new AVal(returned.consts(),
-                kept.size() < stored.size() ? returned.completeness().max(AVal.Completeness.OPEN) : returned.completeness(),
-                returned.params(), kept, returned.objects(), returned.selectors(),
-                kept.size() < stored.size() ? AVal.causes(returned.causes(), Set.of(AVal.TOO_MANY_STORED)) : returned.causes());
+                causes.isEmpty() ? returned.completeness() : returned.completeness().max(AVal.Completeness.OPEN),
+                returned.params(), kept, returned.objects(), returned.selectors(), causes);
     }
 
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
