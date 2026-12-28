@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.UnaryOperator;
 
 import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
@@ -81,6 +82,10 @@ final class Heap {
     private final Map<Integer, AVal> mapAnyKey = new HashMap<>();
     /** Ids of calls to methods of other artifacts -> their known returned allocated classes. */
     private final Map<Integer, Set<String>> externalResultTypes = new HashMap<>();
+    /** Ids of calls to methods of other artifacts -> the objects they return, see {@link AVal.Passed#objects}. */
+    private final Map<Integer, Set<Ref>> externalObjects = new HashMap<>();
+    /** Whether a site is in the analysis; other artifacts' are of objects created there. */
+    private final IntPredicate own;
     /** Ids of calls to a map's get -> the lookup. */
     private final Map<Integer, Lookup> lookups = new HashMap<>();
     private final Map<Pending, Integer> pendingIds = new HashMap<>();
@@ -112,7 +117,8 @@ final class Heap {
      */
     int frozen;
 
-    Heap(Function<String, AVal> returns, Tracker tracker) {
+    Heap(Function<String, AVal> returns, Tracker tracker, IntPredicate own) {
+        this.own = own;
         this.returns = returns;
         this.tracker = tracker;
     }
@@ -180,7 +186,7 @@ final class Heap {
         return List.of(String.valueOf(exactResults.get(id)), args == null ? List.of() : Arrays.asList(args),
                 opaqueResults.contains(id),
                 Optional.ofNullable(receiverResults.get(id)), Optional.ofNullable(lookups.get(id)),
-                Optional.ofNullable(externalResultTypes.get(id)));
+                Optional.ofNullable(externalResultTypes.get(id)), Optional.ofNullable(externalObjects.get(id)));
     }
 
     /**
@@ -440,6 +446,22 @@ final class Heap {
     }
 
     /**
+     * Records the objects a call to a method of another artifact returns.
+     *
+     * @param id the call's site id
+     * @param objects the objects, see {@link AVal.Passed#objects}
+     * @param args the call's arguments, as merged over its interpretations
+     */
+    void externalObjects(int id, Set<Ref> objects, AVal[] args) {
+        if (frozen > 0) {
+            return;
+        }
+        externalObjects.put(id, objects);
+        exactCallArgs.put(id, args);
+        recorded.add(id);
+    }
+
+    /**
      * Records a call returning an object.
      *
      * @param id the call's site id
@@ -628,6 +650,7 @@ final class Heap {
             }
         }
         Set<AVal.Unknown> keyCauses = Set.of();
+        boolean unknownReceiver = false;
         final Set<AVal.StoredParam> stored = new HashSet<>();
         for (AVal.StoredParam p : returned.stored()) {
             if (p.anyObject()) {
@@ -642,6 +665,7 @@ final class Heap {
                         anyObject = true;
                     } else {
                         objects.addAll(receiverObjects);
+                        unknownReceiver |= receiverObjects.isEmpty();
                     }
                 } else if (resolvedAt(o, callee)) {
                     final Pending pending = o instanceof Row r ? new Pending(-1, r.table(), callee, r.params())
@@ -671,6 +695,10 @@ final class Heap {
         if (!keyCauses.isEmpty()) {
             causes = AVal.causes(causes, keyCauses);
         }
+        if (unknownReceiver) {
+            // a field of an object nothing is known about, e.g. one a map returns: why it isn't known
+            causes = AVal.causes(causes, receiver.causes());
+        }
         return new AVal(returned.consts(),
                 causes.isEmpty() ? returned.completeness() : returned.completeness().max(AVal.Completeness.OPEN),
                 returned.params(), kept, returned.objects(), returned.selectors(), causes);
@@ -696,38 +724,69 @@ final class Heap {
      *
      * @param value what a method returns or a static field holds
      * @param method the method, or {@code null} for a field
-     * @return the value, without the objects it is itself
+     * @param objects the objects it is, {@link #leavingObjects}
+     * @return the value
      */
-    AVal.Passed leaving(AVal value, String method) {
+    AVal.Passed leaving(AVal value, String method, Set<Ref> objects) {
         Set<AVal.StoredParam> stored = value.stored();
         Set<AVal.Unknown> causes = value.causes();
         if (stored.stream().anyMatch(p -> p.objects().stream().anyMatch(PendingKey.class::isInstance))) {
             final List<AVal.StoredParam> left = new ArrayList<>(stored.size());
             for (AVal.StoredParam p : stored) {
-                final Set<Ref> objects = new HashSet<>();
+                final Set<Ref> readOn = new HashSet<>();
                 for (Ref o : p.objects()) {
                     if (!(o instanceof PendingKey k)) {
-                        objects.add(o);
+                        readOn.add(o);
                         continue;
                     }
                     final Pending pending = pendings.get(k.id());
                     if (pending.method().equals(method)) {
-                        objects.add(new Row(pending.params(),
+                        readOn.add(new Row(pending.params(),
                                 pending.table() != null ? pending.table() : tables.get(pending.lookup())));
                     } else {
                         // another method's parameters, e.g. of the one storing the field: no call of the reader's is its
                         causes = AVal.causes(causes, Set.of(UNRESOLVED_KEY));
                     }
                 }
-                if (!objects.isEmpty()) {
-                    left.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
+                if (!readOn.isEmpty()) {
+                    left.add(new AVal.StoredParam(p.method(), p.index(), sorted(readOn)));
                 }
             }
             stored = AVal.ordered(left);
         }
         return new AVal.Passed(value.consts(),
                 causes.isEmpty() ? value.completeness() : value.completeness().max(AVal.Completeness.OPEN),
-                value.params(), stored, value.selectors(), causes);
+                value.params(), stored, value.selectors(), causes, objects);
+    }
+
+    /**
+     * The objects created at sites a value may be, for a reader in another artifact.
+     *
+     * @param value what a method returns or a static field holds
+     * @param method the method, or {@code null} for a field
+     * @return the objects, see {@link AVal.Passed#objects}
+     */
+    Set<Ref> leavingObjects(AVal value, String method) {
+        if (!value.hasCreated()) {
+            return value.params() == 0 ? Set.of() : Set.of(AVal.ANY_OBJECT);
+        }
+        final Set<Ref> found = new HashSet<>();
+        boolean known = value.params() == 0;
+        for (Ref o : value.objects()) {
+            known = known && o instanceof AVal.Created c && objects(c.site(), found, new HashSet<>(), method, v -> v, -1);
+        }
+        final Set<Ref> result = new HashSet<>();
+        for (Ref o : found) {
+            if (o instanceof Alloc) {
+                result.add(o);
+            } else if (o instanceof PendingKey k && pendings.get(k.id()).method().equals(method)) {
+                final Pending pending = pendings.get(k.id());
+                result.add(new Row(pending.params(), pending.table() != null ? pending.table() : tables.get(pending.lookup())));
+            } else {
+                known = false;
+            }
+        }
+        return known ? result : Set.of(AVal.ANY_OBJECT);
     }
 
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
@@ -787,6 +846,10 @@ final class Heap {
             found.add(new Alloc(origin, via >= 0 ? via : -1));
             return true;
         }
+        if (!own.test(origin)) {
+            found.add(new Alloc(origin, via >= 0 ? via : -1));
+            return true;
+        }
         final AVal receiver = receiverResults.get(origin);
         if (receiver != null) {
             if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
@@ -804,6 +867,21 @@ final class Heap {
         final Lookup lookup = lookups.get(origin);
         if (lookup != null) {
             lookupObjects(origin, null, toIn.apply(lookup.key()), found, visited, in);
+            return true;
+        }
+        final Set<Ref> external = externalTypes == null ? externalObjects.get(origin) : null;
+        if (external != null) {
+            for (Ref o : external) {
+                if (o instanceof Alloc a) {
+                    found.add(new Alloc(a.site(), via == -1 ? origin : -1));
+                } else if (o instanceof Row r) {
+                    final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, r.params(), Set.of(), Set.of())
+                            .inCaller(exactCallArgs.get(origin));
+                    lookupObjects(-1, r.table(), toIn.apply(key), found, visited, in);
+                } else {
+                    return false;
+                }
+            }
             return true;
         }
         final Set<String> extTypes = externalResultTypes.get(origin);

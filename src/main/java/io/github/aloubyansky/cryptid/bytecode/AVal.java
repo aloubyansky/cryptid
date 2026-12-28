@@ -484,8 +484,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * What of a value may leave its analysis: its constants and sources, without the objects it
-     * is itself, and stored parameters with the objects they were read on, a {@link PendingKey} as
+     * What of a value may leave its analysis: its constants and sources, the objects created
+     * at sites it may be, and stored parameters with the objects they were read on, a {@link PendingKey} as
      * a {@link Row}. Callers in other JARs,
      * return summaries and the answers to their questions are made of these.
      *
@@ -495,15 +495,24 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param stored parameters of other methods it may be passed through from, by way of a field,
      * @param selectors the method's parameters choosing it, see {@link AVal#selectors()}
      * @param causes why it may be something nothing is known about, see {@link AVal#causes()}
+     * @param objects the objects created at sites it may be, a lookup's as {@link Row}; {@link
+     *        #ANY_OBJECT} alone if it may be others
      */
     public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
-            Set<Unknown> causes) {
+            Set<Unknown> causes, Set<Ref> objects) {
+
+        /** A value without objects. */
+        public Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
+                Set<Unknown> causes) {
+            this(consts, completeness, params, stored, selectors, causes, Set.of());
+        }
 
         /** Checks that nothing is left that means something in one analysis only. */
         public Passed {
             consts = OrderedSet.copyOf(consts, ORDER);
             stored = OrderedSet.copyOf(stored, STORED_ORDER);
             causes = OrderedSet.copyOf(causes, CAUSE_ORDER);
+            objects = OrderedSet.copyOf(objects, REF_ORDER);
             for (StoredParam sp : stored) {
                 for (Ref o : sp.objects()) {
                     if (o instanceof PendingKey) {
@@ -759,23 +768,23 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
     /**
      * A value that left another analysis, e.g. what a method of another artifact returns: stored
-     * parameters read on that method's receiver become any object's, its receiver not being
-     * followed here; those read on objects created at sites keep them.
+     * parameters read on that method's receiver are left for the call to resolve ({@link
+     * Heap#onCall}).
      *
      * @param passed the value
-     * @return it, without the objects it is itself
+     * @return it, with the objects created at sites a static field holds, if those are all
      */
     static AVal of(Passed passed) {
-        Set<StoredParam> s = passed.stored();
-        if (!s.isEmpty()) {
-            final List<StoredParam> mapped = new ArrayList<>(s.size());
-            for (StoredParam p : s) {
-                mapped.add(Heap.detached(p));
+        final List<Ref> created = new ArrayList<>(passed.objects().size());
+        for (Ref o : passed.objects()) {
+            if (!(o instanceof Created)) {
+                created.clear();
+                break;
             }
-            s = OrderedSet.copyOf(mapped, STORED_ORDER);
+            created.add(o);
         }
-        return new AVal(passed.consts(), passed.completeness(), passed.params(), s, Set.of(), passed.selectors(),
-                passed.causes());
+        return new AVal(passed.consts(), passed.completeness(), passed.params(), passed.stored(),
+                OrderedSet.copyOf(created, REF_ORDER), passed.selectors(), passed.causes());
     }
 
     /**

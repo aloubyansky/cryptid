@@ -251,8 +251,8 @@ public final class Callers {
                 }
                 ownReceiverOnly = false;
                 final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
-                c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), c.artifact(),
-                        c.prefix(), new HashSet<>(), hits, rest);
+                c.objects().expand(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)),
+                        new HashSet<>(), hits, rest);
                 for (AVal.StoredParam r : rest) {
                     hits.addAll(params.resolveStored(r));
                 }
@@ -361,7 +361,7 @@ public final class Callers {
             final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
             final Set<AVal.StoredParam> visited = new HashSet<>();
             for (AVal.StoredParam sp : a.stored()) {
-                objects.expand(sp, artifact, prefix, visited, chosen, rest);
+                objects.expand(sp, visited, chosen, rest);
             }
             args[p] = new Arg(
                     new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors(), a.causes()),

@@ -80,6 +80,16 @@ interface MethodEnv {
     void putField(String fieldKey, AVal stored, String method);
 
     /**
+     * Stores a value into a static field, which other artifacts may read, in fixpoint mode;
+     * ignored in specializing mode.
+     *
+     * @param fieldKey {@code owner.name}
+     * @param stored the value being stored
+     * @param method the storing method, {@code owner.name+descriptor}
+     */
+    void putStatic(String fieldKey, AVal stored, String method);
+
+    /**
      * Reads the current return summary of a method in this artifact, recording a dependency in
      * fixpoint mode.
      *

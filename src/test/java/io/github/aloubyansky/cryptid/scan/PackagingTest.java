@@ -101,6 +101,61 @@ class PackagingTest {
         assertDigests(List.of("SHA-256 @ org.app/User.java:7", "SHA-512 @ org.app/User.java:7"), names, user);
     }
 
+    private static final Map<String, String> GETTERS = Map.of("org/lib/Algorithm.java", """
+            package org.lib;
+            public class Algorithm {
+                public static final Algorithm FIXED = new Algorithm("SHA-384");
+                private final String name;
+                private final int size;
+                public Algorithm(String name) { this(name, 0); }
+                public Algorithm(String name, int size) { this.name = name; this.size = size; }
+                public final String getName() { return name; }
+                public static Algorithm fixed() { return FIXED; }
+                public static Algorithm of(String name) { return new Algorithm(name, 1); }
+                static final Algorithm OTHER = new Algorithm("MD5", 2);
+            }
+            """);
+
+    @Test
+    void getterOfAnObjectTheCallerCreates() throws Exception {
+        assertGetter("SHA-256 @ org.app/User.java:6", "new Algorithm(\"SHA-256\", 3)");
+    }
+
+    /** Stored by a constructor of the library's which the called one delegates to. */
+    @Test
+    void getterOfAnObjectMadeByADelegatingConstructor() throws Exception {
+        assertGetter("SHA-256 @ org.app/User.java:6", "new Algorithm(\"SHA-256\")");
+    }
+
+    @Test
+    void getterOfAnObjectTheLibraryReturns() throws Exception {
+        assertGetter("SHA-384 @ org.lib/Algorithm.java:3", "Algorithm.fixed()");
+    }
+
+    @Test
+    void getterOfAnObjectInAFieldOfTheLibrary() throws Exception {
+        assertGetter("SHA-384 @ org.lib/Algorithm.java:3", "Algorithm.FIXED");
+    }
+
+    /** Chosen by the caller, which passes the name to the factory. */
+    @Test
+    void getterOfAnObjectAFactoryMakes() throws Exception {
+        assertGetter("SHA-256 @ org.app/User.java:6", "Algorithm.of(\"SHA-256\")");
+    }
+
+    private void assertGetter(String expected, String algorithm) throws IOException {
+        assertDigests(List.of(expected), GETTERS, Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.MessageDigest;
+                import org.lib.Algorithm;
+                public class User {
+                    public static MessageDigest digest() throws Exception {
+                        return MessageDigest.getInstance(%s.getName());
+                    }
+                }
+                """.formatted(algorithm)));
+    }
+
     /** Asserts the digests {@code MessageDigest.getInstance(name)} gives with the table in the same JAR and in another. */
     private void assertDigests(List<String> expected, String name) throws IOException {
         final Map<String, String> user = Map.of("org/app/User.java", """

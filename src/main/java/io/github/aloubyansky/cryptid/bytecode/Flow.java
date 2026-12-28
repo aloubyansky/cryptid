@@ -159,8 +159,7 @@ public interface Flow {
      * @return the flow
      */
     static Flow of(CallResolver callers, List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String prefix) {
-        final ObjectCalls objects = new ObjectCalls(methods, callers,
-                prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1));
+        final ObjectCalls objects = new ObjectCalls(methods, callers, artifact, prefix);
         return (site, index) -> {
             final AVal value = site.args()[index];
             final Gaps gaps = new Gaps();
@@ -212,7 +211,7 @@ public interface Flow {
                     }
                     p = new AVal.StoredParam(p.method(), p.index(), List.copyOf(refs));
                 }
-                objects.resolve(p, callers, artifact, prefix, new HashSet<>(), hits);
+                objects.resolve(p, callers, new HashSet<>(), hits);
             }
             return new Values(local, hits, gaps.list());
         };

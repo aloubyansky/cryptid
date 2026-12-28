@@ -455,22 +455,22 @@ public final class DemandCallIndex implements CallResolver {
             return cached.calls();
         }
         final List<Analyzer.MethodResult> snapshot = List.copyOf(results.values());
-        final ObjectCalls built = new ObjectCalls(snapshot, this, artifact);
+        final ObjectCalls built = new ObjectCalls(snapshot, this, program.artifact(artifact).coordinates(), artifact + "/");
         objectCalls.put(artifact, new CachedObjects(snapshot.size(), built));
         return built;
     }
 
     @Override
-    public ObjectCalls.Home createdIn(String artifact, AVal.Alloc object) {
-        final String creator = siteIds.artifactOf(object.site());
-        if (creator.equals(artifact)) {
-            return null;
-        }
+    public ObjectCalls callsAt(String artifact, int site) {
+        final String in = siteIds.artifactOf(site);
         // asked for even if interpreted already, for what it returned: only what's asked for is kept
-        final String method = siteIds.methodOf(object.site());
-        final Map<String, Analyzer.MethodResult> results = interpret(creator,
-                object.via() < 0 ? List.of(method) : List.of(method, siteIds.methodOf(object.via())));
-        return new ObjectCalls.Home(objectsFor(creator, results), program.artifact(creator).coordinates(), creator + "/");
+        return in.equals(artifact) ? null : objectsFor(in, interpret(in, List.of(siteIds.methodOf(site))));
+    }
+
+    @Override
+    public ObjectCalls callsOf(String artifact, String method) {
+        final Node n = methodNode(artifact, method);
+        return n == null ? null : objectsFor(n.artifact(), interpret(n.artifact(), List.of(method)));
     }
 
     /** An {@link ObjectCalls} snapshot paired with the number of methods it was built over. */

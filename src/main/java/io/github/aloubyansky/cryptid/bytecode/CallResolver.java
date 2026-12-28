@@ -149,13 +149,26 @@ public interface CallResolver {
     }
 
     /**
-     * The calls on an object, if another artifact creates it: there its constructor is called.
+     * The calls of the artifact a site is in, if another than the asking one: an object's
+     * constructor is called where it's created.
      *
      * @param artifact the asking artifact's path
-     * @param object the object
-     * @return the calls in the artifact creating it, or {@code null} if that's the asking one
+     * @param site the site, of an object's creation or of a call
+     * @return the calls among that artifact's methods, or {@code null} if it's the asking one
      */
-    default ObjectCalls.Home createdIn(String artifact, AVal.Alloc object) {
+    default ObjectCalls callsAt(String artifact, int site) {
+        return null;
+    }
+
+    /**
+     * The calls of the artifact a method is in, if another than the asking one.
+     *
+     * @param artifact the asking artifact's path
+     * @param method the method, {@code owner.name+descriptor} as referenced there
+     * @return the calls among that artifact's methods, the method's included, or {@code null} if
+     *         no other analyzed artifact declares it
+     */
+    default ObjectCalls callsOf(String artifact, String method) {
         return null;
     }
 }

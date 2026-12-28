@@ -14,11 +14,21 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
  * The calls on each object among one analysis's methods: its constructor call, and the calls on it
  * as receiver. Expands a field stored from a parameter and read on objects of known sites into the
  * constants those calls pass, located there. An object created in another artifact is set up there:
- * its calls are asked of that artifact ({@link CallResolver#createdIn}).
+ * its calls are asked of that artifact ({@link CallResolver#callsAt}).
  */
 final class ObjectCalls {
 
-    private record On(Analyzer.MethodResult method, CallSite call) {
+    /**
+     * A call, with its method.
+     *
+     * @param in the calls of the artifact it's in
+     */
+    private record On(ObjectCalls in, Analyzer.MethodResult method, CallSite call) {
+
+        /** The call's site, for the constants chosen there. */
+        Callers.Site site() {
+            return Callers.site(method, call, in.artifact, in.prefix);
+        }
     }
 
     private final List<Analyzer.MethodResult> methods;
@@ -28,29 +38,32 @@ final class ObjectCalls {
     private volatile Map<Integer, On> byId;
 
     private final CallResolver program;
-    private final String path;
+    private final ArtifactCoordinates artifact;
+    private final String prefix;
 
     /**
      * Creates the calls among methods.
      *
      * @param methods an artifact's interpreted methods
-     * @param program answers for the objects other artifacts create, {@code null} for methods alone
-     * @param path the artifact's path, empty if not known
+     * @param program answers for other artifacts, {@code null} for methods alone
+     * @param artifact the artifact, or {@code null}
+     * @param prefix the artifact's path followed by {@code /}, or empty
      */
-    ObjectCalls(List<Analyzer.MethodResult> methods, CallResolver program, String path) {
+    ObjectCalls(List<Analyzer.MethodResult> methods, CallResolver program, ArtifactCoordinates artifact, String prefix) {
         this.methods = methods;
         this.program = program;
-        this.path = path;
+        this.artifact = artifact;
+        this.prefix = prefix;
     }
 
-    /**
-     * The calls on objects in the artifact creating them.
-     *
-     * @param calls the calls
-     * @param artifact the artifact
-     * @param prefix its path followed by {@code /}
-     */
-    record Home(ObjectCalls calls, ArtifactCoordinates artifact, String prefix) {
+    /** The calls of the artifact a site is in: these, or another's. */
+    private ObjectCalls at(int site) {
+        final ObjectCalls other = program == null ? null : program.callsAt(path(), site);
+        return other == null ? this : other;
+    }
+
+    private String path() {
+        return prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1);
     }
 
     private List<On> on(int object) {
@@ -61,12 +74,12 @@ final class ObjectCalls {
                 for (CallSite cs : m.calls()) {
                     if (cs.name().equals("<init>")) {
                         if (cs.created() >= 0) {
-                            index.computeIfAbsent(cs.created(), k -> new ArrayList<>()).add(new On(m, cs));
+                            index.computeIfAbsent(cs.created(), k -> new ArrayList<>()).add(new On(this, m, cs));
                         }
                     } else {
                         for (AVal.Ref o : cs.receiver().objects()) {
                             if (o instanceof AVal.Created c) {
-                                index.computeIfAbsent(c.site(), k -> new ArrayList<>()).add(new On(m, cs));
+                                index.computeIfAbsent(c.site(), k -> new ArrayList<>()).add(new On(this, m, cs));
                             }
                         }
                     }
@@ -84,7 +97,7 @@ final class ObjectCalls {
             index = new HashMap<>();
             for (Analyzer.MethodResult m : methods) {
                 for (CallSite cs : m.calls()) {
-                    index.put(cs.id(), new On(m, cs));
+                    index.put(cs.id(), new On(this, m, cs));
                 }
             }
             byId = index;
@@ -143,8 +156,17 @@ final class ObjectCalls {
         if (called.equals(storing)) {
             return index < cs.args().length ? List.of(new Stored(cs.args()[index], on)) : List.of();
         }
-        final Analyzer.MethodResult callee = method(called);
-        if (callee == null || !visited.add(called)) {
+        if (!visited.add(called)) {
+            return List.of();
+        }
+        ObjectCalls in = on.in();
+        Analyzer.MethodResult callee = in.method(called);
+        if (callee == null && program != null) {
+            // of another artifact, e.g. a library's constructor delegating to the one storing the parameter
+            in = program.callsOf(in.path(), called);
+            callee = in == null ? null : in.method(called);
+        }
+        if (callee == null) {
             return List.of();
         }
         final List<Stored> result = new ArrayList<>();
@@ -152,7 +174,7 @@ final class ObjectCalls {
             if (!inner.receiver().mayBeThis() || inner.receiver().hasCreated() || inner.receiver().params() != 0) {
                 continue;
             }
-            for (Stored s : stored(new On(callee, inner), storing, index, visited)) {
+            for (Stored s : stored(new On(in, callee, inner), storing, index, visited)) {
                 final AVal v = s.value();
                 if (!v.consts().isEmpty()) {
                     // without a call argument choosing them, they'd be lost if located at the outer call
@@ -173,10 +195,9 @@ final class ObjectCalls {
      * Resolves a stored parameter: through the calls of its objects to the storing method, or,
      * for any object or objects without such calls here, through all callers of that method.
      */
-    void resolve(AVal.StoredParam p, CallResolver callers, ArtifactCoordinates artifact, String prefix,
-            Set<AVal.StoredParam> visited, List<Callers.Hit> hits) {
+    void resolve(AVal.StoredParam p, CallResolver callers, Set<AVal.StoredParam> visited, List<Callers.Hit> hits) {
         final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
-        expand(p, artifact, prefix, visited, hits, rest);
+        expand(p, visited, hits, rest);
         for (AVal.StoredParam r : rest) {
             hits.addAll(callers.resolveStored(r));
         }
@@ -192,8 +213,7 @@ final class ObjectCalls {
      * @param hits the constants found
      * @param rest the stored parameters left to resolve through all callers of their methods
      */
-    void expand(AVal.StoredParam p, ArtifactCoordinates artifact, String prefix, Set<AVal.StoredParam> visited,
-            List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
+    void expand(AVal.StoredParam p, Set<AVal.StoredParam> visited, List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
         if (!visited.add(p)) {
             return;
         }
@@ -211,9 +231,7 @@ final class ObjectCalls {
                 anyObject = true;
                 continue;
             }
-            final Home home = program == null ? null : program.createdIn(path, alloc);
-            anyObject |= !(home == null ? expand(p, alloc, artifact, prefix, visited, hits, rest)
-                    : home.calls().expand(p, alloc, home.artifact(), home.prefix(), visited, hits, rest));
+            anyObject |= !at(alloc.site()).expand(p, alloc, visited, hits, rest);
         }
         if (anyObject) {
             rest.add(new AVal.StoredParam(p.method(), p.index()));
@@ -221,32 +239,31 @@ final class ObjectCalls {
     }
 
     /** Expands a stored parameter through the calls here on one object; whether any stores it. */
-    private boolean expand(AVal.StoredParam p, AVal.Alloc alloc, ArtifactCoordinates artifact, String prefix,
-            Set<AVal.StoredParam> visited, List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
+    private boolean expand(AVal.StoredParam p, AVal.Alloc alloc, Set<AVal.StoredParam> visited, List<Callers.Hit> hits,
+            Set<AVal.StoredParam> rest) {
         boolean found = false;
         for (On on : on(alloc.site())) {
             final CallSite cs = on.call();
             for (Stored s : stored(on, p.method(), p.index(), new HashSet<>())) {
                 found = true;
                 final AVal arg = s.value();
-                final Callers.Site at = arg.consts().isEmpty() ? null
-                        : Callers.site(s.at().method(), s.at().call(), artifact, prefix);
+                final Callers.Site at = arg.consts().isEmpty() ? null : s.at().site();
                 if (at != null) {
                     for (Object c : arg.consts()) {
                         hits.add(new Callers.Hit(c, at, null, null, arg.completeness() != AVal.Completeness.EXACT));
                     }
                 }
                 for (AVal.StoredParam sp : arg.stored()) {
-                    expand(sp, artifact, prefix, visited, hits, rest);
+                    expand(sp, visited, hits, rest);
                 }
                 // the objects one call to the method creating them returned, e.g. a factory's: its
                 // parameters are that call's arguments, chosen there
-                final On via = alloc.via() < 0 || arg.params() == 0 ? null : call(alloc.via());
+                final On via = alloc.via() < 0 || arg.params() == 0 ? null
+                        : at(alloc.via()).call(alloc.via());
                 if (via != null && signature(via.call()).equals(on.method().method())) {
                     final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, arg.params(), Set.of(), Set.of())
                             .inCaller(via.call().args());
-                    final Callers.Site viaAt = outer.consts().isEmpty() ? null
-                            : Callers.site(via.method(), via.call(), artifact, prefix);
+                    final Callers.Site viaAt = outer.consts().isEmpty() ? null : via.site();
                     if (viaAt != null) {
                         for (Object c : outer.consts()) {
                             hits.add(
@@ -255,7 +272,7 @@ final class ObjectCalls {
                     }
                     params(outer.params(), via.call().method(), rest);
                     for (AVal.StoredParam sp : outer.stored()) {
-                        expand(sp, artifact, prefix, visited, hits, rest);
+                        expand(sp, visited, hits, rest);
                     }
                 } else {
                     params(arg.params(), cs.method(), rest);

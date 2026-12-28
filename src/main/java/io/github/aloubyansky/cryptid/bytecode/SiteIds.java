@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -59,6 +60,12 @@ final class SiteIds {
 
         private Numbering(String artifact) {
             this.artifact = artifact;
+        }
+
+        /** Whether a site is one of the artifact's. */
+        boolean owns(int site) {
+            final Range r = ranges.get(site >> RANGE_BITS);
+            return r != null && Objects.equals(r.artifact(), artifact);
         }
 
         /** The number of another site of a method. */

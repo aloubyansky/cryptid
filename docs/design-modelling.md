@@ -267,7 +267,10 @@ Asked because table lookups, choices depending on each other and arrays seemed t
 - **D16, decided 2026-12-28: an object has one identity in the program**, whatever JAR creates it. The program's bytecode is all its JARs; which one a class is in says where code is reported and how work is divided, never what a value is. So a value keeps its objects wherever it's read, and a lookup by a key known at run time only says so, in one JAR as in two.
   Built 2026-12-28: sites are numbered for the whole program (`SiteIds`); a lookup by a method's parameter leaves its artifact with the table's rows (`AVal.Row`), and the call chooses among them; an object's constructor call is found in the artifact creating it (`CallResolver.createdIn`). The three lookups above give the same in one JAR and in two (`PackagingTest`). WildFly's CBOM goes from 6,030 to 5,763 occurrences, Keycloak's from 4,716 to 4,699: 298 and 30 of `JCEMapper`'s rows are gone, 31 and 13 `unknown` ones are new, at the lookups. No measurable cost.
 
-  Left: a field a method reads on its own receiver, e.g. a getter's, is still any object's when the call is in another artifact; and a lookup by what a method's callers pass isn't followed up to them, in one JAR or two, but now says so.
+  Getters, built next: what a method returns, and what a static field holds, leaves its artifact with the objects it may be (`AVal.Passed.objects`), so a field read on them, `Algorithm.of("SHA-256").getName()`, is theirs, whichever artifact creates them, calls the factory or declares the constructor. Jenkins's and Keycloak's CBOMs stay the same; WildFly's loses 20 occurrences for one `unknown`, see D17. No measurable cost.
+
+  Left: a map in another artifact's static field, looked up directly, gives nothing but its cause; and a lookup by what a method's callers pass isn't followed up to them, in one JAR or two, but now says so.
+- **D17, decided 2026-12-28, for after the scans switch to the graph: a lookup by a key known at run time only gives the table's rows, as alternatives of one finding.** Names that don't fit the API are dropped (D14). Until then it says `unknown`, though what it returns is one of the table's rows. For `JCEMapper` that removed names of other kinds. But CXF takes a WS-Security suite from WSS4J's `AlgorithmSuite` by the policy's name, and the encryption algorithms of its suites, 20 occurrences, are what the application supports: `unknown` loses them.
 - **Configuration** as a source of values (guarantee 5) wasn't looked at yet.
 
 ### 3.3 Values across artifacts: `DemandCallIndex`, `Workers`, `ExternalReturns`, `CallResolver`, `Callers`, `Flow`, `JarMethods`, `MethodSource`, `ObjectCalls`
@@ -634,6 +637,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D14 | A name that doesn't fit its API is dropped, but said: `unknown` with the reason if none fits, counted in the log | 3.6 | decided 2026-12-27; the catalog says `MISFIT`, the rest in step 4 |
 | D15 | Cipher suites are asked for on their own, not as algorithms | 3.6 | decided 2026-12-27; `cipherSuite` in the catalog. After step 4: specs for the suites and protocols set on `SSLSocket`, `SSLEngine` and `SSLParameters`, where only `SSLServerSocket`'s suites are covered |
 | D16 | What a value says of the objects a field was read on when it leaves its artifact | 3.2 | decided 2026-12-28: the same as within it, an object has one identity in the program |
+| D17 | What a lookup by a key known at run time only gives | 3.2 | decided 2026-12-28: the table's rows, as alternatives of one finding; built after the switch to the graph |
 
 Working order, revised 2026-12-27 for the guarantees above. Done: D1 but for the counts, D2, D6's tests on production's `scan`. Next:
 

@@ -186,11 +186,15 @@ public final class Analyzer {
                 fixpoint.changed(fixpoint.key(kind, name));
             }
         }
-    });
+    }, site -> this.numbering.owns(site));
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
+    /** method -> the objects it returns, for callers in other artifacts, see {@link AVal.Passed#objects} */
+    private final Map<String, Set<AVal.Ref>> returnedObjects = new HashMap<>();
     /** Methods returning their receiver, as interpreted, e.g. a builder's setters. */
     private final Set<String> returnsReceiver = new HashSet<>();
+    /** Static fields the interpretation under way stored objects into. */
+    private final Set<String> storedStatics = new HashSet<>();
     /** Per method, its latest settled interpretation result. */
     private final Map<String, MethodResult> results = new HashMap<>();
     /**
@@ -336,7 +340,7 @@ public final class Analyzer {
      */
     AVal.Passed returnSummary(String method) {
         final AVal returned = models.isExact(method) ? returns.get(method) : null;
-        return returned == null ? null : heap.leaving(returned, method);
+        return returned == null ? null : heap.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of()));
     }
 
     /**
@@ -357,7 +361,8 @@ public final class Analyzer {
         final Set<String> types = !recv && Heap.onlyAllocations(returned)
                 ? heap.returnedTypes(method)
                 : Set.of();
-        return new ExternalReturns.Summary(heap.leaving(returned, method), recv, types);
+        return new ExternalReturns.Summary(heap.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of())),
+                recv, types);
     }
 
     /**
@@ -369,7 +374,7 @@ public final class Analyzer {
      */
     public AVal.Passed fieldSummary(String field) {
         final AVal v = fields.get(field);
-        return v == null ? null : heap.leaving(v, null);
+        return v == null ? null : heap.leaving(v, null, heap.leavingObjects(v, null));
     }
 
     /**
@@ -960,6 +965,16 @@ public final class Analyzer {
                 }
             }
             heap.commit();
+            if (returned != AVal.PENDING && (models.isExact(method) || models.isDispatchable(method))) {
+                // Must be here: what it reads makes the method interpreted, and its summary published, again
+                // when the objects change, e.g. a method it returns the result of returns another; and after
+                // the commit, or what the method recorded itself would count as such a change.
+                returnedObjects.put(method, heap.leavingObjects(returned, method));
+            }
+            for (String field : storedStatics) {
+                heap.leavingObjects(fields.get(field), null);
+            }
+            storedStatics.clear();
             if (read.isEmpty()) {
                 reads = NO_READS;
             } else {
@@ -1124,7 +1139,7 @@ public final class Analyzer {
             }
         }
         final List<MethodResult> results = analyze(closure(roots));
-        final ObjectCalls calls = new ObjectCalls(results, null, "");
+        final ObjectCalls calls = new ObjectCalls(results, null, null, "");
         final Map<Object, Map<String, Set<Object>>> registry = new TreeMap<>(Comparator.comparing(String::valueOf));
         final AVal map = fields.get(mapField);
         if (map == null) {
@@ -1141,7 +1156,7 @@ public final class Analyzer {
                     for (AVal.StoredParam p : value.stored()) {
                         for (int o : stored) {
                             final List<Callers.Hit> hits = new ArrayList<>();
-                            calls.expand(new AVal.StoredParam(p.method(), p.index(), List.of(new AVal.Alloc(o))), null, "",
+                            calls.expand(new AVal.StoredParam(p.method(), p.index(), List.of(new AVal.Alloc(o))),
                                     new HashSet<>(), hits, new LinkedHashSet<>());
                             hits.forEach(h -> consts.add(h.value()));
                         }
@@ -1245,7 +1260,7 @@ public final class Analyzer {
      */
     public AVal.Passed specializedReturn(String method, Object[] bound) {
         final MethodInterpreter.Interpretation in = specializer().interpret(method, bound, null, null);
-        return in == null ? null : heap.leaving(in.returned(), method);
+        return in == null ? null : heap.leaving(in.returned(), method, Set.of());
     }
 
     /**
@@ -1383,6 +1398,13 @@ public final class Analyzer {
             if (fixpoint != null) {
                 fixpoint.changed(fixpoint.key(FIELD, key));
             }
+        }
+    }
+
+    private void putStatic(String field, AVal stored, String method) {
+        putField(field, stored, method);
+        if (stored.hasCreated()) {
+            storedStatics.add(field);
         }
     }
 
@@ -1551,6 +1573,11 @@ public final class Analyzer {
         }
 
         @Override
+        public void putStatic(String fieldKey, AVal stored, String method) {
+            Analyzer.this.putStatic(fieldKey, stored, method);
+        }
+
+        @Override
         public AVal returnOf(String method) {
             return Analyzer.this.returnOf(method);
         }
@@ -1664,6 +1691,11 @@ public final class Analyzer {
         @Override
         public void putField(String fieldKey, AVal stored, String method) {
             // read-only: what holds only for some constants isn't a field's value
+        }
+
+        @Override
+        public void putStatic(String fieldKey, AVal stored, String method) {
+            // read-only, as putField
         }
 
         @Override

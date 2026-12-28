@@ -661,6 +661,16 @@ final class MethodInterpreter {
         return !text || !env.externalReturns().inOtherArtifact(owner);
     }
 
+    /** A static field the value is named by, with the object it holds if another analyzed artifact creates it. */
+    private static AVal namedField(MethodEnv env, StaticField field, String key) {
+        final AVal.Passed held = env.externalReturns().inOtherArtifact(field.owner()) ? env.externalField(key) : null;
+        if (held == ExternalReturns.PENDING) {
+            return AVal.PENDING;
+        }
+        return held == null ? AVal.constant(field)
+                : new AVal(Set.of(field), AVal.Completeness.EXACT, 0, Set.of(), AVal.of(held).objects(), 0);
+    }
+
     private static void field(MethodEnv env, State s, FieldInstruction fi, String method, int index, int line) {
         final String owner = fi.owner().asInternalName();
         final String fieldName = fi.name().stringValue();
@@ -679,7 +689,7 @@ final class MethodInterpreter {
                 } else if (v != null) {
                     s.push(v, size);
                 } else if (namedByField(env, fi)) {
-                    s.push(AVal.constant(new StaticField(owner, fieldName)), size);
+                    s.push(namedField(env, new StaticField(owner, fieldName), key), size);
                 } else {
                     final AVal.Passed ext = !models.hasClass(owner) ? env.externalField(key) : null;
                     if (ext == ExternalReturns.PENDING) {
@@ -701,7 +711,7 @@ final class MethodInterpreter {
             case PUTSTATIC -> {
                 final AVal v = s.pop();
                 s.left = heap.leave(v, models.isPrivateArrayField(key), s.left);
-                env.putField(key, v, method);
+                env.putStatic(key, v, method);
             }
             default -> {
                 final AVal v = s.pop();
@@ -915,6 +925,7 @@ final class MethodInterpreter {
             }
             if (external != null && external != ExternalReturns.PENDING_SUMMARY) {
                 heap.externalResultTypes(id, external.returnedTypes());
+                heap.externalObjects(id, external.value().objects(), cs.args);
             }
             if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
                 heap.lookup(id, method, cs.receiver, cs.args[contract.key()]);
