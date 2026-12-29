@@ -1,5 +1,7 @@
 package io.github.aloubyansky.cryptid.cli;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,12 +36,13 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
  *
  * <p>
  * An entry or caller {@code reached: true}, e.g. as a recording of the application shows its line
- * running, is checked too: the CBOM should mark an asset it's found by reached there.
+ * running, is checked too: the CBOM should mark an asset it's found by reached there. So is a size
+ * the code fixes, {@code size: 128}: the CBOM should state it, in the name or as the asset's size.
  */
 final class ReferenceScore {
 
     /** An asset of the CBOM at a site. */
-    record Actual(String name, String kind, String primitive, String materialType, boolean reached) {
+    record Actual(String name, String kind, String primitive, String materialType, String size, boolean reached) {
     }
 
     /** An expected asset's outcome: its site, a description, and whether found and exact. */
@@ -55,10 +58,11 @@ final class ReferenceScore {
      * The outcomes, the assets the CBOM reports at reviewed sites that no entry expects, and,
      * counted on their own, its {@code unknown} ones there: an algorithm chosen at runtime, or not
      * followed, of the API's kind, and material for one. {@code reached} has the sites known to be
-     * reached where an expected asset is found, and whether the CBOM marks one of those reached.
+     * reached where an expected asset is found, and whether the CBOM marks one of those reached;
+     * {@code sizes} the found assets whose size the code fixes, and whether the CBOM states it.
      */
     record Result(List<Outcome> outcomes, Map<String, List<String>> extras, Map<String, List<String>> unknowns,
-            Map<String, Boolean> reached) {
+            Map<String, Boolean> reached, Map<String, Boolean> sizes) {
 
         /**
          * A summary: totals, and per component.
@@ -102,9 +106,18 @@ final class ReferenceScore {
                     lines.add("  not marked reached: " + site);
                 }
             });
+            lines.add(String.format("sizes: %d of %d the code fixes are stated",
+                    sizes.values().stream().filter(s -> s).count(), sizes.size()));
+            sizes.forEach((asset, stated) -> {
+                if (!stated) {
+                    lines.add("  size not stated: " + asset.replace('\t', ' '));
+                }
+            });
             return lines;
         }
     }
+
+    private static final Path REFERENCES = Path.of("src/test/resources/reference");
 
     private ReferenceScore() {
     }
@@ -127,7 +140,8 @@ final class ReferenceScore {
             byKey.put(e.path("at").path("component").asText() + "|" + e.path("at").path("class").asText() + "|"
                     + e.path("at").path("line").asInt(), e);
         }
-        final Result result = new Result(new ArrayList<>(), new TreeMap<>(), new TreeMap<>(), new TreeMap<>());
+        final Result result = new Result(new ArrayList<>(), new TreeMap<>(), new TreeMap<>(), new TreeMap<>(),
+                new TreeMap<>());
         for (JsonNode e : entries) {
             if (!"reviewed".equals(e.path("status").asText())) {
                 continue;
@@ -183,6 +197,8 @@ final class ReferenceScore {
             forAlgorithms(x).forEach(parts::add);
             boolean found = false;
             boolean exact = false;
+            final String size = fixedSize(x);
+            boolean stated = false;
             if (isMaterial(x)) {
                 // the key for its algorithm, else one generic for it, else any of its type
                 Actual best = null;
@@ -206,17 +222,24 @@ final class ReferenceScore {
                             .filter(a -> matches(x, a) && (forMatches(x, a, false) ? 3 : forMatches(x, a, true) ? 2 : 1) == r)
                             .forEach(used::add);
                     used.add(b);
+                    stated = states(b, size);
                 }
             } else {
                 for (Actual a : actual) {
                     if (matches(x, a)) {
                         found = true;
                         used.add(a);
-                        exact |= a.name().equalsIgnoreCase(x.path("name").asText());
+                        final String name = x.path("name").asText();
+                        exact |= a.name().equalsIgnoreCase(name)
+                                || size != null && a.name().replaceFirst("-" + size + "(?=-|$)", "").equalsIgnoreCase(name);
+                        stated |= states(a, size);
                     }
                 }
             }
             result.outcomes().add(new Outcome(artifact(gav), site, describe(x), found, exact));
+            if (found && size != null) {
+                result.sizes().put(site + "\t" + describe(x), stated);
+            }
         }
         if (reached && !used.isEmpty()) {
             // one is enough: of several possibilities, a run shows the line, not which one it was
@@ -249,6 +272,17 @@ final class ReferenceScore {
             }
         }
         return false;
+    }
+
+    /** The size in bits the code fixes for an expected asset, null if none or several are possible. */
+    private static String fixedSize(JsonNode x) {
+        final JsonNode size = x.path("parameters").path("size");
+        final JsonNode value = size.has("value") ? size.path("value") : size;
+        return value.isInt() ? value.asText() : null;
+    }
+
+    private static boolean states(Actual a, String size) {
+        return size != null && size.equals(a.size());
     }
 
     /** Whether an asset of the CBOM is an expected one. */
@@ -363,6 +397,8 @@ final class ReferenceScore {
                 final Actual a = new Actual(c.path("name").asText(), cp.path("assetType").asText(),
                         cp.path("algorithmProperties").path("primitive").asText(null),
                         cp.path("relatedCryptoMaterialProperties").path("type").asText(null),
+                        cp.path("algorithmProperties").path("parameterSetIdentifier")
+                                .asText(cp.path("relatedCryptoMaterialProperties").path("size").asText(null)),
                         reached.contains(o.path("bom-ref").asText()));
                 bySite.computeIfAbsent(gav + "|" + cls + "|" + symbol.substring(hash + 1) + "|" + o.path("line").asInt(),
                         k -> new ArrayList<>()).add(a);
@@ -383,8 +419,37 @@ final class ReferenceScore {
     }
 
     /**
+     * Scores a CBOM against a release's reference CBOM, prints the score and writes it to
+     * {@code target}, and fails when what the baseline has as found isn't any more. With
+     * {@code -Dreference.updateBaseline=true} the outcomes are recorded instead.
+     *
+     * @param cbom the CBOM
+     * @param release the reference's name, e.g. {@code keycloak-26.8.2}
+     * @throws IOException if a file can't be read or written
+     */
+    static void check(Path cbom, String release) throws IOException {
+        final Path baseline = REFERENCES.resolve(release + ".baseline.tsv");
+        final Result score = score(cbom, REFERENCES.resolve(release + ".yaml"));
+        final List<String> report = new ArrayList<>(score.report());
+        if (Boolean.getBoolean("reference.updateBaseline")) {
+            write(score, baseline);
+            report.add("Baseline written to " + baseline);
+        } else {
+            final Map<String, List<String>> diff = compare(score, baseline);
+            if (!diff.get("improvements").isEmpty()) {
+                report.add("Found since the baseline (rerun with -Dreference.updateBaseline=true to record them):");
+                diff.get("improvements").forEach(k -> report.add("  " + k));
+            }
+            assertTrue(diff.get("regressions").isEmpty(), "Found in the baseline and not any more:\n  "
+                    + String.join("\n  ", diff.get("regressions")));
+        }
+        Files.write(Files.createDirectories(Path.of("target")).resolve("reference-score-" + release + ".txt"), report);
+        report.forEach(System.out::println);
+    }
+
+    /**
      * Compares a result with a baseline: expected assets found in the baseline and not now, and sites
-     * marked reached in it and not now.
+     * marked reached and sizes stated in it and not now.
      *
      * @param result the result
      * @param baseline the baseline file: per expected asset, its key and found or missed
@@ -408,6 +473,7 @@ final class ReferenceScore {
             compare(o.key(), o.found(), before, diff);
         }
         result.reached().forEach((site, marked) -> compare(reachedKey(site), marked, before, diff));
+        result.sizes().forEach((asset, stated) -> compare(sizeKey(asset), stated, before, diff));
         return diff;
     }
 
@@ -425,6 +491,11 @@ final class ReferenceScore {
         return site + "\treached";
     }
 
+    /** The key in the baseline of whether an asset's fixed size is stated. */
+    private static String sizeKey(String asset) {
+        return asset + "\tsize";
+    }
+
     /**
      * Writes a result as a baseline.
      *
@@ -438,10 +509,12 @@ final class ReferenceScore {
             lines.add(o.key() + "\t" + (o.found() ? "found" : "missed"));
         }
         result.reached().forEach((site, marked) -> lines.add(reachedKey(site) + "\t" + (marked ? "found" : "missed")));
+        result.sizes().forEach((asset, stated) -> lines.add(sizeKey(asset) + "\t" + (stated ? "found" : "missed")));
         final List<String> out = new ArrayList<>();
         out.add("# Outcomes of the reference CBOM's expected assets in cryptid's CBOM: site, asset, found or missed;");
-        out.add("# and, as \"reached\", whether a site known to be reached is marked so.");
-        out.add("# Written by KeycloakEndToEndIT with -Dreference.updateBaseline=true; see docs/reference-cbom.md.");
+        out.add("# and, as \"reached\", whether a site known to be reached is marked so;");
+        out.add("# as \"size\", whether a size the code fixes is stated.");
+        out.add("# Written by the end-to-end test with -Dreference.updateBaseline=true; see docs/reference-cbom.md.");
         out.addAll(lines);
         Files.write(baseline, out);
     }

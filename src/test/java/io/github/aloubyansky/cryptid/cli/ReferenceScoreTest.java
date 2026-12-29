@@ -92,6 +92,31 @@ class ReferenceScoreTest {
     }
 
     @Test
+    void checksThatASizeTheCodeFixesIsStated(@TempDir Path tmp) throws Exception {
+        final Path cbom = tmp.resolve("cbom.json");
+        final String sized = """
+                {"name": "%s", "cryptoProperties": {"assetType": "algorithm",
+                   "algorithmProperties": {"primitive": "block-cipher"%s}},
+                 "evidence": {"occurrences": [{"location": "org.acme/app/1.0/org/acme/X.java", "line": %d, "symbol": "org.acme.X#a()V"}]}}
+                """;
+        Files.writeString(cbom, CBOM.formatted(sized.formatted("AES-128-CBC", ", \"parameterSetIdentifier\": \"128\"", 10)
+                + "," + sized.formatted("AES-CBC", "", 20) + "," + sized.formatted("AES-CBC", "", 30)));
+        final Path reference = tmp.resolve("reference.yaml");
+        final String entry = """
+                  - at: {component: "pkg:maven/org.acme/app@1.0", class: org.acme.X, method: "a()V", line: %d}
+                    assets: [{name: AES-CBC, primitive: block-cipher, parameters: {size: %s}}]
+                    status: reviewed
+                """;
+        Files.writeString(reference, "entries:\n" + entry.formatted(10, "128") + entry.formatted(20, "128")
+                + entry.formatted(30, "{configured: by the user}"));
+        final ReferenceScore.Result r = ReferenceScore.score(cbom, reference);
+        // the size in the name isn't a different name; a size that isn't fixed isn't asked for
+        assertTrue(r.outcomes().stream().allMatch(ReferenceScore.Outcome::exact), r.outcomes().toString());
+        assertEquals(Map.of("org.acme:app:1.0|org.acme.X|a()V|10\tAES-CBC", true,
+                "org.acme:app:1.0|org.acme.X|a()V|20\tAES-CBC", false), r.sizes());
+    }
+
+    @Test
     void checksThatAUseSeenRunningIsMarkedReached(@TempDir Path tmp) throws Exception {
         final Path cbom = tmp.resolve("cbom.json");
         Files.writeString(cbom,
@@ -143,7 +168,7 @@ class ReferenceScoreTest {
         final Path baseline = tmp.resolve("baseline.tsv");
         ReferenceScore.write(r, baseline);
         final ReferenceScore.Result lost = new ReferenceScore.Result(r.outcomes(), r.extras(), r.unknowns(),
-                Map.of("org.acme:app:1.0|org.acme.X|a()V|10", false, "org.acme:app:1.0|org.acme.X|b()V|20", true));
+                Map.of("org.acme:app:1.0|org.acme.X|a()V|10", false, "org.acme:app:1.0|org.acme.X|b()V|20", true), r.sizes());
         assertEquals(Map.of("regressions", List.of("org.acme:app:1.0|org.acme.X|a()V|10\treached"), "improvements",
                 List.of("org.acme:app:1.0|org.acme.X|b()V|20\treached")), ReferenceScore.compare(lost, baseline));
     }

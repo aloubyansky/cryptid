@@ -33,7 +33,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | --- | --- | --- | --- | --- |
 | P1 | Which size goes with which name (D18). An object with several names, or what a generator initialized again makes, is given no size. One with a single name is given all its sizes, **also wrong ones**, set for another name in a finding of its own | Without a size: Elytron's `SelfSignedX509CertificateAndSigningKey:367`, `DSA` on WildFly. Wrong: `DSA-256` there on Keycloak, `RSA-256` at Elytron's `CredentialStoreCommand:617` and `:894`, 256 being meant for `EC`; `DESede128-CBC` and `DESede256-CBC` at Bouncy Castle's `OpenSSHPrivateKeyUtil`, where the trees gave `DESede-CBC` | Pairing values chosen together: a value records the parameters that select it (`AVal.selectors`), the finding ignores them; for branches, which branch set it. First of this list, as it's the one giving wrong results | `StatedAssetsTest.sizesArePairedWithTheNamesChosenWithThem` (disabled) |
 | P3 | Whether an array's elements are all used or one of them is | `setEnabledProtocols` with TLS 1.2 and 1.3 is as code choosing one of the two | Options that hold several values; the elements told from a choice by where they're stored | |
-| P4 | Lengths of arrays | `new SecretKeySpec(new byte[32], "AES")` has no size; IVs and salts likewise | Following an array's length as a value | `StatedAssetsTest.aKeyOfAnArraysLength` (disabled) |
+| P4 | Lengths of arrays | `new SecretKeySpec(new byte[32], "AES")` has no size; IVs and salts likewise: 6 reached places on Jenkins | Following an array's length as a value | `StatedAssetsTest.aKeyOfAnArraysLength` (disabled) |
 | P5 | A lookup by what a method's callers pass isn't followed up to them: all the table's rows are given, though a caller may pass a constant; a map in another artifact's static field, looked up directly, gives only its cause | A helper `algorithm(String id)` over a constant table, called with constants | Resolving a pending key at each caller | |
 | P6 | Objects aren't followed into other artifacts, and of several routes a value comes down only the first is | A helper in another JAR setting a generator's size: `AES` instead of `AES-192` | Detection asking the program for a method's interpretation, whatever its artifact | |
 | P9 | The place of a value that isn't the algorithm's name | Keycloak's `EphemeralKey:44` chooses the curve `secp256r1`: `EC-secp256r1` is reported at `KeyUtils:88`, which names `EC` | More than one place for an asset, each saying what is chosen there | |
@@ -47,6 +47,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | P19 | A builder's setter declared to return an interface | whether it returns its receiver depends on what was asked before | Settling it as for exact methods | |
 | P20 | Names an API rejects, for other APIs than the JCA's and secret keys | a name from a table of all kinds given to a Bouncy Castle builder | The specs saying what kind of algorithm an API takes | |
 | P21 | What is chosen by a call on a library's constant | bc-fips' `FipsEC.DH.withKDF(…)`, `WRAP_OAEP.withDigest(SHA256)`: 3 of the reference's misses, in `keycloak-crypto-fips1402` | Those calls as contracts | the reference's baseline |
+| P22 | The segment size of CFB and OFB | `AES/CFB8/NoPadding` is `AES-CFB`: 2 reached places on Jenkins | The number `JcaModeMapper` splits from the mode's name carried into ours | the exact names in Jenkins' reference |
 
 ### APIs without specs
 
@@ -62,6 +63,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | A7 | Certificates and CRLs verified: `X509Certificate.verify`, `X509CRL.verify`, `CertPathValidator`, `CertPathBuilder` | 14 reached calls on Keycloak, 11 of them in its own code, 3 on WildFly, 1 on Jenkins ([quality plan](quality-plan.md#requests-the-jdk-made-itself)). The algorithm is the certificate's, `unknown`. The reference has 15 expected assets for it, all missed |
 | A8 | TLS by opening an `https` URL | at most 57 reached calls on Keycloak, 105 on WildFly, 54 on Jenkins; reported only where the URL is known to be `https`, which isn't counted yet. The reference has one, Liquibase's connection for its analytics' configuration |
 | A9 | `UUID.randomUUID` as a random generator | 42 reached calls on Keycloak, 42 on WildFly, 6 on Jenkins; whether to report it is open, as most are plain identifiers |
+| A10 | SSH clients: Apache MINA SSHD's `SshClient` | 1 reached use, Jenkins' CLI with `-ssh` |
 
 ### Beyond the code
 
@@ -69,7 +71,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | --- | --- | --- |
 | P15 | Values from configuration | Keycloak's default signature algorithm, `https-protocols`, `fips-mode`; most of WildFly's choices in `standalone.xml`. What an option means is data per product, its default is read from the bytecode |
 | R1 | Classes created by reflection from a provider's registrations aren't reached | Elytron's `PasswordFactorySpiImpl` ([WildFly benchmark](wildfly-benchmark.md#4-classes-the-walk-doesnt-instantiate)) |
-| R2 | Jenkins' web methods aren't entry points | 6 assets in `jenkins-core`; begun on the branch `parked-composable-annotations` |
+| R2 | Jenkins' web methods aren't entry points | with the getters its Jelly views call, 10 of the 81 reached places [reviewed](quality-plan.md#jenkins-reviewed-2026-12-29); XStream's converters, 2 more, and winstone, loaded by name, 1. Begun on the branch `parked-composable-annotations` |
 | R3 | Command-line tools a distribution ships | Keycloak's `kcadm` and `kcreg`, supplied by hand with `--entry-points` today |
 | R4 | The provider order the reached code sets up | an insert's position, the JDK's aliases, `--jdk` and `--java-security` ([provider resolution](provider-resolution.md)) |
 | R5 | Code Quarkus generates at build time isn't read, so an application's start-up isn't reached | 3 recorded uses and 12 more on Keycloak, measured in the [quality plan](quality-plan.md#why-start-up-isnt-reached); with it `@ApplicationPath` classes as beans and picocli's commands as instantiated |

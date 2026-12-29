@@ -56,6 +56,8 @@ class JenkinsEndToEndIT {
                 .assertSuccess();
 
         final Cli.Cbom cbom = Cli.Cbom.read(output);
+        // what a running Jenkins reaches, reviewed by hand (docs/quality-plan.md, check B)
+        ReferenceScore.check(output, "jenkins-2.580.3");
         assertEquals("pkg:maven/org.jenkins-ci.main/jenkins-war@2.580.3?type=war",
                 cbom.bom().getMetadata().getComponent().getPurl());
         assertTrue(cbom.assets().size() >= 85, "crypto assets: " + cbom.assets().size());

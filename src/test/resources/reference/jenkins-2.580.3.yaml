@@ -1,0 +1,1370 @@
+# What a correct CBOM reports at the crypto calls a running Jenkins 2.580.3 reaches: see docs/quality-plan.md, check B.
+# Judged from Jenkins' published source and the bytecode's calls, before looking at what cryptid reports;
+# only hudson.model.UsageStatistics:208 was moved after, from the callee's lines, as a value is reported where it's chosen.
+release: jenkins-2.580.3
+entries:
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.Util
+    method: getMd5()Ljava/security/MessageDigest;
+    line: 670
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: MD5
+    primitive: hash
+    functions:
+    - digest
+  why: 'getDigestOf: fingerprints and names, not security. Reached by fingerprinting, any getDigestOf caller'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.Util
+    method: toAes128Key(Ljava/lang/String;)Ljavax/crypto/SecretKey;
+    line: 703
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: toAes128Key hashes the text to get key bytes. Reached by DefaultConfidentialStore:93, at start-up
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.Util
+    method: toAes128Key(Ljava/lang/String;)Ljavax/crypto/SecretKey;
+    line: 708
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BIILjava/lang/String;)V
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: AES
+    parameters:
+      size: 128
+  why: the first 128/8 bytes of the hash, "AES". Reached by DefaultConfidentialStore:93, at start-up
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.Util
+    method: getSHA256DigestOf([B)[B
+    line: 2060
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: getSHA256DigestOf. Reached by Telemetry:224, a periodic task
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UpdateCenter$UpdateCenterConfiguration
+    method: download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;
+    line: 1324
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: the checksum of a downloaded plugin or core. Reached by DownloadJob, installing a plugin
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UpdateCenter$UpdateCenterConfiguration
+    method: download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;
+    line: 1325
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: the checksum of a downloaded plugin or core. Reached by DownloadJob, installing a plugin
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UpdateCenter$UpdateCenterConfiguration
+    method: download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;
+    line: 1326
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-512
+    primitive: hash
+    functions:
+    - digest
+  why: the checksum of a downloaded plugin or core. Reached by DownloadJob, installing a plugin
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UpdateCenter$FileWithComputedChecksums
+    method: getComputedSHA1()Ljava/lang/String;
+    line: 1873
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: the checksum of a downloaded file. Reached by PluginCompatResetJob and verifyChecksums, installing a plugin
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UpdateCenter$FileWithComputedChecksums
+    method: getComputedSHA256()Ljava/lang/String;
+    line: 1889
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: the checksum of a downloaded file. Reached by PluginCompatResetJob and verifyChecksums, installing a plugin
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UpdateCenter$FileWithComputedChecksums
+    method: getComputedSHA512()Ljava/lang/String;
+    line: 1905
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-512
+    primitive: hash
+    functions:
+    - digest
+  why: the checksum of a downloaded file. Reached by PluginCompatResetJob and verifyChecksums, installing a plugin
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.scheduler.Hash
+    method: getMd5()Ljava/security/MessageDigest;
+    line: 82
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: MD5
+    primitive: hash
+    functions:
+    - digest
+  why: spreads a cron H over time, not security. Reached by reading a cron trigger
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.security.csrf.DefaultCrumbIssuer
+    method: initializeMessageDigest()V
+    line: 100
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: the CSRF crumb. Reached by its constructor and readResolve, loading the configuration
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.util.ConsistentHash
+    method: createMessageDigest()Ljava/security/MessageDigest;
+    line: 323
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: places nodes on the ring. Reached by LoadBalancer, assigning a build
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.util.Protector
+    method: <clinit>()V
+    line: 97
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: fills the IV at line 59. Reached by its static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.util.Protector
+    method: <clinit>()V
+    line: 101
+  apis:
+  - javax.crypto.KeyGenerator#getInstance(Ljava/lang/String;)Ljavax/crypto/KeyGenerator;
+  assets:
+  - name: AES
+    primitive: block-cipher
+    functions:
+    - keygen
+    parameters:
+      size:
+        configured: the JDK's default for AES
+        needs: jdk
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: AES
+  why: no size given. Reached by its static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.util.Protector
+    method: protect(Ljava/lang/String;)Ljava/lang/String;
+    line: 61
+  apis:
+  - javax.crypto.spec.IvParameterSpec#<init>([B)V
+  assets:
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+    parameters:
+      size: 128
+  why: IV_BYTES 16. Reached by getProtectedPassword, from HudsonPrivateSecurityRealm/Details/config.jelly
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.util.Protector
+    method: unprotect(Ljava/lang/String;)Ljava/lang/String;
+    line: 84
+  apis:
+  - javax.crypto.spec.IvParameterSpec#<init>([B)V
+  assets:
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+    parameters:
+      size: 128
+  why: IV_BYTES 16. Reached by DescriptorImpl.newInstance, saving a user
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.util.Secret
+    method: getCipher(Ljava/lang/String;)Ljavax/crypto/Cipher;
+    line: 239
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  assets: []
+  chosen-at:
+  - at:
+      class: hudson.util.Protector
+      line: 60
+    reached: true
+    assets:
+    - name: AES-CBC-PKCS5
+      primitive: block-cipher
+      functions:
+      - encrypt
+      parameters:
+        size:
+          configured: the JDK's default for AES
+          needs: jdk
+    why: ALGORITHM_MODE, with the key of line 102. Reached by getProtectedPassword, from HudsonPrivateSecurityRealm/Details/config.jelly
+  - at:
+      class: hudson.util.Protector
+      line: 83
+    reached: true
+    assets:
+    - name: AES-CBC-PKCS5
+      primitive: block-cipher
+      functions:
+      - decrypt
+      parameters:
+        size:
+          configured: the JDK's default for AES
+          needs: jdk
+    why: ALGORITHM_MODE, with the key of line 102. Reached by DescriptorImpl.newInstance, saving a user
+  - at:
+      class: hudson.util.HistoricalSecrets
+      line: 59
+    reached: true
+    assets:
+    - name: AES
+      primitive: block-cipher
+      functions:
+      - decrypt
+      parameters:
+        size: 128
+        mode:
+          implied: ECB
+          needs: jdk
+          why: 'the name gives no mode: the JDK''s provider then uses ECB with PKCS5 padding'
+    why: the legacy key, toAes128Key. Reached by Secret.decrypt, reading the configuration
+  - at:
+      class: jenkins.security.CryptoConfidentialKey
+      line: 61
+    reached: true
+    assets:
+    - name: AES
+      primitive: block-cipher
+      functions:
+      - encrypt
+      parameters:
+        size: 128
+        mode:
+          implied: ECB
+          needs: jdk
+          why: 'the name gives no mode: the JDK''s provider then uses ECB with PKCS5 padding'
+    why: getKey, 128 bits at line 46. Reached by AnnotatedLargeText.writeHtmlTo:265, from Run/console-log.jelly and Stapler
+  - at:
+      class: jenkins.security.CryptoConfidentialKey
+      line: 78
+    reached: true
+    assets:
+    - name: AES-CBC-PKCS5
+      primitive: block-cipher
+      functions:
+      - encrypt
+      parameters:
+        size: 128
+    why: ALGORITHM; getKey, 128 bits at line 46. Reached by Secret.getEncryptedValue, from its XStream converter saving the configuration
+  - at:
+      class: jenkins.security.CryptoConfidentialKey
+      line: 94
+    reached: true
+    assets:
+    - name: AES-CBC-PKCS5
+      primitive: block-cipher
+      functions:
+      - decrypt
+      parameters:
+        size: 128
+    why: ALGORITHM; getKey, 128 bits at line 46. Reached by Secret.decrypt, reading the configuration
+  - at:
+      class: jenkins.security.CryptoConfidentialKey
+      line: 131
+    reached: true
+    assets:
+    - name: AES
+      primitive: block-cipher
+      functions:
+      - decrypt
+      parameters:
+        size: 128
+        mode:
+          implied: ECB
+          needs: jdk
+          why: 'the name gives no mode: the JDK''s provider then uses ECB with PKCS5 padding'
+    why: getKey, 128 bits at line 46. Reached by HistoricalSecrets.decrypt:55, reading the configuration
+  - at:
+      class: jenkins.security.DefaultConfidentialStore
+      line: 102
+    reached: true
+    assets:
+    - name: AES
+      primitive: block-cipher
+      functions:
+      - encrypt
+      parameters:
+        size: 128
+        mode:
+          implied: ECB
+          needs: jdk
+          why: 'the name gives no mode: the JDK''s provider then uses ECB with PKCS5 padding'
+    why: masterKey, toAes128Key. Reached by ConfidentialKey.store, at start-up
+  - at:
+      class: jenkins.security.DefaultConfidentialStore
+      line: 128
+    reached: true
+    assets:
+    - name: AES
+      primitive: block-cipher
+      functions:
+      - decrypt
+      parameters:
+        size: 128
+        mode:
+          implied: ECB
+          needs: jdk
+          why: 'the name gives no mode: the JDK''s provider then uses ECB with PKCS5 padding'
+    why: masterKey, toAes128Key. Reached by ConfidentialKey.load, at start-up
+  - at:
+      class: jenkins.slaves.EncryptedSlaveAgentJnlpFile
+      line: 100
+    reached: true
+    assets:
+    - name: AES-CFB8
+      primitive: block-cipher
+      functions:
+      - encrypt
+      parameters:
+        size: 128
+    why: the key of line 97, 128 bits. Reached by SlaveComputer.doJenkinsAgentJnlp, a Stapler web method
+  why: 'getCipher(algorithm): each caller chooses the algorithm; CombinedCipherOutputStream:262''s is in the entry of its line 256, and CombinedCipherInputStream:292 has no caller. Reached by the callers'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.CryptoConfidentialKey
+    method: getKey()Ljavax/crypto/SecretKey;
+    line: 46
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BIILjava/lang/String;)V
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: AES
+    parameters:
+      size: 128
+  why: 128/8 bytes of the payload, KEY_ALGORITHM. Reached by Secret, at start-up
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.CryptoConfidentialKey
+    method: encrypt([B)Ljavax/crypto/Cipher;
+    line: 79
+  apis:
+  - javax.crypto.spec.IvParameterSpec#<init>([B)V
+  assets:
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+  why: the caller's IV, DEFAULT_IV_LENGTH 16 from Secret:132. Reached by Secret.getEncryptedValue, saving the configuration
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.CryptoConfidentialKey
+    method: decrypt([B)Ljavax/crypto/Cipher;
+    line: 95
+  apis:
+  - javax.crypto.spec.IvParameterSpec#<init>([B)V
+  assets:
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+  why: the IV stored with the text, Secret:197. Reached by Secret.decrypt, reading the configuration
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.DefaultConfidentialStore
+    method: <init>(Ljava/io/File;Ljava/io/File;)V
+    line: 41
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: makes the master key and the other keys. Reached by its constructor, at start-up
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.ConfidentialStore$Mock
+    method: <init>()V
+    line: 117
+  apis:
+  - java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;
+  assets:
+  - name: SHA1PRNG
+    primitive: drbg
+  why: seeded with 1, 2, 3, 4; for tests, but ConfidentialStore.get uses it when there is no Jenkins instance. Reached by ConfidentialStore.get:76
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.HMACConfidentialKey
+    method: createMac()Ljavax/crypto/Mac;
+    line: 118
+  apis:
+  - javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;
+  assets:
+  - name: HMAC-SHA-256
+    primitive: mac
+    functions:
+    - tag
+    uses:
+    - SHA-256
+  why: ALGORITHM. Reached by ConsoleNote, User and TokenBasedRememberMeServices2
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.HMACConfidentialKey
+    method: getKey()Ljavax/crypto/SecretKey;
+    line: 134
+  apis:
+  - javax.crypto.KeyGenerator#getInstance(Ljava/lang/String;)Ljavax/crypto/KeyGenerator;
+  assets:
+  - name: HMAC-SHA-256
+    primitive: mac
+    functions:
+    - keygen
+    parameters:
+      size:
+        configured: the JDK's default for HmacSHA256
+        needs: jdk
+    uses:
+    - SHA-256
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: HMAC-SHA-256
+  why: ALGORITHM, no size given. Reached by mac, a first use
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.HMACConfidentialKey
+    method: getKey()Ljavax/crypto/SecretKey;
+    line: 138
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: HMAC-SHA-256
+  why: the stored key, ALGORITHM. Reached by mac
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.security.HudsonPrivateSecurityRealm$JBCryptEncoder
+    method: <init>()V
+    line: 1006
+  apis:
+  - org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder#<init>()V
+  assets:
+  - name: bcrypt
+    primitive: kdf
+    functions:
+    - keyderive
+    parameters:
+      cost: 10
+      version: 2a
+  why: 'the default constructor: strength 10, version 2a; hashes users'' passwords. Reached by PASSWORD_HASH_ENCODER, HudsonPrivateSecurityRealm:1146'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.security.HudsonPrivateSecurityRealm$PBKDF2PasswordEncoder
+    method: generateSecretKey(Ljavax/crypto/spec/PBEKeySpec;)[B
+    line: 1101
+  apis:
+  - javax.crypto.SecretKeyFactory#getInstance(Ljava/lang/String;)Ljavax/crypto/SecretKeyFactory;
+  assets:
+  - name: PBKDF2-HMAC-SHA-512
+    primitive: kdf
+    functions:
+    - keyderive
+    parameters:
+      iterations: 210000
+      key-length: 512
+      salt-length: 128
+    uses:
+    - HMAC-SHA-512
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: PBKDF2-HMAC-SHA-512
+  why: PBKDF2_ALGORITHM; the PBEKeySpec of line 1095. Reached by PASSWORD_HASH_ENCODER, HudsonPrivateSecurityRealm:1146, in FIPS mode
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.security.HudsonPrivateSecurityRealm$PBKDF2PasswordEncoder
+    method: secureRandom()Ljava/security/SecureRandom;
+    line: 1110
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: the salt of generateSalt. Reached by generatePasswordHashWithPBKDF2, in FIPS mode
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.model.Jenkins
+    method: <clinit>()V
+    line: 5848
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: the secret key of a new installation, line 943. Reached by its static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.ApiTokenProperty
+    method: <clinit>()V
+    line: 806
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: legacy API tokens. Reached by its static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.apitoken.ApiTokenStore
+    method: <clinit>()V
+    line: 62
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: new API tokens, line 187. Reached by its static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.seed.UserSeedProperty
+    method: <clinit>()V
+    line: 81
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: the user seed, line 105. Reached by its static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.slaves.JnlpAgentReceiver
+    method: <clinit>()V
+    line: 43
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: an agent's cookie. Reached by its static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.slaves.EncryptedSlaveAgentJnlpFile
+    method: <clinit>()V
+    line: 42
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: the IV, line 89. Reached by SlaveComputer.doJenkinsAgentJnlp, a Stapler web method
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.security.apitoken.ApiTokenStore
+    method: hashedBytes([B)[B
+    line: 252
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: HASH_ALGORITHM; the hash an API token is stored as. Reached by ApiTokenProperty.matchesPassword, a request with an API token
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.slaves.EncryptedSlaveAgentJnlpFile
+    method: generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V
+    line: 97
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BIILjava/lang/String;)V
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: AES
+    parameters:
+      size: 128
+  why: 128/8 bytes of the agent's HMAC. Reached by SlaveComputer.doJenkinsAgentJnlp, a Stapler web method
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.slaves.EncryptedSlaveAgentJnlpFile
+    method: generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V
+    line: 101
+  apis:
+  - javax.crypto.spec.IvParameterSpec#<init>([B)V
+  assets:
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+    parameters:
+      size: 128
+  why: 128/8 random bytes. Reached by SlaveComputer.doJenkinsAgentJnlp, a Stapler web method
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.slaves.JnlpSlaveAgentProtocol4
+    method: init()V
+    line: 126
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: 'JNLP4-connect: TLS between controller and agents. Reached by TcpSlaveAgentListener, an agent connecting'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.slaves.JnlpSlaveAgentProtocol4
+    method: init()V
+    line: 96
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: the JDK's keystore.type
+        needs: jdk
+  why: holds the instance's identity in memory. Reached by TcpSlaveAgentListener, an agent connecting
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.util.JSONSignatureValidator
+    method: verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;
+    line: 99
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-512
+    primitive: hash
+    functions:
+    - digest
+  why: verifies the update center's metadata. Reached by UpdateSite.verifySignature, a daily check
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.util.JSONSignatureValidator
+    method: verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;
+    line: 100
+  apis:
+  - java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;
+  assets:
+  - name: RSA-PKCS1-1.5-SHA-512
+    primitive: signature
+    functions:
+    - verify
+    uses:
+    - SHA-512
+  why: verifies the update center's metadata. Reached by UpdateSite.verifySignature, a daily check
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.util.JSONSignatureValidator
+    method: verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;
+    line: 120
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: verifies the update center's metadata, after SHA-512. Reached by UpdateSite.verifySignature, a daily check
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: jenkins.util.JSONSignatureValidator
+    method: verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;
+    line: 121
+  apis:
+  - java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;
+  assets:
+  - name: RSA-PKCS1-1.5-SHA-1
+    primitive: signature
+    functions:
+    - verify
+    uses:
+    - SHA-1
+  why: verifies the update center's metadata, after SHA-512. Reached by UpdateSite.verifySignature, a daily check
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci/crypto-util@1.11
+    class: org.jvnet.hudson.crypto.CertificateUtil
+    method: validatePath(Ljava/util/List;Ljava/util/Set;)Ljava/security/cert/PKIXCertPathValidatorResult;
+    line: 93
+  apis:
+  - java.security.cert.CertPathValidator#validate(Ljava/security/cert/CertPath;Ljava/security/cert/CertPathParameters;)Ljava/security/cert/CertPathValidatorResult;
+  assets:
+  - name: unknown
+    primitive: signature
+    functions:
+    - verify
+    parameters:
+      algorithm:
+        runtime: each certificate's signature algorithm
+  why: the update center's certificate chain. Reached by JSONSignatureValidator:89, a daily check
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UsageStatistics
+    method: getKey()Ljava/security/interfaces/RSAPublicKey;
+    line: 136
+  apis:
+  - java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;
+  assets:
+  - name: public-key
+    type: related-crypto-material
+    material-type: public-key
+    for: RSA
+    parameters:
+      size: 1024
+  why: DEFAULT_KEY_BYTES, a 1024-bit RSA key in the code. Reached by getStatData, from UsageStatistics/footer.jelly
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UsageStatistics
+    method: toCipher(Ljava/security/interfaces/RSAKey;I)Ljavax/crypto/Cipher;
+    line: 308
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  assets:
+  - name: RSA
+    primitive: pke
+    functions:
+    - encrypt
+    parameters:
+      size: 1024
+      padding:
+        implied: PKCS1-1.5
+        needs: jdk
+  why: encrypts the symmetric key; decrypting has no caller. Reached by getStatData, from UsageStatistics/footer.jelly
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.model.UsageStatistics$CombinedCipherOutputStream
+    method: <init>(Ljava/io/OutputStream;Ljavax/crypto/Cipher;Ljava/lang/String;)V
+    line: 256
+  apis:
+  - javax.crypto.KeyGenerator#getInstance(Ljava/lang/String;)Ljavax/crypto/KeyGenerator;
+  assets: []
+  chosen-at:
+  - at:
+      class: hudson.model.UsageStatistics
+      line: 208
+    reached: true
+    assets:
+    - name: AES
+      primitive: block-cipher
+      functions:
+      - keygen
+      - encrypt
+      parameters:
+        size:
+          configured: the JDK's default for AES
+          needs: jdk
+        mode:
+          implied: ECB
+          needs: jdk
+          why: 'the name gives no mode: the JDK''s provider then uses ECB with PKCS5 padding'
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: AES
+    why: '"AES" for both. Reached by getStatData, from UsageStatistics/footer.jelly'
+  why: getStatData chooses the algorithm of the key and of the cipher at line 262. Reached by getStatData, from UsageStatistics/footer.jelly
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.ProxyConfiguration
+    method: newHttpClientBuilder()Ljava/net/http/HttpClient$Builder;
+    line: 390
+  apis:
+  - java.net.http.HttpClient#newBuilder()Ljava/net/http/HttpClient$Builder;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: TLS with the JDK's defaults. Telemetry sends to https://uplink.jenkins.io/events, Telemetry:73. Reached by Telemetry:230, a periodic task
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.ProxyConfiguration
+    method: open(Ljava/net/URL;)Ljava/net/URLConnection;
+    line: 316
+  apis:
+  - java.net.URL#openConnection()Ljava/net/URLConnection;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: TLS with the JDK's defaults. the update center, https://updates.jenkins.io/ by default, UpdateCenter:233. Reached by UpdateCenter download:1333, installing a plugin
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/jenkins-core@2.580.3
+    class: hudson.ProxyConfiguration
+    method: open(Ljava/net/URL;)Ljava/net/URLConnection;
+    line: 319
+  apis:
+  - java.net.URL#openConnection(Ljava/net/Proxy;)Ljava/net/URLConnection;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: TLS with the JDK's defaults. the same through a proxy. Reached by UpdateCenter download, with a proxy configured
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Checksum
+    method: forURL(Ljava/net/URL;)Lhudson/remoting/Checksum;
+    line: 83
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+    parameters:
+      algorithm:
+        configured: the system property hudson.remoting.JarLoaderImpl.algorithm
+        default: SHA-256
+  why: JarLoaderImpl.DIGEST_ALGORITHM; the checksum of a JAR sent to an agent. Reached by FileSystemJarCache and JarLoaderImpl
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Engine
+    method: runTcp()V
+    line: 585
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: 'JNLP4-connect, the agent''s side. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Engine
+    method: runTcp()V
+    line: 592
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: the JDK's keystore.type
+        needs: jdk
+  why: 'an empty store. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Engine
+    method: getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;
+    line: 1280
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: 'without checking certificates, an option. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Engine
+    method: getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;
+    line: 1281
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: 'the TLS context''s. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Engine
+    method: getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;
+    line: 1295
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: 'with the certificates given. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Engine
+    method: getCacertsKeyStore()Ljava/security/KeyStore;
+    line: 1240
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: javax.net.ssl.trustStoreType, else the JDK's default
+        needs: jdk
+  why: 'the trust store. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Engine
+    method: getCacertsKeyStore()Ljava/security/KeyStore;
+    line: 1242
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyStore;
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: javax.net.ssl.trustStoreType, else the JDK's default
+        needs: jdk
+  why: 'the trust store. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Launcher
+    method: parseJnlpArguments()Ljava/util/List;
+    line: 786
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  assets:
+  - name: AES-CFB8
+    primitive: block-cipher
+    functions:
+    - decrypt
+    parameters:
+      size: 128
+  why: the key of line 790, at most 32 hex digits. Reached by main with -jnlpUrl and -secret
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Launcher
+    method: parseJnlpArguments()Ljava/util/List;
+    line: 790
+  apis:
+  - javax.crypto.spec.IvParameterSpec#<init>([BII)V
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: AES
+    parameters:
+      size: 128
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+    parameters:
+      size: 128
+  why: AES, at most 32 hex digits; and on the same line the IV, 16 bytes of the payload. Reached by main with -jnlpUrl and -secret
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: hudson.remoting.Launcher
+    method: runWithStdinStdout()V
+    line: 966
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: only loads the native library, on Windows. Reached by main
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: org.jenkinsci.remoting.engine.JnlpEndpointResolver
+    method: getIdentity(Ljava/lang/String;)Ljava/security/interfaces/RSAPublicKey;
+    line: 50
+  apis:
+  - java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;
+  assets:
+  - name: public-key
+    type: related-crypto-material
+    material-type: public-key
+    for: RSA
+  why: 'the controller''s identity. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/remoting@3386.v353e57a_1b_ea_0
+    class: org.jenkinsci.remoting.util.KeyUtils
+    method: fingerprint(Ljava/security/Key;)Ljava/lang/String;
+    line: 102
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: MD5
+    primitive: hash
+    functions:
+    - digest
+  why: 'a key''s fingerprint, for logs. Reached by remoting''s main: Launcher or Engine'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/cli@2.580.3
+    class: hudson.cli.CLI
+    method: webSocketConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I
+    line: 370
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: with -noCertificateCheck. Reached by the CLI's main, webSocketConnection
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/cli@2.580.3
+    class: hudson.cli.CLI
+    method: webSocketConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I
+    line: 371
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: the TLS context's. Reached by the CLI's main, webSocketConnection
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/cli@2.580.3
+    class: hudson.cli.CLI
+    method: plainHttpConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I
+    line: 419
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: with -noCertificateCheck. Reached by the CLI's main, plainHttpConnection
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/cli@2.580.3
+    class: hudson.cli.CLI
+    method: plainHttpConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I
+    line: 420
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: the TLS context's. Reached by the CLI's main, plainHttpConnection
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci.main/cli@2.580.3
+    class: hudson.cli.SSHCLI
+    method: sshConnection(Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lhudson/cli/PrivateKeyProvider;Z)I
+    line: 84
+  apis:
+  - org.apache.sshd.client.SshClient#setUpDefaultClient()Lorg/apache/sshd/client/SshClient;
+  assets:
+  - name: SSH
+    type: protocol
+  why: 'SshClient.setUpDefaultClient, Apache MINA SSHD bundled in the CLI: its default key exchanges, ciphers and MACs. Reached by the CLI''s main with -ssh'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jvnet.winp/winp@1.31
+    class: org.jvnet.winp.Native
+    method: md5(Ljava/net/URL;)Ljava/lang/String;
+    line: 113
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  assets:
+  - name: MD5
+    primitive: hash
+    functions:
+    - digest
+  why: names the extracted native library by its hash. Reached by its static initializer, on Windows
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.springframework.security/spring-security-crypto@7.1.2
+    class: org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder$SecureRandomHolder
+    method: <clinit>()V
+    line: 169
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: bcrypt's salt. Reached by JBCryptEncoder.encode2, setting a password
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jenkins-ci/winstone@8.1053.v85e6c1a_3b_278
+    class: org.eclipse.jetty.session.DefaultSessionIdManager
+    method: initRandom()V
+    line: 346
+  apis:
+  - java.security.SecureRandom#<init>()V
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: 'session ids. Reached by java -jar jenkins.war: executable.Main loads winstone.Launcher by name'
+  reached: true
+  status: reviewed

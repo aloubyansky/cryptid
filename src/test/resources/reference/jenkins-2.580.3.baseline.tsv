@@ -1,0 +1,180 @@
+# Outcomes of the reference CBOM's expected assets in cryptid's CBOM: site, asset, found or missed;
+# and, as "reached", whether a site known to be reached is marked so;
+# as "size", whether a size the code fixes is stated.
+# Written by the end-to-end test with -Dreference.updateBaseline=true; see docs/reference-cbom.md.
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|plainHttpConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|419	TLS	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|plainHttpConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|419	reached	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|plainHttpConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|420	DRBG	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|plainHttpConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|420	reached	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|webSocketConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|370	TLS	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|webSocketConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|370	reached	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|webSocketConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|371	DRBG	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.CLI|webSocketConnection(Ljava/lang/String;Ljava/util/List;Lhudson/cli/CLIConnectionFactory;)I|371	reached	found
+org.jenkins-ci.main:cli:2.580.3|hudson.cli.SSHCLI|sshConnection(Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lhudson/cli/PrivateKeyProvider;Z)I|84	SSH	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.ProxyConfiguration|newHttpClientBuilder()Ljava/net/http/HttpClient$Builder;|390	TLS	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.ProxyConfiguration|open(Ljava/net/URL;)Ljava/net/URLConnection;|316	TLS	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.ProxyConfiguration|open(Ljava/net/URL;)Ljava/net/URLConnection;|319	TLS	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|getMd5()Ljava/security/MessageDigest;|670	MD5	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|getMd5()Ljava/security/MessageDigest;|670	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|getSHA256DigestOf([B)[B|2060	SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|getSHA256DigestOf([B)[B|2060	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|toAes128Key(Ljava/lang/String;)Ljavax/crypto/SecretKey;|703	SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|toAes128Key(Ljava/lang/String;)Ljavax/crypto/SecretKey;|703	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|toAes128Key(Ljava/lang/String;)Ljavax/crypto/SecretKey;|708	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|toAes128Key(Ljava/lang/String;)Ljavax/crypto/SecretKey;|708	secret-key (secret-key for AES)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.Util|toAes128Key(Ljava/lang/String;)Ljavax/crypto/SecretKey;|708	secret-key (secret-key for AES)	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$FileWithComputedChecksums|getComputedSHA1()Ljava/lang/String;|1873	SHA-1	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$FileWithComputedChecksums|getComputedSHA1()Ljava/lang/String;|1873	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$FileWithComputedChecksums|getComputedSHA256()Ljava/lang/String;|1889	SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$FileWithComputedChecksums|getComputedSHA256()Ljava/lang/String;|1889	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$FileWithComputedChecksums|getComputedSHA512()Ljava/lang/String;|1905	SHA-512	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$FileWithComputedChecksums|getComputedSHA512()Ljava/lang/String;|1905	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$UpdateCenterConfiguration|download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;|1324	SHA-1	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$UpdateCenterConfiguration|download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;|1324	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$UpdateCenterConfiguration|download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;|1325	SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$UpdateCenterConfiguration|download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;|1325	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$UpdateCenterConfiguration|download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;|1326	SHA-512	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UpdateCenter$UpdateCenterConfiguration|download(Lhudson/model/UpdateCenter$DownloadJob;Ljava/net/URL;)Ljava/io/File;|1326	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|208	AES	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|208	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|208	secret-key (secret-key for AES)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|getKey()Ljava/security/interfaces/RSAPublicKey;|136	public-key (public-key for RSA)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|getKey()Ljava/security/interfaces/RSAPublicKey;|136	public-key (public-key for RSA)	size	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|getKey()Ljava/security/interfaces/RSAPublicKey;|136	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|toCipher(Ljava/security/interfaces/RSAKey;I)Ljavax/crypto/Cipher;|308	RSA	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|toCipher(Ljava/security/interfaces/RSAKey;I)Ljavax/crypto/Cipher;|308	RSA	size	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.model.UsageStatistics|toCipher(Ljava/security/interfaces/RSAKey;I)Ljavax/crypto/Cipher;|308	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.scheduler.Hash|getMd5()Ljava/security/MessageDigest;|82	MD5	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.scheduler.Hash|getMd5()Ljava/security/MessageDigest;|82	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.HudsonPrivateSecurityRealm$JBCryptEncoder|<init>()V|1006	bcrypt	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.HudsonPrivateSecurityRealm$JBCryptEncoder|<init>()V|1006	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.HudsonPrivateSecurityRealm$PBKDF2PasswordEncoder|generateSecretKey(Ljavax/crypto/spec/PBEKeySpec;)[B|1101	PBKDF2-HMAC-SHA-512 uses HMAC-SHA-512	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.HudsonPrivateSecurityRealm$PBKDF2PasswordEncoder|generateSecretKey(Ljavax/crypto/spec/PBEKeySpec;)[B|1101	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.HudsonPrivateSecurityRealm$PBKDF2PasswordEncoder|generateSecretKey(Ljavax/crypto/spec/PBEKeySpec;)[B|1101	secret-key (secret-key for PBKDF2-HMAC-SHA-512)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.HudsonPrivateSecurityRealm$PBKDF2PasswordEncoder|secureRandom()Ljava/security/SecureRandom;|1110	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.HudsonPrivateSecurityRealm$PBKDF2PasswordEncoder|secureRandom()Ljava/security/SecureRandom;|1110	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.csrf.DefaultCrumbIssuer|initializeMessageDigest()V|100	SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.security.csrf.DefaultCrumbIssuer|initializeMessageDigest()V|100	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.ConsistentHash|createMessageDigest()Ljava/security/MessageDigest;|323	SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.ConsistentHash|createMessageDigest()Ljava/security/MessageDigest;|323	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.HistoricalSecrets|59	AES	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.HistoricalSecrets|59	AES	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.HistoricalSecrets|59	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|60	AES-CBC-PKCS5	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|60	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|83	AES-CBC-PKCS5	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|83	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|<clinit>()V|101	AES	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|<clinit>()V|101	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|<clinit>()V|101	secret-key (secret-key for AES)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|<clinit>()V|97	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|<clinit>()V|97	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|protect(Ljava/lang/String;)Ljava/lang/String;|61	iv (initialization-vector for )	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|protect(Ljava/lang/String;)Ljava/lang/String;|61	iv (initialization-vector for )	size	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|protect(Ljava/lang/String;)Ljava/lang/String;|61	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|unprotect(Ljava/lang/String;)Ljava/lang/String;|84	iv (initialization-vector for )	found
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|unprotect(Ljava/lang/String;)Ljava/lang/String;|84	iv (initialization-vector for )	size	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|hudson.util.Protector|unprotect(Ljava/lang/String;)Ljava/lang/String;|84	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.model.Jenkins|<clinit>()V|5848	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.model.Jenkins|<clinit>()V|5848	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.ApiTokenProperty|<clinit>()V|806	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.ApiTokenProperty|<clinit>()V|806	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.ConfidentialStore$Mock|<init>()V|117	SHA1PRNG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.ConfidentialStore$Mock|<init>()V|117	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|131	AES	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|131	AES	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|131	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|61	AES	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|61	AES	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|61	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|78	AES-CBC-PKCS5	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|78	AES-CBC-PKCS5	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|78	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|94	AES-CBC-PKCS5	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|94	AES-CBC-PKCS5	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|94	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|decrypt([B)Ljavax/crypto/Cipher;|95	iv (initialization-vector for )	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|decrypt([B)Ljavax/crypto/Cipher;|95	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|encrypt([B)Ljavax/crypto/Cipher;|79	iv (initialization-vector for )	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|encrypt([B)Ljavax/crypto/Cipher;|79	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|getKey()Ljavax/crypto/SecretKey;|46	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|getKey()Ljavax/crypto/SecretKey;|46	secret-key (secret-key for AES)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.CryptoConfidentialKey|getKey()Ljavax/crypto/SecretKey;|46	secret-key (secret-key for AES)	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|102	AES	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|102	AES	size	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|102	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|128	AES	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|128	AES	size	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|128	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|<init>(Ljava/io/File;Ljava/io/File;)V|41	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.DefaultConfidentialStore|<init>(Ljava/io/File;Ljava/io/File;)V|41	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.HMACConfidentialKey|createMac()Ljavax/crypto/Mac;|118	HMAC-SHA-256 uses SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.HMACConfidentialKey|createMac()Ljavax/crypto/Mac;|118	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.HMACConfidentialKey|getKey()Ljavax/crypto/SecretKey;|134	HMAC-SHA-256 uses SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.HMACConfidentialKey|getKey()Ljavax/crypto/SecretKey;|134	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.HMACConfidentialKey|getKey()Ljavax/crypto/SecretKey;|134	secret-key (secret-key for HMAC-SHA-256)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.HMACConfidentialKey|getKey()Ljavax/crypto/SecretKey;|138	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.HMACConfidentialKey|getKey()Ljavax/crypto/SecretKey;|138	secret-key (secret-key for HMAC-SHA-256)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.apitoken.ApiTokenStore|<clinit>()V|62	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.apitoken.ApiTokenStore|<clinit>()V|62	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.apitoken.ApiTokenStore|hashedBytes([B)[B|252	SHA-256	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.apitoken.ApiTokenStore|hashedBytes([B)[B|252	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.seed.UserSeedProperty|<clinit>()V|81	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.security.seed.UserSeedProperty|<clinit>()V|81	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|100	AES-CFB8	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|100	AES-CFB8	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|100	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|<clinit>()V|42	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|<clinit>()V|42	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V|101	iv (initialization-vector for )	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V|101	iv (initialization-vector for )	size	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V|101	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V|97	reached	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V|97	secret-key (secret-key for AES)	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.EncryptedSlaveAgentJnlpFile|generateResponse(Lorg/kohsuke/stapler/StaplerRequest2;Lorg/kohsuke/stapler/StaplerResponse2;Ljava/lang/Object;)V|97	secret-key (secret-key for AES)	size	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpAgentReceiver|<clinit>()V|43	DRBG	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpAgentReceiver|<clinit>()V|43	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|126	TLS	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|126	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|96	key-store (other for )	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|100	RSA-PKCS1-1.5-SHA-512 uses SHA-512	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|100	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|120	SHA-1	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|120	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|121	RSA-PKCS1-1.5-SHA-1 uses SHA-1	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|121	reached	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|99	SHA-512	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|99	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Checksum|forURL(Ljava/net/URL;)Lhudson/remoting/Checksum;|83	SHA-256	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1240	key-store (other for )	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1242	key-store (other for )	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1280	TLS	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1280	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1281	DRBG	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1281	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1295	TLS	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1295	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|585	TLS	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|585	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|592	key-store (other for )	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|786	AES-CFB8	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|786	AES-CFB8	size	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|786	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|790	iv (initialization-vector for )	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|790	iv (initialization-vector for )	size	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|790	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|790	secret-key (secret-key for AES)	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|790	secret-key (secret-key for AES)	size	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|runWithStdinStdout()V|966	DRBG	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|runWithStdinStdout()V|966	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.engine.JnlpEndpointResolver|getIdentity(Ljava/lang/String;)Ljava/security/interfaces/RSAPublicKey;|50	public-key (public-key for RSA)	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.engine.JnlpEndpointResolver|getIdentity(Ljava/lang/String;)Ljava/security/interfaces/RSAPublicKey;|50	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.util.KeyUtils|fingerprint(Ljava/security/Key;)Ljava/lang/String;|102	MD5	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.util.KeyUtils|fingerprint(Ljava/security/Key;)Ljava/lang/String;|102	reached	found
+org.jenkins-ci:crypto-util:1.11|org.jvnet.hudson.crypto.CertificateUtil|validatePath(Ljava/util/List;Ljava/util/Set;)Ljava/security/cert/PKIXCertPathValidatorResult;|93	unknown (signature)	missed
+org.jenkins-ci:winstone:8.1053.v85e6c1a_3b_278|org.eclipse.jetty.session.DefaultSessionIdManager|initRandom()V|346	DRBG	found
+org.jenkins-ci:winstone:8.1053.v85e6c1a_3b_278|org.eclipse.jetty.session.DefaultSessionIdManager|initRandom()V|346	reached	missed
+org.jvnet.winp:winp:1.31|org.jvnet.winp.Native|md5(Ljava/net/URL;)Ljava/lang/String;|113	MD5	found
+org.jvnet.winp:winp:1.31|org.jvnet.winp.Native|md5(Ljava/net/URL;)Ljava/lang/String;|113	reached	found
+org.springframework.security:spring-security-crypto:7.1.2|org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder$SecureRandomHolder|<clinit>()V|169	DRBG	found
+org.springframework.security:spring-security-crypto:7.1.2|org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder$SecureRandomHolder|<clinit>()V|169	reached	found

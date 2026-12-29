@@ -147,6 +147,31 @@ The recording can't find false findings, and sees no parameters. A review can.
 
 Entries take the reference CBOM's format and are scored by the same test, which starts to score parameters and reachability. Its scope then says "dependencies, a sample", with a score of its own, so that Keycloak's 88.8% stays comparable.
 
+### Jenkins, reviewed 2026-12-29
+
+The reviewed uses are in `src/test/resources/reference/jenkins-2.580.3.yaml`: 81 places in Jenkins' code and its libraries that a running Jenkins reaches, with 86 assets. They were judged from the published source and the bytecode's calls before the CBOM was opened. One was corrected after: `UsageStatistics:208`, where the value is chosen, not the method it's passed to. `JenkinsEndToEndIT` scores them.
+
+| | Jenkins |
+| --- | --- |
+| Assets found | 76 of 86, 88.4% |
+| Exact names, of those found | 74 of 76 |
+| Places marked reached, of those found | 58 of 71 |
+| Sizes stated, of those the code fixes | 9 of 19 |
+| Occurrences marked reached that aren't uses of their own | 5 of 80 |
+
+The errors by cause, in places affected:
+
+| Cause | Places | Which |
+| --- | --- | --- |
+| Reachability | 13 | Stapler's web methods and the Jelly views calling getters, 10; XStream's converters, 2; winstone, loaded by name, 1 |
+| Value not followed | 10 | sizes: the length of an array, mostly IVs, 6; a key kept in a field, 2; an RSA key encoded in the code, 2 |
+| API without a spec | 9 | key stores, 4; TLS by opening a URL or with the default `HttpClient`, 3; a certificate path, 1; the CLI's SSH client, 1 |
+| Not a use of its own | 5 | bcrypt once per constructor calling another, 4; a generator inside the CLI's bundled Bouncy Castle, 1, not traced |
+| Name misread | 2 | `AES/CFB8` reported as CFB |
+| Configuration | 1 | a system property with the default SHA-256 in the code, reported as `unknown` |
+
+No name was wrong for lack of following a value, except the property's. What the review doesn't cover: `https` connections whose address is configured, the libraries bundled in the CLI and remoting, Jetty's own TLS, and code marked not reached outside Jenkins' own JARs, but for the session ids'.
+
 ## What comes out: errors ranked by cause
 
 Each miss, wrong result and `unknown` gets one cause:
@@ -172,7 +197,7 @@ The result is a table of causes by reached uses affected, per application, kept 
 Each is reviewed before the next.
 
 1. Record Keycloak and match the recording with its CBOM. Done 2026-12-28, see [above](#keycloak-recorded-2026-12-28).
-2. Review Jenkins' reached sites, and score them.
+2. Review Jenkins' reached sites, and score them. Done 2026-12-29, see [above](#jenkins-reviewed-2026-12-29); the user's check of a random part is open.
 3. Review the sample of Keycloak's dependencies, and score it.
 4. Rank the causes, and propose the order of work from it.
 

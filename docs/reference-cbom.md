@@ -142,7 +142,7 @@ Phase 1 finished on 2026-12-05: 273 entries, all reviewed. Counted by hand over 
 
 ## The test
 
-Since 2026-12-05, `KeycloakEndToEndIT` scores the CBOM it generates against the reference (`ReferenceScore`), writes the score to `target/reference-score.txt`, and fails when an expected asset the baseline (`src/test/resources/reference/keycloak-26.8.2.baseline.tsv`) records as found isn't any more; misses already recorded are reported, not failed on. `-Dreference.updateBaseline=true` rewrites the baseline, to record improvements. `ReferenceScoreTest` checks the rules on a small CBOM and reference.
+Since 2026-12-05, `KeycloakEndToEndIT` scores the CBOM it generates against the reference (`ReferenceScore`), writes the score to `target/reference-score-keycloak-26.8.2.txt`, and fails when an expected asset the baseline (`src/test/resources/reference/keycloak-26.8.2.baseline.tsv`) records as found isn't any more; misses already recorded are reported, not failed on. `-Dreference.updateBaseline=true` rewrites the baseline, to record improvements. `ReferenceScoreTest` checks the rules on a small CBOM and reference.
 
 How an expected asset is matched with the CBOM's at its site (component, class, method and line; a `chosen-at` caller's component, class and line):
 
