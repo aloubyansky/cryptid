@@ -17,7 +17,7 @@ Proposed from the [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by
 
 1. **APIs without specs**: XML signatures (A6), OCSP (A2) and the default TLS (A5), 3 or fewer each.
 2. **What runs and is marked not reached**: what Jenkins' views call (R2), 8 places with XStream's and winstone; what else Quarkus creates (R5), 8 uses.
-3. **The value analysis made easier to follow** (S1): [most of its mechanisms are needed](quality-plan.md#which-mechanisms-are-needed-measured-2026-12-29), so by how they're laid out more than by leaving some out.
+3. **The value analysis made easier to follow** (S1): [all its mechanisms stay](quality-plan.md#which-mechanisms-are-needed-measured-2026-12-29), so by how they're laid out.
 4. **Calls marked reached that never run** (R6), 18 of 100 sampled: the libraries not shipped first.
 5. **Sizes** (P4, P23), 16 places, and names in our terms (P22, P24), on the simplified code.
 
@@ -52,6 +52,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | P24 | Names not in our terms | `HMACRIPEMD160`, Elytron's `SHA-512-256` | Aliases in the catalog | the dependencies' reference |
 | P25 | A value read from an object nothing is known about is any stored in that field | a key store of the format `SETTHREADPOOLS` on WildFly, at Artemis' `ServerLocatorImpl:96`: a string kept for something else. Presumably this; not traced | Knowing which object is read; or, for key stores, formats told from other names | |
 | P26 | Why a key store's format isn't known, at 5 reached places | MySQL's `ExportControlled$SslContextBuilder:520`, `:521`, `:578` and `:579`, a field holding the JDK's default type or what a caller gives, and Elytron's `ElytronXmlParser:3566`: neither a format nor a cause. Not traced | | |
+| P27 | A name put together from what a caller passes, or by an operation that isn't folded | `sha(512)` calling `getInstance("SHA-" + bits)`, `"AES/" + mode + "/" + padding`, `byName("sha-1")` calling `n.toUpperCase()`: `unknown` at the helper, though each caller passes a constant. Also with constants only: `StringBuilder`, `String.format`, `replace` | Such a helper evaluated on what its callers pass, as one selecting a constant is. Common in other programs; how many reached uses here isn't counted | |
 
 ### APIs without specs
 
@@ -98,7 +99,7 @@ From the [design modelling](design-modelling.md), where the decisions are.
 
 | # | What | Why |
 | --- | --- | --- |
-| S1 | How values and objects are followed: about eight classes, among them `Heap`, `Callers`, `Flow`, `ObjectCalls` and `CryptoCallIndex` | D17, one idea, changed 12 source files. Of the 25 mechanisms measured, 15 are needed; four of the others change nothing in three applications: receivers returned, the order of calls, and the two foldings of strings |
+| S1 | How values and objects are followed: about eight classes, among them `Heap`, `Callers`, `Flow`, `ObjectCalls` and `CryptoCallIndex` | D17, one idea, changed 12 source files. Each needed mechanism is to have one place |
 | S2 (D4) | `Analyzer` in named parts, the interpreter behind an interface | 1,810 lines. Part of S1 |
 | S3 (D3) | A name for `DemandCallIndex` that says what it does | It interprets all a scan needs, not only callers. With S1 |
 | S4 (D5) | One identity for methods inside the engine | Measured first |

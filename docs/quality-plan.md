@@ -270,23 +270,24 @@ Each mechanism of the value analysis, and of following objects between methods, 
 | An object followed along its value's route | 0 | 59 | 0 | IVs and sizes of other callers' ciphers |
 | A table's rows, for a key passed in | 0 | 8 | 0 | `unknown` again, and 26 links |
 
-Ten change no reached use and no score, by themselves or together:
+Ten change no reached use and no score, by themselves or together. Checking on three applications keeps the implementation practical, and isn't meant to narrow it to them, so each was reviewed for other programs, nine of them on short examples of common code scanned with and without it. **All ten stay:**
 
-| Off | What changes elsewhere |
-| --- | --- |
-| Methods returning their receiver, as builders do | nothing |
-| The order of calls on an object | nothing |
-| Strings concatenated | nothing |
-| `toUpperCase`, `trim` and the like; no test has them either | nothing |
-| Method references | 1 use lost on Keycloak, 1 on WildFly |
-| Names of class literals | 22 lost on Keycloak, 30 on WildFly |
-| A field read on the method's receiver, from the objects it's called on | 7 lost, 3 added over the three |
-| Arrays that other code may write | about 66 places on each say no longer that the value may be another |
-| Static fields of other JARs; objects other JARs return | 4 reasons on WildFly each; an answer would depend on the packaging |
+| Mechanism | On the three applications | Without it, in common code |
+| --- | --- | --- |
+| Methods returning their receiver | nothing | `new Spec("SHA3-256").salted().alg()` is `unknown`; two builders' names are mixed, a label reported as an algorithm |
+| The order of calls on an object | nothing | a generator initialized for 128 bits, then for 256: each cipher is said to use both |
+| Strings concatenated | nothing | `"SHA256with" + conf.alg()` is `unknown` |
+| `toUpperCase`, `trim` and the like, which no test has | nothing | `" MD5 ".trim()` is `unknown` |
+| Method references | 1 use lost on Keycloak, 1 on WildFly | `MessageDigest::getInstance` isn't reported at all |
+| Names of class literals | 22 lost on Keycloak, 30 on WildFly | not tried: providers register their classes so, `put("MessageDigest.X", X.class.getName())` |
+| A field read on the method's receiver, from the objects it's called on | 7 lost, 3 added | another object's string is reported as an algorithm |
+| Arrays that other code may write | about 66 places on each no longer say that the value may be another | an element a helper overwrites is said to be certain |
+| Static fields of other JARs | 4 reasons on WildFly | `Names.HASH` is `unknown` in another JAR only |
+| Objects other JARs return | 4 reasons on WildFly | `Names.strong().alg()` is `unknown` in another JAR only |
 
-So most of the analysis is needed, and leaving out what isn't makes it little smaller: the first four of the ten are about 200 of its 10,450 lines. What makes it hard to change is how the needed mechanisms are spread over the classes. Times weren't compared, as two ran at once.
+So the analysis isn't made smaller by leaving something out. What makes it hard to change is how the mechanisms are spread over the classes. Times weren't compared, as two ran at once.
 
-Checking on three applications keeps the implementation practical, and isn't meant to narrow it to them: a mechanism of general use to other programs stays, so each of the ten is reviewed for that before any is removed.
+The same examples show what common code needs and the three applications hardly do: a name put together from what a caller passes ([P27](roadmap.md#accuracy)).
 
 ## Steps
 
