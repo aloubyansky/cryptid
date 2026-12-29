@@ -322,6 +322,108 @@ apis:
         link: true
       - index: 1
         type: java.security.SecureRandom
+  - api: "java.security.KeyStore#getInstance(java.io.File, char[])"
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.io.File
+      - index: 1
+        type: "char[]"
+    material: key-store
+  - api: "java.security.KeyStore#getInstance(java.io.File, java.security.KeyStore$LoadStoreParameter)"
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.io.File
+      - index: 1
+        type: java.security.KeyStore$LoadStoreParameter
+    material: key-store
+  - api: java.security.KeyStore#getInstance(java.lang.String)
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: KeyStoreTypeFactory
+    material: key-store
+  - api: "java.security.KeyStore#getInstance(java.lang.String, java.lang.String)"
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: KeyStoreTypeFactory
+      - index: 1
+        type: java.lang.String
+    material: key-store
+  - api: "java.security.KeyStore#getInstance(java.lang.String, java.security.Provider)"
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: KeyStoreTypeFactory
+      - index: 1
+        type: java.security.Provider
+    material: key-store
+  - api: "java.security.KeyStore$Builder#newInstance(java.io.File, java.security.KeyStore$ProtectionParameter)"
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.io.File
+      - index: 1
+        type: java.security.KeyStore$ProtectionParameter
+    material: key-store
+  - api: "java.security.KeyStore$Builder#newInstance(java.lang.String, java.security.Provider, java.io.File, java.security.KeyStore$ProtectionParameter)"
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: KeyStoreTypeFactory
+      - index: 1
+        type: java.security.Provider
+      - index: 2
+        type: java.io.File
+      - index: 3
+        type: java.security.KeyStore$ProtectionParameter
+    material: key-store
+  - api: "java.security.KeyStore$Builder#newInstance(java.lang.String, java.security.Provider, java.security.KeyStore$ProtectionParameter)"
+    subtypes: false
+    library: Jca
+    creates: material
+    root: true
+    args:
+      - index: 0
+        type: java.lang.String
+        value:
+          factory: KeyStoreTypeFactory
+      - index: 1
+        type: java.security.Provider
+      - index: 2
+        type: java.security.KeyStore$ProtectionParameter
+    material: key-store
   - api: java.security.MessageDigest#getInstance(java.lang.String)
     subtypes: true
     library: Jca

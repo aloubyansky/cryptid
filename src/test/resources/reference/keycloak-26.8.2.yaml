@@ -832,12 +832,58 @@ entries:
       method: "loadKeyStore(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyStore;"
       line: 101
     apis: ["java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;"]
-    assets:
-      - name: "key-store"
-        type: "related-crypto-material"
-        material-type: "other"
-        parameters: {"format": {"possibilities": ["JKS", "PKCS12", "BCFKS"], "runtime": "the caller's type, or the file's extension"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
-    why: "KeyStore.getInstance(keystoreType) for key and trust stores loaded from files. Not reported"
+    chosen-at:
+      - at: {"component": "keycloak-quarkus-server", "class": "org.keycloak.quarkus.runtime.httpclient.VertxHttpClientFactory", "line": 177}
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": {"possibilities": ["JKS", "PKCS12", "BCFKS"], "runtime": "the configured file's extension", "default": "the JDK's keystore.type"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the outgoing HTTP client's key store, client-keystore, through loadKeyStore(filename, password)"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.connections.httpclient.DefaultHttpClientFactory", "line": 252}
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": {"possibilities": ["JKS", "PKCS12", "BCFKS"], "runtime": "the configured file's extension", "default": "the JDK's keystore.type"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the outgoing HTTP client's key store, client-keystore, through loadKeyStore(filename, password)"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.truststore.FileTruststoreProviderFactory", "line": 105}
+        reached: true
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": {"configured": "type, or javax.net.ssl.trustStoreType, else the file's extension", "default": "the JDK's keystore.type"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the trust store, its type from line 103"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.truststore.FileTruststoreProviderFactory", "line": 110}
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": "JKS", "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the JDK's cacerts, when its default type isn't the file's"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.truststore.FileTruststoreProviderFactory", "line": 144}
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": {"configured": "https-trust-store-type, else the file's extension", "default": "the JDK's keystore.type"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the HTTPS trust store"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.truststore.TruststoreBuilder", "line": 170}
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": "PKCS12", "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the PKCS12 files of truststore-paths, through loadStore"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.truststore.TruststoreBuilder", "line": 244}
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": {"configured": "javax.net.ssl.trustStoreType", "default": "PKCS12"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the JDK's default trust store, through loadStore"
+    why: "KeyStore.getInstance(keystoreType) for key and trust stores loaded from files, of the caller's type, else by its file's extension, else the JDK's default"
     reached: true
     status: reviewed
   - at:
@@ -2230,7 +2276,7 @@ entries:
         type: "related-crypto-material"
         material-type: "other"
         parameters: {"format": {"possibilities": ["JKS", "PKCS12"], "runtime": "the caller's KeystoreFormat, from configuration or a request"}, "protection": {"configured": "the JDK's keystore.pkcs12.* defaults", "needs": "jdk"}}
-    why: "KeyStore.getInstance(format) from the JDK's providers; Keycloak loads keys and certificates from it (KeystoreUtil, client certificates, JGroups' certificates). Not reported"
+    why: "KeyStore.getInstance(format) from the JDK's providers; Keycloak loads keys and certificates from it (KeystoreUtil, client certificates, JGroups' certificates)"
     reached: true
     status: reviewed
   - at:
@@ -2244,7 +2290,7 @@ entries:
         type: "related-crypto-material"
         material-type: "other"
         parameters: {"format": "BCFKS", "protection": {"configured": "Bouncy Castle's BCFKS defaults", "needs": "jdk"}}
-    why: "KeyStore.getInstance for BCFKS, Bouncy Castle's FIPS key store, from its provider. Not reported"
+    why: "KeyStore.getInstance for BCFKS, Bouncy Castle's FIPS key store, from its provider"
     reached: true
     status: reviewed
   - at:
@@ -2876,7 +2922,7 @@ entries:
         type: "related-crypto-material"
         material-type: "other"
         parameters: {"format": {"possibilities": ["BCFKS", "PKCS12", "JKS"], "runtime": "the caller's KeystoreFormat"}, "protection": {"configured": "the FIPS provider's defaults", "needs": "the FIPS provider"}}
-    why: "KeyStore.getInstance(format) from the FIPS provider. Not reported"
+    why: "KeyStore.getInstance(format) from the FIPS provider"
     reached: false
     status: reviewed
   - at:
@@ -4000,12 +4046,15 @@ entries:
       method: "loadKeyStore(Ljava/io/FileInputStream;Ljava/lang/String;)Ljava/security/KeyStore;"
       line: 143
     apis: ["java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;"]
-    assets:
-      - name: "key-store"
-        type: "related-crypto-material"
-        material-type: "other"
-        parameters: {"format": {"configured": "the provider's keystoreType, else the file's extension", "default": "JKS"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
-    why: "the realm keys' Java key store (KeystoreUtil.getKeystoreType, JKS by default, line 142). Not reported"
+    chosen-at:
+      - at: {"component": "keycloak-services", "class": "org.keycloak.keys.JavaKeystoreKeyProvider", "line": 103}
+        assets:
+          - name: "key-store"
+            type: "related-crypto-material"
+            material-type: "other"
+            parameters: {"format": {"configured": "the provider's keystoreType, else the file's extension", "default": "JKS"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
+        why: "the realm keys' Java key store, loaded by loadKeyStore(is, path)"
+    why: "the realm keys' Java key store, its type by the caller's path (KeystoreUtil.getKeystoreType, JKS by default, line 142)"
     reached: unknown
     status: reviewed
   - at:
@@ -4245,7 +4294,7 @@ entries:
         type: "related-crypto-material"
         material-type: "other"
         parameters: {"format": {"configured": "the keystore vault's type", "default": "PKCS12"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
-    why: "the vault's key store, PKCS12 by default (FilesKeystoreVaultProviderFactory, line 53). Not reported"
+    why: "the vault's key store, PKCS12 by default (FilesKeystoreVaultProviderFactory, line 53)"
     reached: unknown
     status: reviewed
   - at:

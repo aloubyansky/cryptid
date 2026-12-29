@@ -248,12 +248,12 @@ final class CryptoAssetComponents {
 
     /**
      * A component's name: material's type, else its own name, with its algorithm's name, or its own
-     * name with the bom-ref if it's for no known algorithm; an algorithm's or protocol's own.
+     * name with its format, else the bom-ref, if it's for no known algorithm; an algorithm's or protocol's own.
      */
     private static String name(CryptoAsset a, String ref) {
         if (a.properties() instanceof CryptoAssetProperties.RelatedMaterial m) {
             if (m.algorithm() == null) {
-                return a.name() + "@" + ref;
+                return a.name() + "@" + (m.format() == null ? ref : m.format());
             }
             return (m.type() == null ? a.name() : RelatedCryptoMaterialType.valueOf(m.type().name()).getName())
                     + "@" + m.algorithm().name();
@@ -374,6 +374,7 @@ final class CryptoAssetComponents {
             final RelatedCryptoMaterialProperties mp = new RelatedCryptoMaterialProperties();
             mp.setType(m.type() == null ? null : RelatedCryptoMaterialType.valueOf(m.type().name()));
             mp.setSize(m.size());
+            mp.setFormat(m.format());
             if (m.algorithm() != null || !asset.dependsOn().isEmpty()) {
                 mp.setRelatedCryptographicAssets(related(m.algorithm(), asset.dependsOn(), refs));
             }

@@ -136,7 +136,8 @@ org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpAgentReceiver|<clini
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpAgentReceiver|<clinit>()V|43	reached	found
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|126	TLS	found
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|126	reached	found
-org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|96	key-store (other for )	missed
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|96	key-store (other for )	found
+org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.slaves.JnlpSlaveAgentProtocol4|init()V|96	reached	found
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|100	RSA-PKCS1-1.5-SHA-512 uses SHA-512	found
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|100	reached	found
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|120	SHA-1	found
@@ -146,8 +147,10 @@ org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|ver
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|99	SHA-512	found
 org.jenkins-ci.main:jenkins-core:2.580.3|jenkins.util.JSONSignatureValidator|verifySignature(Lnet/sf/json/JSONObject;)Lhudson/util/FormValidation;|99	reached	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Checksum|forURL(Ljava/net/URL;)Lhudson/remoting/Checksum;|83	SHA-256	missed
-org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1240	key-store (other for )	missed
-org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1242	key-store (other for )	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1240	key-store (other for )	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1240	reached	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1242	key-store (other for )	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getCacertsKeyStore()Ljava/security/KeyStore;|1242	reached	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1280	TLS	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1280	reached	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1281	DRBG	found
@@ -156,7 +159,8 @@ org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSL
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|getSSLContext(Ljava/util/List;Z)Ljavax/net/ssl/SSLContext;|1295	reached	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|585	TLS	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|585	reached	found
-org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|592	key-store (other for )	missed
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|592	key-store (other for )	found
+org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Engine|runTcp()V|592	reached	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|786	AES-CFB8	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|786	AES-CFB8	size	missed
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|hudson.remoting.Launcher|parseJnlpArguments()Ljava/util/List;|786	reached	found

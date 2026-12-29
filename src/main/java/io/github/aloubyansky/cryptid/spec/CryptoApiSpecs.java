@@ -202,8 +202,10 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
      *        pair generator, whose {@code KeyContext} makes one untyped key; empty if the context says
      * @param material the CycloneDX material type the object the call creates is, e.g. {@code
      *     initialization-vector} for {@code IvParameterSpec}: reported where the call is, for the
-     *        algorithm the object is given to, also where no argument says more, e.g. its length; one
-     *        of {@link #MATERIAL_TYPES}, or {@code null}
+     *        algorithm the object is given to, also where no argument says more, e.g. its length; or
+     *        {@code key-store}, for no algorithm, which CycloneDX has no type for: its {@code other}, of
+     *        the format an argument names, reported where that is chosen; one of {@link
+     *        #MATERIAL_TYPES}, or {@code null}
      * @param correction for an entry exported from sonar-cryptography's rules and changed since,
      *        why it differs from what the rules say, e.g. a length in bytes the rule reads as bits
      */
@@ -245,7 +247,7 @@ public record CryptoApiSpecs(int specVersion, Source source, List<ApiSpec> apis,
         }
 
         /** The material types {@link #material()} can name. */
-        public static final List<String> MATERIAL_TYPES = List.of("initialization-vector");
+        public static final List<String> MATERIAL_TYPES = List.of("initialization-vector", "key-store");
 
         /** The key types {@link #keys()} can name. */
         public static final List<String> KEY_TYPES = List.of("public-key", "private-key", "secret-key");

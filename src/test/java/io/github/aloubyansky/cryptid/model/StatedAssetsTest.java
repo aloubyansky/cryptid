@@ -100,6 +100,36 @@ class StatedAssetsTest {
                 """));
     }
 
+    /** A key store is material of its format, which is all the code chooses of it; types ignore case. */
+    @Test
+    void aKeyStoreOfAFormat() throws Exception {
+        assertEquals("key-store PKCS12 @4", first("""
+                KeyStore ks = KeyStore.getInstance("pkcs12");
+                ks.load(null, null);
+                """));
+    }
+
+    /** Each format is a store of its own, where it's chosen. */
+    @Test
+    void aKeyStoreOfOneOfTwoFormats() throws Exception {
+        assertEquals("""
+                key-store JKS @4
+                key-store PKCS12 @4""", sorted(first("""
+                KeyStore ks = KeyStore.getInstance(b ? "PKCS12" : "JKS", "SUN");
+                """)));
+    }
+
+    /** The JDK's configuration says the format, or the file itself. */
+    @Test
+    void aKeyStoreOfAFormatTheCodeDoesntSay() throws Exception {
+        final List<StatedAssets> stated = state("""
+                KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+                KeyStore of = KeyStore.getInstance(new java.io.File("a"), new char[0]);
+                """);
+        assertEquals("key-store @4", render(stated.get(0)));
+        assertEquals("key-store @5", render(stated.get(1)));
+    }
+
     /** Each alternative is an asset, in one finding. */
     @Test
     void alternativesAreAssetsEach() throws Exception {
@@ -457,6 +487,9 @@ class StatedAssetsTest {
         final StringBuilder sb = new StringBuilder(a.content().name());
         if (a.content().properties() instanceof CryptoAssetProperties.RelatedMaterial m && m.size() != null) {
             sb.append(' ').append(m.size());
+        }
+        if (a.content().properties() instanceof CryptoAssetProperties.RelatedMaterial m && m.format() != null) {
+            sb.append(' ').append(m.format());
         }
         return a.algorithm() == null ? sb.toString() : sb.append(" for ").append(a.algorithm().content().name()).toString();
     }

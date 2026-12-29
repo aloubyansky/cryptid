@@ -34,7 +34,7 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | Nodes have no identity | two objects of one name can't be told apart | our own graph: an object is where it is created | 2026-12-27 |
 | A key from a `KeyContext` has no type | a key pair is written as one secret key | the specs' `keys`; keys are stated by our own code | 2026-12-02 |
 | A node's place is file, line and keywords | no artifact, enclosing method, marks or causes | places are those of our own events; nodes have none | 2026-12-13 |
-| No node for certificates, key stores, Argon2, bcrypt, or an IV of unknown length | not reported, or as something else | `OwnModels` for Argon2, bcrypt and random generators, `StatedAssets` for IVs; certificates and key stores open | 2026-11-09 on |
+| No node for certificates, key stores, Argon2, bcrypt, or an IV of unknown length | not reported, or as something else | `OwnModels` for Argon2, bcrypt and random generators, `StatedAssets` for IVs and key stores; certificates open | 2026-11-09 on |
 | Classes of the wrong kind: `Poly1305` a digest, `LMS` a digest | wrong primitive | none | roadmap |
 
 ### Names and translation
@@ -71,7 +71,7 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | Limitation | Effect | Works around | Found |
 | --- | --- | --- | --- |
 | Some lengths in bytes are read as bits | `AES-16` for AES-128 | specs' `correction` | 2026-11-09 |
-| APIs missing: `SecureRandom` creation, key stores, certificates, Bouncy Castle FIPS | not reported | our own specs, partly | [coverage gaps](coverage-gaps.md) |
+| APIs missing: `SecureRandom` creation, key stores (specified since), certificates, Bouncy Castle FIPS | not reported | our own specs, partly | [coverage gaps](coverage-gaps.md) |
 | A context mixes kinds of objects: `KeyContext` covers factories, generators, derivations, KEMs, curves | a context doesn't say what a call creates | the specs' own `creates` (D11) | 2026-12-27 |
 | Every rule accepting a call reports it, also a superclass's or one for any signature | `new CAST6Engine()` is also CAST5, as it extends `CAST5Engine`; `KMAC` is also a digest | `CryptoApiMatcher` takes the most specific spec | comparing the graph with the trees, 2026-12-28 |
 

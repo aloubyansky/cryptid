@@ -132,7 +132,8 @@ public final class InventoryMerge {
             }
             properties = new CryptoAssetProperties.Protocol(p.type(), p.version(), suites, p.oid());
         } else if (properties instanceof CryptoAssetProperties.RelatedMaterial m && m.algorithm() != null) {
-            properties = new CryptoAssetProperties.RelatedMaterial(m.type(), m.size(), merged(m.algorithm(), merged), m.oid());
+            properties = new CryptoAssetProperties.RelatedMaterial(m.type(), m.size(), m.format(),
+                    merged(m.algorithm(), merged), m.oid());
         }
         final CryptoAsset mine = inventory.asset(a.name(), properties);
         merged.put(a, mine);

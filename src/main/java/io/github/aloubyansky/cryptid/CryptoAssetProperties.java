@@ -47,10 +47,11 @@ public sealed interface CryptoAssetProperties {
      *
      * @param type the kind of material
      * @param size its size in bits, {@code null} if unknown
+     * @param format its format, e.g. a key store's, {@code PKCS12}; {@code null} if unknown or it has none
      * @param algorithm the algorithm it's for, an asset of the same inventory; {@code null} if none is known
      * @param oid the object identifier, {@code null} if unknown
      */
-    record RelatedMaterial(MaterialType type, Integer size, CryptoAsset algorithm,
+    record RelatedMaterial(MaterialType type, Integer size, String format, CryptoAsset algorithm,
             String oid) implements CryptoAssetProperties {
 
         /**
@@ -61,7 +62,19 @@ public sealed interface CryptoAssetProperties {
          * @param oid the object identifier, {@code null} if unknown
          */
         public RelatedMaterial(MaterialType type, Integer size, String oid) {
-            this(type, size, null, oid);
+            this(type, size, null, null, oid);
+        }
+
+        /**
+         * Material without a format.
+         *
+         * @param type the kind of material
+         * @param size its size in bits, {@code null} if unknown
+         * @param algorithm the algorithm it's for, or {@code null}
+         * @param oid the object identifier, {@code null} if unknown
+         */
+        public RelatedMaterial(MaterialType type, Integer size, CryptoAsset algorithm, String oid) {
+            this(type, size, null, algorithm, oid);
         }
     }
 

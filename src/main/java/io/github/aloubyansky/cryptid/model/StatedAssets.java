@@ -239,7 +239,14 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                         }
                     }
                     case FACTORY -> algorithms(o);
-                    case KEY, MATERIAL -> material(o);
+                    case KEY -> material(o);
+                    case MATERIAL -> {
+                        if (isKeyStore(o)) {
+                            keyStore(o);
+                        } else {
+                            material(o);
+                        }
+                    }
                     case PROTOCOL -> protocol(o);
                     case PARAMETERS -> {
                         // of what they describe
@@ -795,6 +802,43 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             final List<Asset> all = List.copyOf(result);
             material.put(o.id(), all);
             return all;
+        }
+
+        private static boolean isKeyStore(CryptoObject o) {
+            for (CryptoEvent e : o.events()) {
+                if (e.spec().creates() != null && "key-store".equals(e.spec().material())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** A key store of each format its creation names, where it's chosen, or of an unknown one. */
+        private void keyStore(CryptoObject o) {
+            boolean named = false;
+            for (CryptoEvent e : o.events()) {
+                for (List<CryptoEvent.Value> values : e.values().values()) {
+                    for (CryptoEvent.Value v : values) {
+                        if ("KeyStoreTypeFactory".equals(v.spec().factory())) {
+                            final String format = v.constant().toString();
+                            // the JCA ignores the case of a type
+                            keyStore(CryptoEvent.UNKNOWN_ALGORITHM.equals(format) ? null : format.toUpperCase(Locale.ROOT),
+                                    new Place(v.location(), v.servedClass()));
+                            named = true;
+                        }
+                    }
+                }
+            }
+            if (!named) {
+                // e.g. the file's
+                places(o).forEach(at -> keyStore(null, at));
+            }
+        }
+
+        private void keyStore(String format, Place at) {
+            asset(new AssetContent("key-store",
+                    new CryptoAssetProperties.RelatedMaterial(MaterialType.OTHER, null, format, null, null)), null, List.of(),
+                    at);
         }
 
         private Asset material(MaterialType type, Integer size, Asset algorithm, Place at) {

@@ -91,6 +91,8 @@ Decided 2026-12-04. A `SecureRandom` is a `drbg` asset. `new SecureRandom()` nam
 
 Decided 2026-12-04. A key store is related crypto material, of CycloneDX's type `other`, as it has none for key stores: its format is what the code chooses (JKS, PKCS12, BCFKS), and its protection the platform's defaults, `needs: jdk`. Its keys are reported where they're used.
 
+Reported since 2026-12-29, for `KeyStore.getInstance` and `KeyStore.Builder.newInstance`: an asset per format, in upper case as the JCA ignores a type's case, where the format is chosen, and one without a format, with its cause, where the code doesn't say it: the JDK's default type, configuration, or the file itself. The format is in CycloneDX's `format`. The score doesn't check it yet.
+
 ## How entries are made
 
 Reviewing cryptid's own output invites confirming it. Two sources keep the review honest:
@@ -182,6 +184,7 @@ Recall 64.9%, exact identity 92.4% of found, precision 94.3%.
 | 2026-12-29 | XML signatures verified added to the reference, now 332 expected | 293 of 332 | 88.3% | 90.8% | 97.3% | the CBOM is the same: 88.8% of 330 before; 28 of 29 sites known to be reached are marked so |
 | 2026-12-29 | certificates and CRLs verified, and Liquibase's TLS connection, added to the reference, now 348 expected | 293 of 348 | 84.2% | 90.8% | 97.3% | the CBOM is the same; the 16 are all missed (A7 and A8 in the [roadmap](roadmap.md)) |
 | 2026-12-29 | two entries corrected from the source: where a thumbprint's digest and the client secret's key are chosen, now 350 expected | 298 of 350 | 85.1% | 90.9% | 97.4% | the CBOM is the same |
+| 2026-12-29 | key stores reported; the callers choosing them listed at `KeystoreUtil:101` and `JavaKeystoreKeyProvider:143`, from the source, now 355 expected | 308 of 355 | 86.8% | 91.2% | 97.5% | 302 of 350, 86.3%, before the callers were listed. Missed: `VertxHttpClientFactory:177` and `DefaultHttpClientFactory:252`, whose file names are chosen there, but reported at `KeystoreUtil:96`, which passes no type. The recording shows `FileTruststoreProviderFactory:105` running, which the CBOM doesn't mark reached |
 
 ## Open questions
 

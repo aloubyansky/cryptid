@@ -50,8 +50,11 @@ public final class CryptoDetector {
     private final BiPredicate<ApiSpec, CryptoEvent.Value> understood;
 
     private final List<JcaUse> uses = new ArrayList<>();
-    /** The value factory of arguments naming an algorithm. */
-    private static final String ALGORITHM = "AlgorithmFactory";
+    /**
+     * The value factories of arguments saying what the object is, an algorithm's name or a key store's type: an unknown one is
+     * said.
+     */
+    private static final Set<String> IDENTIFYING = Set.of("AlgorithmFactory", "KeyStoreTypeFactory");
 
     /**
      * Creates a detector for one JAR.
@@ -142,7 +145,7 @@ public final class CryptoDetector {
         final boolean[] unknownHere = new boolean[1];
         final Map<CodeLocation, OccurrenceMarks> marks = new HashMap<>();
         final List<Callers.Hit> hits = new ArrayList<>(values.fromCallers());
-        hits.addAll(unresolved(values, loc, ALGORITHM.equals(arg.value().factory()), unknownHere, marks));
+        hits.addAll(unresolved(values, loc, IDENTIFYING.contains(arg.value().factory()), unknownHere, marks));
         for (Callers.Hit hit : hits) {
             if (hit.open()) {
                 marks.merge(CodeLocations.of(hit.site()), new OccurrenceMarks(true, List.of()), OccurrenceMarks::merge);

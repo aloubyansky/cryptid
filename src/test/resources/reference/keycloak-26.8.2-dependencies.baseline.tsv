@@ -4,7 +4,8 @@
 # Written by the end-to-end test with -Dreference.updateBaseline=true; see docs/reference-cbom.md.
 com.github.hypfvieh:dbus-java-core:5.2.0|org.freedesktop.dbus.connections.SASL|doResponse(ILjava/lang/String;Ljava/lang/String;Lorg/freedesktop/dbus/connections/SASL$Command;)Lorg/freedesktop/dbus/connections/SASL$SaslResult;|358	SHA-1	found
 com.h2database:h2:2.4.240|org.h2.security.CipherFactory|createSocket(Ljava/net/InetAddress;I)Ljava/net/Socket;|93	TLS	missed
-com.h2database:h2:2.4.240|org.h2.security.CipherFactory|getKeyStore(Ljava/lang/String;)Ljava/security/KeyStore;|155	key-store (other for )	missed
+com.h2database:h2:2.4.240|org.h2.security.CipherFactory|getKeyStore(Ljava/lang/String;)Ljava/security/KeyStore;|155	key-store (other for )	found
+com.h2database:h2:2.4.240|org.h2.security.CipherFactory|getKeyStore(Ljava/lang/String;)Ljava/security/KeyStore;|155	reached	found
 com.h2database:h2:2.4.240|org.h2.security.SHA256|getHash([BZ)[B|146	SHA-256	found
 com.h2database:h2:2.4.240|org.h2.security.SHA256|getHash([BZ)[B|146	reached	found
 com.h2database:h2:2.4.240|org.h2.util.MathUtils|getSecureRandom()Ljava/security/SecureRandom;|73	SHA1PRNG	found
@@ -32,10 +33,12 @@ com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQL
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils|getSecretKeyFromHash([B[B)[B|497	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils|getSecretKeyFromHash([B[B)[B|497	secret-key (secret-key for RC4)	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils|getSecretKeyFromHash([B[B)[B|497	secret-key (secret-key for RC4)	size	found
-com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils|readPKCS8Certificate(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljavax/net/ssl/KeyManager;|348	key-store (other for )	missed
+com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils|readPKCS8Certificate(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljavax/net/ssl/KeyManager;|348	key-store (other for )	found
+com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils|readPKCS8Certificate(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljavax/net/ssl/KeyManager;|348	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionAzureKeyVaultProvider|decryptColumnEncryptionKey(Ljava/lang/String;Ljava/lang/String;[B)[B|418	SHA-256	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionAzureKeyVaultProvider|verifyColumnMasterKeyMetadata(Ljava/lang/String;Z[B)Z|883	SHA-256	found
-com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionJavaKeyStoreProvider|getCertificateDetails(Ljava/lang/String;)Lcom/microsoft/sqlserver/jdbc/CertificateDetails;|222	key-store (other for )	missed
+com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionJavaKeyStoreProvider|getCertificateDetails(Ljava/lang/String;)Lcom/microsoft/sqlserver/jdbc/CertificateDetails;|222	key-store (other for )	found
+com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionJavaKeyStoreProvider|getCertificateDetails(Ljava/lang/String;)Lcom/microsoft/sqlserver/jdbc/CertificateDetails;|222	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionJavaKeyStoreProvider|verifyColumnMasterKeyMetadata(Ljava/lang/String;Z[B)Z|131	SHA-256	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionJavaKeyStoreProvider|verifyColumnMasterKeyMetadata(Ljava/lang/String;Z[B)Z|131	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SQLServerSecurityUtility|getHMACWithSHA256([B[BI)[B|82	reached	found
@@ -53,7 +56,8 @@ com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.TDS
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.TDSChannel|enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V|1843	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.Util|getHashedSecret([Ljava/lang/String;)Ljava/lang/String;|1069	SHA-256	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.Util|getHashedSecret([Ljava/lang/String;)Ljava/lang/String;|1069	reached	found
-com.mysql:mysql-connector-j:9.7.0|com.mysql.cj.protocol.ExportControlled$SslContextBuilder|build()Ljavax/net/ssl/SSLContext;|579	key-store (other for )	missed
+com.mysql:mysql-connector-j:9.7.0|com.mysql.cj.protocol.ExportControlled$SslContextBuilder|build()Ljavax/net/ssl/SSLContext;|579	key-store (other for )	found
+com.mysql:mysql-connector-j:9.7.0|com.mysql.cj.protocol.ExportControlled$SslContextBuilder|build()Ljavax/net/ssl/SSLContext;|579	reached	found
 com.mysql:mysql-connector-j:9.7.0|com.mysql.cj.protocol.Security|scrambleCachingSha2([B[B)[B|142	SHA-256	found
 com.mysql:mysql-connector-j:9.7.0|com.mysql.cj.protocol.Security|scrambleCachingSha2([B[B)[B|142	reached	found
 com.mysql:mysql-connector-j:9.7.0|com.mysql.cj.sasl.ScramSha1SaslClient|h([B)[B|81	SHA-1	found
@@ -93,13 +97,14 @@ io.netty:netty-handler:4.1.139.Final|io.netty.handler.ssl.SslUtils|newInitContex
 io.netty:netty-handler:4.1.139.Final|io.netty.handler.ssl.SslUtils|newInitContext(Ljava/security/Provider;)Ljavax/net/ssl/SSLContext;|237	reached	found
 io.netty:netty-resolver-dns:4.1.139.Final|io.netty.resolver.dns.DnsQueryIdSpace|<init>()V|36	DRBG	found
 io.netty:netty-resolver-dns:4.1.139.Final|io.netty.resolver.dns.DnsQueryIdSpace|<init>()V|36	reached	found
-io.smallrye.config:smallrye-config-source-keystore:3.17.2|io.smallrye.config.source.keystore.KeyStoreConfigSourceFactory$UrlKeyStoreConfigSource|loadKeyStore(Lio/smallrye/config/source/keystore/KeyStoreConfig$KeyStore;[C)Lorg/eclipse/microprofile/config/spi/ConfigSource;|146	key-store (other for )	missed
+io.smallrye.config:smallrye-config-source-keystore:3.17.2|io.smallrye.config.source.keystore.KeyStoreConfigSourceFactory$UrlKeyStoreConfigSource|loadKeyStore(Lio/smallrye/config/source/keystore/KeyStoreConfig$KeyStore;[C)Lorg/eclipse/microprofile/config/spi/ConfigSource;|146	key-store (other for )	found
+io.smallrye.config:smallrye-config-source-keystore:3.17.2|io.smallrye.config.source.keystore.KeyStoreConfigSourceFactory$UrlKeyStoreConfigSource|loadKeyStore(Lio/smallrye/config/source/keystore/KeyStoreConfig$KeyStore;[C)Lorg/eclipse/microprofile/config/spi/ConfigSource;|146	reached	found
 io.vertx:vertx-auth-common:4.5.35|io.vertx.ext.auth.impl.hash.SHA1|27	SHA-1	found
 io.vertx:vertx-auth-common:4.5.35|io.vertx.ext.auth.impl.hash.SHA256|27	SHA-256	found
 io.vertx:vertx-auth-common:4.5.35|io.vertx.ext.auth.impl.hash.SHA512|26	SHA-512	found
 org.apache.httpcomponents:httpcore:4.4.16|org.apache.http.ssl.SSLContextBuilder|build()Ljavax/net/ssl/SSLContext;|384	TLS	found
 org.apache.httpcomponents:httpcore:4.4.16|org.apache.http.ssl.SSLContextBuilder|build()Ljavax/net/ssl/SSLContext;|384	reached	found
-org.apache.httpcomponents:httpcore:4.4.16|org.apache.http.ssl.SSLContextBuilder|loadTrustMaterial(Ljava/io/File;[CLorg/apache/http/ssl/TrustStrategy;)Lorg/apache/http/ssl/SSLContextBuilder;|251	key-store (other for )	missed
+org.apache.httpcomponents:httpcore:4.4.16|org.apache.http.ssl.SSLContextBuilder|loadTrustMaterial(Ljava/io/File;[CLorg/apache/http/ssl/TrustStrategy;)Lorg/apache/http/ssl/SSLContextBuilder;|251	key-store (other for )	found
 org.apache.santuario:xmlsec:3.0.6|org.apache.xml.security.algorithms.JCEMapper|102	SHA3-384	found
 org.apache.santuario:xmlsec:3.0.6|org.apache.xml.security.algorithms.JCEMapper|102	reached	found
 org.apache.santuario:xmlsec:3.0.6|org.apache.xml.security.algorithms.JCEMapper|106	SHA3-512	found
@@ -156,7 +161,8 @@ org.apache.santuario:xmlsec:3.0.6|org.apache.xml.security.utils.KeyUtils|174	rea
 org.apache.santuario:xmlsec:3.0.6|org.apache.xml.security.utils.KeyUtils|174	unknown (key-agree)	found
 org.apache.santuario:xmlsec:3.0.6|org.apache.xml.security.utils.KeyUtils|aesWrapKeyWithDHGeneratedKey(Lorg/apache/xml/security/encryption/params/KeyAgreementParameters;)Ljavax/crypto/SecretKey;|211	reached	found
 org.apache.santuario:xmlsec:3.0.6|org.apache.xml.security.utils.KeyUtils|aesWrapKeyWithDHGeneratedKey(Lorg/apache/xml/security/encryption/params/KeyAgreementParameters;)Ljavax/crypto/SecretKey;|211	unknown (key-agree)	found
-org.infinispan:infinispan-commons:16.0.15|org.infinispan.commons.util.SslContextFactory|getTrustManager()Ljavax/net/ssl/X509ExtendedTrustManager;|196	key-store (other for )	missed
+org.infinispan:infinispan-commons:16.0.15|org.infinispan.commons.util.SslContextFactory|getTrustManager()Ljavax/net/ssl/X509ExtendedTrustManager;|196	key-store (other for )	found
+org.infinispan:infinispan-commons:16.0.15|org.infinispan.commons.util.SslContextFactory|getTrustManager()Ljavax/net/ssl/X509ExtendedTrustManager;|196	reached	found
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.jgroups.certificates.FileJGroupsCertificateProvider|45	TLS	found
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.jgroups.certificates.FileJGroupsCertificateProvider|45	reached	found
 org.liquibase:liquibase-core:4.33.0|liquibase.util.StringClauses|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V|22	DRBG	found
@@ -205,7 +211,8 @@ org.postgresql:postgresql:42.7.13|org.postgresql.ssl.LazyKeyManager|getPrivateKe
 org.postgresql:postgresql:42.7.13|org.postgresql.ssl.LazyKeyManager|getPrivateKey(Ljava/lang/String;)Ljava/security/PrivateKey;|240	unknown (unknown)	found
 org.postgresql:postgresql:42.7.13|org.postgresql.ssl.LibPQFactory|<init>(Ljava/util/Properties;)V|153	TLS	found
 org.postgresql:postgresql:42.7.13|org.postgresql.ssl.LibPQFactory|<init>(Ljava/util/Properties;)V|153	reached	found
-org.postgresql:postgresql:42.7.13|org.postgresql.ssl.PKCS12KeyManager|<init>(Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;)V|37	key-store (other for )	missed
+org.postgresql:postgresql:42.7.13|org.postgresql.ssl.PKCS12KeyManager|<init>(Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;)V|37	key-store (other for )	found
+org.postgresql:postgresql:42.7.13|org.postgresql.ssl.PKCS12KeyManager|<init>(Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;)V|37	reached	found
 org.twitter4j:twitter4j-core:4.1.2|twitter4j.OAuthAuthorization|generateSignature(Ljava/lang/String;Ltwitter4j/OAuthToken;)Ljava/lang/String;|376	HMAC-SHA-1 uses SHA-1	found
 org.twitter4j:twitter4j-core:4.1.2|twitter4j.OAuthAuthorization|generateSignature(Ljava/lang/String;Ltwitter4j/OAuthToken;)Ljava/lang/String;|376	reached	found
 org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	MD5	found

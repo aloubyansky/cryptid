@@ -108,7 +108,8 @@ public final class AssetCollector {
         }
         CryptoAssetProperties properties = a.content().properties();
         if (properties instanceof CryptoAssetProperties.RelatedMaterial m && a.algorithm() != null) {
-            properties = new CryptoAssetProperties.RelatedMaterial(m.type(), m.size(), asset(a.algorithm(), added), m.oid());
+            properties = new CryptoAssetProperties.RelatedMaterial(m.type(), m.size(), m.format(),
+                    asset(a.algorithm(), added), m.oid());
         } else if (properties instanceof CryptoAssetProperties.Protocol p && !a.suites().isEmpty()) {
             final List<CipherSuite> suites = new ArrayList<>(a.suites().size());
             for (StatedAssets.Suite s : a.suites()) {

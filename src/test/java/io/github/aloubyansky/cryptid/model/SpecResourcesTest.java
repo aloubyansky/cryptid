@@ -31,6 +31,10 @@ class SpecResourcesTest {
     void everythingTheSpecsNameCanBeCreated() throws Exception {
         final List<Context> contexts = new ArrayList<>();
         for (ApiSpec spec : CryptoApiSpecs.load().apis()) {
+            if ("key-store".equals(spec.material())) {
+                // no algorithm: nothing of it is asked of the translators
+                continue;
+            }
             contexts.add(spec.context());
             if (spec.action() != null) {
                 final Object action = ValueFactories.create(spec.action());

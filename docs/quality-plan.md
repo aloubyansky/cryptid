@@ -81,7 +81,7 @@ One request counts twice: `SHA-384` at `HashUtils:59` is found on some stacks, b
 
 - **By hand:** `HashUtils:59`'s digests are chosen in `SHA256HashProviderFactory:36` and its siblings, which have returned by then; `SHA256WithRSAEncryption` is chosen at `BCCertificateUtilsProvider:200` and used at line 220. The CBOM has them there, reached.
 - **Wrongly not reached:** `MD5` at `MD5Util:55` (Liquibase's checksums), `TLS` in the initializer of Vert.x's `DefaultJDKCipherSuite`, the random generator at `MigrationModelAdapter:90`. All three run at start-up; the cause is [below](#why-start-up-isnt-reached).
-- **Not covered:** 8 requests for a `KeyStore` (A1 in the [roadmap](roadmap.md)), 5 for a `CertificateFactory`, 4 each for a `KeyManagerFactory` and a `TrustManagerFactory`, 1 for an `XMLSignatureFactory`. Only key stores were decided to be reported.
+- **Not covered:** 8 requests for a `KeyStore` (reported since 2026-12-29), 5 for a `CertificateFactory`, 4 each for a `KeyManagerFactory` and a `TrustManagerFactory`, 1 for an `XMLSignatureFactory`. Only key stores were decided to be reported.
 - **Missed, and in the reference neither: SAML's XML signatures.** `XMLSignatureUtil` names the signature and the digest in `XMLSignatureFactory.newSignatureMethod` and `newDigestMethod`, `javax.xml.crypto.dsig`, which has no spec (A6 in the roadmap). The JDK then makes the requests itself, `SHA256withRSA` and `SHA-256` at line 804, so they were counted above as the JDK's own, and the 0 is of direct requests only. The signing algorithms themselves are in the CBOM, at `SignatureAlgorithm:29-34`, as the same constants name them for `Signature.getInstance`; what's missing is that they sign XML too, the documents' own digests, and the verifying of signatures in whatever algorithm a document names. The JDK's other requests are gone through [below](#requests-the-jdk-made-itself).
 
 **What this doesn't show**, besides the limits above:
@@ -102,7 +102,7 @@ The 2,495 requests come from 29 methods of the JDK that the application called. 
 | TLS with the JDK's defaults: `SSLContext.getDefault`, `SSLSocketFactory.getDefault`, `HttpClient` (A5) | | 0 | 4 | 15 |
 | TLS by an `https` URL: `URL.openConnection`, `openStream` (A8) | Liquibase, `https://config.liquibase.com` | 54 | 57 | 105 |
 | Random UUIDs: `UUID.randomUUID` (A9) | Hibernate | 6 | 42 | 42 |
-| Key stores' own encryption and MAC (A1) | `KeystoreUtil:118` | not counted | | |
+| Key stores' own encryption and MAC | `KeystoreUtil:118` | not counted | | |
 
 The calls were counted in the bytecode of all JARs, reached as the CBOM's walk has it, without `keycloak-admin-cli`'s copies and without Netty's `LazyX509Certificate`, which only passes the call on. For URLs it's an upper bound: most take the URL from elsewhere, which may be a file's or a JAR's.
 
@@ -223,7 +223,7 @@ By places affected. Keycloak's own code is its reference without the `keycloak-a
 | Cause | Jenkins | Keycloak's own | Dependencies, sample | What would fix it |
 | --- | ---: | ---: | ---: | --- |
 | **API without a spec** | **9** | **20** | **10** | specs; the value analysis isn't touched |
-| key stores (A1) | 4 | 5 | 8 | |
+| key stores (reported since 2026-12-29) | 4 | 5 | 8 | |
 | certificates and CRLs verified (A7) | 1 | 11 | 1 | |
 | TLS by a URL or the defaults (A5, A8) | 3 | 1 | 1 | |
 | OCSP (A2), XML signatures (A6), SSH (A10) | 1 | 3 | 0 | |
