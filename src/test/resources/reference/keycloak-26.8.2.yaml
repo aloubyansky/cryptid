@@ -628,7 +628,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the certificate's signature algorithm"}}
-    why: "whether a certificate is signed by its own key. Not reported"
+    why: "whether a certificate is signed by its own key"
     reached: true
     status: reviewed
   - at:
@@ -1107,7 +1107,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "each certificate's signature algorithm"}}
-    why: "builds and verifies an x5c header's certificate chain up to a trust anchor. Not reported"
+    why: "builds and verifies an x5c header's certificate chain up to a trust anchor"
     reached: unknown
     status: reviewed
   - at:
@@ -1122,7 +1122,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the certificate's signature algorithm"}}
-    why: "a self-issued leaf's signature, verified with its own key, to reject it. Not reported"
+    why: "a self-issued leaf's signature, verified with its own key, to reject it"
     reached: unknown
     status: reviewed
   - at:
@@ -2107,7 +2107,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the certificate's signature algorithm"}}
-    why: "the OCSP responder's certificate, verified with the issuer's key. Not reported"
+    why: "the OCSP responder's certificate, verified with the issuer's key"
     reached: unknown
     status: reviewed
   - at:
@@ -2775,7 +2775,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the certificate's signature algorithm"}}
-    why: "the OCSP responder's certificate, verified with the issuer's key, as BCOCSPProvider:318. Not reported"
+    why: "the OCSP responder's certificate, verified with the issuer's key, as BCOCSPProvider:318"
     reached: false
     status: reviewed
   - at:
@@ -3569,7 +3569,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the certificate's signature algorithm"}}
-    why: "a trust anchor has to be signed by its own key. Not reported"
+    why: "a trust anchor has to be signed by its own key"
     reached: unknown
     status: reviewed
   - at:
@@ -3737,7 +3737,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "each certificate's signature algorithm"}}
-    why: "builds and verifies a client certificate's chain, for the login with X.509 certificates. Not reported"
+    why: "builds and verifies a client certificate's chain, for the login with X.509 certificates"
     reached: unknown
     status: reviewed
   - at:
@@ -3752,7 +3752,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the certificate's signature algorithm"}}
-    why: "finds the truststore's CA that signed a client certificate. Not reported"
+    why: "finds the truststore's CA that signed a client certificate"
     reached: unknown
     status: reviewed
   - at:
@@ -4069,7 +4069,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "each certificate's signature algorithm"}}
-    why: "verifies the certificate chain of a key store's entry, its last certificate trusted. Not reported"
+    why: "verifies the certificate chain of a key store's entry, its last certificate trusted"
     reached: unknown
     status: reviewed
   - at:
@@ -4203,7 +4203,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "each certificate's signature algorithm"}}
-    why: "builds and verifies the chain of a client certificate a proxy passed on. Not reported"
+    why: "builds and verifies the chain of a client certificate a proxy passed on"
     reached: unknown
     status: reviewed
   - at:
@@ -4265,7 +4265,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the CRL's signature algorithm"}}
-    why: "a CRL's signature, verified with the key of its issuer in the certificate's chain. Not reported"
+    why: "a CRL's signature, verified with the key of its issuer in the certificate's chain"
     reached: unknown
     status: reviewed
   - at:
@@ -4280,7 +4280,7 @@ entries:
         primitive: "signature"
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the CRL's signature algorithm"}}
-    why: "a CRL's signature, verified with the keys of its issuer's certificates in the truststore. Not reported"
+    why: "a CRL's signature, verified with the keys of its issuer's certificates in the truststore"
     reached: unknown
     status: reviewed
   - at:

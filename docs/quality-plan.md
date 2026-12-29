@@ -97,7 +97,7 @@ The 2,495 requests come from 29 methods of the JDK that the application called. 
 
 | Use | Recorded at | Reached calls: Jenkins | Keycloak | WildFly |
 | --- | --- | ---: | ---: | ---: |
-| A certificate's or CRL's signature verified: `X509Certificate.verify`, `X509CRL.verify`, `CertPathValidator.validate`, `CertPathBuilder.build` (A7) | `CertificateUtils:100` | 1 | 14 | 3 |
+| A certificate's or CRL's signature verified: `X509Certificate.verify`, `X509CRL.verify`, `CertPathValidator.validate`, `CertPathBuilder.build` (reported since 2026-12-29) | `CertificateUtils:100` | 1 | 14 | 3 |
 | XML signatures (A6) | `XMLSignatureUtil:804` | 0 | 4 | 3 |
 | TLS with the JDK's defaults: `SSLContext.getDefault`, `SSLSocketFactory.getDefault`, `HttpClient` (A5) | | 0 | 4 | 15 |
 | TLS by an `https` URL: `URL.openConnection`, `openStream` (A8) | Liquibase, `https://config.liquibase.com` | 54 | 57 | 105 |
@@ -224,7 +224,7 @@ By places affected. Keycloak's own code is its reference without the `keycloak-a
 | --- | ---: | ---: | ---: | --- |
 | **API without a spec** | **9** | **20** | **10** | specs; the value analysis isn't touched |
 | key stores (reported since 2026-12-29) | 4 | 5 | 8 | |
-| certificates and CRLs verified (A7) | 1 | 11 | 1 | |
+| certificates and CRLs verified (reported since 2026-12-29) | 1 | 11 | 1 | |
 | TLS by a URL or the defaults (A5, A8) | 3 | 1 | 1 | |
 | OCSP (A2), XML signatures (A6), SSH (A10) | 1 | 3 | 0 | |
 | **Marked reached, never runs** (R6) | 0 | 2 | **18** | by reason: a value nobody passes, 11, needs branches decided by values |

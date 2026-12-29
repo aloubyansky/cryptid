@@ -239,7 +239,8 @@ class TranslatedAlgorithmsTest {
         assertTrue(described > 300, described + " APIs");
         assertEquals(List.of(), failed);
         // null ones do nothing; what the other two create is named elsewhere: by a parameter's class, and by the builder
-        assertEquals(List.of("NullDigest#<init>", "NullEngine#<init>", "NullEngine#<init>",
+        assertEquals(List.of("CertPathBuilder#build", "CertPathValidator#validate", "Certificate#verify", "X509CRL#verify",
+                "NullDigest#<init>", "NullEngine#<init>", "NullEngine#<init>",
                 "FipsEC$DHAgreementFactory#createAgreement",
                 "JcaContentSignerBuilder#build"), unknown);
     }

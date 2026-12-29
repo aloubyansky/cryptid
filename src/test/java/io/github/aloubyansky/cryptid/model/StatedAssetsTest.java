@@ -130,6 +130,34 @@ class StatedAssetsTest {
         assertEquals("key-store @5", render(stated.get(1)));
     }
 
+    /** The certificate says which algorithm it's signed with. */
+    @Test
+    void aCertificateVerified() throws Exception {
+        for (String call : List.of("((java.security.cert.X509Certificate) null).verify(null);",
+                "((java.security.cert.Certificate) null).verify(null, \"BC\");",
+                "((java.security.cert.X509CRL) null).verify(null);",
+                "java.security.cert.CertPathValidator.getInstance(\"PKIX\").validate(null, null);",
+                "java.security.cert.CertPathBuilder.getInstance(\"PKIX\").build(null);")) {
+            assertEquals("unknown [VERIFY] @4", first(call), call);
+        }
+    }
+
+    /** A certificate passing the call on to another is no use of its own: the use is its caller's. */
+    @Test
+    void aCertificateVerifiedByAWrapper() throws Exception {
+        final List<StatedAssets> stated = state("""
+                new Lazy().verify(null);
+                }
+                static abstract class Base extends java.security.cert.Certificate { Base() { super("X.509"); } }
+                static class Lazy extends Base { java.security.cert.Certificate c;
+                public void verify(PublicKey k) { try { c.verify(k); } catch (Exception e) { } }
+                public void verify(PublicKey k, String p) { try { c.verify(k); } catch (Exception e) { } }
+                public PublicKey getPublicKey() { return null; } public byte[] getEncoded() { return null; }
+                public String toString() { return ""; }
+                """);
+        assertEquals(List.of("unknown [VERIFY] @4"), stated.stream().map(StatedAssetsTest::render).toList());
+    }
+
     /** Each alternative is an asset, in one finding. */
     @Test
     void alternativesAreAssetsEach() throws Exception {
@@ -456,6 +484,7 @@ class StatedAssetsTest {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         final Types types = new Types(getClass().getClassLoader());
+        types.addClasses(classes);
         final List<StatedAssets> result = new ArrayList<>();
         for (Finding f : new CryptoDetector(new CryptoApiMatcher(specs), types, null, Flow.of(null))
                 .detect(MethodSource.of(analyzer.analyze(), types))) {

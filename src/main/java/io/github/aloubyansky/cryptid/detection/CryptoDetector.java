@@ -131,10 +131,32 @@ public final class CryptoDetector {
         final FindingBuilder builder = new FindingBuilder(callIndex, this::argument, artifact);
         final List<Finding> findings = new ArrayList<>();
         for (CryptoApiCall root : callIndex.roots()) {
+            if (passedOn(root)) {
+                continue;
+            }
             use(root.site());
             findings.addAll(builder.build(root));
         }
         return findings;
+    }
+
+    /**
+     * Whether a call is in a method implementing the API it calls, for another object: a wrapper's,
+     * e.g. Netty's LazyX509Certificate.verify calling verify of the certificate it reads when first
+     * used. The use is that of the wrapper's callers, whose calls match the API too. A constructor
+     * calling another is no wrapper.
+     */
+    private boolean passedOn(CryptoApiCall call) {
+        final CallSite cs = call.site();
+        if (cs.isStatic() || cs.name().equals("<init>")) {
+            return false;
+        }
+        final String in = cs.method();
+        final int descriptor = in.indexOf('(');
+        final int name = in.lastIndexOf('.', descriptor);
+        return in.regionMatches(name + 1, cs.name(), 0, cs.name().length()) && name + 1 + cs.name().length() == descriptor
+                && matcher.match(new CalledMethod.Named(in.substring(0, name), cs.name(), in.substring(descriptor), false),
+                        types).contains(call.spec());
     }
 
     /** What an argument of a call may be, chosen in its method and by callers. */

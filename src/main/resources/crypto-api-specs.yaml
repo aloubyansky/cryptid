@@ -637,6 +637,62 @@ apis:
       factory: SignatureActionFactory
       config:
         action: VERIFY
+  - api: java.security.cert.CertPathBuilder#build(java.security.cert.CertPathParameters)
+    subtypes: false
+    library: Jca
+    creates: algorithm
+    context:
+      type: SignatureContext
+      kind: NONE
+    root: true
+    action:
+      factory: SignatureActionFactory
+      config:
+        action: VERIFY
+    args:
+      - index: 0
+        type: java.security.cert.CertPathParameters
+  - api: "java.security.cert.CertPathValidator#validate(java.security.cert.CertPath, java.security.cert.CertPathParameters)"
+    subtypes: false
+    library: Jca
+    creates: algorithm
+    context:
+      type: SignatureContext
+      kind: NONE
+    root: true
+    action:
+      factory: SignatureActionFactory
+      config:
+        action: VERIFY
+    args:
+      - index: 0
+        type: java.security.cert.CertPath
+      - index: 1
+        type: java.security.cert.CertPathParameters
+  - api: java.security.cert.Certificate#verify(...)
+    subtypes: true
+    library: Jca
+    creates: algorithm
+    context:
+      type: SignatureContext
+      kind: NONE
+    root: true
+    action:
+      factory: SignatureActionFactory
+      config:
+        action: VERIFY
+  - api: java.security.cert.X509CRL#verify(...)
+    subtypes: true
+    library: Jca
+    creates: algorithm
+    context:
+      type: SignatureContext
+      kind: NONE
+    root: true
+    action:
+      factory: SignatureActionFactory
+      config:
+        action: VERIFY
   - api: "java.security.spec.DSAPrivateKeySpec#<init>(java.math.BigInteger, java.math.BigInteger, java.math.BigInteger, java.math.BigInteger)"
     subtypes: true
     library: Jca

@@ -15,7 +15,7 @@ What's next, and everything still open. This is the only list: other documents s
 
 Proposed from the [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause over Jenkins, Keycloak and a sample of its dependencies.
 
-1. **APIs without specs**: certificates and CRLs verified (A7), 13 places; then XML signatures (A6), OCSP (A2) and the default TLS (A5), 3 or fewer each.
+1. **APIs without specs**: XML signatures (A6), OCSP (A2) and the default TLS (A5), 3 or fewer each.
 2. **What runs and is marked not reached**: Jenkins' web methods and views (R2), 13 places with XStream's and winstone; the code Quarkus generates (R5), 3 recorded uses and 12 more.
 3. **Which mechanisms of the value analysis are needed**, measured by switching each off, and then S1: the code simplified around those.
 4. **Calls marked reached that never run** (R6), 18 of 100 sampled: the libraries not shipped first.
@@ -63,7 +63,6 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | A4 | Elytron's own password algorithms | bcrypt, SHA crypt, SCRAM and others it implements itself ([WildFly benchmark](wildfly-benchmark.md#3-elytrons-own-algorithms)) |
 | A5 | `AlgorithmParameters`, trust and key managers, the default `SSLContext`, Kerberos, SASL mechanisms | [counted on WildFly](wildfly-benchmark.md#1-apis-without-specs) |
 | A6 | XML signatures through the JDK: `XMLSignatureFactory.newSignatureMethod`, `newDigestMethod` | SAML documents Keycloak signs and verifies, in `XMLSignatureUtil`; the reference expects 2 more assets for verifying, and the signed documents' digests once this is done ([quality plan](quality-plan.md#keycloak-recorded-2026-12-28)) |
-| A7 | Certificates and CRLs verified: `X509Certificate.verify`, `X509CRL.verify`, `CertPathValidator`, `CertPathBuilder` | 14 reached calls on Keycloak, 11 of them in its own code, 3 on WildFly, 1 on Jenkins ([quality plan](quality-plan.md#requests-the-jdk-made-itself)). The algorithm is the certificate's, `unknown`. The reference has 15 expected assets for it, all missed |
 | A8 | TLS by opening an `https` URL | at most 57 reached calls on Keycloak, 105 on WildFly, 54 on Jenkins; reported only where the URL is known to be `https`, which isn't counted yet. The reference has one, Liquibase's connection for its analytics' configuration |
 | A9 | `UUID.randomUUID` as a random generator | 42 reached calls on Keycloak, 42 on WildFly, 6 on Jenkins; whether to report it is open, as most are plain identifiers |
 | A10 | SSH clients: Apache MINA SSHD's `SshClient` | 1 reached use, Jenkins' CLI with `-ssh` |

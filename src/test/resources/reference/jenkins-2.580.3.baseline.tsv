@@ -175,7 +175,8 @@ org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.engine
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.engine.JnlpEndpointResolver|getIdentity(Ljava/lang/String;)Ljava/security/interfaces/RSAPublicKey;|50	reached	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.util.KeyUtils|fingerprint(Ljava/security/Key;)Ljava/lang/String;|102	MD5	found
 org.jenkins-ci.main:remoting:3386.v353e57a_1b_ea_0|org.jenkinsci.remoting.util.KeyUtils|fingerprint(Ljava/security/Key;)Ljava/lang/String;|102	reached	found
-org.jenkins-ci:crypto-util:1.11|org.jvnet.hudson.crypto.CertificateUtil|validatePath(Ljava/util/List;Ljava/util/Set;)Ljava/security/cert/PKIXCertPathValidatorResult;|93	unknown (signature)	missed
+org.jenkins-ci:crypto-util:1.11|org.jvnet.hudson.crypto.CertificateUtil|validatePath(Ljava/util/List;Ljava/util/Set;)Ljava/security/cert/PKIXCertPathValidatorResult;|93	reached	found
+org.jenkins-ci:crypto-util:1.11|org.jvnet.hudson.crypto.CertificateUtil|validatePath(Ljava/util/List;Ljava/util/Set;)Ljava/security/cert/PKIXCertPathValidatorResult;|93	unknown (signature)	found
 org.jenkins-ci:winstone:8.1053.v85e6c1a_3b_278|org.eclipse.jetty.session.DefaultSessionIdManager|initRandom()V|346	DRBG	found
 org.jenkins-ci:winstone:8.1053.v85e6c1a_3b_278|org.eclipse.jetty.session.DefaultSessionIdManager|initRandom()V|346	reached	missed
 org.jvnet.winp:winp:1.31|org.jvnet.winp.Native|md5(Ljava/net/URL;)Ljava/lang/String;|113	MD5	found

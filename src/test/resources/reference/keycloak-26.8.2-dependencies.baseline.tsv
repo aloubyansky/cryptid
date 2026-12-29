@@ -82,7 +82,8 @@ com.webauthn4j:webauthn4j-core:0.30.3.RELEASE|com.webauthn4j.util.ECUtil|createP
 com.webauthn4j:webauthn4j-core:0.30.3.RELEASE|com.webauthn4j.util.ECUtil|createPublicKey(Ljava/security/spec/ECPublicKeySpec;)Ljava/security/PublicKey;|61	reached	found
 com.webauthn4j:webauthn4j-core:0.30.3.RELEASE|com.webauthn4j.util.MessageDigestUtil|createMessageDigest(Ljava/lang/String;)Ljava/security/MessageDigest;|39	SHA-384	found
 com.webauthn4j:webauthn4j-core:0.30.3.RELEASE|com.webauthn4j.util.MessageDigestUtil|createMessageDigest(Ljava/lang/String;)Ljava/security/MessageDigest;|41	SHA-512	found
-com.webauthn4j:webauthn4j-core:0.30.3.RELEASE|com.webauthn4j.verifier.attestation.trustworthiness.certpath.DefaultCertPathTrustworthinessVerifier|verifyCertPath(Ljava/security/cert/CertPath;Ljava/util/Set;Ljava/time/Instant;)Ljava/security/cert/TrustAnchor;|101	unknown (signature)	missed
+com.webauthn4j:webauthn4j-core:0.30.3.RELEASE|com.webauthn4j.verifier.attestation.trustworthiness.certpath.DefaultCertPathTrustworthinessVerifier|verifyCertPath(Ljava/security/cert/CertPath;Ljava/util/Set;Ljava/time/Instant;)Ljava/security/cert/TrustAnchor;|101	reached	found
+com.webauthn4j:webauthn4j-core:0.30.3.RELEASE|com.webauthn4j.verifier.attestation.trustworthiness.certpath.DefaultCertPathTrustworthinessVerifier|verifyCertPath(Ljava/security/cert/CertPath;Ljava/util/Set;Ljava/time/Instant;)Ljava/security/cert/TrustAnchor;|101	unknown (signature)	found
 io.netty:netty-common:4.1.139.Final|io.netty.util.internal.ThreadLocalRandom$1|run()V|89	DRBG	found
 io.netty:netty-common:4.1.139.Final|io.netty.util.internal.ThreadLocalRandom$1|run()V|89	reached	found
 io.netty:netty-handler:4.1.139.Final|io.netty.handler.ssl.BouncyCastleAlpnSslUtils|<clinit>()V|65	DRBG	found
