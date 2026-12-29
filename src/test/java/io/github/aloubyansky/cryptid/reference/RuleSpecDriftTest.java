@@ -85,7 +85,9 @@ class RuleSpecDriftTest {
         rules.forEach((api, spec) -> {
             final ApiSpec own = ours.get(api);
             if (own == null) {
-                missing.add(api);
+                if (!SonarCryptographyRules.NO_SUCH_API.contains(api)) {
+                    missing.add(api);
+                }
                 return;
             }
             final boolean differs = !asInRules(own).equals(spec);

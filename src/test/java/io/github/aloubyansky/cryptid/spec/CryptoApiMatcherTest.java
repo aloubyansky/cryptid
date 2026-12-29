@@ -50,7 +50,9 @@ class CryptoApiMatcherTest {
     void loadsTheShippedSpecs() throws Exception {
         final CryptoApiSpecs specs = CryptoApiSpecs.load();
         // the rules' API methods, and our additions
-        assertTrue(specs.apis().stream().map(ApiSpec::api).toList().containsAll(SonarCryptographyRules.apiMethods()));
+        final Set<String> rules = new TreeSet<>(SonarCryptographyRules.apiMethods());
+        rules.removeAll(SonarCryptographyRules.NO_SUCH_API);
+        assertTrue(specs.apis().stream().map(ApiSpec::api).toList().containsAll(rules));
         assertEquals("sonar-cryptography", specs.source().name());
     }
 

@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.spec;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
 import java.security.Key;
 import java.security.spec.KeySpec;
@@ -102,6 +103,51 @@ class ApiCreatesTest {
         System.out.println("Specs' 'creates' checked by type: " + checked);
     }
 
+    /** A spec of a method its class doesn't have matches no call, and nothing else says so. */
+    @Test
+    void theApisExist() throws Exception {
+        final Set<String> missing = new TreeSet<>();
+        for (ApiSpec spec : CryptoApiSpecs.load().apis()) {
+            final Optional<Class<?>> owner = owner(spec);
+            final String member = spec.api().substring(spec.api().indexOf('#') + 1);
+            if (owner.isPresent() && members(owner.get()).noneMatch(m -> matches(member, m))) {
+                missing.add(spec.api());
+            }
+        }
+        assertEquals(Set.of(), missing);
+    }
+
+    /** Whether calls of a method may match a spec's member, whose parameters may be of the method's types' supertypes. */
+    private static boolean matches(String member, Executable method) {
+        final int open = member.indexOf('(');
+        if (!member.substring(0, open).equals(method instanceof Method ? method.getName() : "<init>")) {
+            return false;
+        }
+        final String parameters = member.substring(open + 1, member.length() - 1);
+        if (parameters.equals("...")) {
+            return true;
+        }
+        final String[] types = parameters.isEmpty() ? new String[0] : parameters.split(", ");
+        final Class<?>[] actual = method.getParameterTypes();
+        boolean same = types.length == actual.length;
+        for (int i = 0; same && i < types.length; i++) {
+            final Class<?> type = actual[i];
+            same = types[i].equals(type.getTypeName()) || load(types[i]).filter(t -> t.isAssignableFrom(type)).isPresent();
+        }
+        return same;
+    }
+
+    /** The methods and constructors of a class, and the methods it inherits, whatever their access. */
+    private static Stream<Executable> members(Class<?> c) {
+        final Stream.Builder<Executable> result = Stream.builder();
+        Stream.of(c.getDeclaredConstructors()).forEach(result);
+        Stream.of(c.getMethods()).forEach(result);
+        for (Class<?> k = c; k != null; k = k.getSuperclass()) {
+            Stream.of(k.getDeclaredMethods()).forEach(result);
+        }
+        return result.build();
+    }
+
     /** Whether a method returns an object other than the one it's called on. */
     private static boolean returnsNewObject(ApiSpec spec) {
         return created(spec).stream().anyMatch(t -> !t.isPrimitive() && !t.isArray() && !owner(spec).equals(Optional.of(t)));
@@ -125,14 +171,17 @@ class ApiCreatesTest {
                 .map(Method::getReturnType).collect(Collectors.toSet());
     }
 
-    private static String parameters(Method m) {
+    private static String parameters(Executable m) {
         return Stream.of(m.getParameterTypes()).map(Class::getTypeName).collect(Collectors.joining(", "));
     }
 
     private static Optional<Class<?>> owner(ApiSpec spec) {
+        return load(spec.api().substring(0, spec.api().indexOf('#')));
+    }
+
+    private static Optional<Class<?>> load(String name) {
         try {
-            return Optional.of(Class.forName(spec.api().substring(0, spec.api().indexOf('#')), false,
-                    ApiCreatesTest.class.getClassLoader()));
+            return Optional.of(Class.forName(name, false, ApiCreatesTest.class.getClassLoader()));
         } catch (ClassNotFoundException | LinkageError e) {
             return Optional.empty();
         }

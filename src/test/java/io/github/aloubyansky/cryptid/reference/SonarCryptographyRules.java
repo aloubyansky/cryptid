@@ -15,6 +15,13 @@ import io.github.aloubyansky.cryptid.detection.DetectionSite;
  */
 public final class SonarCryptographyRules {
 
+    /**
+     * API methods of the rules that don't exist, so that the rules never match: {@code Mac} with a
+     * provider is given a provider's name too. The specs have the method there is.
+     */
+    public static final Set<String> NO_SUCH_API = Set.of(
+            "javax.crypto.Mac#getInstance(java.lang.String, java.lang.String, java.security.Provider)");
+
     private static Set<String> apiMethods;
 
     private SonarCryptographyRules() {

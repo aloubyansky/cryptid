@@ -1446,7 +1446,7 @@ apis:
           factory: AlgorithmFactory
       - index: 1
         type: java.lang.String
-  - api: "javax.crypto.Mac#getInstance(java.lang.String, java.lang.String, java.security.Provider)"
+  - api: "javax.crypto.Mac#getInstance(java.lang.String, java.security.Provider)"
     subtypes: true
     library: Jca
     creates: algorithm
@@ -1459,8 +1459,6 @@ apis:
         value:
           factory: AlgorithmFactory
       - index: 1
-        type: java.lang.String
-      - index: 2
         type: java.security.Provider
   - api: javax.crypto.SecretKeyFactory#generateSecret(java.security.spec.KeySpec)
     subtypes: true

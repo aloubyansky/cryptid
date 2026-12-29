@@ -51,6 +51,7 @@ Add a row when one is found, with its evidence. *Works around*: what cryptid doe
 | A name is accepted under any API | `Signature.getInstance("HmacSHA256")` gives a MAC | `CryptoAssetModeler.fitsApi` | before 2026-12-27 |
 | A `Mac`'s name is looked up among those of MACs only, so another kind's is merely unknown | `SHA256withRSA` is a MAC of unknown name: about 50 such on Keycloak and on WildFly | `TranslatedAlgorithms` asks the providers' registrations first | 2026-12-27 |
 | Two rules match one `KMAC` constructor, one of them listing it with the digests | `KMAC128` is both a digest and a MAC | `StatedAssets` prefers the spec of the call's own signature | 2026-12-27 |
+| The rule for `Mac.getInstance` with a `Provider` names a method that doesn't exist, taking a provider's name too | a MAC made with a provider isn't found: xmlsec's HMAC signatures, Bouncy Castle's helpers | the spec has the real one; `ApiCreatesTest` checks that each specified method exists | 2026-12-29 |
 | `SecureRandom` is always `NativePRNG` | wrong on other platforms | a node of our own | 2026-12-05 |
 
 ### Assembling, reorganizing, enriching

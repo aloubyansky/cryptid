@@ -3121,6 +3121,7 @@ bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unkn
 bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unknown	Algorithm[primitive=HASH, parameterSet=null, curve=null, mode=null, padding=null, functions=[DIGEST], oid=null]	[]
 bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unknown	Algorithm[primitive=HASH, parameterSet=null, curve=null, mode=null, padding=null, functions=[DIGEST], oid=null]	[]
 bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unknown	Algorithm[primitive=KEY_AGREE, parameterSet=null, curve=null, mode=null, padding=null, functions=[], oid=null]	[]
+bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unknown	Algorithm[primitive=MAC, parameterSet=null, curve=null, mode=null, padding=null, functions=[TAG], oid=null]	[]
 bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unknown	Algorithm[primitive=SIGNATURE, parameterSet=null, curve=null, mode=null, padding=null, functions=[], oid=null]	[]
 bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unknown	Algorithm[primitive=UNKNOWN, parameterSet=null, curve=null, mode=null, padding=null, functions=[], oid=null]	[]
 bcprov	org/bouncycastle/jcajce/util/ProviderJcaJceHelper.java:0 getInstance	unknown	Algorithm[primitive=UNKNOWN, parameterSet=null, curve=null, mode=null, padding=null, functions=[], oid=null]	[]
