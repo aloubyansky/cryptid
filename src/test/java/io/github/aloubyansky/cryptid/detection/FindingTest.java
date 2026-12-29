@@ -359,7 +359,7 @@ class FindingTest {
         final Types types = new Types(getClass().getClassLoader());
         final CryptoDetector detector = new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null,
                 Flow.of(null));
-        return detector.detect(MethodSource.of(analyzer.analyze(), types)).stream()
+        return Findings.of(detector, MethodSource.of(analyzer.analyze(), types)).stream()
                 .filter(f -> line == 0 ? f.objects().get(f.root()).events().get(0).at().line() < 13
                         : f.objects().get(f.root()).events().get(0).at().line() == line)
                 .map(FindingTest::render).toList();
@@ -397,8 +397,8 @@ class FindingTest {
                         .map(c -> new Callers.Call(null, null, m, c, null, "b/")))
                 .toList();
         final Types types = new Types(getClass().getClassLoader());
-        return new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(callers))
-                .detect(new JarMethods(own, own, types, "b", reaching, a -> types)).stream().map(FindingTest::render)
+        return Findings.of(new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(callers)),
+                new JarMethods(own, own, types, "b", reaching, () -> false, a -> types)).stream().map(FindingTest::render)
                 .toList();
     }
 

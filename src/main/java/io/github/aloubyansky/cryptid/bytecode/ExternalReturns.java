@@ -47,27 +47,25 @@ public interface ExternalReturns {
     Summary PENDING_SUMMARY = new Summary(PENDING);
 
     /** No other artifacts: calls into them return what nothing is known about. */
-    ExternalReturns NONE = (call, questions) -> null;
+    ExternalReturns NONE = call -> null;
 
     /**
-     * What a call returns, as summarized so far, asking for its summary for the questions the
-     * reading method is interpreted for.
+     * What a call returns, as summarized so far.
      *
      * @param call the called method, {@code owner.name+descriptor} as referenced
-     * @param questions the bits of the questions depending on the reader, or {@code null}
      * @return the summary, {@link #PENDING_SUMMARY} if it isn't made yet, or {@code null} if the
      *         call doesn't run exactly one method of another analyzed artifact, or what it returns
      *         isn't known
      */
-    Summary returned(String call, long[] questions);
+    Summary returned(String call);
 
     /**
-     * Asks for a summary read before for more questions, those now depending on its reader.
+     * Has a summary made that {@link #returned} or {@link #dispatched} gave as not made yet: its
+     * reader is told once it is. Asked for by interpreting a method only, not by evaluating one.
      *
-     * @param call the called method, {@code owner.name+descriptor} as referenced
-     * @param questions question bits
+     * @param method the method, {@code owner.name+descriptor} as referenced
      */
-    default void request(String call, long[] questions) {
+    default void request(String method) {
     }
 
     /**
@@ -84,37 +82,33 @@ public interface ExternalReturns {
 
     /**
      * What a resolved method of another analyzed artifact returns (from {@link #dispatchTarget}),
-     * as summarized so far, asking for its summary for the questions the reading method is
-     * interpreted for.
+     * as summarized so far.
      *
      * @param target the resolved method, {@code owner.name+descriptor}
-     * @param questions the bits of the questions depending on the reader, or {@code null}
      * @return the summary, {@link #PENDING_SUMMARY} if it isn't made yet, or {@code null}
      */
-    default Summary dispatched(String target, long[] questions) {
+    default Summary dispatched(String target) {
         return null;
     }
 
     /**
-     * What a static field of another analyzed artifact holds, as summarized so far, asking for
-     * its writers to be interpreted for the questions the reading method is interpreted for.
+     * What a static field of another analyzed artifact holds, as summarized so far.
      *
      * @param field the field, {@code owner.name}
-     * @param questions the bits of the questions depending on the reader, or {@code null}
      * @return the field's value, {@link #PENDING} if its writers aren't settled yet, or
      *         {@code null} if the field isn't in another analyzed artifact or nothing was stored
      */
-    default AVal.Passed field(String field, long[] questions) {
+    default AVal.Passed field(String field) {
         return null;
     }
 
     /**
-     * Asks for a static field read before for more questions, those now depending on its reader.
+     * Has the writers of a static field interpreted that {@link #field} gave as not settled yet, as
+     * {@link #request} does for a method.
      *
      * @param field the field, {@code owner.name}
-     * @param questions question bits
      */
-    default void requestField(String field, long[] questions) {
+    default void requestField(String field) {
     }
 
     /**

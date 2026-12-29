@@ -134,7 +134,7 @@ public final class CallIndex implements CallResolver {
         final Analyzer analyzer = whole.analyzer(artifact.path());
         final Set<String> all = new HashSet<>();
         analyzer.models().methods(null, all::add);
-        final List<Analyzer.MethodResult> methods = whole.closure(artifact.path(), all).methods();
+        final List<Analyzer.MethodResult> methods = Asked.of(whole, () -> whole.closure(artifact.path(), all)).methods();
         addCalls(methods, artifact, artifact.path(), analyzer);
         return methods;
     }

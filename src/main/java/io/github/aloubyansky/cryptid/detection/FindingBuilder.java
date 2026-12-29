@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.detection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -89,12 +90,14 @@ final class FindingBuilder {
      * @return one finding, or one for each caller passing values of the call
      */
     List<Finding> build(CryptoApiCall root) {
+        final Values values = new Values();
         // with the first route known of a value it passes
         final Map<CallSite, Callers.Route> callers = new LinkedHashMap<>();
         final DetectionSite at = site(root);
-        for (Arg arg : root.spec().args()) {
-            if (arg.value() != null && arg.index() < root.site().args().length) {
-                for (CallerValue p : arguments.of(root, arg, at).fromCallers()) {
+        final List<Arg> args = root.spec().args();
+        for (int i = 0; i < args.size(); i++) {
+            if (args.get(i).value() != null && args.get(i).index() < root.site().args().length) {
+                for (CallerValue p : values.of(root, i, at).fromCallers()) {
                     if (callers.get(p.caller()) == null) {
                         callers.put(p.caller(), p.route());
                     }
@@ -102,12 +105,12 @@ final class FindingBuilder {
             }
         }
         if (callers.isEmpty()) {
-            return List.of(new One(null).build(root, CallChain.ROOT));
+            return List.of(new One(null, values).build(root, CallChain.ROOT));
         }
         final List<Finding> result = new ArrayList<>(callers.size());
         // the object as the caller receives it, also through others passing the value on: without the
         // calls between them, it would be followed to all callers, mixing their objects
-        callers.forEach((caller, route) -> result.add(new One(caller).build(root, callIndex.chain(route))));
+        callers.forEach((caller, route) -> result.add(new One(caller, values).build(root, callIndex.chain(route))));
         return result;
     }
 
@@ -116,16 +119,44 @@ final class FindingBuilder {
         return DetectionSite.of(call.site(), in == null ? artifact : in);
     }
 
+    /**
+     * The values of arguments, found once for all findings of a call: they're the same for each
+     * caller, and following them up from all callers for every one of many is most of the work.
+     * Not kept longer, as they may lack what isn't interpreted yet.
+     */
+    private final class Values {
+        private final Map<CryptoApiCall, ArgumentValues[]> found = new IdentityHashMap<>();
+
+        /**
+         * The values of an argument.
+         *
+         * @param call the call
+         * @param i the position of the argument's spec among the call's
+         * @param at where the call is
+         * @return its values
+         */
+        ArgumentValues of(CryptoApiCall call, int i, DetectionSite at) {
+            final List<Arg> args = call.spec().args();
+            final ArgumentValues[] known = found.computeIfAbsent(call, k -> new ArgumentValues[args.size()]);
+            if (known[i] == null) {
+                known[i] = arguments.of(call, args.get(i), at);
+            }
+            return known[i];
+        }
+    }
+
     /** One finding being built. */
     private final class One {
         /** The caller whose values it is for, or {@code null}. */
         private final CallSite caller;
+        private final Values values;
         private final Map<ObjectId, CryptoObject> objects = new LinkedHashMap<>();
         /** Object -> what it made of the finding's objects, where it was reached from those. */
         private final Map<ObjectId, List<Link>> made = new LinkedHashMap<>();
 
-        One(CallSite caller) {
+        One(CallSite caller, Values values) {
             this.caller = caller;
+            this.values = values;
         }
 
         Finding build(CryptoApiCall root, CallChain path) {
@@ -260,17 +291,19 @@ final class FindingBuilder {
             final CallSite cs = c.site();
             final DetectionSite at = site(c);
             Map<Integer, List<CryptoEvent.Value>> stated = Map.of();
-            for (Arg arg : c.spec().args()) {
+            final List<Arg> args = c.spec().args();
+            for (int i = 0; i < args.size(); i++) {
+                final Arg arg = args.get(i);
                 if (arg.index() >= cs.args().length) {
                     continue;
                 }
                 if (arg.value() != null) {
-                    final List<CryptoEvent.Value> values = values(arguments.of(c, arg, at), r.path());
-                    if (!values.isEmpty()) {
+                    final List<CryptoEvent.Value> own = own(values.of(c, i, at), r.path());
+                    if (!own.isEmpty()) {
                         if (stated.isEmpty()) {
                             stated = new TreeMap<>();
                         }
-                        stated.put(arg.index(), values);
+                        stated.put(arg.index(), own);
                     }
                 }
                 if (arg.link()) {
@@ -285,7 +318,7 @@ final class FindingBuilder {
          * between it and the argument's, e.g. it chose the algorithm and a helper it calls the mode; or
          * all callers', as alternatives, where none of these passes one.
          */
-        private List<CryptoEvent.Value> values(ArgumentValues v, CallChain path) {
+        private List<CryptoEvent.Value> own(ArgumentValues v, CallChain path) {
             if (v.fromCallers().isEmpty()) {
                 return v.local();
             }

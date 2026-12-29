@@ -46,9 +46,11 @@ import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.analysis.Inventories;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Asked;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.util.Parallel;
 
 class BytecodeScannerTest {
 
@@ -1199,7 +1201,9 @@ class BytecodeScannerTest {
                     alone.get(0).occurrences().get(0).unresolved());
             bom = bom(a.scan(wrap));
             // the candidate methods: only the method calling MessageDigest
-            final BytecodeScanner.CandidateMethods candidates = a.scanner().prepare(a.program().artifact(wrap.path()));
+            final BytecodeScanner.CandidateMethods candidates = Asked.of(a.callers(),
+                    () -> a.scanner().candidates(a.program().artifact(wrap.path()),
+                            a.scanner().calling(a.program().artifact(wrap.path()))));
             assertEquals(List.of("org/acme/wrap/Digests.digest(Ljava/lang/String;)Ljava/security/MessageDigest;"),
                     candidates.methods().stream().map(Analyzer.MethodResult::method).toList());
         }
@@ -1622,11 +1626,11 @@ class BytecodeScannerTest {
     }
 
     /**
-     * Questions asked from two threads at once, about the same methods across JARs, get the
-     * answers one thread asking alone gets.
+     * Scans going on together in several threads, asking about the same methods across JARs, get
+     * the answers one asking alone gets.
      */
     @Test
-    void questionsFromTwoThreadsGetTheSameAnswers() throws Exception {
+    void scansTogetherGetTheSameAnswers() throws Exception {
         final Path stub = compile("stub2", "org/acme/app/B.java", CYCLE_STUB, null);
         final Path lib = compile("cyclelib2", "org/acme/lib/A.java", CYCLE_LIB, stub);
         final Path app = compile("cycleapp2", "org/acme/app/B.java", CYCLE_APP, lib);
@@ -1643,27 +1647,13 @@ class BytecodeScannerTest {
             expected.addAll(names(bom(alone.scan(v))));
             for (int run = 0; run < 5; run++) {
                 final Scans shared = Scans.read(jars, artifacts);
-                final List<List<String>> found = Collections.synchronizedList(new ArrayList<>());
-                final List<Throwable> failed = Collections.synchronizedList(new ArrayList<>());
-                final List<Thread> threads = new ArrayList<>();
-                for (int t = 0; t < 2; t++) {
-                    threads.add(new Thread(() -> {
-                        try {
-                            final List<String> n = new ArrayList<>(
-                                    names(bom(shared.scan(c))));
-                            n.addAll(names(bom(shared.scan(v))));
-                            found.add(n);
-                        } catch (Throwable e) {
-                            failed.add(e);
-                        }
-                    }));
+                final List<String> found = new ArrayList<>();
+                for (ArtifactScan scan : shared.scan(new Parallel(4), List.of(c, v, c, v))) {
+                    found.addAll(names(bom(scan)));
                 }
-                threads.forEach(Thread::start);
-                for (Thread t : threads) {
-                    t.join();
-                }
-                assertEquals(List.of(), failed);
-                assertEquals(List.of(expected, expected), found);
+                final List<String> twice = new ArrayList<>(expected);
+                twice.addAll(expected);
+                assertEquals(twice, found);
             }
         }
     }

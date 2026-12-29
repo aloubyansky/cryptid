@@ -1,6 +1,6 @@
 # One worklist for values, within and across artifacts
 
-A design note, started 2026-12-15, for one worklist for values. What's open is in the [roadmap](roadmap.md); this note records the design, the decisions as they're made, and the measurements that decide them. Steps 1 and 2 are built; steps 3–6 were measured and not taken.
+A design note, started 2026-12-15, for one worklist for values. What's open is in the [roadmap](roadmap.md); this note records the design, the decisions as they're made, and the measurements that decide them. Steps 1 and 2 are built; steps 3–6 were measured and not taken. How a question waits has changed since: questions are asked in rounds, not counted by bits ([design-modelling.md](design-modelling.md), step 2 of the way there, 2026-12-29).
 
 ## Why
 
@@ -65,7 +65,7 @@ Detection asks one question at a time per thread and needs the answer before goi
 
 Considered and not taken:
 
-- **Rounds of questions.** Detection collects the questions it can ask, the worklist runs until no artifact has work, the answers are read, the next round asks what they lead to. Detection becomes rounds, and one slow artifact holds a round.
+- **Rounds of questions.** Detection collects the questions it can ask, the worklist runs until no artifact has work, the answers are read, the next round asks what they lead to. Detection becomes rounds, and one slow artifact holds a round. *Taken after all, 2026-12-29*: later rounds are short, and what is read between rounds is final without counting.
 - **Waiting for the artifacts involved.** A question waits until every artifact its units reached has nothing queued or running. No per-unit bookkeeping, but it starves: an artifact many questions share, e.g. bcprov, may never be idle while other questions keep giving it work, so a question whose own units there are done waits for the others, at worst until the run ends.
 
 ## Order independence
@@ -142,6 +142,6 @@ Each step on its own branch, measured against `main` before the next: WildFly me
 | Overwriting stores within a method, after places per object | not taken 2026-12-16, with places per object |
 | A value graph per method | measured 2026-12-16: interpretations again are a third of all, not taken |
 | A queue per artifact, states on the units | proposed 2026-12-15 |
-| How a question waits: a count per question, with bitsets of question ids per unit | agreed 2026-12-15 |
+| How a question waits: a count per question, with bitsets of question ids per unit | agreed 2026-12-15; replaced by rounds, 2026-12-29 |
 | Caps choosing deterministically | measured 2026-12-16: they do, except interpretations per method, never reached; nothing to change |
 | Stored parameters' tags with places per object | moot while step 4 isn't taken |

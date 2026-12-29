@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.LongAdder;
@@ -23,7 +24,6 @@ import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.jca.ProviderInstall;
@@ -133,14 +133,60 @@ public final class BytecodeScanner {
     }
 
     /**
-     * Scans an artifact of the program: interprets its candidate methods, with the methods their
-     * values depend on, and detects on them.
+     * Starts scanning an artifact of the program.
      *
      * @param artifact the artifact
-     * @return what scanning it amounted to, and the assets found
+     * @return the scan, to {@link Scanning#proceed} with
      */
-    public ArtifactScan scan(Program.Artifact artifact) {
-        return detect(artifact, prepare(artifact));
+    public Scanning start(Program.Artifact artifact) {
+        return new Scanning(artifact);
+    }
+
+    /**
+     * A scan under way: the artifact's candidate methods interpreted, with the methods their values
+     * depend on, then what each call in them gives. Either may need methods not interpreted yet;
+     * what is known is kept, and only the rest asked again. For one thread at a time.
+     */
+    public final class Scanning {
+        private final Program.Artifact artifact;
+        /** The methods with calls of interest, found first. */
+        private Map<Calls, Set<String>> calling;
+        /** The candidates and the detection in them, once they're interpreted. */
+        private CandidateMethods candidates;
+        private CryptoDetector.Detection detection;
+
+        private Scanning(Program.Artifact artifact) {
+            this.artifact = artifact;
+        }
+
+        /**
+         * The artifact scanned.
+         *
+         * @return the artifact
+         */
+        public Program.Artifact artifact() {
+            return artifact;
+        }
+
+        /**
+         * Goes on as far as the methods interpreted so far allow.
+         *
+         * @return what scanning amounted to and the assets found, or empty if methods it needs are to
+         *         be interpreted first
+         */
+        public Optional<ArtifactScan> proceed() {
+            if (candidates == null) {
+                if (calling == null) {
+                    calling = calling(artifact);
+                }
+                candidates = values.ask(() -> candidates(artifact, calling)).orElse(null);
+                if (candidates == null) {
+                    return Optional.empty();
+                }
+                detection = detection(artifact, candidates);
+            }
+            return detection.proceed(values) ? Optional.of(state(artifact, candidates, detection)) : Optional.empty();
+        }
     }
 
     /**
@@ -163,21 +209,31 @@ public final class BytecodeScanner {
     }
 
     /**
-     * Finds an artifact's candidate methods, those calling a specified API, and interprets them with
-     * the methods their values depend on ({@link Analyzer#closure}) and what methods of other
-     * artifacts called exactly return, without interpreting the rest of it. The candidates are
-     * found from the instructions and kept if their interpretation confirms them, so they are
-     * those interpreting the whole JAR would give.
+     * Finds the methods of an artifact calling what a scan looks for, from the instructions.
      *
      * @param artifact the artifact
-     * @return the candidate methods, interpreted
+     * @return the methods, by what they call
      */
-    CandidateMethods prepare(Program.Artifact artifact) {
-        final CryptoDetector screen = screen(matcher, artifact.types());
-        // one walk over the instructions for the candidates and the provider installs
-        final Map<Calls, Set<String>> calling = values.methodsCalling(artifact.path(),
-                Map.of(Calls.SPECIFIED, screen::mayDetect,
+    Map<Calls, Set<String>> calling(Program.Artifact artifact) {
+        // one walk for the candidates and the provider installs
+        return values.methodsCalling(artifact.path(),
+                Map.of(Calls.SPECIFIED, screen(matcher, artifact.types())::mayDetect,
                         Calls.APPEND, ProviderInstall::isAppend, Calls.INSERT, ProviderInstall::isInsert));
+    }
+
+    /**
+     * An artifact's candidate methods, those calling a specified API, interpreted with the methods
+     * their values depend on ({@link Analyzer#closure}) and what methods of other artifacts called
+     * exactly return, without interpreting the rest of it. The candidates are found from the
+     * instructions and kept if their interpretation confirms them, so they are those interpreting
+     * the whole JAR would give.
+     *
+     * @param artifact the artifact
+     * @param calling what {@link #calling} found
+     * @return the candidate methods, interpreted; to be {@link CallResolver#ask asked} for
+     */
+    CandidateMethods candidates(Program.Artifact artifact, Map<Calls, Set<String>> calling) {
+        final CryptoDetector screen = screen(matcher, artifact.types());
         final Set<String> found = calling.getOrDefault(Calls.SPECIFIED, Set.of());
         final CallResolver.Closure closure = values.closure(artifact.path(), found);
         final List<Analyzer.MethodResult> methods = closure.methods().stream()
@@ -187,8 +243,8 @@ public final class BytecodeScanner {
                 installs(calling));
     }
 
-    /** What {@link #prepare} looks for in the instructions. */
-    private enum Calls {
+    /** What {@link #calling} looks for in the instructions. */
+    enum Calls {
         /** A call of a specified API. */
         SPECIFIED,
         /** {@code Security.addProvider}. */
@@ -205,14 +261,26 @@ public final class BytecodeScanner {
         return result;
     }
 
-    private ArtifactScan detect(Program.Artifact scanned, CandidateMethods candidates) {
+    private CryptoDetector.Detection detection(Program.Artifact scanned, CandidateMethods candidates) {
         final ArtifactCoordinates artifact = scanned.coordinates();
         final Types types = scanned.types();
-        final List<Analyzer.MethodResult> methods = candidates.methods();
-        final CryptoAssetModeler modeler = modelers.get();
-        final RegistryNames registries = names.apply(scanned.view());
+        // the asking thread's modeler: a scan may go on in another than it was started in
         final CryptoDetector detector = new CryptoDetector(matcher, types, artifact,
-                Flow.of(values, candidates.closure(), artifact, artifact.path() + "/"), registries, modeler::understood);
+                Flow.of(values, candidates.closure(), artifact, artifact.path() + "/"), names.apply(scanned.view()),
+                (spec, value) -> modelers.get().understood(spec, value));
+        // all methods at once, so that crypto objects are followed between them
+        // all methods interpreted, not the candidates alone: an object is lost at a helper passing it
+        // on that calls no specified API itself, and with it what is called on the object further
+        // down, e.g. the key size given to a generator. Objects returned to callers in other JARs
+        // are followed there
+        return detector.detect(new JarMethods(candidates.methods(), candidates.closure(), types, artifact.path(),
+                values::callsReaching, values::open, a -> Types.of(values.view(a))));
+    }
+
+    /** States the findings of a detection as assets. */
+    private ArtifactScan state(Program.Artifact scanned, CandidateMethods candidates, CryptoDetector.Detection detection) {
+        final ArtifactCoordinates artifact = scanned.coordinates();
+        final Types types = scanned.types();
         final CryptoInventory.Builder inventory = CryptoInventory.builder();
         final AssetCollector output = new AssetCollector(inventory);
         // a provision where the occurrence's class implements crypto, as the JAR sees the classes,
@@ -229,15 +297,8 @@ public final class BytecodeScanner {
                     : AssetOccurrence.Role.USE;
         };
         int findings = 0;
-        // all methods at once, so that crypto objects are followed between them
-        // all methods interpreted, not the candidates alone: an object is lost at a helper passing it
-        // on that calls no specified API itself, and with it what is called on the object further
-        // down, e.g. the key size given to a generator. Objects returned to callers in other JARs
-        // are followed there
-        final MethodSource source = new JarMethods(methods, candidates.closure(), types, artifact.path(), values::callsReaching,
-                a -> Types.of(values.view(a)));
-        final AlgorithmCatalog catalog = new TranslatedAlgorithms(modeler, registries);
-        for (Finding f : detector.detect(source)) {
+        final AlgorithmCatalog catalog = new TranslatedAlgorithms(modelers.get(), names.apply(scanned.view()));
+        for (Finding f : detection.findings()) {
             final StatedAssets stated = StatedAssets.of(f, catalog);
             rejectedNames.add(stated.rejected().size());
             limitedFindings.add(stated.limited() ? 1 : 0);
@@ -255,7 +316,7 @@ public final class BytecodeScanner {
                                 : "addProvider(Ljava/security/Provider;)I"))))));
         return new ArtifactScan(new ArtifactAnalysis(artifact, ArtifactAnalysis.Outcome.ANALYZED,
                 ownClasses.size(), findings, candidates.failedMethods(), null), inventory.build().assets(),
-                candidates.unknownOriginReads(), detector.uses(), output.served(), installs);
+                candidates.unknownOriginReads(), detection.uses(), output.served(), installs);
     }
 
     /** Whether the call at a location is to a specified crypto API declared in the location's own artifact. */

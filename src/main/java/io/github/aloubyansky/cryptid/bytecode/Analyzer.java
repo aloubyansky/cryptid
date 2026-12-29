@@ -92,8 +92,6 @@ public final class Analyzer {
         long version;
         /** Key -> version it last changed at. */
         final Map<Long, Long> changedAt = new HashMap<>();
-        /** Heap keys ({@link Heap#ORIGIN}, {@link Heap#MAP}, {@link Heap#ARRAY}) -> units that wrote them. */
-        final Map<Long, Set<Integer>> heapWriters = new HashMap<>();
         /** Names of fields and methods, numbered for {@link #key}. */
         final Map<String, Integer> names = new HashMap<>();
         /** The names by their ids in {@link #names}. */
@@ -117,12 +115,6 @@ public final class Analyzer {
 
         /** Records that a dependency key changed and queues its readers. */
         void changed(long key) {
-            if (current >= 0) {
-                final int kind = (int) (key >>> 40);
-                if (kind == Heap.ORIGIN || kind == Heap.MAP || kind == Heap.ARRAY) {
-                    heapWriters.computeIfAbsent(key, k -> new HashSet<>()).add(current);
-                }
-            }
             changedAt.put(key, ++version);
             worklist.changed(key);
         }
@@ -201,10 +193,9 @@ public final class Analyzer {
      */
     private Fixpoint fixpoint;
     /**
-     * Configuration, kept out of {@link Fixpoint}: the questions the units are counted for, and who's
-     * told when a method other artifacts read is interpreted, or a static field they read settles.
+     * Configuration, kept out of {@link Fixpoint}: who's told when a method other artifacts read is
+     * interpreted, or a static field they read settles.
      */
-    private Workers workers;
     private Consumer<String> onExported;
     private Consumer<String> onExportedField;
     /** Kinds of what interpretations read, besides the heap's ({@link Heap#ORIGIN} and on). */
@@ -442,7 +433,7 @@ public final class Analyzer {
     /**
      * How many times methods were stopped at the cap of {@value #MAX_INTERPRETATIONS}
      * interpretations: in the last {@link #analyze}, or over the life of a site driven by
-     * {@link #ask}, where a method stopped in the analyses of two questions counts twice.
+     * {@link #ask}, where a method stopped in two rounds counts twice.
      *
      * @return the methods stopped at the cap
      */
@@ -454,9 +445,6 @@ public final class Analyzer {
     private Fixpoint fixpoint() {
         if (fixpoint == null) {
             fixpoint = new Fixpoint();
-            if (workers != null) {
-                fixpoint.worklist.workers(workers);
-            }
         }
         return fixpoint;
     }
@@ -533,8 +521,8 @@ public final class Analyzer {
 
     /**
      * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most
-     * in the analysis: since {@link #analyze} started, or since {@link #ask} brought questions not
-     * asked before, not counting anew for each message, so summaries changing each other across
+     * in the analysis: since {@link #analyze} started, or since {@link #ask} brought methods not
+     * asked for before, not counting anew for each message, so summaries changing each other across
      * artifacts stop at the cap.
      */
     void runQueued() {
@@ -548,44 +536,27 @@ public final class Analyzer {
     private void run() {
         final Fixpoint fp = fixpoint();
         for (int unit = fp.worklist.poll(); unit >= 0; unit = fp.worklist.poll()) {
-            try {
-                if (fp.worklist.count(unit) > MAX_INTERPRETATIONS) {
-                    if (fp.capped.add(unit)) {
-                        cappedCount++;
-                    }
-                    continue;
+            if (fp.worklist.count(unit) > MAX_INTERPRETATIONS) {
+                if (fp.capped.add(unit)) {
+                    cappedCount++;
                 }
-                if (results.containsKey(fp.worklist.method(unit))) {
-                    rounds++;
-                }
-                interpret(unit);
-            } finally {
-                fp.worklist.finished(unit);
+                continue;
             }
+            if (results.containsKey(fp.worklist.method(unit))) {
+                rounds++;
+            }
+            interpret(unit);
         }
     }
 
     /**
-     * Has the units of an analysis counted for the questions waiting on them.
-     *
-     * @param workers the questions
-     */
-    void workers(Workers workers) {
-        this.workers = workers;
-        if (fixpoint != null) {
-            fixpoint.worklist.workers(workers);
-        }
-    }
-
-    /**
-     * Queues methods for questions, with what they depend on not interpreted yet, as
-     * {@link #analyze} does without interpreting them: {@link #runQueued} does.
+     * Queues methods with what they depend on not interpreted yet, as {@link #analyze} does,
+     * without interpreting them: {@link #runQueued} does.
      *
      * @param methods the methods, {@code owner.name+descriptor}
-     * @param questions the bits of the questions asking, or {@code null}
      * @return the methods there's nothing to interpret for, e.g. not of the parsed classes
      */
-    List<String> ask(Collection<String> methods, long[] questions) {
+    List<String> ask(Collection<String> methods) {
         final Fixpoint fp = fixpoint();
         final List<String> fresh = new ArrayList<>();
         final List<Integer> freshUnits = new ArrayList<>();
@@ -597,25 +568,21 @@ public final class Analyzer {
             }
         }
         queueInOrder(fresh, freshUnits);
-        // The cap counts over the analysis of a question, so counting starts anew here, where
-        // questions not asked of this site before arrive (DemandCallIndex.request asks only for
-        // bits not requested yet), and not for each batch of messages the site handles. Counting
-        // anew per batch let summaries changing each other across artifacts go on without end;
-        // counting over the site's life instead (worklist-improvements, 563f5a0) stopped a method
-        // read by many questions at its 20th interpretation for good, later questions getting its
-        // old summary as final (ExternalOrderTest.manyQuestionsEachGetFinalValue and
-        // changesWithoutEndStopAtTheCap).
+        // Counting for the cap starts anew here, where methods are asked for that weren't before
+        // (a round asks for each once, and DemandCallIndex.request for each summary once), and not
+        // for each batch of messages the site handles. Counting anew per batch let summaries
+        // changing each other across artifacts go on without end; counting over the site's life
+        // instead (worklist-improvements, 563f5a0) stopped a method read in many rounds at its
+        // 20th interpretation for good, later rounds getting its old summary as final
+        // (ExternalOrderTest.manyRoundsEachGetFinalValue and changesWithoutEndStopAtTheCap).
         startCounting();
         List<String> missing = List.of();
         for (String method : methods) {
-            final int unit = fp.worklist.id(method);
-            if (unit < 0) {
+            if (fp.worklist.id(method) < 0) {
                 if (missing.isEmpty()) {
                     missing = new ArrayList<>();
                 }
                 missing.add(method);
-            } else {
-                spread(unit, questions);
             }
         }
         return missing;
@@ -718,18 +685,17 @@ public final class Analyzer {
     }
 
     /**
-     * Queues a static field's writers for questions, as {@link #ask} does for methods.
+     * Queues a static field's writers, as {@link #ask} does methods.
      *
      * @param field the field, {@code owner.name}
-     * @param questions the bits of the questions asking, or {@code null}
      * @return {@code true} if the field has no writers in this artifact
      */
-    boolean askField(String field, long[] questions) {
+    boolean askField(String field) {
         final List<String> writers = models.fieldWriters(field);
         if (writers.isEmpty()) {
             return true;
         }
-        ask(writers, questions);
+        ask(writers);
         return false;
     }
 
@@ -766,112 +732,10 @@ public final class Analyzer {
         }
     }
 
-    /**
-     * The questions depending on a static field, as the union of its writers' question bits.
-     *
-     * @param field the field, {@code owner.name}
-     * @return the bits, or {@code null} if none
-     */
-    long[] questionsOfField(String field) {
-        long[] merged = null;
-        for (String w : models.fieldWriters(field)) {
-            final long[] b = questionsOf(w);
-            if (b == null) {
-                continue;
-            }
-            if (merged == null) {
-                merged = b.clone();
-            } else {
-                if (b.length > merged.length) {
-                    merged = Arrays.copyOf(merged, b.length);
-                }
-                for (int i = 0; i < b.length; i++) {
-                    merged[i] |= b[i];
-                }
-            }
-        }
-        return merged;
-    }
-
-    /**
-     * The questions depending on a method, as bits.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @return the bits, or {@code null} if none: not to be changed
-     */
-    long[] questionsOf(String method) {
-        if (fixpoint == null) {
-            return null;
-        }
-        final int unit = fixpoint.worklist.id(method);
-        return unit < 0 ? null : fixpoint.worklist.bits(unit);
-    }
-
     /** The unit of a method of the parsed classes, numbered on first use, or -1 if there's none. */
     private int unitOf(String method) {
         final int unit = fixpoint().worklist.id(method);
         return unit >= 0 ? unit : newUnit(method);
-    }
-
-    /**
-     * Adds questions to a unit and to what it depends on, transitively: the methods it depends on
-     * from the instructions, those its latest interpretation read summaries, returned objects or
-     * heap entries from, and the methods of other artifacts it read the summaries of. A unit having
-     * the questions already isn't followed further.
-     */
-    private void spread(int start, long[] questions) {
-        final Fixpoint fp = fixpoint();
-        final long[] first = questions == null ? null : fp.worklist.spread(start, questions);
-        if (first == null) {
-            return;
-        }
-        final List<Integer> units = new ArrayList<>();
-        final List<long[]> bits = new ArrayList<>();
-        units.add(start);
-        bits.add(first);
-        while (!units.isEmpty()) {
-            final int unit = units.remove(units.size() - 1);
-            final long[] b = bits.remove(bits.size() - 1);
-            final String method = fp.worklist.method(unit);
-            models.dependencies(method, dep -> {
-                final int d = unitOf(dep);
-                final long[] f = d < 0 ? null : fp.worklist.spread(d, b);
-                if (f != null) {
-                    units.add(d);
-                    bits.add(f);
-                }
-            });
-            final long[] reads = fp.readsByMethod.get(method);
-            if (reads == null) {
-                continue;
-            }
-            for (long r : reads) {
-                final int kind = (int) (r >>> 40);
-                if (kind == RETURN || kind == RETURNS_RECEIVER || kind == Heap.OBJECTS) {
-                    final int d = unitOf(fp.nameList.get((int) r));
-                    final long[] f = d < 0 ? null : fp.worklist.spread(d, b);
-                    if (f != null) {
-                        units.add(d);
-                        bits.add(f);
-                    }
-                } else if (kind == Heap.ORIGIN || kind == Heap.MAP || kind == Heap.ARRAY) {
-                    final Set<Integer> writers = fp.heapWriters.get(r);
-                    if (writers != null) {
-                        for (int d : writers) {
-                            final long[] f = fp.worklist.spread(d, b);
-                            if (f != null) {
-                                units.add(d);
-                                bits.add(f);
-                            }
-                        }
-                    }
-                } else if (kind == EXTERNAL) {
-                    externalReturns.request(fp.nameList.get((int) r), b);
-                } else if (kind == EXTERNAL_FIELD) {
-                    externalReturns.requestField(fp.nameList.get((int) r), b);
-                }
-            }
-        }
     }
 
     /** Interprets a unit, recording what it read. */
@@ -1004,11 +868,6 @@ public final class Analyzer {
         final int unit = unitOf(method);
         if (unit < 0) {
             return false;
-        }
-        // the questions depending on the reader depend on what it reads, e.g. a target found by
-        // the receiver's class
-        if (unit != fp.current) {
-            spread(unit, fp.worklist.bits(fp.current));
         }
         if (results.containsKey(method)) {
             return false;
@@ -1491,21 +1350,33 @@ public final class Analyzer {
         public ExternalReturns.Summary externalReturned(String callee) {
             final Fixpoint fp = fixpoint();
             fp.read(fp.key(EXTERNAL, callee));
-            return externalReturns.returned(callee, fp.current < 0 ? null : fp.worklist.bits(fp.current));
+            return requested(externalReturns.returned(callee), callee);
         }
 
         @Override
         public ExternalReturns.Summary externalDispatched(String target) {
             final Fixpoint fp = fixpoint();
             fp.read(fp.key(EXTERNAL, target));
-            return externalReturns.dispatched(target, fp.current < 0 ? null : fp.worklist.bits(fp.current));
+            return requested(externalReturns.dispatched(target), target);
+        }
+
+        /** Asks for a summary not made yet, unless a method is evaluated: that changes nothing. */
+        private ExternalReturns.Summary requested(ExternalReturns.Summary summary, String method) {
+            if (summary == ExternalReturns.PENDING_SUMMARY && fixpoint.current >= 0) {
+                externalReturns.request(method);
+            }
+            return summary;
         }
 
         @Override
         public AVal.Passed externalField(String fieldKey) {
             final Fixpoint fp = fixpoint();
             fp.read(fp.key(EXTERNAL_FIELD, fieldKey));
-            return externalReturns.field(fieldKey, fp.current < 0 ? null : fp.worklist.bits(fp.current));
+            final AVal.Passed held = externalReturns.field(fieldKey);
+            if (held == ExternalReturns.PENDING && fp.current >= 0) {
+                externalReturns.requestField(fieldKey);
+            }
+            return held;
         }
 
         @Override
@@ -1613,19 +1484,19 @@ public final class Analyzer {
         @Override
         public ExternalReturns.Summary externalReturned(String callee) {
             // read with what the analysis found: a summary not made yet isn't waited for
-            final ExternalReturns.Summary s = externalReturns.returned(callee, null);
+            final ExternalReturns.Summary s = externalReturns.returned(callee);
             return s == ExternalReturns.PENDING_SUMMARY ? null : s;
         }
 
         @Override
         public ExternalReturns.Summary externalDispatched(String target) {
-            final ExternalReturns.Summary s = externalReturns.dispatched(target, null);
+            final ExternalReturns.Summary s = externalReturns.dispatched(target);
             return s == ExternalReturns.PENDING_SUMMARY ? null : s;
         }
 
         @Override
         public AVal.Passed externalField(String fieldKey) {
-            final AVal.Passed p = externalReturns.field(fieldKey, null);
+            final AVal.Passed p = externalReturns.field(fieldKey);
             return p == ExternalReturns.PENDING ? null : p;
         }
 

@@ -3,14 +3,38 @@ package io.github.aloubyansky.cryptid.bytecode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 
 /** Resolves the values of a method's parameters from its callers, possibly in other artifacts. */
 public interface CallResolver {
+
+    /**
+     * Asks a question, any use of this resolver.
+     *
+     * @param <T> the answer
+     * @param question gives the answer, not {@code null}; called by this thread
+     * @return the answer, or empty if it needs methods that aren't interpreted yet: to be asked again
+     *         once they are
+     */
+    default <T> Optional<T> ask(Supplier<T> question) {
+        return Optional.of(question.get());
+    }
+
+    /**
+     * Whether the question this thread is asking has needed a method that isn't interpreted yet:
+     * what was found for it since may lack something, and isn't to be kept.
+     *
+     * @return {@code true} if it has no answer yet
+     */
+    default boolean open() {
+        return false;
+    }
 
     /**
      * Resolves the values of a method's parameters from its callers: the constants they pass,

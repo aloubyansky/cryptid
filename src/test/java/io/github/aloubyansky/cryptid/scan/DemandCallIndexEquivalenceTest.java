@@ -12,9 +12,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import org.bouncycastle.asn1.cms.ContentInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -27,6 +29,7 @@ import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Asked;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
@@ -42,6 +45,7 @@ import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.program.Programs;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
+import io.github.aloubyansky.cryptid.util.Parallel;
 
 /**
  * The call sites {@link DemandCallIndex} finds through the call graph, interpreting callers on
@@ -118,6 +122,21 @@ class DemandCallIndexEquivalenceTest {
         public Closure closure(String artifact, Set<String> methods) {
             return interpreter.closure(artifact, methods);
         }
+
+        @Override
+        public <T> Optional<T> ask(Supplier<T> question) {
+            return interpreter.ask(question);
+        }
+
+        @Override
+        public boolean open() {
+            return interpreter.open();
+        }
+    }
+
+    private static ArtifactScan scan(DemandCallIndex callers, BytecodeScanner scanner, Program program,
+            ArtifactCoordinates artifact) {
+        return Scans.finish(callers, new Parallel(1), List.of(scanner.start(program.artifact(artifact.path())))).get(0);
     }
 
     private static Path jarOf(Class<?> c) throws Exception {
@@ -155,7 +174,9 @@ class DemandCallIndexEquivalenceTest {
                 final CryptoDetector screen = new CryptoDetector(matcher, types(hierarchy, c), null, Flow.of(null));
                 final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method)
                         .toList();
-                final BytecodeScanner.CandidateMethods prepared = withDemandIndex.prepare(program.artifact(c.path()));
+                final BytecodeScanner.CandidateMethods prepared = Asked.of(demand,
+                        () -> withDemandIndex.candidates(program.artifact(c.path()),
+                                withDemandIndex.calling(program.artifact(c.path()))));
                 if (!expected.equals(prepared.methods().stream().map(Analyzer.MethodResult::method).toList())) {
                     mismatches.add("candidates of " + c);
                 }
@@ -168,8 +189,8 @@ class DemandCallIndexEquivalenceTest {
             long hits = 0;
             for (Map.Entry<ArtifactCoordinates, Path> e : readable.entrySet()) {
                 final ArtifactCoordinates c = e.getKey();
-                final ArtifactScan withIndex = withWholeIndex.scan(program.artifact(c.path()));
-                final ArtifactScan withDemand = withDemandIndex.scan(program.artifact(c.path()));
+                final ArtifactScan withIndex = scan(demand, withWholeIndex, program, c);
+                final ArtifactScan withDemand = scan(demand, withDemandIndex, program, c);
                 final String a = describe(withIndex.assets());
                 final String b = describe(withDemand.assets());
                 if (!a.equals(b)) {
@@ -178,7 +199,7 @@ class DemandCallIndexEquivalenceTest {
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "index.txt"), a);
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "demand.txt"), b);
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "index2.txt"),
-                                describe(withWholeIndex.scan(program.artifact(c.path())).assets()));
+                                describe(scan(demand, withWholeIndex, program, c).assets()));
                     }
                 }
             }
@@ -189,7 +210,7 @@ class DemandCallIndexEquivalenceTest {
                 final List<Callers.Hit> expected = index.resolve(method, params);
                 hits += expected.size();
                 final String a = describeHits(expected);
-                final String b = describeHits(demand.resolve(method, params));
+                final String b = describeHits(Asked.of(demand, () -> demand.resolve(method, params)));
                 if (!a.equals(b)) {
                     mismatches.add(q + "\n  expected " + a + "\n  actual   " + b);
                 }

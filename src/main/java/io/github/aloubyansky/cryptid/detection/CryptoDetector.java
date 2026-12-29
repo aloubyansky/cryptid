@@ -2,8 +2,10 @@ package io.github.aloubyansky.cryptid.detection;
 
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,6 +17,7 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
@@ -49,7 +52,6 @@ public final class CryptoDetector {
     /** Whether the model reads a value added to an event, for choosing among the registered names of a service. */
     private final BiPredicate<ApiSpec, CryptoEvent.Value> understood;
 
-    private final List<JcaUse> uses = new ArrayList<>();
     /**
      * The value factories of arguments saying what the object is, an algorithm's name or a key store's type: an unknown one is
      * said.
@@ -119,25 +121,89 @@ public final class CryptoDetector {
     }
 
     /**
-     * Detects the findings of a source's methods as graphs of crypto objects, following the objects
-     * between the methods and into the others the source has, e.g. callers in other JARs.
+     * Starts detecting the findings of a source's methods as graphs of crypto objects, following the
+     * objects between the methods and into the others the source has, e.g. callers in other JARs.
      *
      * @param methods the methods
-     * @return the findings, by method, call site and then API; an occurrence in another artifact
-     *         is located there
+     * @return the detection, nothing found yet
      */
-    public List<Finding> detect(MethodSource methods) {
+    public Detection detect(MethodSource methods) {
         final CryptoCallIndex callIndex = CryptoCallIndex.of(methods, matcher);
-        final FindingBuilder builder = new FindingBuilder(callIndex, this::argument, artifact);
-        final List<Finding> findings = new ArrayList<>();
-        for (CryptoApiCall root : callIndex.roots()) {
-            if (passedOn(root)) {
-                continue;
-            }
-            use(root.site());
-            findings.addAll(builder.build(root));
+        return new Detection(callIndex.roots().stream().filter(root -> !passedOn(root)).toList(),
+                new FindingBuilder(callIndex, this::argument, artifact));
+    }
+
+    /**
+     * The detection in a set of methods: a question for each call reported on its own, answered at
+     * once or, where it needs methods not interpreted yet, when asked again after they are. Not
+     * thread-safe, but may be asked by one thread after another.
+     */
+    public final class Detection {
+
+        /**
+         * What a call gives.
+         *
+         * @param use the JCA use it is, or {@code null}
+         * @param findings its findings
+         */
+        private record Found(JcaUse use, List<Finding> findings) {
         }
-        return findings;
+
+        private final List<CryptoApiCall> roots;
+        private final FindingBuilder builder;
+        /** By the calls' positions, what they give; {@code null} while not known. */
+        private final Found[] found;
+
+        private Detection(List<CryptoApiCall> roots, FindingBuilder builder) {
+            this.roots = roots;
+            this.builder = builder;
+            this.found = new Found[roots.size()];
+        }
+
+        /**
+         * Asks what the calls without an answer yet give, all of them, also after one has none: what
+         * they need is then interpreted together.
+         *
+         * @param values answers questions about values, as this detector's flow does
+         * @return {@code true} if every call has its answer
+         */
+        public boolean proceed(CallResolver values) {
+            boolean all = true;
+            for (int i = 0; i < found.length; i++) {
+                if (found[i] == null) {
+                    final CryptoApiCall root = roots.get(i);
+                    found[i] = values.ask(() -> new Found(use(root.site()), builder.build(root))).orElse(null);
+                    all &= found[i] != null;
+                }
+            }
+            return all;
+        }
+
+        /**
+         * The findings, once every call has its answer.
+         *
+         * @return the findings, by method, call site and then API; an occurrence in another artifact
+         *         is located there
+         */
+        public List<Finding> findings() {
+            return Arrays.stream(found).flatMap(f -> f.findings().stream()).toList();
+        }
+
+        /**
+         * The JCA uses among the calls, once every call has its answer: each root call to an engine
+         * class's {@code getInstance}, once.
+         *
+         * @return the uses, in the order of the calls
+         */
+        public List<JcaUse> uses() {
+            final Map<CodeLocation, JcaUse> uses = new LinkedHashMap<>();
+            for (Found f : found) {
+                if (f.use() != null) {
+                    uses.putIfAbsent(f.use().at(), f.use());
+                }
+            }
+            return List.copyOf(uses.values());
+        }
     }
 
     /**
@@ -208,16 +274,6 @@ public final class CryptoDetector {
             }
         }
         return new ArgumentValues(local, fromCallers);
-    }
-
-    /**
-     * The JCA uses among the calls detected, in detection order: each root call to an engine
-     * class's {@code getInstance}, once.
-     *
-     * @return the uses found by the {@link #detect} calls so far
-     */
-    public List<JcaUse> uses() {
-        return List.copyOf(uses);
     }
 
     /**
@@ -306,18 +362,17 @@ public final class CryptoDetector {
         }
     }
 
-    /** Records a call to a JCA engine class's getInstance, with the names and providers it may take. */
-    private void use(CallSite cs) {
+    /** A call to a JCA engine class's getInstance, with the names and providers it may take; {@code null} for another. */
+    private JcaUse use(CallSite cs) {
         final String type = JcaUse.ENGINES.get(cs.owner());
         final CodeLocation at = artifact == null ? null : DetectionSite.of(cs, artifact).code();
-        if (type == null || at == null || !cs.name().equals("getInstance") || !cs.isStatic() || cs.args().length == 0
-                || uses.stream().anyMatch(u -> u.at().equals(at))) {
-            return;
+        if (type == null || at == null || !cs.name().equals("getInstance") || !cs.isStatic() || cs.args().length == 0) {
+            return null;
         }
         final List<String> params = MethodTypeDesc.ofDescriptor(cs.descriptor()).parameterList().stream()
                 .map(d -> d.descriptorString()).toList();
         if (!params.get(0).equals("Ljava/lang/String;")) {
-            return;
+            return null;
         }
         final Set<String> names = new TreeSet<>(strings(flow.values(cs, 0)));
         final Set<String> providers = new TreeSet<>();
@@ -328,7 +383,7 @@ public final class CryptoDetector {
                 providers.add("?");
             }
         }
-        uses.add(new JcaUse(type, Collections.unmodifiableSet(names), Collections.unmodifiableSet(providers), at));
+        return new JcaUse(type, Collections.unmodifiableSet(names), Collections.unmodifiableSet(providers), at);
     }
 
     /** The string constants of an argument, chosen in its method and by callers. */

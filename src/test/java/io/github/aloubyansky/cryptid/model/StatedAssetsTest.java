@@ -24,6 +24,7 @@ import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
+import io.github.aloubyansky.cryptid.detection.Findings;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
@@ -486,8 +487,8 @@ class StatedAssetsTest {
         final Types types = new Types(getClass().getClassLoader());
         types.addClasses(classes);
         final List<StatedAssets> result = new ArrayList<>();
-        for (Finding f : new CryptoDetector(new CryptoApiMatcher(specs), types, null, Flow.of(null))
-                .detect(MethodSource.of(analyzer.analyze(), types))) {
+        for (Finding f : Findings.of(new CryptoDetector(new CryptoApiMatcher(specs), types, null, Flow.of(null)),
+                MethodSource.of(analyzer.analyze(), types))) {
             result.add(StatedAssets.of(f, catalog));
         }
         return result;

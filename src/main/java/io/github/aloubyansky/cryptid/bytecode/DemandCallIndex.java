@@ -1,26 +1,33 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.Program;
+import io.github.aloubyansky.cryptid.util.Parallel;
 
 /**
  * Resolves the values of a method's parameters from its callers, finding the callers in the call
@@ -31,7 +38,15 @@ import io.github.aloubyansky.cryptid.program.Program;
  * asked about are interpreted.
  *
  * <p>
- * Thread-safe. Interpretations, and the classes of the artifacts interpreted in, are kept for
+ * Asking and interpreting take turns. A question ({@link #ask}) is answered from what is
+ * interpreted; one needing a method that isn't has no answer yet, and the method is noted. {@link
+ * #round} then interprets all methods noted, with what they depend on, and the questions left open
+ * are asked again. While questions are asked nothing is interpreted, so what they read is final,
+ * and the same whatever else is asked.
+ *
+ * <p>
+ * Thread-safe, for questions asked by several threads. Interpretations, and the classes of the artifacts interpreted in, are
+ * kept for
  * the life of the index.
  */
 public final class DemandCallIndex implements CallResolver {
@@ -51,8 +66,15 @@ public final class DemandCallIndex implements CallResolver {
     private final Map<String, CachedObjects> objectCalls = new ConcurrentHashMap<>();
     /** artifact path -> its analyzer, as workers drive it */
     private final Map<String, Workers.Site> analyses = new ConcurrentHashMap<>();
-    /** Interprets in the sites, and tells questions when they're answered. */
+    /** Interprets in the sites, in rounds. */
     private final Workers workers = new Workers();
+    /** artifact path -> its methods that questions need and that aren't interpreted yet, for the next round */
+    private final Map<String, Set<String>> missing = new ConcurrentHashMap<>();
+    /** Whether the question a thread is asking needs a method not interpreted yet. */
+    private final ThreadLocal<boolean[]> open = ThreadLocal.withInitial(() -> new boolean[1]);
+    /** What {@link #sites} and {@link #calls} would have with a caller not interpreted yet left out: until the next round. */
+    private final Map<String, List<Callers.Site>> openSites = new ConcurrentHashMap<>();
+    private final Map<String, List<Callers.Call>> openCalls = new ConcurrentHashMap<>();
     /** method of an artifact -> its summary as published to readers in other artifacts */
     private final Map<Node, Published<ExternalReturns.Summary>> published = new ConcurrentHashMap<>();
     /** static field of an artifact -> its value as published to readers in other artifacts */
@@ -65,6 +87,7 @@ public final class DemandCallIndex implements CallResolver {
     private final AtomicLong nanos = new AtomicLong();
     private final LongAdder otherWays = new LongAdder();
     private final SiteIds siteIds = new SiteIds();
+    private int rounds;
 
     /**
      * Creates an index over a program.
@@ -92,13 +115,16 @@ public final class DemandCallIndex implements CallResolver {
 
     @Override
     public Closure closure(String artifact, Set<String> methods) {
-        final Map<String, Analyzer.MethodResult> done = interpret(artifact, List.copyOf(methods));
+        final Map<String, Analyzer.MethodResult> done = interpreted(artifact, methods);
+        if (!done.keySet().containsAll(methods)) {
+            return new Closure(List.of(), 0, 0);
+        }
         final Analyzer analyzer = analyzer(artifact);
         final Closure closure;
         synchronized (analyzer) {
             closure = analyzer.closureResults(methods);
         }
-        // the interpretations callers are found in, not equal ones another question may have made since:
+        // the interpretations callers are found in, not equal ones another round may have made since:
         // a value's route is calls of theirs, compared by identity
         final List<Analyzer.MethodResult> kept = new ArrayList<>(closure.methods().size());
         for (Analyzer.MethodResult m : closure.methods()) {
@@ -147,7 +173,8 @@ public final class DemandCallIndex implements CallResolver {
             if (topArtifact == null || top.index() < 0) {
                 return null;
             }
-            final Analyzer.MethodResult caller = interpret(topArtifact, List.of(top.callerMethod())).get(top.callerMethod());
+            final Analyzer.MethodResult caller = interpreted(topArtifact, List.of(top.callerMethod()))
+                    .get(top.callerMethod());
             final Analyzer topAnalyzer = analyzerOf(topArtifact);
             final CallSite topCall = caller == null ? null
                     : caller.calls().stream().filter(c -> c.index == top.index()).findFirst().orElse(null);
@@ -175,7 +202,9 @@ public final class DemandCallIndex implements CallResolver {
             if (inArtifact == null || at < 0) {
                 return null;
             }
-            interpret(inArtifact, List.of(in));
+            if (!interpreted(inArtifact, List.of(in)).containsKey(in)) {
+                return null;
+            }
             final Analyzer analyzer = analyzerOf(inArtifact);
             if (analyzer == null) {
                 return null;
@@ -262,14 +291,14 @@ public final class DemandCallIndex implements CallResolver {
 
     /** The calls reaching a method, by its declaring key, with their callers' analyses; computed once. */
     private List<Callers.Call> callsTo(String source) {
-        final List<Callers.Call> known = calls.get(source);
-        if (known != null) {
-            return known;
-        }
+        return once(calls, openCalls, source, this::findCalls);
+    }
+
+    private List<Callers.Call> findCalls(String source) {
         final List<Callers.Call> found = new ArrayList<>();
         callerKeysByArtifact(source).forEach((artifact, callers) -> {
             final Program.Artifact src = program.artifact(artifact);
-            final Map<String, Analyzer.MethodResult> results = interpret(artifact, callers);
+            final Map<String, Analyzer.MethodResult> results = interpreted(artifact, callers);
             final Analyzer analyzer = analyzerOf(artifact);
             if (analyzer == null) {
                 return;
@@ -290,8 +319,37 @@ public final class DemandCallIndex implements CallResolver {
             }
         });
         found.sort(Callers.Call.ORDER);
-        final List<Callers.Call> raced = calls.putIfAbsent(source, List.copyOf(found));
-        return raced == null ? List.copyOf(found) : raced;
+        return List.copyOf(found);
+    }
+
+    /**
+     * What a question of the index's own gives, found once for all asking it; if it needs a method
+     * not interpreted yet, once until the next round, and whoever asks has no answer yet either.
+     */
+    private <T> T once(Map<String, T> answers, Map<String, T> partial, String key, Function<String, T> find) {
+        final T known = answers.get(key);
+        if (known != null) {
+            return known;
+        }
+        final boolean[] asking = open.get();
+        final T soFar = partial.get(key);
+        if (soFar != null) {
+            asking[0] = true;
+            return soFar;
+        }
+        // whether this one is open, not what the thread asked before it
+        final boolean before = asking[0];
+        asking[0] = false;
+        final T found;
+        final boolean incomplete;
+        try {
+            found = find.apply(key);
+        } finally {
+            incomplete = asking[0];
+            asking[0] |= before;
+        }
+        final T raced = (incomplete ? partial : answers).putIfAbsent(key, found);
+        return raced == null ? found : raced;
     }
 
     /** The methods calling every copy of a method, by the artifacts containing their class, in the class table's order. */
@@ -350,13 +408,7 @@ public final class DemandCallIndex implements CallResolver {
 
     /** The call sites reaching a method, by its declaring key; computed once. */
     private List<Callers.Site> sitesOf(String source) {
-        final List<Callers.Site> known = sites.get(source);
-        if (known != null) {
-            return known;
-        }
-        final List<Callers.Site> found = findSites(source);
-        final List<Callers.Site> raced = sites.putIfAbsent(source, found);
-        return raced == null ? found : raced;
+        return once(sites, openSites, source, this::findSites);
     }
 
     /** The call sites reaching a method, by its declaring key: those of the calls reaching it. */
@@ -373,44 +425,112 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     /**
-     * The interpretations of methods in an artifact, those not done yet asked as a question: its
-     * answer comes once nothing they depend on, in any artifact, is left to interpret, so it's
-     * final, and the same whatever was asked before.
+     * The interpretations kept of an artifact's methods, final, and the same whatever was asked
+     * before. Methods needed that aren't among them are noted for the next round, and the question
+     * a thread is asking has no answer yet.
      */
-    private Map<String, Analyzer.MethodResult> interpret(String artifact, List<String> methods) {
+    private Map<String, Analyzer.MethodResult> interpreted(String artifact, Collection<String> methods) {
         final Map<String, Analyzer.MethodResult> done = interpreted.computeIfAbsent(artifact, k -> new ConcurrentHashMap<>());
-        final List<String> missing = methods.stream().filter(m -> !done.containsKey(m)).toList();
-        if (missing.isEmpty()) {
+        if (program.artifact(artifact) == null) {
             return done;
         }
-        final Workers.Site site = site(artifact);
-        if (site == null) {
-            return done;
+        for (String m : methods) {
+            if (!done.containsKey(m)) {
+                missing.computeIfAbsent(artifact, k -> ConcurrentHashMap.newKeySet()).add(m);
+                open.get()[0] = true;
+            }
         }
-        final int question = workers.open();
+        return done;
+    }
+
+    @Override
+    public <T> Optional<T> ask(Supplier<T> question) {
+        final boolean[] asking = open.get();
+        final boolean before = asking[0];
+        asking[0] = false;
         try {
-            final long[] bits = Workers.bit(question);
-            workers.post(site, () -> site.analyzer.ask(missing, bits), workers.counted(bits));
-            workers.await(question);
+            final T answer = question.get();
+            return asking[0] ? Optional.empty() : Optional.of(answer);
+        } catch (RuntimeException e) {
+            // from what isn't there yet; if not, it's thrown again when nothing is missing
+            if (asking[0]) {
+                return Optional.empty();
+            }
+            throw e;
         } finally {
-            workers.close(question);
+            asking[0] = before;
         }
-        synchronized (site.analyzer) {
+    }
+
+    @Override
+    public boolean open() {
+        return open.get()[0];
+    }
+
+    /**
+     * Interprets the methods questions asked since the last round needed and that weren't
+     * interpreted, with what they depend on in any artifact, until nothing is left to interpret. No
+     * question may be asked meanwhile.
+     *
+     * @param parallel the threads to interpret with
+     * @return {@code false} if there were none: no question asked since the last round is open
+     * @throws IOException if interpreting an artifact fails: then no question left open can be answered
+     */
+    public boolean round(Parallel parallel) throws IOException {
+        if (missing.isEmpty()) {
+            return false;
+        }
+        final Map<String, List<String>> asked = new TreeMap<>();
+        missing.forEach((artifact, methods) -> asked.put(artifact, methods.stream().sorted().toList()));
+        missing.clear();
+        openCalls.clear();
+        openSites.clear();
+        final List<String> artifacts = List.copyOf(asked.keySet());
+        parallel.apply(artifacts, a -> {
+            final Workers.Site site = site(a);
+            workers.post(site, () -> site.analyzer.ask(asked.get(a)));
+            return null;
+        });
+        parallel.apply(Collections.nCopies(parallel.threads(), workers), w -> {
+            w.work();
+            return null;
+        });
+        parallel.apply(artifacts, a -> {
+            keep(a, asked.get(a));
+            return null;
+        });
+        rounds++;
+        return true;
+    }
+
+    /** Keeps the interpretations of methods a round was for. */
+    private void keep(String artifact, List<String> methods) {
+        final Map<String, Analyzer.MethodResult> done = interpreted.get(artifact);
+        final Analyzer analyzer = site(artifact).analyzer;
+        synchronized (analyzer) {
             // a method the JAR doesn't have, e.g. of a copy the class table didn't keep, has no result
-            for (String m : missing) {
-                final Analyzer.MethodResult r = site.analyzer.result(m);
+            for (String m : methods) {
+                final Analyzer.MethodResult r = analyzer.result(m);
                 done.putIfAbsent(m, r == null ? EMPTY : r);
             }
-            // and the closure's, final too: what's kept doesn't depend on what other questions
-            // interpreted in the meantime, e.g. the calls setting up objects (ObjectCalls)
-            for (String m : site.analyzer.closure(missing)) {
-                final Analyzer.MethodResult r = site.analyzer.result(m);
+            // and the closure's, final too: what's kept doesn't depend on what other rounds
+            // interpret, e.g. the calls setting up objects (ObjectCalls)
+            for (String m : analyzer.closure(methods)) {
+                final Analyzer.MethodResult r = analyzer.result(m);
                 if (r != null) {
                     done.putIfAbsent(m, r);
                 }
             }
         }
-        return done;
+    }
+
+    /**
+     * The rounds of interpreting so far, for logging.
+     *
+     * @return the rounds
+     */
+    public int rounds() {
+        return rounds;
     }
 
     /** An artifact's site: its classes, read once, interpreted by {@link #workers}; {@code null} if it isn't analyzed. */
@@ -425,7 +545,6 @@ public final class DemandCallIndex implements CallResolver {
             a.siteIds(siteIds.of(artifact));
             a.recordOrderOf(orderOf.apply(src));
             a.externalReturns(new SiteReturns(artifact));
-            a.workers(workers);
             a.onExported(method -> publish(artifact, a, method));
             a.onExportedField(field -> publishField(artifact, a, field));
             nanos.addAndGet(System.nanoTime() - t0);
@@ -463,7 +582,7 @@ public final class DemandCallIndex implements CallResolver {
     public ObjectCalls callsAt(String artifact, int site) {
         final String in = siteIds.artifactOf(site);
         // asked for even if interpreted already, for what it returned: only what's asked for is kept
-        return in.equals(artifact) ? null : objectsFor(in, interpret(in, List.of(siteIds.methodOf(site))));
+        return in.equals(artifact) ? null : objectsFor(in, interpreted(in, List.of(siteIds.methodOf(site))));
     }
 
     @Override
@@ -474,7 +593,7 @@ public final class DemandCallIndex implements CallResolver {
     @Override
     public ObjectCalls callsOf(String artifact, String method) {
         final Node n = methodNode(artifact, method);
-        return n == null ? null : objectsFor(n.artifact(), interpret(n.artifact(), List.of(method)));
+        return n == null ? null : objectsFor(n.artifact(), interpreted(n.artifact(), List.of(method)));
     }
 
     /** An {@link ObjectCalls} snapshot paired with the number of methods it was built over. */
@@ -518,8 +637,8 @@ public final class DemandCallIndex implements CallResolver {
         private volatile T value;
         /** The artifacts whose interpretations read it, to be told when it changes. */
         private final Set<String> subscribers = ConcurrentHashMap.newKeySet();
-        /** The questions it's asked for, as bits. Guarded by itself. */
-        private long[] requested = {};
+        /** Whether its artifact has been asked to make it. */
+        private final AtomicBoolean requested = new AtomicBoolean();
 
         /** Returns the published value, or {@code pending} if not made yet. */
         T read(T pending) {
@@ -626,119 +745,48 @@ public final class DemandCallIndex implements CallResolver {
         return new Node(artifact, field);
     }
 
-    /**
-     * Records newly requesting question bits on a published place.
-     *
-     * @param p the published place
-     * @param questions the asking question bits, or {@code null}
-     * @return the bits not previously requested on {@code p}, or {@code null} if none
-     */
-    private static long[] freshBits(Published<?> p, long[] questions) {
-        if (questions == null) {
-            return null;
-        }
-        synchronized (p) {
-            final long[] r = p.requested;
-            long[] more = null;
-            for (int i = 0; i < questions.length; i++) {
-                final long w = questions[i] & ~(i < r.length ? r[i] : 0);
-                if (w != 0) {
-                    if (more == null) {
-                        more = new long[questions.length];
-                    }
-                    more[i] = w;
-                }
-            }
-            if (more == null) {
-                return null;
-            }
-            final long[] merged = Arrays.copyOf(r, Math.max(r.length, more.length));
-            for (int i = 0; i < more.length; i++) {
-                merged[i] |= more[i];
-            }
-            p.requested = merged;
-            return more;
-        }
-    }
-
-    /**
-     * Asks for a method's summary for questions it isn't asked for yet: its artifact interprets it,
-     * with what it depends on, for them, and publishes its summary each time it's interpreted.
-     *
-     * @param from the site reading it
-     */
-    private void request(Node n, Published<ExternalReturns.Summary> p, long[] questions, String from) {
-        final long[] more = freshBits(p, questions);
-        if (more == null) {
-            return;
-        }
-        // asked for questions answered already, no one waits for it: a question depending on its
-        // reader later asks for it again through what the reader read
-        final long[] counted = workers.counted(more);
-        if (counted == null) {
+    /** Has a method's artifact interpret it, with what it depends on, and publish its summary each time it does. */
+    private void request(Node n) {
+        if (!published(n).requested.compareAndSet(false, true)) {
             return;
         }
         final Workers.Site site = site(n.artifact());
         workers.post(site, () -> {
             final Analyzer a = site.analyzer;
-            if (!a.ask(List.of(n.method()), more).isEmpty()) {
+            if (!a.ask(List.of(n.method())).isEmpty()) {
                 // nothing to interpret: what it returns isn't known
-                publish(n, null, null);
+                publish(n, null);
             } else if (a.export(n.method())) {
                 publish(n.artifact(), a, n.method());
             }
-            // a change published before these questions depended on the method isn't counted for
-            // them: a message after it, counted for them, holds them until the reader has it
-            if (p.made) {
-                workers.post(analyses.get(from), () -> {
-                }, workers.counted(more));
-            }
-        }, counted);
+        });
     }
 
-    /**
-     * Asks for a static field's value for questions it isn't asked for yet: its artifact
-     * interprets its writers and publishes its value as it settles or grows.
-     *
-     * @param n the field's artifact and {@code owner.name}
-     * @param p the field's published state
-     * @param questions the asking question bits, or {@code null}
-     * @param from the site reading it
-     */
-    private void requestField(Node n, Published<AVal.Passed> p, long[] questions, String from) {
-        final long[] more = freshBits(p, questions);
-        if (more == null) {
-            return;
-        }
-        final long[] counted = workers.counted(more);
-        if (counted == null) {
+    /** Has a static field's artifact interpret its writers, and publish its value as it settles or grows. */
+    private void requestField(Node n) {
+        if (!publishedField(n).requested.compareAndSet(false, true)) {
             return;
         }
         final Workers.Site site = site(n.artifact());
         workers.post(site, () -> {
             final Analyzer a = site.analyzer;
-            if (a.askField(n.method(), more)) {
-                publishField(n, null, null);
+            if (a.askField(n.method())) {
+                publishField(n, null);
             } else if (a.exportField(n.method())) {
                 publishField(n.artifact(), a, n.method());
             }
-            if (p.made) {
-                workers.post(analyses.get(from), () -> {
-                }, workers.counted(more));
-            }
-        }, counted);
+        });
     }
 
     /** Publishes a static field's value as its artifact left it, holding the analyzer's monitor. */
     private void publishField(String artifact, Analyzer a, String field) {
-        publishField(new Node(artifact, field), a.fieldSummary(field), a.questionsOfField(field));
+        publishField(new Node(artifact, field), a.fieldSummary(field));
     }
 
     /**
-     * Publishes a static field's value if it changed, notifying the artifacts reading it for the
-     * questions depending on its writers.
+     * Publishes a static field's value if it changed, telling the artifacts reading it.
      */
-    private void publishField(Node n, AVal.Passed value, long[] questions) {
+    private void publishField(Node n, AVal.Passed value) {
         final Published<AVal.Passed> p = publishedField(n);
         if (p.made && Objects.equals(p.value, value)) {
             return;
@@ -748,20 +796,19 @@ public final class DemandCallIndex implements CallResolver {
         final List<String> field = List.of(n.method());
         for (String reader : p.subscribers) {
             final Workers.Site site = analyses.get(reader);
-            workers.post(site, () -> site.analyzer.externalFieldsChanged(field), workers.counted(questions));
+            workers.post(site, () -> site.analyzer.externalFieldsChanged(field));
         }
     }
 
     /** Publishes a method's summary as its artifact's interpretation left it, holding the analyzer's monitor. */
     private void publish(String artifact, Analyzer a, String method) {
-        publish(new Node(artifact, method), a.exportedSummary(method), a.questionsOf(method));
+        publish(new Node(artifact, method), a.exportedSummary(method));
     }
 
     /**
-     * Publishes a summary if it changed, telling the artifacts reading it, for the questions
-     * depending on the method, before the interpretation or message publishing it stops counting.
+     * Publishes a summary if it changed, telling the artifacts reading it.
      */
-    private void publish(Node n, ExternalReturns.Summary summary, long[] questions) {
+    private void publish(Node n, ExternalReturns.Summary summary) {
         final Published<ExternalReturns.Summary> p = published(n);
         if (p.made && Objects.equals(p.value, summary)) {
             return;
@@ -776,7 +823,7 @@ public final class DemandCallIndex implements CallResolver {
         final List<String> call = List.of(n.method());
         for (String reader : p.subscribers) {
             final Workers.Site site = analyses.get(reader);
-            workers.post(site, () -> site.analyzer.externalChanged(call), workers.counted(questions));
+            workers.post(site, () -> site.analyzer.externalChanged(call));
         }
     }
 
@@ -800,9 +847,8 @@ public final class DemandCallIndex implements CallResolver {
         public AVal.Passed evaluated(String call, Object[] bound) {
             final Node n = methodNode(artifact, call);
             final Published<ExternalReturns.Summary> p = n == null ? null : published.get(n);
-            // no question for it: a call evaluated is one the method's own interpretation read, which
-            // asked for it with the question its evaluation waited for, so its artifact's analysis of
-            // it is final; the specialized results the analyzer keeps aren't invalidated after
+            // not asked for: a call evaluated is one the method's own interpretation read, which did;
+            // the specialized results the analyzer keeps aren't invalidated after
             if (p == null || !p.made || p.value == null) {
                 return null;
             }
@@ -825,51 +871,49 @@ public final class DemandCallIndex implements CallResolver {
         }
 
         @Override
-        public ExternalReturns.Summary returned(String call, long[] questions) {
+        public ExternalReturns.Summary returned(String call) {
             final Node n = node(artifact, call);
-            return n == null ? null : readMethod(n, questions);
+            return n == null ? null : readMethod(n);
         }
 
         @Override
-        public ExternalReturns.Summary dispatched(String target, long[] questions) {
+        public ExternalReturns.Summary dispatched(String target) {
             final Node n = methodNode(artifact, target);
-            return n == null ? null : readMethod(n, questions);
+            return n == null ? null : readMethod(n);
         }
 
-        /** Subscribes this site to {@code n}, requests it for {@code questions}, and returns its current value. */
-        private ExternalReturns.Summary readMethod(Node n, long[] questions) {
+        /** Has this site told of changes to {@code n}'s summary, and returns it as it is. */
+        private ExternalReturns.Summary readMethod(Node n) {
             final Published<ExternalReturns.Summary> p = published(n);
             // before reading it: told of a change made after the read
             p.subscribers.add(artifact);
-            DemandCallIndex.this.request(n, p, questions, artifact);
             return p.read(PENDING_SUMMARY);
         }
 
         @Override
-        public void request(String call, long[] questions) {
-            final Node n = methodNode(artifact, call);
+        public void request(String method) {
+            final Node n = methodNode(artifact, method);
             if (n != null) {
-                DemandCallIndex.this.request(n, published(n), questions, artifact);
+                DemandCallIndex.this.request(n);
             }
         }
 
         @Override
-        public AVal.Passed field(String field, long[] questions) {
+        public AVal.Passed field(String field) {
             final Node n = fieldNode(artifact, field);
             if (n == null) {
                 return null;
             }
             final Published<AVal.Passed> p = publishedField(n);
             p.subscribers.add(artifact);
-            DemandCallIndex.this.requestField(n, p, questions, artifact);
             return p.read(PENDING);
         }
 
         @Override
-        public void requestField(String field, long[] questions) {
+        public void requestField(String field) {
             final Node n = fieldNode(artifact, field);
             if (n != null) {
-                DemandCallIndex.this.requestField(n, publishedField(n), questions, artifact);
+                DemandCallIndex.this.requestField(n);
             }
         }
     }

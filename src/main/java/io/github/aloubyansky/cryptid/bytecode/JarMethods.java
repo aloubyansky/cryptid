@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
@@ -28,7 +29,7 @@ import io.github.aloubyansky.cryptid.program.Types;
  * callers in this JAR aren't asked for, whose interpretation here is another.
  *
  * <p>
- * Not thread-safe: one per JAR's detection.
+ * Not thread-safe: one per JAR's detection, by one thread at a time.
  */
 public final class JarMethods implements MethodSource {
 
@@ -38,6 +39,7 @@ public final class JarMethods implements MethodSource {
     private final int[] detected;
     private final String ownPrefix;
     private final Function<String, List<Callers.Call>> reaching;
+    private final BooleanSupplier open;
     private final Function<String, Types> typesOf;
     /** artifact path -> the class table as it sees it, made once per detection: {@code Types} isn't thread-safe */
     private final Map<String, Types> types = new HashMap<>();
@@ -57,12 +59,15 @@ public final class JarMethods implements MethodSource {
      * @param artifact the JAR's path in the class table, e.g. {@code g/a/v}
      * @param reaching the calls that may run a method, by {@code owner.name+descriptor}, in any
      *        artifact, e.g. {@link DemandCallIndex#callsReaching}
+     * @param open whether what {@code reaching} gave may lack calls, their methods not being
+     *        interpreted yet ({@link CallResolver#open}): it isn't kept then
      * @param typesOf makes the class table as an artifact sees it, by its path, e.g. from {@link
      *        CallResolver#view}; asked once per artifact
      */
     public JarMethods(List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> interpreted, Types types,
             String artifact,
             Function<String, List<Callers.Call>> reaching,
+            BooleanSupplier open,
             Function<String, Types> typesOf) {
         final Set<Analyzer.MethodResult> first = Collections.newSetFromMap(new IdentityHashMap<>());
         first.addAll(methods);
@@ -81,6 +86,7 @@ public final class JarMethods implements MethodSource {
         }
         this.ownPrefix = artifact + "/";
         this.reaching = reaching;
+        this.open = open;
         this.typesOf = typesOf;
     }
 
@@ -113,7 +119,9 @@ public final class JarMethods implements MethodSource {
             }
         }
         final List<Caller> found = List.copyOf(result);
-        callers.put(method, found);
+        if (!open.getAsBoolean()) {
+            callers.put(method, found);
+        }
         return found;
     }
 

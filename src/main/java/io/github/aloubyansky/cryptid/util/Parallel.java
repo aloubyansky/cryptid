@@ -40,13 +40,27 @@ public record Parallel(int threads) {
     }
 
     /**
+     * Applies a task to all inputs, without logging progress.
+     *
+     * @param <I> the inputs
+     * @param <O> the results
+     * @param inputs the inputs
+     * @param task the task
+     * @return the results, in the order of the inputs
+     * @throws IOException if a task fails, with its exception as the cause, or on interruption
+     */
+    public <I, O> List<O> apply(List<I> inputs, Task<I, O> task) throws IOException {
+        return apply(inputs, task, null);
+    }
+
+    /**
      * Applies a task to all inputs, logging progress every 100 inputs.
      *
      * @param <I> the inputs
      * @param <O> the results
      * @param inputs the inputs
      * @param task the task
-     * @param verb what the task does, for logging, e.g. {@code Analyzed}
+     * @param verb what the task does, for logging, e.g. {@code Analyzed}; {@code null} not to log
      * @return the results, in the order of the inputs
      * @throws IOException if a task fails, with its exception as the cause, or on interruption
      */
@@ -59,7 +73,7 @@ public record Parallel(int threads) {
                 futures.add(pool.submit(() -> {
                     final O out = task.apply(input);
                     final int n = progress.incrementAndGet();
-                    if (n % 100 == 0) {
+                    if (verb != null && n % 100 == 0) {
                         log.infof("%s %d/%d", verb, n, inputs.size());
                     }
                     return out;

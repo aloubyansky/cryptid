@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -34,9 +35,10 @@ import io.github.aloubyansky.cryptid.util.Parallel;
 
 /**
  * One analysis of a set of artifacts. Their {@link Program} is read without interpreting it, and
- * what of it can run is found. Then each JAR is prepared and detected in parallel, interpreting only
- * its candidate methods and what their values depend on, and the callers that questions about
- * values passed in are asked about. The scans are merged into the inventory in the order of the
+ * what of it can run is found. Then the JARs are scanned in parallel, in turns of asking and
+ * interpreting: only their candidate methods and what their values depend on are interpreted, and
+ * the callers that questions about values passed in are asked about. The scans are merged into the inventory in the order of
+ * the
  * artifacts. Scans kept in the cache directory are reused; the program is read also when every artifact's
  * scan is there, since what is reached and what can't run depend on all artifacts and aren't kept
  * with them.
@@ -119,26 +121,7 @@ public final class AnalysisRun {
                     : new BytecodeScanner(specs, program, callers, new RegistryTables(specs.cryptoApis().registries(), program,
                             providers.names(parallel))::of);
             final long t1 = System.currentTimeMillis();
-            scans = parallel.apply(program.artifacts(), a -> {
-                final ArtifactScan reused = cached.get(a.coordinates());
-                if (reused != null) {
-                    return new ArtifactScan(reused.analysis().withOutcome(ArtifactAnalysis.Outcome.CACHED), reused.assets(), 0,
-                            reused.uses(), reused.served(), reused.installs());
-                }
-                try {
-                    final ArtifactScan scan = scanner.scan(a);
-                    if (resultsDir != null) {
-                        InventoryJson.write(scan, resultFile(resultsDir, a.coordinates()));
-                    }
-                    if (scan.analysis().failedMethods() > 0) {
-                        log.debugf("%s: %d methods couldn't be analyzed", a.coordinates(), scan.analysis().failedMethods());
-                    }
-                    return scan;
-                } catch (Exception | LinkageError e) {
-                    log.warnf(e, "Failed to analyze %s", a.coordinates());
-                    return new ArtifactScan(ArtifactAnalysis.failed(a.coordinates(), String.valueOf(e)), List.of());
-                }
-            }, "Analyzed");
+            scans = scan(program, callers, scanner, cached, resultsDir);
             int unknownOrigin = 0;
             int withUnknownOrigin = 0;
             for (ArtifactScan s : scans) {
@@ -155,10 +138,10 @@ public final class AnalysisRun {
             }
             served = resolve(providers, scans, reach);
             log.infof(
-                    "Detected in %d ms, interpreting %d methods of %d artifacts in %d ms over all threads;"
+                    "Detected in %d ms, interpreting %d methods of %d artifacts in %d rounds, %d ms over all threads;"
                             + " %d methods summarized for callers in other artifacts",
                     System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
-                    callers.millis(), callers.methodsSummarized());
+                    callers.rounds(), callers.millis(), callers.methodsSummarized());
             log.debugf("Values coming down to a call another way than the first, which is the one followed: %d",
                     callers.otherWays());
             callers.cappedMethods().forEach((artifact, methods) -> log.warnf(
@@ -167,6 +150,82 @@ public final class AnalysisRun {
         }
 
         return InventoryMerge.merge(scans, reach, served);
+    }
+
+    /**
+     * Scans the artifacts without a cached scan. They ask about the program's methods, each going on
+     * as far as what's interpreted allows, and what they lack is interpreted for all of them in a
+     * round, until every scan is done.
+     *
+     * @return the scans, in the order of the artifacts
+     */
+    private List<ArtifactScan> scan(Program program, DemandCallIndex callers, BytecodeScanner scanner,
+            Map<ArtifactCoordinates, ArtifactScan> cached, Path resultsDir) throws IOException {
+        final Map<ArtifactCoordinates, ArtifactScan> scans = new ConcurrentHashMap<>();
+        List<BytecodeScanner.Scanning> open = new ArrayList<>();
+        for (Program.Artifact a : program.artifacts()) {
+            final ArtifactScan reused = cached.get(a.coordinates());
+            if (reused == null) {
+                open.add(scanner.start(a));
+            } else {
+                scans.put(a.coordinates(), new ArtifactScan(reused.analysis().withOutcome(ArtifactAnalysis.Outcome.CACHED),
+                        reused.assets(), 0, reused.uses(), reused.served(), reused.installs()));
+            }
+        }
+        while (!open.isEmpty()) {
+            final long t0 = System.nanoTime();
+            parallel.apply(open, s -> {
+                proceed(s, resultsDir).ifPresent(scan -> scans.put(s.artifact().coordinates(), scan));
+                return null;
+            });
+            open = open.stream().filter(s -> !scans.containsKey(s.artifact().coordinates())).toList();
+            final long t1 = System.nanoTime();
+            if (open.isEmpty()) {
+                log.debugf("Asked in %d ms", (t1 - t0) / 1_000_000);
+                break;
+            }
+            try {
+                if (!callers.round(parallel)) {
+                    throw new IllegalStateException("Scans left open with nothing to interpret: " + open.size());
+                }
+            } catch (IOException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
+                }
+                // what they lack won't be there; those done don't depend on it
+                for (BytecodeScanner.Scanning s : open) {
+                    scans.put(s.artifact().coordinates(), failed(s.artifact(), e));
+                }
+                break;
+            }
+            log.debugf("Asked in %d ms, round %d in %d ms for %d artifacts", (t1 - t0) / 1_000_000, callers.rounds(),
+                    (System.nanoTime() - t1) / 1_000_000, open.size());
+        }
+        return program.artifacts().stream().map(a -> scans.get(a.coordinates())).toList();
+    }
+
+    /** Goes on with a scan, keeping it in the results directory once it's done. */
+    private static Optional<ArtifactScan> proceed(BytecodeScanner.Scanning scanning, Path resultsDir) {
+        final ArtifactCoordinates artifact = scanning.artifact().coordinates();
+        try {
+            final Optional<ArtifactScan> scan = scanning.proceed();
+            if (scan.isPresent()) {
+                if (resultsDir != null) {
+                    InventoryJson.write(scan.get(), resultFile(resultsDir, artifact));
+                }
+                if (scan.get().analysis().failedMethods() > 0) {
+                    log.debugf("%s: %d methods couldn't be analyzed", artifact, scan.get().analysis().failedMethods());
+                }
+            }
+            return scan;
+        } catch (Exception | LinkageError e) {
+            return Optional.of(failed(scanning.artifact(), e));
+        }
+    }
+
+    private static ArtifactScan failed(Program.Artifact artifact, Throwable e) {
+        log.warnf(e, "Failed to analyze %s", artifact.coordinates());
+        return new ArtifactScan(ArtifactAnalysis.failed(artifact.coordinates(), String.valueOf(e)), List.of());
     }
 
     /** The program's providers, their registrations kept in the cache directory, as reading them interprets the whole JAR. */

@@ -43,7 +43,7 @@ class PackageBoundariesTest {
                     "cryptid.util")),
             Map.entry("cryptid.reach", Set.of("cryptid", "cryptid.program", "cryptid.spec")),
             Map.entry("cryptid.spec", Set.of("cryptid", "cryptid.bytecode", "cryptid.program")),
-            Map.entry("cryptid.bytecode", Set.of("cryptid", "cryptid.program")),
+            Map.entry("cryptid.bytecode", Set.of("cryptid", "cryptid.program", "cryptid.util")),
             // read without interpreting: nothing of the values
             Map.entry("cryptid.program", Set.of("cryptid", "cryptid.util")),
             // of use to any package, so nothing of cryptid

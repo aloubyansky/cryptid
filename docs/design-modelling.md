@@ -451,7 +451,15 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
    | Whole run | 13.8, 12.6 s | 30.3, 27.3 s | 32.2, 28.9 s |
 
    Times are the middle of three runs. The call graph keeps names of its own beside `Names`; one table for both is left for step 5.
-2. **Rounds**, with only open questions asked again. Question bits go from `Workers` and `Worklist`.
+2. **Rounds** (built 2026-12-29). Scans ask, all that's missing is interpreted, and what's open is asked again (`DemandCallIndex.ask`, `round`). A scan keeps the answer of each API call it has (`CryptoDetector.Detection`), so only the open ones are asked again, not the JAR's. Question bits are gone from `Workers` and `Worklist`: a round ends when no artifact has work left. While questions are asked nothing is interpreted, so all they read is final. The CBOMs are identical, and:
+
+   | Before, after | Jenkins | Keycloak | WildFly |
+   | --- | --- | --- | --- |
+   | Rounds | 5 | 7 | 14 |
+   | Whole run | 12.6, 12.1 s | 27.2, 27.6 s | 27.5, 29.4 s |
+   | Highest live memory seen, sampled | 0.34, 0.33 GB | 1.07, 1.03 GB | 1.39, 1.30 GB |
+
+   Times are the middle of three runs. At first WildFly took 8 s more: a finding is built for each caller passing values, and each time the values were followed up from all callers again, 0.8 s for one call in each of its last rounds. They're now found once for a call each time it's asked (`FindingBuilder.Values`). Most of the time is the first round's, where a JAR is still interpreted by one thread at a time: step 5.
 3. **One answer to what a call may run**, `Calls`: first as today for each asker, then its differences settled one by one, with their CBOM changes.
 4. **Interpreting as a function**, its stores applied by the engine; `Operations` apart, after which P27 can be done.
 5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.

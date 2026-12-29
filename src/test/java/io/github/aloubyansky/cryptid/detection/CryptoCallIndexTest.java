@@ -310,7 +310,7 @@ class CryptoCallIndexTest {
                         : List.of();
         final Types types = new Types(getClass().getClassLoader());
         final CryptoCallIndex index = CryptoCallIndex.of(
-                new JarMethods(provider, provider, types, "org.acme/provider/1", reaching, a -> types),
+                new JarMethods(provider, provider, types, "org.acme/provider/1", reaching, () -> false, a -> types),
                 new CryptoApiMatcher(CryptoApiSpecs.load()));
 
         final CryptoApiCall getInstance = call(index, "getInstance");

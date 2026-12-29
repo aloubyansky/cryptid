@@ -137,16 +137,13 @@ class WorklistTest {
 
         w.changed(20L);
         assertEquals(u, w.poll(), "kept key must still queue the unit");
-        w.finished(u);
         assertTrue(w.isEmpty(), "kept key must not have registered duplicate reader");
 
         w.changed(15L);
         assertEquals(u, w.poll(), "added key 15 must queue the unit");
-        w.finished(u);
 
         w.changed(40L);
         assertEquals(u, w.poll(), "added key 40 must queue the unit");
-        w.finished(u);
         assertFalse(w.queued(u));
     }
 

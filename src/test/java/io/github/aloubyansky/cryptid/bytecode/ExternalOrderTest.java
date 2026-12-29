@@ -71,7 +71,7 @@ class ExternalOrderTest {
         final Set<String> made = new HashSet<>();
         analyzer.externalReturns(new ExternalReturns() {
             @Override
-            public Summary returned(String call, long[] bits) {
+            public Summary returned(String call) {
                 if (!call.equals(ALG)) {
                     return null;
                 }
@@ -124,7 +124,7 @@ class ExternalOrderTest {
         analyzer.addClasses(tmp.resolve("app"));
         final int[] reads = { 0 };
         final boolean[] read = { false };
-        analyzer.externalReturns((call, bits) -> {
+        analyzer.externalReturns(call -> {
             if (!call.equals(ALG)) {
                 return null;
             }
@@ -144,27 +144,27 @@ class ExternalOrderTest {
     }
 
     /**
-     * A site asked 25 questions in turn, its method read again for each as another artifact's
-     * summary it reads is said to change, the last time to {@code AES} or {@code DES}: the last
-     * question still gets the method interpreted, the cap counting over each question's analysis,
-     * not over the site's life, or the method would stop at its 20th interpretation and the last
-     * question get its old summary as final.
+     * A site asked in 25 rounds, its method read again in each as another artifact's summary it
+     * reads is said to change, the last time to {@code AES} or {@code DES}: the last round still
+     * gets the method interpreted, the cap counting from when methods are asked for, not over the
+     * site's life, or the method would stop at its 20th interpretation and the last round get its
+     * old summary as final.
      */
     @Test
-    void manyQuestionsEachGetFinalValue() throws Exception {
+    void manyRoundsEachGetFinalValue() throws Exception {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(tmp.resolve("app"));
-        final int questions = 25;
+        final int rounds = 25;
         final Set<Object>[] alg = new Set[] { Set.of("AES") };
-        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+        analyzer.externalReturns(call -> call.equals(ALG)
                 ? new ExternalReturns.Summary(new AVal.Passed(alg[0], AVal.Completeness.EXACT, 0, Set.of(), 0, Set.of()))
                 : null);
-        for (int k = 0; k < questions; k++) {
-            if (k == questions - 1) {
+        for (int k = 0; k < rounds; k++) {
+            if (k == rounds - 1) {
                 alg[0] = Set.of("AES", "DES");
             }
             analyzer.externalChanged(List.of(ALG));
-            analyzer.ask(List.of(M), Workers.bit(k));
+            analyzer.ask(List.of(M));
             analyzer.runQueued();
         }
         assertEquals(Set.of("AES", "DES"), analyzer.returnSummary(M).consts());
@@ -179,7 +179,7 @@ class ExternalOrderTest {
         final AVal.Unknown inner = AVal.Unknown.of(AVal.Cause.CALL, "java/lang/System.getenv", ALG, 3);
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(tmp.resolve("app"));
-        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+        analyzer.externalReturns(call -> call.equals(ALG)
                 ? new ExternalReturns.Summary(new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, Set.of(inner)))
                 : null);
         analyzer.analyze(analyzer.closure(List.of(M)));
@@ -203,7 +203,7 @@ class ExternalOrderTest {
         final AVal.Unknown nul = AVal.Unknown.of(AVal.Cause.COMPUTED, "null literal", ALG, 4);
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(tmp.resolve("app"));
-        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+        analyzer.externalReturns(call -> call.equals(ALG)
                 ? new ExternalReturns.Summary(
                         new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, Set.of(env, nul)))
                 : null);
@@ -226,7 +226,7 @@ class ExternalOrderTest {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(tmp.resolve("app"));
         final Set<AVal.Unknown>[] lost = new Set[] { Set.of(env) };
-        analyzer.externalReturns((call, bits) -> call.equals(ALG)
+        analyzer.externalReturns(call -> call.equals(ALG)
                 ? new ExternalReturns.Summary(new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, lost[0]))
                 : null);
         for (int k = 0; k < 2; k++) {
@@ -234,7 +234,7 @@ class ExternalOrderTest {
                 lost[0] = Set.of(env, nul);
             }
             analyzer.externalChanged(List.of(ALG));
-            analyzer.ask(List.of(M), Workers.bit(k));
+            analyzer.ask(List.of(M));
             analyzer.runQueued();
         }
         assertEquals(1, analyzer.returnSummary(M).causes().size(), analyzer.returnSummary(M).causes().toString());
@@ -261,7 +261,7 @@ class ExternalOrderTest {
         analyzer.addClasses(app);
         analyzer.externalReturns(new ExternalReturns() {
             @Override
-            public Summary returned(String call, long[] bits) {
+            public Summary returned(String call) {
                 return null;
             }
 
@@ -271,7 +271,7 @@ class ExternalOrderTest {
             }
 
             @Override
-            public AVal.Passed field(String field, long[] questions) {
+            public AVal.Passed field(String field) {
                 return field.equals("lib/Conf.configured")
                         ? new AVal.Passed(Set.of(), AVal.Completeness.OPEN, 0, Set.of(), 0, Set.of(inner))
                         : null;
@@ -329,7 +329,7 @@ class ExternalOrderTest {
 
         final Analyzer appAnalyzer = new Analyzer();
         appAnalyzer.addClasses(appDir);
-        appAnalyzer.externalReturns((call, bits) -> call.equals(fluent) ? summary : null);
+        appAnalyzer.externalReturns(call -> call.equals(fluent) ? summary : null);
         final String q = "app/Sub.q()Ljava/lang/String;";
         appAnalyzer.analyze(appAnalyzer.closure(List.of(q)));
         final AVal.Passed returned = appAnalyzer.returnSummary(q);
@@ -395,7 +395,7 @@ class ExternalOrderTest {
 
         final Analyzer appAnalyzer = new Analyzer();
         appAnalyzer.addClasses(appDir);
-        appAnalyzer.externalReturns((call, bits) -> call.equals(make) ? summary : null);
+        appAnalyzer.externalReturns(call -> call.equals(make) ? summary : null);
         final String q = "app/Caller.q()Ljava/lang/String;";
         appAnalyzer.analyze(appAnalyzer.closure(List.of(q)));
         final AVal.Passed returned = appAnalyzer.returnSummary(q);
@@ -439,7 +439,7 @@ class ExternalOrderTest {
         final ExternalReturns.Summary summary = lib.exportedSummary(VIA_FIELD);
         final Analyzer app = new Analyzer();
         app.addClasses(appDir);
-        app.externalReturns((call, bits) -> call.equals(VIA_FIELD) ? summary : null);
+        app.externalReturns(call -> call.equals(VIA_FIELD) ? summary : null);
         final String c = "app/Caller.c()Ljava/lang/String;";
         app.analyze(app.closure(List.of(c)));
         final AVal.Passed returned = app.returnSummary(c);
@@ -520,7 +520,7 @@ class ExternalOrderTest {
         assertEquals(Set.of(), summary.returnedTypes());
         final Analyzer app = new Analyzer();
         app.addClasses(appDir);
-        app.externalReturns((call, bits) -> call.equals(wrapped) ? summary : null);
+        app.externalReturns(call -> call.equals(wrapped) ? summary : null);
         final String cm = "app/C.c(Z)Ljava/lang/String;";
         app.analyze(app.closure(List.of(cm)));
         final AVal.Passed returned = app.returnSummary(cm);
@@ -626,7 +626,8 @@ class ExternalOrderTest {
             assertEquals(AVal.Completeness.EXACT, read.completeness());
 
             // a caller
-            final List<Callers.Hit> hits = index.resolve("app/Reader.sink(Ljava/lang/String;)V", 1L, null);
+            final List<Callers.Hit> hits = Asked.of(index,
+                    () -> index.resolve("app/Reader.sink(Ljava/lang/String;)V", 1L, null));
             assertEquals(1, hits.size());
             assertEquals("AES", hits.get(0).value());
             assertFalse(hits.get(0).open());
@@ -706,7 +707,8 @@ class ExternalOrderTest {
             }
 
             // a caller
-            final List<Callers.Hit> hits = index.resolve("app/Caller.sink(Ljava/lang/String;)V", 1L, null);
+            final List<Callers.Hit> hits = Asked.of(index,
+                    () -> index.resolve("app/Caller.sink(Ljava/lang/String;)V", 1L, null));
             assertEquals(1, hits.size());
             assertEquals("AES-GCM", hits.get(0).value());
             assertFalse(hits.get(0).open());
@@ -715,7 +717,8 @@ class ExternalOrderTest {
 
     /** What a method of an artifact returns, asked for as a scan asks. */
     private static AVal returned(DemandCallIndex index, ArtifactCoordinates artifact, String method) {
-        return index.closure(artifact.path(), Set.of(method)).methods().stream().filter(m -> m.method().equals(method))
+        return Asked.of(index, () -> index.closure(artifact.path(), Set.of(method))).methods().stream()
+                .filter(m -> m.method().equals(method))
                 .findFirst().orElseThrow().returned();
     }
 

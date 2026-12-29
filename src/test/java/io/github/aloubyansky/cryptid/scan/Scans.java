@@ -3,9 +3,11 @@ package io.github.aloubyansky.cryptid.scan;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
@@ -62,7 +64,31 @@ public record Scans(Program program, DemandCallIndex callers, BytecodeScanner sc
 
     /** Scans an artifact of the program. */
     ArtifactScan scan(ArtifactCoordinates artifact) {
-        return scanner.scan(program.artifact(artifact.path()));
+        return scan(new Parallel(1), List.of(artifact)).get(0);
+    }
+
+    /** Scans artifacts of the program together, as an analysis does. */
+    List<ArtifactScan> scan(Parallel parallel, List<ArtifactCoordinates> artifacts) {
+        return finish(callers, parallel, artifacts.stream().map(a -> scanner.start(program.artifact(a.path()))).toList());
+    }
+
+    /** Goes on with scans until all are done, with rounds of an index in between. */
+    static List<ArtifactScan> finish(DemandCallIndex callers, Parallel parallel, List<BytecodeScanner.Scanning> scans) {
+        final ArtifactScan[] done = new ArtifactScan[scans.size()];
+        try {
+            for (;;) {
+                final List<Integer> open = IntStream.range(0, done.length).filter(i -> done[i] == null).boxed().toList();
+                if (open.isEmpty()) {
+                    return List.of(done);
+                }
+                parallel.apply(open, i -> done[i] = scans.get(i).proceed().orElse(null));
+                if (Arrays.asList(done).contains(null) && !callers.round(parallel)) {
+                    throw new AssertionError("Open with nothing to interpret");
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     /** Scans a JAR that is a program of its own. */
