@@ -319,14 +319,19 @@ public final class CryptoCallIndex {
     }
 
     /**
-     * Whether a call names a method, {@code owner.name+descriptor}, or the class it names inherits
-     * it. The call's signature is built only where the member is the method's.
+     * Whether a call runs a method, {@code owner.name+descriptor}, by its receiver's class if that's
+     * known, or else names it, or the class it names inherits it. The call's signature is built only where the member is the
+     * method's.
      */
     private static boolean is(CallSite cs, String method, Types types) {
         final int dot = method.length() - cs.name().length() - cs.descriptor().length() - 1;
         if (dot <= 0 || method.charAt(dot) != '.' || !method.startsWith(cs.name(), dot + 1)
                 || !method.endsWith(cs.descriptor())) {
             return false;
+        }
+        final String runs = cs.runs(types);
+        if (runs != null) {
+            return runs.equals(method);
         }
         return dot == cs.owner().length() && method.startsWith(cs.owner())
                 || !cs.name().equals("<init>") && method.equals(types.declared(cs.owner(), cs.name() + cs.descriptor()));

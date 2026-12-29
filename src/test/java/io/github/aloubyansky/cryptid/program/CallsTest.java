@@ -43,6 +43,26 @@ class CallsTest {
     }
 
     @Test
+    void runsADefaultMethod() {
+        final Hierarchy h = new Hierarchy();
+        h.add("g/app/1", Map.of(
+                "I", new ClassInfo(OBJECT, List.of(), Set.of("m()V", "run()V")),
+                "J", new ClassInfo(OBJECT, List.of("I"), Set.of("m()V")),
+                "A", new ClassInfo(OBJECT, List.of("I", "J"), Set.of("<init>()V")),
+                "T", new ClassInfo("java/util/TimerTask", List.of("I"), Set.of("<init>()V")),
+                "U", new ClassInfo("lib/NotRead", List.of("I"), Set.of("<init>()V"))));
+        final Hierarchy.View view = h.view(List.of("g/app/1"));
+        assertEquals("J.m()V", Calls.runOn(view, "A", "m()V"), "the most specific one");
+        assertEquals("I.m()V", Calls.runOn(view, "T", "m()V"));
+        assertNull(Calls.runOn(view, "T", "run()V"), "its JDK superclass has it");
+        assertNull(Calls.runOn(view, "U", "m()V"), "its superclass isn't known");
+        final Calls calls = new Calls(h);
+        assertTrue(calls.mayRun(null, "I.m()V"));
+        assertTrue(calls.mayRun(Set.of("A", "T"), "I.m()V"));
+        assertFalse(calls.mayRun(Set.of("A"), "I.m()V"));
+    }
+
+    @Test
     void calledByTheJdk() {
         final Calls calls = new Calls(classes());
         assertTrue(calls.jdkMayCall("A.run()V"));

@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.Types;
 
 /**
  * A method or constructor invocation found in the bytecode, with the abstract values of its
@@ -29,6 +30,8 @@ public final class CallSite implements CalledMethod {
     final int line;
     /** The receiver, merged into by the interpreter on every path reaching the call. */
     AVal receiver;
+    /** See {@link #receiverTypes()}. */
+    Set<String> receiverTypes;
     /** The arguments, merged into by the interpreter on every path reaching the call. */
     AVal[] args;
     /**
@@ -145,6 +148,37 @@ public final class CallSite implements CalledMethod {
      */
     public AVal receiver() {
         return receiver;
+    }
+
+    /**
+     * The classes of the objects the call is made on, by which the JVM picks the method it runs.
+     *
+     * @return the classes, or {@code null} if not all are known, or the call doesn't pick by them:
+     *         a static one, a constructor's, {@code super.m()}
+     */
+    public Set<String> receiverTypes() {
+        return receiverTypes;
+    }
+
+    /**
+     * The one method the call runs by the classes of its receiver.
+     *
+     * @param types the class table the call sees
+     * @return {@code owner.name+descriptor}, or {@code null} if the classes aren't known or run several
+     */
+    public String runs(Types types) {
+        if (receiverTypes == null) {
+            return null;
+        }
+        String result = null;
+        for (String t : receiverTypes) {
+            final String m = types.declared(t, name + descriptor);
+            if (m == null || result != null && !result.equals(m)) {
+                return null;
+            }
+            result = m;
+        }
+        return result;
     }
 
     /**

@@ -387,13 +387,13 @@ public final class Callers {
      *         group in the order {@code callsTo} gives
      */
     static List<Call> reaching(Calls program, Function<String, List<Call>> callsTo, String method) {
-        final List<String> sources = program.named(method);
-        if (sources.size() == 1) {
-            return callsTo.apply(sources.get(0));
-        }
         final List<Call> result = new ArrayList<>();
-        for (String source : sources) {
-            result.addAll(callsTo.apply(source));
+        for (String source : program.named(method)) {
+            for (Call c : callsTo.apply(source)) {
+                if (program.mayRun(c.call().receiverTypes(), method)) {
+                    result.add(c);
+                }
+            }
         }
         return result;
     }
@@ -851,7 +851,8 @@ public final class Callers {
                 for (Site s : sitesOf.apply(source)) {
                     // the method calling a supertype's declaration of itself, super.m(...), reaches
                     // that declaration, not the method
-                    if (source.equals(method) || !s.callerMethod().equals(method)) {
+                    if ((source.equals(method) || !s.callerMethod().equals(method))
+                            && program.mayRun(s.call().receiverTypes(), method)) {
                         sites.add(s);
                     }
                 }

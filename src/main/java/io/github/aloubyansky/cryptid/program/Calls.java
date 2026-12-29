@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -67,19 +68,27 @@ public final class Calls {
 
     /**
      * The method a virtual call runs on an object of a class: the one the class or its nearest
-     * superclass declares. Default methods of interfaces aren't looked for.
+     * superclass declares, or else the default method of an interface.
      *
      * @param view the classes as the caller sees them
      * @param type the object's class, internal name
      * @param member the member called
-     * @return the method, or {@code null} if no analyzed class of the chain declares it
+     * @return the method, or {@code null} if no analyzed class declares it, or a class that isn't
+     *         analyzed may
      */
     public static String runOn(Hierarchy.View view, String type, String member) {
         final Set<String> seen = new HashSet<>();
         for (String t = type; t != null && seen.add(t);) {
             final ClassInfo info = view.get(t);
             if (info == null) {
-                return null;
+                return t.equals(type) || !leavesToInterfaces(t, member) ? null
+                        : defaultMethod(type, member, n -> {
+                            final ClassInfo i = view.get(n);
+                            return i == null ? List.of() : supers(i.superclass(), i.interfaces());
+                        }, n -> {
+                            final ClassInfo i = view.get(n);
+                            return i != null && i.methods().contains(member);
+                        });
             }
             if (info.methods().contains(member)) {
                 return t + "." + member;
@@ -87,6 +96,87 @@ public final class Calls {
             t = info.superclass();
         }
         return null;
+    }
+
+    /**
+     * Whether a class that isn't analyzed, where the superclasses of an analyzed one end, leaves a
+     * member to the interfaces: a class of the JDK that doesn't have it. Of any other nothing is known.
+     */
+    static boolean leavesToInterfaces(String type, String member) {
+        return Types.isJdkClass(type) && !Types.jdkMembers(type).contains(member);
+    }
+
+    /** The direct supertypes of a class. */
+    static List<String> supers(String superclass, List<String> interfaces) {
+        if (superclass == null) {
+            return interfaces;
+        }
+        final List<String> result = new ArrayList<>(interfaces.size() + 1);
+        result.add(superclass);
+        result.addAll(interfaces);
+        return result;
+    }
+
+    /**
+     * The default method a class gets whose superclasses don't have a member: the one of the
+     * interface no other interface of the class having the member extends.
+     *
+     * @param type the class
+     * @param member the member
+     * @param supertypes the direct supertypes of a class or interface
+     * @param declares whether an interface declares the member
+     * @return the method, or {@code null} if no interface known declares it
+     */
+    static String defaultMethod(String type, String member, Function<String, List<String>> supertypes,
+            Predicate<String> declares) {
+        final Set<String> declaring = new LinkedHashSet<>();
+        for (String t : above(type, supertypes)) {
+            if (declares.test(t)) {
+                declaring.add(t);
+            }
+        }
+        for (String t : declaring) {
+            boolean overridden = false;
+            for (String o : declaring) {
+                overridden |= !o.equals(t) && above(o, supertypes).contains(t);
+            }
+            if (!overridden) {
+                return t + "." + member;
+            }
+        }
+        return null;
+    }
+
+    private static Set<String> above(String type, Function<String, List<String>> supertypes) {
+        final Set<String> result = new LinkedHashSet<>();
+        final Deque<String> todo = new ArrayDeque<>(supertypes.apply(type));
+        while (!todo.isEmpty()) {
+            final String t = todo.poll();
+            if (result.add(t)) {
+                todo.addAll(supertypes.apply(t));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Whether a call on objects of some classes may run a method.
+     *
+     * @param types the objects' classes, or {@code null} if not known
+     * @param method the method
+     * @return {@code false} if none of the classes runs it
+     */
+    public boolean mayRun(Set<String> types, String method) {
+        if (types == null) {
+            return true;
+        }
+        final String member = method.substring(method.indexOf('.') + 1);
+        for (String t : types) {
+            if (method.equals(classes.declaring(t + "." + member))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -237,7 +237,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("docs/design-modelling.md, what a call runs: the receiver's class")
     void nameFromADefaultMethod() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 interface Named { default String alg() { return "SHA-256"; } }
@@ -247,7 +246,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("docs/design-modelling.md, what a call runs: the receiver's class")
     void namePassedToAnotherImplementation() throws Exception {
         assertAssets(List.of("SHA-256 in digest"),
                 """
@@ -257,6 +255,24 @@ class CommonCodeTest {
                         static void digest() throws Exception { Sink s = new Hash(); s.accept("SHA-256"); }
                         static void print() throws Exception { Sink s = new Print(); s.accept("MD5"); }
                         """);
+    }
+
+    /** As Bouncy Castle's key stores make a MAC: the helper's class inherits the method, which isn't told the name. */
+    @Test
+    void unknownNamePassedToAHelper() throws Exception {
+        // Any.mac is called by nothing
+        assertAssets(List.of("unknown in calc, open", "unknown in mac, open"), """
+                interface Helper { Mac mac(String n) throws Exception; }
+                static class Any implements Helper { public Mac mac(String n) throws Exception { return Mac.getInstance(n); } }
+                static class Of implements Helper {
+                    private final Provider p;
+                    Of(Provider p) { this.p = p; }
+                    public Mac mac(String n) throws Exception { return Mac.getInstance(n, p); }
+                }
+                static class Fixed extends Of { Fixed() { super(Security.getProvider("BC")); } }
+                private final Helper helper = new Fixed();
+                byte[] calc(java.util.Map<String, String> m) throws Exception { return helper.mac(m.get("a")).doFinal(); }
+                """);
     }
 
     @Test

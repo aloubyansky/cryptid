@@ -291,6 +291,55 @@ class PackagingTest {
         assertTrue(pairDigests(code).contains("SHA-384"), () -> "SHA-384 isn't found");
     }
 
+    private static final Map<String, String> SINKS = Map.of("org/lib/Sink.java", """
+            package org.lib;
+            import java.security.MessageDigest;
+            public interface Sink {
+                void accept(String s) throws Exception;
+                class Hash implements Sink {
+                    public void accept(String s) throws Exception { MessageDigest.getInstance(s); }
+                }
+                class Print implements Sink { public void accept(String s) { System.out.println(s); } }
+            }
+            """);
+
+    @Test
+    void defaultMethodOfTheLibrary() throws Exception {
+        assertDigests(List.of("SHA-384 @ org.app/User.java:7"), Map.of("org/lib/Named.java", """
+                package org.lib;
+                public interface Named { default String alg() { return "SHA-384"; } }
+                """), Map.of("org/app/User.java", """
+                package org.app;
+                import org.lib.Named;
+                public class User {
+                    static class Own implements Named { }
+
+                    static Object use() throws Exception {
+                        return java.security.MessageDigest.getInstance(new Own().alg()); }
+                }
+                """));
+    }
+
+    /** What's passed to one of the library's implementations isn't passed to the others. */
+    @Test
+    void implementationOfTheLibrary() throws Exception {
+        final ArtifactCoordinates library = coords("org.lib/lib/1.0");
+        final Path lib = TestJars.compile(tmp, "lib", SINKS, null);
+        final Path app = TestJars.compile(tmp, "app", Map.of("org/app/User.java", """
+                package org.app;
+                import org.lib.Sink;
+                public class User {
+                    static void digest() throws Exception {
+                        Sink s = new Sink.Hash(); s.accept("SHA-256"); }
+                    static void print() throws Exception {
+                        Sink s = new Sink.Print(); s.accept("MD5"); }
+                }
+                """), lib);
+        // the call is the library's, so its scan reports it
+        assertEquals(List.of("SHA-256 @ org.app/User.java:5"),
+                digests(library, Map.of(coords("org.app/app/1.0"), app, library, lib)));
+    }
+
     private static final Map<String, String> GETTERS = Map.of("org/lib/Algorithm.java", """
             package org.lib;
             public class Algorithm {

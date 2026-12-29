@@ -69,7 +69,8 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
         return new Callee(null, models.hasClass(call.owner().asInternalName()) ? null : named, false, types);
     }
 
-    private static boolean isVirtual(InvokeInstruction call) {
+    /** Whether a call runs a method by its receiver's class. */
+    static boolean isVirtual(InvokeInstruction call) {
         return call.opcode() == Opcode.INVOKEVIRTUAL || call.opcode() == Opcode.INVOKEINTERFACE;
     }
 

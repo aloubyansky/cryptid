@@ -481,14 +481,15 @@ public final class JarModels {
 
     /**
      * Resolves the concrete implementation of {@code member} ({@code name+descriptor}) on
-     * {@code type} or its superclasses in the JAR, or {@code null} if abstract or not found.
+     * {@code type}, its superclasses or, as a default method, its interfaces in the JAR, or
+     * {@code null} if abstract or not found.
      */
     public String implementation(String type, String member) {
         final JarIndex ix = index();
         for (String t = type; t != null;) {
             final int c = ix.classAt(t);
             if (c < 0) {
-                return null;
+                return t.equals(type) || !Calls.leavesToInterfaces(t, member) ? null : defaultMethod(type, member);
             }
             for (int m = ix.methodsStart(c); m < ix.methodsEnd(c); m++) {
                 final String method = ix.method(m);
@@ -499,6 +500,15 @@ public final class JarModels {
             t = ix.superclass(c);
         }
         return null;
+    }
+
+    private String defaultMethod(String type, String member) {
+        final JarIndex ix = index();
+        final String method = Calls.defaultMethod(type, member, t -> {
+            final int c = ix.classAt(t);
+            return c < 0 ? List.of() : Calls.supers(ix.superclass(c), ix.interfaces(c));
+        }, t -> ix.methodAt(t + "." + member) >= 0);
+        return method == null || ix.is(ix.methodAt(method), JarIndex.ABSTRACT) ? null : method;
     }
 
     /**

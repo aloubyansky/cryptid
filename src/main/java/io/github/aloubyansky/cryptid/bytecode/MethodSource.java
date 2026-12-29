@@ -139,17 +139,24 @@ public interface MethodSource {
 
         @Override
         public int target(int caller, CallSite call) {
+            final String runs = call.runs(types);
+            if (runs != null) {
+                return id(runs);
+            }
             final Map<String, Integer> members = byOwner.get(call.owner());
             // the member key is built only for a class the source has methods of, or that inherits them
             Integer id = members == null ? null : members.get(call.name() + call.descriptor());
             if (id == null && !call.name().equals("<init>")) {
                 final String declared = types.declared(call.owner(), call.name() + call.descriptor());
-                if (declared != null) {
-                    final int dot = declared.indexOf('.');
-                    final Map<String, Integer> inherited = byOwner.get(declared.substring(0, dot));
-                    id = inherited == null ? null : inherited.get(declared.substring(dot + 1));
-                }
+                return declared == null ? -1 : id(declared);
             }
+            return id == null ? -1 : id;
+        }
+
+        private int id(String method) {
+            final int dot = method.indexOf('.');
+            final Map<String, Integer> members = byOwner.get(method.substring(0, dot));
+            final Integer id = members == null ? null : members.get(method.substring(dot + 1));
             return id == null ? -1 : id;
         }
 

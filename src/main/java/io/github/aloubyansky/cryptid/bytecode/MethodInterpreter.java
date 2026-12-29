@@ -816,6 +816,10 @@ final class MethodInterpreter {
         for (AVal arg : args) {
             s.left = heap.leave(arg, false, s.left);
         }
+        if (Callee.isVirtual(ii)) {
+            // of all paths reaching the call, as its receiver is
+            cs.receiverTypes = heap.allocatedTypes(cs.receiver);
+        }
 
         final boolean isVoid = t.returnType().descriptorString().equals("V");
         AVal result = AVal.NONE;
