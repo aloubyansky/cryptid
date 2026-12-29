@@ -169,7 +169,8 @@ Line counts from `src/main/java` (26,396 lines at `74cc386`). `bytecode` is the 
 ```mermaid
 flowchart TB
   subgraph program["Program (read once, no interpretation)"]
-    JarCache --> JarModels --> Hierarchy & CallGraph
+    JarCache --> JarIndex --> Hierarchy & CallGraph
+    JarIndex --> JarModels
     Hierarchy --> Types
   end
   subgraph values["Values (interpretation)"]
@@ -194,13 +195,14 @@ flowchart TB
   scan["BytecodeScanner"] --> Analyzer & CryptoDetector & StatedAssets & AssetCollector
 ```
 
-### 3.1 Program model: `JarCache`, `JarModels`, `Hierarchy`, `Types`, `CallGraph`
+### 3.1 Program model: `JarCache`, `JarIndex`, `JarModels`, `Hierarchy`, `Types`, `CallGraph`
 
 **Observations**
 
 - There are three views of class structure: `Hierarchy`, `Hierarchy.View` (one artifact's preference), and `Types` (a view plus the JDK, in sonar-java's binary names, `javax.crypto.Cipher`). Elsewhere names are internal (`javax/crypto/Cipher`), so conversions run in both directions in at least 10 classes.
 - Methods have two identities: `int` in `CallGraph`, `MethodSource` and `Worklist`, and `String` (`owner.name+descriptor`) in `Analyzer`, `Callers`, `ExternalReturns`, `CallResolver` and `DemandCallIndex`, which mention the string form 60+ times in javadoc alone. String keys get rebuilt by concatenation on hot paths (e.g. `Analyzer.analyze` builds one per method).
-- `JarModels` (922 lines) does both classfile parsing and phase-A structural extraction (`classInfos`, `declarations`, `missingReferences`, `graphFacts`, `methodsCalling`). `Analyzer` passes several of those through as its own public methods (`classInfos`, `declarations`, `missingReferences`, `graphFacts`).
+- Reading a program walks each method's code once, for the call graph (`GraphFacts`) and for the value analysis (`JarIndex`). `JarModels` is that index as whoever interprets in one JAR asks it, and parses a class when one of its methods is interpreted.
+- `Analyzer` still passes some of `JarModels` through (`classInfos`, `methodsCalling`, `closure`, `withCallers`).
 
 **Candidate shape**
 
@@ -254,7 +256,7 @@ The classes follow how the analysis grew: within a method, within a JAR, over al
 | By which calls did it come here? | five types: `Callers.Route`, `Walk.Frame`, `Callers.Link`, `CallChain`, and `AVal.Alloc.via` for one level |
 | Where does it come from, between methods? | four walks: `Callers.Walk`, `Callers.onReceiver`, `ObjectCalls.expand`, `CryptoCallIndex` |
 | What changed, and who read it? | twice: `Worklist` with `Fixpoint` within a JAR, `Workers` with `Published`, subscribers and question bits between JARs |
-| What is in this class? | twice: `Program.read` for the call graph, then each JAR's analyzer again, for its index |
+| What is in this class? | once since step 1 below: `Program.read`; before, each JAR's analyzer read it again, for its index |
 
 The last one is measured, on Keycloak: 80,102 classes, of whose 759,790 methods 35,365 (5%) are interpreted.
 
@@ -438,7 +440,17 @@ Throwaway, 2026-12-29, 12 threads, single runs.
 
 In place, in steps, each with the same CBOMs unless said, compared for time and memory:
 
-1. **The single read.** `Program` records what `JarModels` indexes, as numbers. The largest gain measured, and no result changes.
+1. **The single read** (built 2026-12-29). `Program` records what `JarModels` indexed, as numbers (`JarIndex`, `Names`), in the walk that reads the calls. A class file is read again when one of its methods is interpreted. Calls of specified APIs are found by testing each method called once instead of each call. The CBOMs are identical, and:
+
+   | Before, after | Jenkins | Keycloak | WildFly |
+   | --- | --- | --- | --- |
+   | Highest live memory seen, sampled | 0.67, 0.36 GB | 3.21, 1.08 GB | 2.66, 1.39 GB |
+   | Live memory once the program is read | 0.10, 0.19 GB | 0.26, 0.50 GB | 0.35, 0.67 GB |
+   | Reading the program | 3.3, 3.6 s | 7.3, 7.8 s | 9.4, 10.0 s |
+   | Scan | 4.5, 3.4 s | 11.5, 9.3 s | 13.0, 10.5 s |
+   | Whole run | 13.8, 12.6 s | 30.3, 27.3 s | 32.2, 28.9 s |
+
+   Times are the middle of three runs. The call graph keeps names of its own beside `Names`; one table for both is left for step 5.
 2. **Rounds**, with only open questions asked again. Question bits go from `Workers` and `Worklist`.
 3. **One answer to what a call may run**, `Calls`: first as today for each asker, then its differences settled one by one, with their CBOM changes.
 4. **Interpreting as a function**, its stores applied by the engine; `Operations` apart, after which P27 can be done.
@@ -822,7 +834,6 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
 
 ## Improvements to make on the way
 
-- **Screen a class by its constant pool.** Every method a class calls or references is listed once in its constant pool. `JarModels.methodsCalling` could test those entries first and walk the instructions only of classes with a match, where now it makes a `CalledMethod` and runs the tests for every call instruction. A performance change of its own: measured before and after, with identical results.
 - **One type for a call's method.** `MethodFacts.Call` and `CalledMethod.Named` hold nearly the same. `Call` can implement `CalledMethod`, and `GraphFacts` and `JarModels.referencedMethod` share how a method handle is read.
 
 ## Decisions

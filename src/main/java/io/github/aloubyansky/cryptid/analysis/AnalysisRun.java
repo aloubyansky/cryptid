@@ -172,9 +172,9 @@ public final class AnalysisRun {
     /** The program's providers, their registrations kept in the cache directory, as reading them interprets the whole JAR. */
     private Providers providers(Program program) {
         if (cacheDir == null) {
-            return new Providers(program, j -> ProviderRegistrations.read(j, program.jars()), RegistrationsCache::jdkProviders);
+            return new Providers(program, j -> ProviderRegistrations.read(program.models(j)), RegistrationsCache::jdkProviders);
         }
-        final RegistrationsCache cache = new RegistrationsCache(cacheDir.resolve("registrations"), program.jars());
+        final RegistrationsCache cache = new RegistrationsCache(cacheDir.resolve("registrations"), program::models);
         return new Providers(program, cache::read, cache::jdk);
     }
 

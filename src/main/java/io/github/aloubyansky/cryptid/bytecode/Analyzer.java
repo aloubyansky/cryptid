@@ -18,11 +18,9 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
-import io.github.aloubyansky.cryptid.program.ClassDeclaration;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.JarModels;
-import io.github.aloubyansky.cryptid.program.MethodFacts;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.MethodModel;
@@ -240,13 +238,12 @@ public final class Analyzer {
     }
 
     /**
-     * Creates an analyzer over already-parsed class models, indexing their methods' code.
+     * Creates an analyzer over the classes of a JAR.
      *
-     * @param models the parsed class models
+     * @param models the classes, not used by another analyzer
      */
     public Analyzer(JarModels models) {
         this.models = models;
-        models.ensureIndexed();
     }
 
     /**
@@ -259,7 +256,7 @@ public final class Analyzer {
     }
 
     /**
-     * Returns the parsed class models backing this analyzer.
+     * Returns the classes this analyzer interprets methods of.
      *
      * @return the models
      */
@@ -275,7 +272,6 @@ public final class Analyzer {
      */
     public void addClasses(Path dir) throws IOException {
         models.addClasses(dir);
-        models.ensureIndexed();
     }
 
     /**
@@ -308,27 +304,6 @@ public final class Analyzer {
      */
     public void externalReturns(ExternalReturns returns) {
         this.externalReturns = returns;
-    }
-
-    /**
-     * The calls all methods make to methods of classes this analyzer hasn't read that return a
-     * value.
-     *
-     * @return the called methods, {@code owner.name+descriptor} as referenced
-     */
-    public Set<String> externalCalls() {
-        return models.externalCalls();
-    }
-
-    /**
-     * The calls some methods make to methods of classes this analyzer hasn't read that return a
-     * value, from the instructions alone.
-     *
-     * @param methods methods, {@code owner.name+descriptor}, e.g. a {@link #closure}
-     * @return the called methods, {@code owner.name+descriptor} as referenced
-     */
-    public Set<String> externalCalls(Collection<String> methods) {
-        return models.externalCalls(methods);
     }
 
     /**
@@ -385,7 +360,6 @@ public final class Analyzer {
      */
     public void addClassFile(byte[] bytes) {
         models.addClassFile(bytes);
-        models.ensureIndexed();
     }
 
     /**
@@ -397,7 +371,6 @@ public final class Analyzer {
      */
     public void addJar(Path jar, JarCache jars) {
         models.addJar(jar, jars);
-        models.ensureIndexed();
     }
 
     /**
@@ -408,28 +381,6 @@ public final class Analyzer {
      */
     public Map<String, ClassInfo> classInfos() {
         return models.classInfos();
-    }
-
-    /**
-     * Returns the declarations of the classes read, with the annotations of interest.
-     *
-     * @param ofInterest tests an annotation type's binary name; others are left out
-     * @param allMethods whether to include every class and method; otherwise only classes and
-     *        methods with an annotation of interest, on them or on a parameter
-     * @return the declarations, in class order
-     */
-    public List<ClassDeclaration> declarations(Predicate<String> ofInterest, boolean allMethods) {
-        return models.declarations(ofInterest, allMethods);
-    }
-
-    /**
-     * Returns what every method of every class read calls and instantiates, for the call graph.
-     * Read from the instructions, so it doesn't depend on {@link #analyze}.
-     *
-     * @return the facts of every method, in class then method order
-     */
-    public List<MethodFacts> graphFacts() {
-        return models.graphFacts();
     }
 
     /**
@@ -527,26 +478,21 @@ public final class Analyzer {
      * @return the call sites of the methods interpreted, in class then method order
      */
     public List<MethodResult> analyze(Set<String> methods) {
-        models.ensureIndexed();
         final Fixpoint fp = fixpoint();
         rounds = 0;
         final List<String> keys = new ArrayList<>();
         final List<String> fresh = new ArrayList<>();
         final List<Integer> freshUnits = new ArrayList<>();
-        for (ClassModel cm : models.classes()) {
-            final String className = cm.thisClass().asInternalName();
-            for (MethodModel mm : cm.methods()) {
-                final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
-                if (methods == null || methods.contains(method)) {
-                    keys.add(method);
-                    final int unit = fp.worklist.unit(method, cm, mm);
-                    if (!results.containsKey(method) && !fp.worklist.queued(unit)) {
-                        fresh.add(method);
-                        freshUnits.add(unit);
-                    }
+        models.methods(null, method -> {
+            if (methods == null || methods.contains(method)) {
+                keys.add(method);
+                final int unit = unitOf(method);
+                if (!results.containsKey(method) && !fp.worklist.queued(unit)) {
+                    fresh.add(method);
+                    freshUnits.add(unit);
                 }
             }
-        }
+        });
         queueInOrder(fresh, freshUnits);
         cappedCount = 0;
         startCounting();
@@ -640,7 +586,6 @@ public final class Analyzer {
      * @return the methods there's nothing to interpret for, e.g. not of the parsed classes
      */
     List<String> ask(Collection<String> methods, long[] questions) {
-        models.ensureIndexed();
         final Fixpoint fp = fixpoint();
         final List<String> fresh = new ArrayList<>();
         final List<Integer> freshUnits = new ArrayList<>();
@@ -694,27 +639,25 @@ public final class Analyzer {
      */
     CallResolver.Closure closureResults(Collection<String> methods) {
         final Set<String> closure = models.closure(methods);
-        // only their classes are looked into: listing a class's methods unpacks it
         final Set<String> owners = new HashSet<>();
         for (String m : closure) {
             owners.add(m.substring(0, m.indexOf('.')));
         }
-        final List<MethodResult> interpreted = new ArrayList<>(closure.size());
+        final List<String> found = new ArrayList<>(closure.size());
+        models.methods(owners, method -> {
+            if (closure.contains(method)) {
+                found.add(method);
+            }
+        });
+        final List<MethodResult> interpreted = new ArrayList<>(found.size());
         int failures = 0;
         int unknownOrigin = 0;
-        for (ClassModel cm : models.classes()) {
-            final String className = cm.thisClass().asInternalName();
-            if (!owners.contains(className)) {
-                continue;
-            }
-            for (MethodModel mm : cm.methods()) {
-                final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
-                final MethodResult r = closure.contains(method) ? results.get(method) : null;
-                if (r != null) {
-                    interpreted.add(r);
-                    failures += failed.contains(method) ? 1 : 0;
-                    unknownOrigin += heap.unknownOriginReads(method);
-                }
+        for (String method : found) {
+            final MethodResult r = results.get(method);
+            if (r != null) {
+                interpreted.add(r);
+                failures += failed.contains(method) ? 1 : 0;
+                unknownOrigin += heap.unknownOriginReads(method);
             }
         }
         return new CallResolver.Closure(interpreted, failures, unknownOrigin);
@@ -782,7 +725,6 @@ public final class Analyzer {
      * @return {@code true} if the field has no writers in this artifact
      */
     boolean askField(String field, long[] questions) {
-        models.ensureIndexed();
         final List<String> writers = models.fieldWriters(field);
         if (writers.isEmpty()) {
             return true;
@@ -799,7 +741,6 @@ public final class Analyzer {
      * @return {@code true} if the field already has a value or all its writers are interpreted
      */
     boolean exportField(String field) {
-        models.ensureIndexed();
         final Fixpoint fp = fixpoint();
         fp.exportedFields.add(field);
         final List<String> writers = models.fieldWriters(field);

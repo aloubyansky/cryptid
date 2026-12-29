@@ -9,56 +9,50 @@ import java.util.Set;
 import io.github.aloubyansky.cryptid.program.MethodFacts.Call;
 import io.github.aloubyansky.cryptid.program.MethodFacts.Kind;
 import io.smallrye.classfile.CodeElement;
-import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.instruction.ConstantInstruction;
 import io.smallrye.classfile.instruction.InvokeDynamicInstruction;
 import io.smallrye.classfile.instruction.InvokeInstruction;
 import io.smallrye.classfile.instruction.NewObjectInstruction;
 
-/** Reads a method's {@link MethodFacts} from its instructions. */
+/** Collects a method's {@link MethodFacts} from its instructions, as whoever walks them passes them on. */
 final class GraphFacts {
 
-    private GraphFacts() {
+    private final Set<Call> calls = new LinkedHashSet<>();
+    private final Set<String> instantiated = new LinkedHashSet<>();
+
+    /** Takes the next instruction, or other element, of the method's code. */
+    void accept(CodeElement el) {
+        if (el instanceof InvokeInstruction ii) {
+            final Kind kind = switch (ii.opcode()) {
+                case INVOKESTATIC -> Kind.STATIC;
+                case INVOKESPECIAL -> Kind.SPECIAL;
+                case INVOKEINTERFACE -> Kind.INTERFACE;
+                default -> Kind.VIRTUAL;
+            };
+            calls.add(new Call(kind, ii.owner().asInternalName(), ii.name().stringValue(), ii.type().stringValue(), false));
+        } else if (el instanceof NewObjectInstruction n) {
+            instantiated.add(n.className().asInternalName());
+        } else if (el instanceof InvokeDynamicInstruction id) {
+            for (ConstantDesc arg : id.bootstrapArgs()) {
+                handle(arg);
+            }
+        } else if (el instanceof ConstantInstruction ci) {
+            handle(ci.constantValue());
+        }
     }
 
     /**
-     * Reads the facts of a method.
+     * The facts of the instructions taken.
      *
-     * @param className the internal name of the method's class
-     * @param mm the method
+     * @param method the method, {@code owner.name+descriptor}
      * @return its facts; empty lists for a method without code
      */
-    static MethodFacts of(String className, MethodModel mm) {
-        final String method = className + "." + mm.methodName().stringValue() + mm.methodType().stringValue();
-        if (mm.code().isEmpty()) {
-            return new MethodFacts(method, List.of(), List.of());
-        }
-        final Set<Call> calls = new LinkedHashSet<>();
-        final Set<String> instantiated = new LinkedHashSet<>();
-        for (CodeElement el : mm.code().get()) {
-            if (el instanceof InvokeInstruction ii) {
-                final Kind kind = switch (ii.opcode()) {
-                    case INVOKESTATIC -> Kind.STATIC;
-                    case INVOKESPECIAL -> Kind.SPECIAL;
-                    case INVOKEINTERFACE -> Kind.INTERFACE;
-                    default -> Kind.VIRTUAL;
-                };
-                calls.add(new Call(kind, ii.owner().asInternalName(), ii.name().stringValue(), ii.type().stringValue(), false));
-            } else if (el instanceof NewObjectInstruction n) {
-                instantiated.add(n.className().asInternalName());
-            } else if (el instanceof InvokeDynamicInstruction id) {
-                for (ConstantDesc arg : id.bootstrapArgs()) {
-                    handle(arg, calls, instantiated);
-                }
-            } else if (el instanceof ConstantInstruction ci) {
-                handle(ci.constantValue(), calls, instantiated);
-            }
-        }
+    MethodFacts facts(String method) {
         return new MethodFacts(method, List.copyOf(calls), List.copyOf(instantiated));
     }
 
     /** Adds the method a handle refers to; handles of fields refer to none. */
-    private static void handle(ConstantDesc constant, Set<Call> calls, Set<String> instantiated) {
+    private void handle(ConstantDesc constant) {
         if (!(constant instanceof DirectMethodHandleDesc h)) {
             return;
         }

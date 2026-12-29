@@ -421,9 +421,8 @@ public final class DemandCallIndex implements CallResolver {
         }
         return analyses.computeIfAbsent(artifact, k -> {
             final long t0 = System.nanoTime();
-            final Analyzer a = new Analyzer();
+            final Analyzer a = new Analyzer(program.models(src.jar()));
             a.siteIds(siteIds.of(artifact));
-            a.addJar(src.jar(), program.jars());
             a.recordOrderOf(orderOf.apply(src));
             a.externalReturns(new SiteReturns(artifact));
             a.workers(workers);

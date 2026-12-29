@@ -13,6 +13,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.program.CallFacts;
 import io.github.aloubyansky.cryptid.program.MethodFacts;
 import io.github.aloubyansky.cryptid.program.MethodFacts.Call;
 import io.github.aloubyansky.cryptid.program.MethodFacts.Kind;
@@ -103,7 +104,7 @@ class GraphFactsTest {
                 ToolProvider.getSystemJavaCompiler().run(null, null, null, "-g", "-d", classes.toString(), src.toString()));
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
-        return analyzer.graphFacts().stream().filter(f -> f.method().equals(method)).findFirst()
+        return CallFacts.of(analyzer.models()).stream().filter(f -> f.method().equals(method)).findFirst()
                 .orElseThrow(() -> new AssertionError("no facts for " + method));
     }
 }

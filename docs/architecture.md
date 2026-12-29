@@ -61,8 +61,11 @@ cryptid.jca         Providers: a program's security providers, the names they re
                     analyzed JARs and from a JDK's runtime image; JcaUse, ProviderInstall: what
                     detection records for ProviderResolution; RegistryTables: the specs'
                     registries read from the analyzed JARs
-cryptid.program     Program: the program as read, without interpreting it; JarCache, JarModels: the
-                    class files; Hierarchy: the class table; Types: an artifact's view of it, and the
+cryptid.program     Program: the program as read, without interpreting it; JarCache: the class
+                    files; JarIndex, Names: what a JAR's classes declare and their methods read,
+                    store and call, recorded in that one read, as numbers; JarModels: the index as
+                    whoever interprets in a JAR asks it, and the class files of the methods
+                    interpreted; Hierarchy: the class table; Types: an artifact's view of it, and the
                     JDK; CallGraph, MethodFacts: the calls between all methods; CalledMethod:
                     the method a call names
 cryptid.util        Parallel: tasks applied to inputs in parallel; nothing of cryptid

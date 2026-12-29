@@ -9,11 +9,11 @@ import java.util.Set;
  * What an artifact declares that entry points and instantiation need, read without interpreting:
  * its classes' annotations of interest, its service providers and its main class.
  *
- * @param classes the class declarations, see {@link JarModels#declarations}
+ * @param classes the class declarations, see {@link Declarations#of}
  * @param services provider class names, binary, by service type, from {@code META-INF/services}
  * @param mainClass the binary name of the manifest's {@code Main-Class}, if any
  * @param missingReferences internal name of a class -> the classes it references that are missing:
- *        in no analyzed artifact and not the JDK's, see {@link JarModels#missingReferences}
+ *        in no analyzed artifact and not the JDK's, see {@link MissingReferences}
  */
 public record ArtifactDeclarations(List<ClassDeclaration> classes, Map<String, List<String>> services,
         Optional<String> mainClass, Map<String, Set<String>> missingReferences) {

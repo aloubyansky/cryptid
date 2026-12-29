@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 import org.jboss.logging.Logger;
@@ -19,6 +20,7 @@ import org.jboss.logging.Logger;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.util.Parallel;
+import io.smallrye.classfile.ClassModel;
 
 /**
  * The analyzed program, read from the artifacts' class files without interpreting them: its
@@ -126,15 +128,18 @@ public final class Program implements AutoCloseable {
     private final List<Artifact> artifacts;
     /** Of artifacts differing in their type only, which have one path, the last. */
     private final Map<String, Artifact> byPath;
+    /** What each JAR's classes declare and their methods do; none for a JAR that couldn't be read. */
+    private final Map<Path, JarIndex> indexes;
 
     private Program(JarCache jars, Set<String> classNames, Hierarchy classes, CallGraph calls, List<Artifact> artifacts,
-            Map<String, Artifact> byPath) {
+            Map<String, Artifact> byPath, Map<Path, JarIndex> indexes) {
         this.jars = jars;
         this.classNames = classNames;
         this.classes = classes;
         this.calls = calls;
         this.artifacts = List.copyOf(artifacts);
         this.byPath = byPath;
+        this.indexes = indexes;
     }
 
     /**
@@ -173,10 +178,12 @@ public final class Program implements AutoCloseable {
         }
         final Hierarchy classes = new Hierarchy(inputs.stream().map(a -> a.coordinates().path()).toList());
         final CallGraph calls = new CallGraph(classNames, classes);
+        final Names names = new Names();
+        final Map<Path, JarIndex> indexes = new ConcurrentHashMap<>();
         final Predicate<String> known = c -> classNames.contains(c) || Types.isJdkClass(c);
         final List<ArtifactDeclarations> declared = parallel.apply(inputs, a -> {
             try {
-                return read(a, annotationTypes, known, jars, classes, calls);
+                return read(a, annotationTypes, known, jars, names, indexes, classes, calls);
             } catch (Exception | LinkageError e) {
                 log.warnf(e, "Failed to read %s", a.coordinates());
                 return ArtifactDeclarations.NONE;
@@ -199,20 +206,46 @@ public final class Program implements AutoCloseable {
                 + " %d calls (%d through method handles), %d instantiations",
                 classNames.size(), System.currentTimeMillis() - t0, classes.ambiguousClasses(), calls.methodCount(),
                 calls.edgeCount(), calls.handleEdgeCount(), calls.instantiationCount());
-        return new Program(jars, Collections.unmodifiableSet(classNames), classes, calls, artifacts, byPath);
+        return new Program(jars, Collections.unmodifiableSet(classNames), classes, calls, artifacts, byPath, indexes);
     }
 
-    /** Records an artifact's classes and calls, and returns what it declares. */
+    /** Records an artifact's classes and calls, in one walk over its code, and returns what it declares. */
     private static ArtifactDeclarations read(InputArtifact artifact, Set<String> annotationTypes, Predicate<String> known,
-            JarCache jars, Hierarchy classes, CallGraph calls) {
+            JarCache jars, Names names, Map<Path, JarIndex> indexes, Hierarchy classes, CallGraph calls) {
+        final Path jar = artifact.jar();
+        final JarIndex.Builder builder = new JarIndex.Builder(names);
+        final List<MethodFacts> facts = new ArrayList<>();
+        final List<ClassDeclaration> declarations = new ArrayList<>();
+        final MissingReferences missing = new MissingReferences(known);
+        RuntimeException undeclared = null;
+        for (String entry : jars.classNames(jar).stream().sorted().toList()) {
+            final ClassModel cm = JarModels.parse(jars.read(jar, entry));
+            if (cm == null || builder.hasClass(cm.thisClass().asInternalName())) {
+                continue;
+            }
+            builder.add(cm, entry, facts);
+            try {
+                final ClassDeclaration d = Declarations.of(cm, annotationTypes::contains, artifact.application());
+                if (d != null) {
+                    declarations.add(d);
+                }
+                missing.add(cm);
+            } catch (RuntimeException e) {
+                // e.g. a malformed annotation: the code can be analyzed all the same
+                undeclared = e;
+            }
+        }
+        // recorded once all is read: a JAR with code that can't be read must not be in the class table
+        final JarIndex index = builder.build();
         final String path = artifact.coordinates().path();
-        final JarModels models = JarModels.of(artifact.jar(), jars);
-        // read before anything is recorded: a JAR with code that can't be read must not be in the class table
-        final List<MethodFacts> facts = models.graphFacts();
-        classes.add(path, models.classInfos());
+        classes.add(path, index.classInfos());
         calls.addMethods(path, facts);
-        return new ArtifactDeclarations(models.declarations(annotationTypes::contains, artifact.application()),
-                jars.services(artifact.jar()), jars.mainClass(artifact.jar()), models.missingReferences(known));
+        indexes.put(jar, index);
+        if (undeclared != null) {
+            throw undeclared;
+        }
+        return new ArtifactDeclarations(declarations, jars.services(jar), jars.mainClass(jar),
+                missing.found(builder::hasClass));
     }
 
     /**
@@ -294,6 +327,22 @@ public final class Program implements AutoCloseable {
      */
     public JarCache jars() {
         return jars;
+    }
+
+    /**
+     * The classes of an artifact's JAR for interpreting their methods, over what was recorded when
+     * the program was read: no class file is read again before one of its methods is interpreted.
+     *
+     * @param jar an artifact's JAR
+     * @return new models, for one user, which isn't thread-safe
+     * @throws IllegalStateException if the JAR couldn't be read
+     */
+    public JarModels models(Path jar) {
+        final JarIndex index = indexes.get(jar);
+        if (index == null) {
+            throw new IllegalStateException(jar + " couldn't be read");
+        }
+        return new JarModels(index, jar, jars);
     }
 
     /** Closes the artifacts' JARs. */

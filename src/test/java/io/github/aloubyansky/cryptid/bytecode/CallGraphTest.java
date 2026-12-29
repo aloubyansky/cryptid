@@ -19,6 +19,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.program.CallFacts;
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
@@ -119,13 +120,13 @@ class CallGraphTest {
             final CallGraph g = new CallGraph(a.classInfos().keySet(), hierarchy);
             if (reversed) {
                 hierarchy.add("g/b/1", b.classInfos());
-                g.addMethods("g/b/1", b.graphFacts());
+                g.addMethods("g/b/1", CallFacts.of(b.models()));
             }
             hierarchy.add("g/a/1", a.classInfos());
-            g.addMethods("g/a/1", a.graphFacts());
+            g.addMethods("g/a/1", CallFacts.of(a.models()));
             if (!reversed) {
                 hierarchy.add("g/b/1", b.classInfos());
-                g.addMethods("g/b/1", b.graphFacts());
+                g.addMethods("g/b/1", CallFacts.of(b.models()));
             }
             g.finish();
             assertEquals(ids(g, "org/acme/V.one()V"), set(g.exactCallees(g.method("org/acme/V.v()V"))),
@@ -148,8 +149,8 @@ class CallGraphTest {
         final CallGraph g = new CallGraph(original.classInfos().keySet(), hierarchy);
         hierarchy.add("g/lib/1", original.classInfos());
         hierarchy.add("g/app/1", shaded.classInfos());
-        g.addMethods("g/lib/1", original.graphFacts());
-        g.addMethods("g/app/1", shaded.graphFacts());
+        g.addMethods("g/lib/1", CallFacts.of(original.models()));
+        g.addMethods("g/app/1", CallFacts.of(shaded.models()));
         g.finish();
         final int libOne = g.method("g/lib/1", "org/acme/V.one()V");
         final int appOne = g.method("g/app/1", "org/acme/V.one()V");
@@ -238,7 +239,7 @@ class CallGraphTest {
         final Map<String, ClassInfo> infos = analyzer.classInfos();
         final Hierarchy hierarchy = new Hierarchy();
         final CallGraph graph = new CallGraph(infos.keySet(), hierarchy);
-        final List<MethodFacts> facts = new ArrayList<>(analyzer.graphFacts());
+        final List<MethodFacts> facts = new ArrayList<>(CallFacts.of(analyzer.models()));
         if (reversed) {
             Collections.reverse(facts);
         }

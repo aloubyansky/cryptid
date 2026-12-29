@@ -84,8 +84,7 @@ public final class RegistryTables {
     }
 
     private Map<String, String> read(Path jar, Registry r) {
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addJar(jar, program.jars());
+        final Analyzer analyzer = new Analyzer(program.models(jar));
         final List<String> fields = new ArrayList<>(List.of(field(r.name())));
         if (r.keySize() != null) {
             fields.add(field(r.keySize()));

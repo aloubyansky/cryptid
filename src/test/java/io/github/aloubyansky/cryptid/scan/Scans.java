@@ -51,7 +51,7 @@ public record Scans(Program program, DemandCallIndex callers, BytecodeScanner sc
 
     /** The names of a program's registries and JCA services. */
     static RegistryTables names(Program program) {
-        final Providers providers = new Providers(program, j -> ProviderRegistrations.read(j, program.jars()),
+        final Providers providers = new Providers(program, j -> ProviderRegistrations.read(program.models(j)),
                 () -> Jdk.REGISTRATIONS);
         try {
             return new RegistryTables(SPECS.cryptoApis().registries(), program, providers.names(new Parallel(1)));

@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.Function;
 
 import org.jboss.logging.Logger;
 
@@ -21,7 +22,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 
 import io.github.aloubyansky.cryptid.jca.JdkProviders;
 import io.github.aloubyansky.cryptid.jca.ProviderRegistrations;
-import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.JarModels;
 
 /**
  * Providers' registrations kept in the cache directory, by the content of the JAR they're read
@@ -44,17 +45,17 @@ final class RegistrationsCache {
     }
 
     private final Path dir;
-    private final JarCache jarCache;
+    private final Function<Path, JarModels> classes;
 
     /**
      * A cache in a directory.
      *
      * @param dir the directory, created when first written to
-     * @param jarCache the JAR cache, for reading JARs not cached yet
+     * @param classes gives the classes of a JAR, for reading those not cached yet
      */
-    RegistrationsCache(Path dir, JarCache jarCache) {
+    RegistrationsCache(Path dir, Function<Path, JarModels> classes) {
         this.dir = dir;
-        this.jarCache = jarCache;
+        this.classes = classes;
     }
 
     /**
@@ -75,7 +76,7 @@ final class RegistrationsCache {
                 log.debugf("Can't read %s, reading %s again: %s", file, jar, e.getMessage());
             }
         }
-        final ProviderRegistrations.Registrations r = ProviderRegistrations.read(jar, jarCache);
+        final ProviderRegistrations.Registrations r = ProviderRegistrations.read(classes.apply(jar));
         try {
             Files.createDirectories(dir);
             // atomically: a file there always holds complete registrations

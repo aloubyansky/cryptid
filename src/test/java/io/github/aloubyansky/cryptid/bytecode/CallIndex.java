@@ -13,7 +13,6 @@ import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Site;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
-import io.github.aloubyansky.cryptid.program.MethodFacts;
 
 /**
  * The reference for {@link DemandCallIndex}, in the tests only: the index of the calls into the
@@ -134,9 +133,7 @@ public final class CallIndex implements CallResolver {
     public List<Analyzer.MethodResult> addAll(DemandCallIndex whole, ArtifactCoordinates artifact) {
         final Analyzer analyzer = whole.analyzer(artifact.path());
         final Set<String> all = new HashSet<>();
-        for (MethodFacts m : analyzer.graphFacts()) {
-            all.add(m.method());
-        }
+        analyzer.models().methods(null, all::add);
         final List<Analyzer.MethodResult> methods = whole.closure(artifact.path(), all).methods();
         addCalls(methods, artifact, artifact.path(), analyzer);
         return methods;

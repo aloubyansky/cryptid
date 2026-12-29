@@ -1,6 +1,5 @@
 package io.github.aloubyansky.cryptid.jca;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -21,7 +20,7 @@ import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
-import io.github.aloubyansky.cryptid.program.JarCache;
+import io.github.aloubyansky.cryptid.program.JarModels;
 
 /**
  * A provider's JCA registrations, read from its JAR's bytecode, never run: the services it
@@ -82,14 +81,11 @@ public final class ProviderRegistrations {
      * Reads the registrations of a JAR, interpreting the methods registering, their callers, and
      * the methods their values depend on.
      *
-     * @param jar the JAR
-     * @param jarCache the JAR cache
+     * @param jar the JAR's classes
      * @return the registrations; empty if the JAR registers nothing on a provider
      */
-    public static Registrations read(Path jar, JarCache jarCache) {
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addJar(jar, jarCache);
-        return read(analyzer);
+    public static Registrations read(JarModels jar) {
+        return read(new Analyzer(jar));
     }
 
     /**
