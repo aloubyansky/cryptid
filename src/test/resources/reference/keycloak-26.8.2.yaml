@@ -1546,7 +1546,7 @@ entries:
           - name: "SHA-256"
             primitive: "hash"
             functions: ["digest"]
-      - at: {"class": "org.keycloak.util.JWKSUtils", "line": 175}
+      - at: {"class": "org.keycloak.util.JWKSUtils", "line": 152}
         assets:
           - name: "SHA-256"
             primitive: "hash"
@@ -3794,13 +3794,30 @@ entries:
       method: "getKey(Lorg/keycloak/models/KeycloakSession;Lorg/keycloak/models/ClientModel;Ljava/lang/String;)Lorg/keycloak/crypto/KeyWrapper;"
       line: 37
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
-    assets:
-      - name: "secret-key"
-        type: "related-crypto-material"
-        material-type: "secret-key"
-        for: ["HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512"]
-        parameters: {"algorithm": {"runtime": "the client's signature algorithm"}}
-    why: "a client secret as an HMAC key for verifying client_secret_jwt; JavaAlgorithm maps other names too, which a MAC wouldn't take. Not reported"
+    assets: []
+    why: "a client secret as an HMAC key for verifying client_secret_jwt; its algorithm is chosen by the verifier's factory"
+    chosen-at:
+      - at: {"class": "org.keycloak.crypto.HS256ClientSignatureVerifierProviderFactory", "line": 32}
+        assets:
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: "HMAC-SHA-256"
+        why: "passes Algorithm.HS256"
+      - at: {"class": "org.keycloak.crypto.HS384ClientSignatureVerifierProviderFactory", "line": 32}
+        assets:
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: "HMAC-SHA-384"
+        why: "passes Algorithm.HS384"
+      - at: {"class": "org.keycloak.crypto.HS512ClientSignatureVerifierProviderFactory", "line": 32}
+        assets:
+          - name: "secret-key"
+            type: "related-crypto-material"
+            material-type: "secret-key"
+            for: "HMAC-SHA-512"
+        why: "passes Algorithm.HS512"
     reached: unknown
     status: reviewed
   - at:

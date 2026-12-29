@@ -216,6 +216,36 @@ The result is a table of causes by reached uses affected, per application, kept 
 2. **What the value analysis needs.** Following values and objects is the hardest part of the code to read, 10,450 lines in `bytecode`. Mechanisms that no reached use needs are candidates to remove, measured the same way. The rest is then simplified, with the scores to show that nothing was lost.
 3. **Whether to go on this way.** If most errors are configuration, more analysis of bytecode won't help, and reading configuration comes first.
 
+### The ranking, 2026-12-29
+
+By places affected. Keycloak's own code is its reference without the `keycloak-admin-cli` copies and the FIPS module, and with Liquibase's one entry; most of its places aren't known to be reached. The dependencies are the sample's 100 calls, standing for 255. WildFly has no reference, so nothing here is about it.
+
+| Cause | Jenkins | Keycloak's own | Dependencies, sample | What would fix it |
+| --- | ---: | ---: | ---: | --- |
+| **API without a spec** | **9** | **20** | **10** | specs; the value analysis isn't touched |
+| key stores (A1) | 4 | 5 | 8 | |
+| certificates and CRLs verified (A7) | 1 | 11 | 1 | |
+| TLS by a URL or the defaults (A5, A8) | 3 | 1 | 1 | |
+| OCSP (A2), XML signatures (A6), SSH (A10) | 1 | 3 | 0 | |
+| **Marked reached, never runs** (R6) | 0 | 2 | **18** | by reason: a value nobody passes, 11, needs branches decided by values |
+| **Runs, marked not reached** (R2, R5) | **13** | 1 | not shown by it; 2 recorded | entry points: web methods and views; the code generated at build time |
+| Size not followed (P4, P23) | 10 | not scored | 6 | array lengths, 7; the rest is keys in fields, an encoded key, a length checked elsewhere |
+| Name not followed | 0 | 6 | 1 | several mechanisms, none with more than 2 places |
+| Name, parameter or primitive misread | 2 | 2 missed, 16 named otherwise | 2 | the catalog; the 16 aren't split by cause, some are keys for one of several algorithms |
+| Not a use of its own | 5 | 0 | 0 | |
+| Object not followed (P23) | 0 | 0 | 1 | |
+| Configuration | 1 | 1 | 0 | both are reported as `unknown`, with the cause |
+
+Keycloak's names not followed: `Ed448` at `AsymmetricSignatureSignerContext:51` and `AsymmetricSignatureVerifierContext:60`, kept in a field; the two names a `switch` leaves at `BCCertificateUtilsProvider:212`; `EC` at `DerUtils:75`; and two where nothing is reported, not even `unknown`, not traced: `AKPUtils:32` and `BaseSAML2BindingBuilder:320`.
+
+What it says to the three questions:
+
+1. **The order.** Specs first: the most missed uses, for the least change. Then what runs and is marked not reached, as each such use is lost to a reader who filters by the mark. Then what never runs: common, but a use too many misleads less than one too few, and its largest part is the hardest.
+2. **The value analysis.** Of 39 + 7 places missed for an API or a name, 7 are for a name, so it finds nearly all it's asked for. That doesn't say which of its mechanisms are needed. It can be measured now: each is switched off in turn, and one whose loss moves no score and no reached use on WildFly is a candidate to remove. P16 and the like would each fix a place or none here.
+3. **Going on this way.** Yes: configuration is 2 places, and both say so. On WildFly it's expected to be more, not measured.
+
+Tracing the misses corrected two entries of Keycloak's reference, from its source: the thumbprint's `SHA-256` is chosen at `JWKSUtils:152`, not `:175`, and the client secret's HMAC key by the three `HS*ClientSignatureVerifierProviderFactory:32`. It has 350 expected assets now, 298 found, 85.1%; the CBOM is the same.
+
 ## Steps
 
 Each is reviewed before the next.
@@ -223,7 +253,7 @@ Each is reviewed before the next.
 1. Record Keycloak and match the recording with its CBOM. Done 2026-12-28, see [above](#keycloak-recorded-2026-12-28).
 2. Review Jenkins' reached sites, and score them. Done 2026-12-29, see [above](#jenkins-reviewed-2026-12-29); the user's check of a random part is open.
 3. Review the sample of Keycloak's dependencies, and score it. Done 2026-12-29, see [above](#keycloaks-dependencies-a-sample-reviewed-2026-12-29); the user's check of a random part is open.
-4. Rank the causes, and propose the order of work from it.
+4. Rank the causes, and propose the order of work from it. Proposed 2026-12-29, see [above](#the-ranking-2026-12-29).
 
 Step 1 alone may show that the matching rule or the scenarios need changing, so 2 and 3 are planned in detail after it.
 

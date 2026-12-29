@@ -11,21 +11,21 @@ What's next, and everything still open. This is the only list: other documents s
 - An accuracy item isn't started until it's known how many reached uses it should fix ([quality plan](quality-plan.md)). An example isn't enough.
 - A step is checked by the build with `-Pe2e` and a comparison of the Jenkins, Keycloak and WildFly CBOMs, each difference reviewed. More than 10% on Keycloak's run time is agreed before it merges.
 
-## Now: know how good the CBOM is
-
-The [quality plan](quality-plan.md): record what Keycloak really asks for and match it with the CBOM, review a sample of reached uses in Jenkins and in Keycloak's dependencies, and rank the errors by cause.
-
 ## Next
 
-1. **Simplify how values and objects are followed**, keeping what the ranking shows is needed (S1).
-2. **The accuracy items the ranking puts first**, each with the uses it should fix.
-3. **What a reader of the CBOM gets** (C1 to C3), as far as the ranking shows the uses of an asset being mixed up.
+Proposed from the [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause over Jenkins, Keycloak and a sample of its dependencies.
 
-On hold until the ranking: all of [Accuracy](#accuracy).
+1. **APIs without specs**: key stores (A1), 17 places; certificates and CRLs verified (A7), 13; then XML signatures (A6), OCSP (A2) and the default TLS (A5), 3 or fewer each.
+2. **What runs and is marked not reached**: Jenkins' web methods and views (R2), 13 places with XStream's and winstone; the code Quarkus generates (R5), 3 recorded uses and 12 more.
+3. **Which mechanisms of the value analysis are needed**, measured by switching each off, and then S1: the code simplified around those.
+4. **Calls marked reached that never run** (R6), 18 of 100 sampled: the libraries not shipped first.
+5. **Sizes** (P4, P23), 16 places, and names in our terms (P22, P24), on the simplified code.
+
+What a reader of the CBOM gets (C1 to C3) has no place in the ranking, as nothing scores it. The rest of [Accuracy](#accuracy) is on hold: it fixes few of the places reviewed, or none.
 
 ## Accuracy
 
-Not in order: the ranking gives it. *Pinned by* names a test that shows the gap; a disabled one states the precise result and is enabled when it's done. A run counts in its log what it leaves out for P1 and for names an API rejects: `Left out in this run: …`.
+Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the gap; a disabled one states the precise result and is enabled when it's done. A run counts in its log what it leaves out for P1 and for names an API rejects: `Left out in this run: …`.
 
 ### Values, objects and what is stated of them
 

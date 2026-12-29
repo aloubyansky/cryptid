@@ -181,6 +181,7 @@ Recall 64.9%, exact identity 92.4% of found, precision 94.3%.
 | 2026-12-06 | fields read on objects that give nothing | 243 | 79.7% | 92.2% | 95.3% | `FIPS1402Provider:95` and `:96`, the RSA key wraps' parameters each constructor call stores, read in `decodeCek` on a provider from a registry; PKCS#1 v1.5 named `RSA` where the reference says `RSA-PKCS1-1.5` |
 | 2026-12-29 | XML signatures verified added to the reference, now 332 expected | 293 of 332 | 88.3% | 90.8% | 97.3% | the CBOM is the same: 88.8% of 330 before; 28 of 29 sites known to be reached are marked so |
 | 2026-12-29 | certificates and CRLs verified, and Liquibase's TLS connection, added to the reference, now 348 expected | 293 of 348 | 84.2% | 90.8% | 97.3% | the CBOM is the same; the 16 are all missed (A7 and A8 in the [roadmap](roadmap.md)) |
+| 2026-12-29 | two entries corrected from the source: where a thumbprint's digest and the client secret's key are chosen, now 350 expected | 298 of 350 | 85.1% | 90.9% | 97.4% | the CBOM is the same |
 
 ## Open questions
 
