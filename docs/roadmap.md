@@ -59,8 +59,8 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | A4 | Elytron's own password algorithms | bcrypt, SHA crypt, SCRAM and others it implements itself ([WildFly benchmark](wildfly-benchmark.md#3-elytrons-own-algorithms)) |
 | A5 | `AlgorithmParameters`, trust and key managers, the default `SSLContext`, Kerberos, SASL mechanisms | [counted on WildFly](wildfly-benchmark.md#1-apis-without-specs) |
 | A6 | XML signatures through the JDK: `XMLSignatureFactory.newSignatureMethod`, `newDigestMethod` | SAML documents Keycloak signs and verifies, in `XMLSignatureUtil`; the reference expects 2 more assets for verifying, and the signed documents' digests once this is done ([quality plan](quality-plan.md#keycloak-recorded-2026-12-28)) |
-| A7 | Certificates and CRLs verified: `X509Certificate.verify`, `X509CRL.verify`, `CertPathValidator`, `CertPathBuilder` | 14 reached calls on Keycloak, 11 of them in its own code and missing from the reference, 3 on WildFly, 1 on Jenkins ([quality plan](quality-plan.md#requests-the-jdk-made-itself)). The algorithm is the certificate's, `unknown` |
-| A8 | TLS by opening an `https` URL | at most 57 reached calls on Keycloak, 105 on WildFly, 54 on Jenkins; reported only where the URL is known to be `https`, which isn't counted yet |
+| A7 | Certificates and CRLs verified: `X509Certificate.verify`, `X509CRL.verify`, `CertPathValidator`, `CertPathBuilder` | 14 reached calls on Keycloak, 11 of them in its own code, 3 on WildFly, 1 on Jenkins ([quality plan](quality-plan.md#requests-the-jdk-made-itself)). The algorithm is the certificate's, `unknown`. The reference has 15 expected assets for it, all missed |
+| A8 | TLS by opening an `https` URL | at most 57 reached calls on Keycloak, 105 on WildFly, 54 on Jenkins; reported only where the URL is known to be `https`, which isn't counted yet. The reference has one, Liquibase's connection for its analytics' configuration |
 | A9 | `UUID.randomUUID` as a random generator | 42 reached calls on Keycloak, 42 on WildFly, 6 on Jenkins; whether to report it is open, as most are plain identifiers |
 
 ### Beyond the code

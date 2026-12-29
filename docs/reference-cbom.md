@@ -107,7 +107,7 @@ Reviewing cryptid's own output invites confirming it. Two sources keep the revie
    | `SecureRandom` | 32 | 0 |
    | JSSE protocol and cipher-suite setters | 5 | 0 |
 
-   The rule missed Bouncy Castle's FIPS API (`org.bouncycastle.crypto.fips`), whose operator factories choose by static fields, e.g. `FipsAES.KW`, `FipsRSA.WRAP_OAEP`: its 8 choosing sites in `keycloak-crypto-fips1402` were added by the review. The rule should cover the FIPS API's operator factories and parameter builders (`create*`, `with*` taking an algorithm).
+   The rule missed Bouncy Castle's FIPS API (`org.bouncycastle.crypto.fips`), whose operator factories choose by static fields, e.g. `FipsAES.KW`, `FipsRSA.WRAP_OAEP`: its 8 choosing sites in `keycloak-crypto-fips1402` were added by the review. The rule should cover the FIPS API's operator factories and parameter builders (`create*`, `with*` taking an algorithm). It also left out certificates, `java.security.cert`, and XML signatures, `javax.xml.crypto`: calls that verify or sign without naming an algorithm. Those were found by recording a running Keycloak, and added on 2026-12-29 from its source, reached or not.
 
    348 sites at 265 lines of 81 classes, 56 of them `keycloak-admin-cli`'s copies of Keycloak's classes. A site at a line the CBOM doesn't report isn't necessarily missed: an `init` is reported at the call creating its object, a `getInstance` given its name by a caller at the caller. The others stay in the list, unreviewed, as the context of the choosing sites. The review is more than the 99 sites cryptid reports reached, about 210 distinct sites without the copies.
 2. **cryptid's CBOM as a draft.** For each candidate, the draft fills in what cryptid reports, and the review confirms or corrects it against Keycloak's source at tag 26.8.2. That gives identity and parameters.
@@ -117,7 +117,7 @@ Reachability is judged on a sample (open question 3): reasoning from the entry p
 ## Scope
 
 - **Phase 1** (decided 2026-12-03): Keycloak's own JARs, every candidate site. Today cryptid reports 210 reached occurrences there, at 99 sites in 64 files of 11 artifacts (`keycloak-core` 66, `keycloak-services` 48, `keycloak-crypto-default` 27, `keycloak-saml-core` 24, ...); the candidates will be more, as they include what cryptid misses and what isn't reached. Estimate: one to two days of review, measured again with the candidates: 265 lines, about 210 distinct sites without `keycloak-admin-cli`'s copies, so two to three days.
-- **Phase 2:** a sample of the dependencies: the reached occurrences (396 today, 315 in libraries other than Bouncy Castle and 81 in Bouncy Castle), and a random sample of the not reached, stratified by artifact. Bouncy Castle describing itself (2,410 occurrences) is sampled, not reviewed in full.
+- **Phase 2:** (one entry so far, Liquibase's TLS connection, from the recording) a sample of the dependencies: the reached occurrences (396 today, 315 in libraries other than Bouncy Castle and 81 in Bouncy Castle), and a random sample of the not reached, stratified by artifact. Bouncy Castle describing itself (2,410 occurrences) is sampled, not reviewed in full.
 - **Phase 3:** the `expected-not-yet` entries for the distribution: options' defaults that choose cryptography, the image's JDK and `java.security`.
 
 ## Progress
@@ -178,6 +178,7 @@ Recall 64.9%, exact identity 92.4% of found, precision 94.3%.
 | 2026-12-06 | Bouncy Castle FIPS API, static fields by owner | 241 | 79.0% | 92.5% | 95.3% | the four AES key wraps, named `AES` where the reference says `AES-KW`; the five FIPS entries moved to the creating call first (see *Factories*) |
 | 2026-12-06 | fields read on objects that give nothing | 243 | 79.7% | 92.2% | 95.3% | `FIPS1402Provider:95` and `:96`, the RSA key wraps' parameters each constructor call stores, read in `decodeCek` on a provider from a registry; PKCS#1 v1.5 named `RSA` where the reference says `RSA-PKCS1-1.5` |
 | 2026-12-29 | XML signatures verified added to the reference, now 332 expected | 293 of 332 | 88.3% | 90.8% | 97.3% | the CBOM is the same: 88.8% of 330 before; 28 of 29 sites known to be reached are marked so |
+| 2026-12-29 | certificates and CRLs verified, and Liquibase's TLS connection, added to the reference, now 348 expected | 293 of 348 | 84.2% | 90.8% | 97.3% | the CBOM is the same; the 16 are all missed (A7 and A8 in the [roadmap](roadmap.md)) |
 
 ## Open questions
 
