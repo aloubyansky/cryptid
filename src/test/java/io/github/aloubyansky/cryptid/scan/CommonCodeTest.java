@@ -199,7 +199,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("docs/design-modelling.md, what a call runs: a method a class inherits")
     void nameFromAnInheritedMethod() throws Exception {
         assertAssets(List.of("SHA-256 in ofStatic", "SHA-384 in ofFinal"), """
                 static class Base {
@@ -214,7 +213,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("docs/design-modelling.md, what a call runs: a method a class inherits")
     void nameFromTheSuperclass() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static class Base { String alg() { return "SHA-256"; } }
@@ -224,7 +222,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("docs/design-modelling.md, what a call runs: a method a class inherits")
     void nameSetByAnInheritedSetter() throws Exception {
         assertAssets(List.of("SHA-256 in digest"),
                 """

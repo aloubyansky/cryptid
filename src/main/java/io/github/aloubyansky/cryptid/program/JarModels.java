@@ -380,6 +380,13 @@ public final class JarModels {
         for (int i = calls.start()[m]; i < calls.start()[m + 1]; i++) {
             final int callee = calls.values()[i];
             final int target = ix.methodAt(callee);
+            if (target < 0) {
+                // called through a subclass, or super.m()
+                final String inherited = inherited(names.name(callee));
+                if (inherited != null && (isExact(inherited) || isDispatchable(inherited))) {
+                    to.accept(inherited);
+                }
+            }
             final boolean exact = ix.is(target, JarIndex.EXACT);
             // exact methods, and those a virtual call may dispatch to by its receiver's class
             if (exact || ix.is(target, JarIndex.DISPATCHABLE)) {
@@ -452,6 +459,19 @@ public final class JarModels {
             }
         }
         return result;
+    }
+
+    /**
+     * The method of the JAR a call names, declared by the class it names or inherited by it from a
+     * superclass.
+     *
+     * @param named the method as referenced, {@code owner.name+descriptor}
+     * @return the method declared, or {@code null} if it's abstract, a constructor, or not declared
+     *         by the JAR's classes up to the first of another
+     */
+    public String inherited(String named) {
+        final int dot = named.lastIndexOf('.', named.indexOf('('));
+        return named.charAt(dot + 1) == '<' ? null : implementation(named.substring(0, dot), named.substring(dot + 1));
     }
 
     /** The {@code name+descriptor} of a method. */

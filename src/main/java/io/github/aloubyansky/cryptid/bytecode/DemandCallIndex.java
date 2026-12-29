@@ -278,6 +278,11 @@ public final class DemandCallIndex implements CallResolver {
         return Callers.reaching(program.calls(), this::callsTo, method);
     }
 
+    @Override
+    public String declared(String named) {
+        return program.calls().declared(named);
+    }
+
     /**
      * The class table as an artifact sees it.
      *
@@ -822,6 +827,16 @@ public final class DemandCallIndex implements CallResolver {
 
         SiteReturns(String artifact) {
             this.artifact = artifact;
+        }
+
+        @Override
+        public String inheritedTarget(String named, boolean special) {
+            final int dot = named.lastIndexOf('.', named.indexOf('('));
+            if (named.charAt(dot + 1) == '<') {
+                return null;
+            }
+            final String method = resolveDispatch(artifact, named.substring(0, dot), named.substring(dot + 1));
+            return method != null && (special || Calls.runsNamed(view(artifact), method)) ? method : null;
         }
 
         @Override

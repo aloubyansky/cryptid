@@ -114,8 +114,10 @@ final class ObjectCalls {
         }
     }
 
-    private static String signature(CallSite cs) {
-        return cs.owner() + "." + cs.name() + cs.descriptor();
+    /** The method a call names, as the class declaring it has it, e.g. a setter called on a subclass. */
+    private String called(CallSite cs) {
+        final String named = cs.owner() + "." + cs.name() + cs.descriptor();
+        return program == null || cs.name().equals("<init>") ? named : program.declared(named);
     }
 
     private Analyzer.MethodResult method(String signature) {
@@ -152,7 +154,7 @@ final class ObjectCalls {
      */
     private List<Stored> stored(On on, String storing, int index, Set<String> visited) {
         final CallSite cs = on.call();
-        final String called = signature(cs);
+        final String called = called(cs);
         if (called.equals(storing)) {
             return index < cs.args().length ? List.of(new Stored(cs.args()[index], on)) : List.of();
         }
@@ -305,7 +307,7 @@ final class ObjectCalls {
                 // parameters are that call's arguments, chosen there
                 final On via = alloc.via() < 0 || arg.params() == 0 ? null
                         : at(alloc.via()).call(alloc.via());
-                if (via != null && signature(via.call()).equals(on.method().method())) {
+                if (via != null && called(via.call()).equals(on.method().method())) {
                     final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, arg.params(), Set.of(), Set.of())
                             .inCaller(via.call().args());
                     final Callers.Site viaAt = outer.consts().isEmpty() ? null : via.site();

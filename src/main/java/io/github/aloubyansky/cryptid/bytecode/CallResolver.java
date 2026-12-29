@@ -125,6 +125,17 @@ public interface CallResolver {
     }
 
     /**
+     * The method a call names, as the class declaring it has it.
+     *
+     * @param named the method as a call names it, {@code owner.name+descriptor}
+     * @return the method declared, or {@code named} itself if no analyzed class declares it or the
+     *         resolver has no class table
+     */
+    default String declared(String named) {
+        return named;
+    }
+
+    /**
      * The class table as an artifact sees it, for matching the calls of its methods.
      *
      * @param artifact the artifact's path, e.g. {@code g/a/v}

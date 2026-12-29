@@ -198,6 +198,18 @@ public final class Types {
     }
 
     /**
+     * The method an analyzed class declares or inherits from an analyzed superclass.
+     *
+     * @param internalName the class's internal name
+     * @param member {@code name+descriptor}
+     * @return {@code owner.name+descriptor} with the class declaring it, or {@code null} if none does
+     *         or there is no class table
+     */
+    public String declared(String internalName, String member) {
+        return view == null ? null : Calls.runOn(view, internalName, member);
+    }
+
+    /**
      * Makes the classes under a directory known to the hierarchy, e.g. compiled test fixtures.
      *
      * @param dir the root of a class file tree

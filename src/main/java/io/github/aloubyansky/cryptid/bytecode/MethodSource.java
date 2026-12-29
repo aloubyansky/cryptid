@@ -87,7 +87,7 @@ public interface MethodSource {
 
     /**
      * The methods of one interpretation, e.g. a JAR's, with no others: a call runs the method of
-     * its exact signature, where there's one, and only these methods' calls are callers.
+     * its exact signature, or the one its class inherits, where there's one, and only these methods' calls are callers.
      *
      * @param methods the methods; ids are their indexes
      * @param types the class table their calls see
@@ -140,11 +140,16 @@ public interface MethodSource {
         @Override
         public int target(int caller, CallSite call) {
             final Map<String, Integer> members = byOwner.get(call.owner());
-            if (members == null) {
-                return -1;
+            // the member key is built only for a class the source has methods of, or that inherits them
+            Integer id = members == null ? null : members.get(call.name() + call.descriptor());
+            if (id == null && !call.name().equals("<init>")) {
+                final String declared = types.declared(call.owner(), call.name() + call.descriptor());
+                if (declared != null) {
+                    final int dot = declared.indexOf('.');
+                    final Map<String, Integer> inherited = byOwner.get(declared.substring(0, dot));
+                    id = inherited == null ? null : inherited.get(declared.substring(dot + 1));
+                }
             }
-            // the member key is built only for a class the source has methods of
-            final Integer id = members.get(call.name() + call.descriptor());
             return id == null ? -1 : id;
         }
 

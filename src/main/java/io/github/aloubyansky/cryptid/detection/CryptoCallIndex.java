@@ -309,7 +309,7 @@ public final class CryptoCallIndex {
                     continue;
                 }
                 for (CallSite cs : m.calls()) {
-                    if (is(cs, k)) {
+                    if (is(cs, k, source.types(id))) {
                         result.add(cs);
                     }
                 }
@@ -318,11 +318,18 @@ public final class CryptoCallIndex {
         });
     }
 
-    /** Whether a call invokes a method, {@code owner.name+descriptor}, without building the call's signature. */
-    private static boolean is(CallSite cs, String method) {
-        final int dot = cs.owner().length();
-        return method.length() == dot + 1 + cs.name().length() + cs.descriptor().length() && method.startsWith(cs.owner())
-                && method.charAt(dot) == '.' && method.startsWith(cs.name(), dot + 1) && method.endsWith(cs.descriptor());
+    /**
+     * Whether a call names a method, {@code owner.name+descriptor}, or the class it names inherits
+     * it. The call's signature is built only where the member is the method's.
+     */
+    private static boolean is(CallSite cs, String method, Types types) {
+        final int dot = method.length() - cs.name().length() - cs.descriptor().length() - 1;
+        if (dot <= 0 || method.charAt(dot) != '.' || !method.startsWith(cs.name(), dot + 1)
+                || !method.endsWith(cs.descriptor())) {
+            return false;
+        }
+        return dot == cs.owner().length() && method.startsWith(cs.owner())
+                || !cs.name().equals("<init>") && method.equals(types.declared(cs.owner(), cs.name() + cs.descriptor()));
     }
 
     /** Whether a method's returned value is one object, followed without a choice. */

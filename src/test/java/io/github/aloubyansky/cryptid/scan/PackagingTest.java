@@ -112,6 +112,43 @@ class PackagingTest {
                 suite("setType(new Type(TYPES.get(name)));", "final"), SUITE_USER);
     }
 
+    /** Called through a subclass of the user's own, set with the inherited setter or as {@code super.name()}. */
+    @Test
+    void methodsInheritedFromTheLibrary() throws Exception {
+        final Map<String, String> base = Map.of("org/lib/Base.java", """
+                package org.lib;
+                public class Base {
+                    private String set;
+                    public static String fixed() { return "SHA-256"; }
+                    public String name() { return "SHA-384"; }
+                    public void set(String name) { this.set = name; }
+                    public final String get() { return set; }
+                }
+                """);
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.MessageDigest;
+                import org.lib.Base;
+                public class User extends Base {
+                    public String name() { return super.name(); }
+                    static void fixed(User u) throws Exception { MessageDigest.getInstance(User.fixed()); }
+                    static void superclass() throws Exception { MessageDigest.getInstance(new User().name()); }
+                    static void set() throws Exception {
+                        User u = new User();
+                        u.set("SHA-512");
+                        MessageDigest.getInstance(u.get());
+                    }
+                    static void label() {
+                        User u = new User();
+                        u.set("MD5");
+                        System.out.println(u.get());
+                    }
+                }
+                """);
+        assertDigests(List.of("SHA-256 @ org.app/User.java:6", "SHA-384 @ org.app/User.java:7",
+                "SHA-512 @ org.app/User.java:10"), base, user);
+    }
+
     @Test
     @Disabled("P16 in docs/roadmap.md: an object from a getter that could be overridden")
     void rowFromAGetterThatCouldBeOverridden() throws Exception {

@@ -13,19 +13,20 @@ import io.smallrye.classfile.instruction.InvokeInstruction;
  * What a call in interpreted code runs, as far as its receiver says: the one place the interpreter
  * decides whose result a call has. Tried in this order:
  * <ol>
- * <li>one method of the JAR: the one named, if it can't be overridden, or the one all classes the
- * receiver is an object of run;</li>
- * <li>one method of another artifact, by the receiver's classes, or else the one named;</li>
+ * <li>the method named, or the one the class named inherits, if no other can run: it can't be
+ * overridden, or it's called as {@code super.m()};</li>
+ * <li>the one method all classes the receiver is an object of run;</li>
+ * <li>the method named, of another artifact;</li>
  * <li>any of the JAR's overrides, see {@link #overrides}.</li>
  * </ol>
  *
  * @param here the one method of the JAR it runs, or {@code null}
  * @param elsewhere the method of another artifact it runs, or names if the JAR doesn't have the
  *        class, or {@code null}
- * @param byReceiver whether {@code elsewhere} is what the receiver's classes run
+ * @param found whether {@code elsewhere} is known to be what runs, not only what the call names
  * @param types the classes the receiver is an object of, or {@code null} if not known or not looked at
  */
-record Callee(String here, String elsewhere, boolean byReceiver, Set<String> types) {
+record Callee(String here, String elsewhere, boolean found, Set<String> types) {
 
     /**
      * Finds what a call runs.
@@ -40,6 +41,18 @@ record Callee(String here, String elsewhere, boolean byReceiver, Set<String> typ
         final JarModels models = env.models();
         if (models.isExact(named)) {
             return new Callee(named, null, false, null);
+        }
+        final boolean special = call.opcode() == Opcode.INVOKESPECIAL;
+        final String inherited = models.inherited(named);
+        if (inherited != null) {
+            if (models.isExact(inherited) || special && models.isDispatchable(inherited)) {
+                return new Callee(inherited, null, false, null);
+            }
+        } else {
+            final String elsewhere = env.externalReturns().inheritedTarget(named, special);
+            if (elsewhere != null) {
+                return new Callee(null, elsewhere, true, null);
+            }
         }
         final Set<String> types = isVirtual(call) ? env.heap().allocatedTypes(receiver) : null;
         if (types != null) {
@@ -75,7 +88,7 @@ record Callee(String here, String elsewhere, boolean byReceiver, Set<String> typ
 
     /** The summary of the method of another artifact, or {@code null} if there's none to have. */
     ExternalReturns.Summary summary(MethodEnv env) {
-        return elsewhere == null ? null : byReceiver ? env.externalDispatched(elsewhere) : env.externalReturned(elsewhere);
+        return elsewhere == null ? null : found ? env.externalDispatched(elsewhere) : env.externalReturned(elsewhere);
     }
 
     /**

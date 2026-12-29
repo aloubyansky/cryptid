@@ -56,7 +56,8 @@ public final class Calls {
      *
      * @param view the classes as the caller sees them
      * @param named the method as the call names it
-     * @return {@code true} if it does; {@code false} also for one the class named only inherits
+     * @return {@code true} if it does; {@code false} also for one the class named only inherits:
+     *         ask for the one {@link #runOn} gives for that class
      */
     public static boolean runsNamed(Hierarchy.View view, String named) {
         final int dot = named.indexOf('.');

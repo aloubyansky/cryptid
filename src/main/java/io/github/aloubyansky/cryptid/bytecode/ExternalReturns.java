@@ -69,6 +69,19 @@ public interface ExternalReturns {
     }
 
     /**
+     * Resolves a call to the one method of another analyzed artifact it can run whatever object it's
+     * called on: the one the class named declares or inherits, where it can't be overridden or the
+     * call is {@code super.m()}.
+     *
+     * @param named the called method, {@code owner.name+descriptor} as referenced
+     * @param special whether the call runs the method named, not an override of it
+     * @return the method, with the class declaring it as owner, or {@code null}
+     */
+    default String inheritedTarget(String named, boolean special) {
+        return null;
+    }
+
+    /**
      * Resolves a virtual or interface call on a known concrete receiver class to the implementing
      * method in another analyzed artifact, or {@code null} if not in another analyzed artifact.
      *
@@ -81,7 +94,8 @@ public interface ExternalReturns {
     }
 
     /**
-     * What a resolved method of another analyzed artifact returns (from {@link #dispatchTarget}),
+     * What a resolved method of another analyzed artifact returns (from {@link #dispatchTarget} or
+     * {@link #inheritedTarget}),
      * as summarized so far.
      *
      * @param target the resolved method, {@code owner.name+descriptor}
