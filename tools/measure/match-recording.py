@@ -8,7 +8,9 @@ a recording, see record-keycloak.py. See docs/quality-plan.md for what this show
 
 A request is direct if code outside the JDK called the service's getInstance or constructor, and
 indirect if the JDK made it on the way, e.g. verifying a signed JAR or in a TLS handshake: an indirect
-one isn't a call the CBOM could have, and is only counted. A direct request is looked up by class,
+one isn't matched, but listed by the JDK's method the application called: most belong to a use already
+reported, e.g. a handshake to its SSLContext, others are uses of an API without a spec, e.g. of
+X509Certificate.verify. A direct request is looked up by class,
 method and line in the frames of its stack: at the call, or at a caller, where the CBOM reports a value chosen there. One not on the stack has to be looked at by hand: the
 reached places with its name are listed, those in a method on the stack first.
 """
@@ -75,7 +77,7 @@ def key(f):
     return f['method']['type']['name'].replace('/', '.'), f['method']['name'], line if line and line > 0 else None
 
 
-direct, indirect, other = {}, collections.Counter(), 0
+direct, indirect, other = {}, collections.defaultdict(collections.Counter), 0
 for v in events:
     frames = v['stackTrace']['frames'] if v['stackTrace'] else []
     if all(key(f)[0].startswith(JDK) for f in frames):
@@ -88,8 +90,13 @@ for v in events:
     while i is not None and i < len(frames) and key(frames[i])[0] == key(frames[e])[0]:
         i += 1
     if i is None or i == len(frames) or key(frames[i])[0].startswith(JDK):
-        entry = next(key(g) for g, f in zip(frames, frames[1:] + frames[-1:]) if not key(f)[0].startswith(JDK))
-        indirect[v['type'], entry[0] + '.' + entry[1]] += 1
+        # the application's frame outside the service's own, and the JDK's method it called
+        start = i if i is not None and i < len(frames) else 0
+        a = next((j for j in range(max(start, 1), len(frames)) if not key(frames[j])[0].startswith(JDK)), None)
+        if a is None:
+            a = next(j for j in range(1, len(frames)) if not key(frames[j])[0].startswith(JDK))
+        called, caller = key(frames[a - 1]), key(frames[a])
+        indirect[called[0] + '.' + called[1], f'{caller[0]}.{caller[1]}:{caller[2]}'][v['type'] + ' ' + v['algorithm']] += 1
         continue
     stack = [key(f) for f in frames[i:] if not key(f)[0].startswith(JDK)]
     r = direct.setdefault((v['type'], v['algorithm'], stack[0]), [0, [], v['provider']])
@@ -126,7 +133,7 @@ for (kind, name, site), (count, stacks, provider) in sorted(direct.items(), key=
     for r, n in results.items():
         outcome[r].append((kind, name, site, provider, count, n, len(stacks), seen.get(r, [])))
 
-print(f'{len(events)} requests: {sum(r[0] for r in direct.values())} direct, {sum(indirect.values())} made by the JDK'
+print(f'{len(events)} requests: {sum(r[0] for r in direct.values())} direct, {sum(sum(c.values()) for c in indirect.values())} made by the JDK'
       f' itself for an application, {other} without a frame outside the JDK')
 print(f'{len(direct)} distinct direct requests (service, name, calling line); one counts under each outcome its stacks have\n')
 for r in ('found', 'found, marked not reached', 'unknown only', 'other names only', 'not on the stack', 'service not covered'):
@@ -135,3 +142,14 @@ for r in ('found, marked not reached', 'unknown only', 'other names only', 'not 
     print(f'\n== {r}')
     for kind, name, site, provider, count, n, of, names in outcome[r]:
         print(f'  {kind} {name} [{provider}] {site[0]}.{site[1]}:{site[2]}  stacks {n}/{of}' + (f'  CBOM: {"; ".join(names[:6])}' if names else ''))
+
+print('\n== made by the JDK, by the method called')
+methods = collections.defaultdict(list)
+for (called, caller), names in indirect.items():
+    methods[called].append((caller, names))
+for called, callers in sorted(methods.items(), key=lambda m: -sum(sum(n.values()) for _, n in m[1])):
+    names = sum((n for _, n in callers), collections.Counter())
+    print(f'  {called}  {sum(names.values())}: {", ".join(n for n, _ in names.most_common(6))}'
+          + (f' and {len(names) - 6} more' if len(names) > 6 else ''))
+    for caller, n in sorted(callers, key=lambda c: (-sum(c[1].values()), c[0])):
+        print(f'    {caller}  {sum(n.values())}')

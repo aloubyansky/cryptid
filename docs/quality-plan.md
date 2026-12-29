@@ -82,7 +82,7 @@ One request counts twice: `SHA-384` at `HashUtils:59` is found on some stacks, b
 - **By hand:** `HashUtils:59`'s digests are chosen in `SHA256HashProviderFactory:36` and its siblings, which have returned by then; `SHA256WithRSAEncryption` is chosen at `BCCertificateUtilsProvider:200` and used at line 220. The CBOM has them there, reached.
 - **Wrongly not reached:** `MD5` at `MD5Util:55` (Liquibase's checksums), `TLS` in the initializer of Vert.x's `DefaultJDKCipherSuite`, the random generator at `MigrationModelAdapter:90`. All three run at start-up; the cause is [below](#why-start-up-isnt-reached).
 - **Not covered:** 8 requests for a `KeyStore` (A1 in the [roadmap](roadmap.md)), 5 for a `CertificateFactory`, 4 each for a `KeyManagerFactory` and a `TrustManagerFactory`, 1 for an `XMLSignatureFactory`. Only key stores were decided to be reported.
-- **Missed, and in the reference neither: SAML's XML signatures.** `XMLSignatureUtil` names the signature and the digest in `XMLSignatureFactory.newSignatureMethod` and `newDigestMethod`, `javax.xml.crypto.dsig`, which has no spec (A6 in the roadmap). The JDK then makes the requests itself, `SHA256withRSA` and `SHA-256` at line 804, so they were counted above as the JDK's own, and the 0 is of direct requests only. The signing algorithms themselves are in the CBOM, at `SignatureAlgorithm:29-34`, as the same constants name them for `Signature.getInstance`; what's missing is that they sign XML too, the documents' own digests, and the verifying of signatures in whatever algorithm a document names. The other requests made by the JDK are to be looked through for more of these.
+- **Missed, and in the reference neither: SAML's XML signatures.** `XMLSignatureUtil` names the signature and the digest in `XMLSignatureFactory.newSignatureMethod` and `newDigestMethod`, `javax.xml.crypto.dsig`, which has no spec (A6 in the roadmap). The JDK then makes the requests itself, `SHA256withRSA` and `SHA-256` at line 804, so they were counted above as the JDK's own, and the 0 is of direct requests only. The signing algorithms themselves are in the CBOM, at `SignatureAlgorithm:29-34`, as the same constants name them for `Signature.getInstance`; what's missing is that they sign XML too, the documents' own digests, and the verifying of signatures in whatever algorithm a document names. The JDK's other requests are gone through [below](#requests-the-jdk-made-itself).
 
 **What this doesn't show**, besides the limits above:
 
@@ -90,6 +90,24 @@ One request counts twice: `SHA-384` at `HashUtils:59` is found on some stacks, b
 - Bouncy Castle keeps the services it has looked up, so only the first request for each of its algorithms is recorded, wherever later ones come from.
 - For a transformation without a service of its own the event has the plain algorithm: `AES`, where the code asked for `AES/CBC/ISO10126Padding`. The mode isn't checked then.
 - Names are compared, not parameters: `SHA256withRSAandMGF1` counts as found at `RSA-PSS`, whatever its digest.
+
+### Requests the JDK made itself
+
+The 2,495 requests come from 29 methods of the JDK that the application called. `match-recording.py` lists them. Most belong to a use that is reported already, or choose nothing: handshakes and keys of an `SSLContext`, the digest inside a `Signature` or `Mac`, curves of an EC key, keys read from certificates, signed JARs verified on loading. The others are uses the CBOM doesn't have, by an API that takes no algorithm's name:
+
+| Use | Recorded at | Reached calls: Jenkins | Keycloak | WildFly |
+| --- | --- | ---: | ---: | ---: |
+| A certificate's or CRL's signature verified: `X509Certificate.verify`, `X509CRL.verify`, `CertPathValidator.validate`, `CertPathBuilder.build` (A7) | `CertificateUtils:100` | 1 | 14 | 3 |
+| XML signatures (A6) | `XMLSignatureUtil:804` | 0 | 4 | 3 |
+| TLS with the JDK's defaults: `SSLContext.getDefault`, `SSLSocketFactory.getDefault`, `HttpClient` (A5) | | 0 | 4 | 15 |
+| TLS by an `https` URL: `URL.openConnection`, `openStream` (A8) | Liquibase, `https://config.liquibase.com` | 54 | 57 | 105 |
+| Random UUIDs: `UUID.randomUUID` (A9) | Hibernate | 6 | 42 | 42 |
+| Key stores' own encryption and MAC (A1) | `KeystoreUtil:118` | not counted | | |
+
+The calls were counted in the bytecode of all JARs, reached as the CBOM's walk has it, without `keycloak-admin-cli`'s copies and without Netty's `LazyX509Certificate`, which only passes the call on. For URLs it's an upper bound: most take the URL from elsewhere, which may be a file's or a JAR's.
+
+- **The reference misses certificates too.** 11 of the 14 are in Keycloak's own code: `CertificateValidator:782` and `:803`, `X509TrustMaterial:58`, `CertificateUtils:100`, `X509CertificateChainValidator:83` and `:132`, `BCOCSPProvider:318`, `CRLUtils:79` and `:110`, `JavaKeystoreKeyProviderFactory:187`, `NginxProxySslClientCertificateLookup:190`. Its [candidates](reference-cbom.md#how-entries-are-made) left out the certificates' classes. The algorithm is the certificate's, so a correct CBOM has a signature verified, `unknown`, as the reference has for OCSP responses.
+- **The recording had Keycloak connect to Liquibase's server**, for its analytics' configuration, at start-up.
 
 ### Why start-up isn't reached
 
