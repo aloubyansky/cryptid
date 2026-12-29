@@ -248,6 +248,46 @@ What it says to the three questions:
 
 Tracing the misses corrected two entries of Keycloak's reference, from its source: the thumbprint's `SHA-256` is chosen at `JWKSUtils:152`, not `:175`, and the client secret's HMAC key by the three `HS*ClientSignatureVerifierProviderFactory:32`. It has 350 expected assets now, 298 found, 85.1%; the CBOM is the same.
 
+### Which mechanisms are needed, measured 2026-12-29
+
+Each mechanism of the value analysis, and of following objects between methods, was switched off by itself in a scratch copy, over Jenkins, Keycloak and WildFly. *Reached lost* and *added* are reached uses, by asset and place, over the three; *found lost* is expected assets of the references, of the 527 found. A switch acts on the reading of the providers' registrations too.
+
+| Off | Reached lost | Added | Found lost | What is worse |
+| --- | --- | --- | --- | --- |
+| Values passed in by callers, all of it (the control) | 616 | 178 | 157 | |
+| Parameters kept in fields | 537 | 68 | 49 | |
+| Table lookups, by contract | 206 | 16 | 18 | xmlsec's algorithms, all on Keycloak |
+| What methods in other JARs return | 159 | 12 | 13 | |
+| A constant a parameter selects, reported at the caller | 151 | 46 | 59 | |
+| Objects followed into the methods called | 39 | 5 | 0 | 5 of the 9 sizes stated on Jenkins |
+| Elements of arrays | 30 | 5 | 0 | |
+| Methods overridden in the same JAR, each followed | 26 | 6 | 6 | |
+| Conditions in registrations | 24 | 22 | 2 | 23 more wrong names in Keycloak's own code |
+| Objects followed to callers | 21 | 1 | 11 | 15 of the 21 in other JARs, and all 11 |
+| Calls resolved by the class created | 16 | 10 | 0 | WildFly only |
+| Fields read per object | 5 | 2,598 | 3 | wrong ones: 2,306 on WildFly |
+| Helpers evaluated on a caller's constants | 0 | 69 | 0 | 16 more wrong names in Keycloak's own code |
+| An object followed along its value's route | 0 | 59 | 0 | IVs and sizes of other callers' ciphers |
+| A table's rows, for a key passed in | 0 | 8 | 0 | `unknown` again, and 26 links |
+
+Ten change no reached use and no score, by themselves or together:
+
+| Off | What changes elsewhere |
+| --- | --- |
+| Methods returning their receiver, as builders do | nothing |
+| The order of calls on an object | nothing |
+| Strings concatenated | nothing |
+| `toUpperCase`, `trim` and the like; no test has them either | nothing |
+| Method references | 1 use lost on Keycloak, 1 on WildFly |
+| Names of class literals | 22 lost on Keycloak, 30 on WildFly |
+| A field read on the method's receiver, from the objects it's called on | 7 lost, 3 added over the three |
+| Arrays that other code may write | about 66 places on each say no longer that the value may be another |
+| Static fields of other JARs; objects other JARs return | 4 reasons on WildFly each; an answer would depend on the packaging |
+
+So most of the analysis is needed, and leaving out what isn't makes it little smaller: the first four of the ten are about 200 of its 10,450 lines. What makes it hard to change is how the needed mechanisms are spread over the classes. Times weren't compared, as two ran at once.
+
+Checking on three applications keeps the implementation practical, and isn't meant to narrow it to them: a mechanism of general use to other programs stays, so each of the ten is reviewed for that before any is removed.
+
 ## Steps
 
 Each is reviewed before the next.
