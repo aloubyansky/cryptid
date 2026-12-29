@@ -287,7 +287,7 @@ org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.spi.infinispan.impl.e
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.spi.infinispan.impl.embedded.JGroupsConfigurator|createSocketFactory(Lorg/keycloak/spi/infinispan/JGroupsCertificateProvider;)Lorg/jgroups/util/SocketFactory;|226	reached	found
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.spi.infinispan.impl.remote.DefaultCacheRemoteConfigProviderFactory|createSSLContext()Ljavax/net/ssl/SSLContext;|237	TLS	found
 org.keycloak:keycloak-model-jpa:26.8.2|org.keycloak.models.jpa.MigrationModelAdapter|createResourceTag()Ljava/lang/String;|90	DRBG	found
-org.keycloak:keycloak-model-jpa:26.8.2|org.keycloak.models.jpa.MigrationModelAdapter|createResourceTag()Ljava/lang/String;|90	reached	missed
+org.keycloak:keycloak-model-jpa:26.8.2|org.keycloak.models.jpa.MigrationModelAdapter|createResourceTag()Ljava/lang/String;|90	reached	found
 org.keycloak:keycloak-model-jpa:26.8.2|org.keycloak.storage.jpa.JpaHashUtils|hash([B)[B|44	SHA-512	found
 org.keycloak:keycloak-quarkus-server:26.8.2|org.keycloak.quarkus.runtime.httpclient.VertxHttpClientFactory|177	key-store (other for )	missed
 org.keycloak:keycloak-saml-core-public:26.8.2|org.keycloak.dom.xmlsec.w3.xmldsig.DSAKeyValueType|convertToPrivateKey()Ljava/security/interfaces/DSAPrivateKey;|234	private-key (private-key for DSA)	found
@@ -378,7 +378,7 @@ org.keycloak:keycloak-services:26.8.2|org.keycloak.services.util.DPoPUtil$DPoPRe
 org.keycloak:keycloak-services:26.8.2|org.keycloak.services.util.MtlsHoKTokenUtil|getCertificateThumbprintInSHA256DERX509Base64UrlEncoded(Ljava/security/cert/X509Certificate;)Ljava/lang/String;|139	SHA-256	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.services.x509.NginxProxySslClientCertificateLookup|buildChain(Ljava/security/cert/X509Certificate;)[Ljava/security/cert/X509Certificate;|190	unknown (signature)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.FileTruststoreProviderFactory|105	key-store (other for )	found
-org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.FileTruststoreProviderFactory|105	reached	missed
+org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.FileTruststoreProviderFactory|105	reached	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.FileTruststoreProviderFactory|110	key-store (other for )	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.FileTruststoreProviderFactory|144	key-store (other for )	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.JSSETruststoreConfigurator|getSSLSocketFactory()Ljavax/net/ssl/SSLSocketFactory;|59	TLS	found

@@ -35,6 +35,29 @@ public record MavenComponent(
     private static final Set<String> JAR_TYPES = Set.of("jar", "test-jar", "bundle", "maven-plugin", "ejb", "ejb-client",
             "java-source", "javadoc");
 
+    /** The groupId standing in for a file's that isn't a Maven artifact. */
+    private static final String FILE = "generic";
+
+    /**
+     * A JAR an SBOM lists that isn't a Maven artifact, e.g. one generated when a distribution was
+     * built. It's never resolved from a repository.
+     *
+     * @param c the SBOM component, with a name
+     * @return the component, identified by its name and version
+     */
+    static MavenComponent file(Component c) {
+        return new MavenComponent(FILE, c.getName(), null, null, c.getVersion() == null ? "" : c.getVersion(), c);
+    }
+
+    /**
+     * Whether this is a file that isn't a Maven artifact.
+     *
+     * @return {@code true} for one made by {@link #file}
+     */
+    boolean isFile() {
+        return FILE.equals(groupId);
+    }
+
     /**
      * Normalizes the coordinates: a {@code null} classifier becomes empty, and a {@code null} or
      * empty type becomes {@code jar}.

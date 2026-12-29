@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -20,8 +21,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 
 /**
  * What a file bundles: the JARs inside it, at any depth, each extracted once by its content, and
@@ -153,6 +156,55 @@ final class Distribution {
         }
         result.sort(null);
         return List.copyOf(result);
+    }
+
+    /**
+     * The classes of a JAR.
+     *
+     * @param jar the JAR
+     * @return the names of its class entries
+     * @throws IOException if it can't be read
+     */
+    static Set<String> classEntries(Path jar) throws IOException {
+        try (ZipFile z = new ZipFile(jar.toFile())) {
+            return z.stream().map(ZipEntry::getName).filter(n -> n.endsWith(".class")).collect(Collectors.toSet());
+        }
+    }
+
+    /**
+     * Writes a JAR with some of its classes replaced by another JAR's, or left out.
+     *
+     * @param jar the JAR
+     * @param classes the names of the class entries to replace
+     * @param from the JAR to take them from, or {@code null} to leave them out
+     * @param writeTo the directory to write to, as {@code <sha256>.jar}: the same file for the same input
+     * @return the file written
+     * @throws IOException if a JAR can't be read or written
+     */
+    static Path replacing(Path jar, Set<String> classes, Path from, Path writeTo) throws IOException {
+        final Path target = Files.createTempFile(writeTo, "replacing", ".tmp");
+        try (ZipFile original = new ZipFile(jar.toFile());
+                ZipFile changed = from == null ? null : new ZipFile(from.toFile());
+                ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(target))) {
+            final Enumeration<? extends ZipEntry> entries = original.entries();
+            while (entries.hasMoreElements()) {
+                final ZipEntry e = entries.nextElement();
+                final boolean replaced = classes.contains(e.getName());
+                if (replaced && changed == null) {
+                    continue;
+                }
+                final ZipEntry written = new ZipEntry(e.getName());
+                // else it's the time of writing, and the content differs from run to run
+                written.setTimeLocal(LocalDateTime.of(1980, 1, 1, 0, 0));
+                out.putNextEntry(written);
+                try (InputStream in = replaced ? changed.getInputStream(changed.getEntry(e.getName()))
+                        : original.getInputStream(e)) {
+                    in.transferTo(out);
+                }
+                out.closeEntry();
+            }
+        }
+        return Files.move(target, writeTo.resolve(sha256(target) + ".jar"), StandardCopyOption.REPLACE_EXISTING);
     }
 
     /**

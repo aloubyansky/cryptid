@@ -220,6 +220,13 @@ public class GenerateCbomCommand implements Callable<Integer> {
                 if (refs.add(h.maven().bomRef())) {
                     mavenComponents.add(h.maven());
                 }
+            } else if (distribution != null && distribution.jar(h.sha256()) != null) {
+                // a JAR that is no Maven artifact, e.g. the code Quarkus generates when it builds a distribution
+                final MavenComponent file = MavenComponent.file(h.component());
+                if (refs.add(file.bomRef())) {
+                    mavenComponents.add(file);
+                    shaByRef.put(file.bomRef(), h.sha256());
+                }
             }
         }
         // bundled JARs no component claims: identified by their own pom.properties, else not analyzed yet
@@ -291,14 +298,14 @@ public class GenerateCbomCommand implements Callable<Integer> {
                     mismatched.size(), mismatched.stream().sorted().limit(5).toList());
             return 3;
         }
-        final List<ArtifactGroup> resolved = groups.stream().filter(g -> g.jar() != null).toList();
-        if (resolved.size() < groups.size()) {
+        final List<ArtifactGroup> found = groups.stream().filter(g -> g.jar() != null).toList();
+        if (found.size() < groups.size()) {
             log.warnf("Resolved %d of %d artifacts, %d of them bundled; the others, named above, aren't analyzed",
-                    resolved.size(),
-                    groups.size(), bundled.get());
+                    found.size(), groups.size(), bundled.get());
         } else {
-            log.infof("Resolved %d of %d artifacts, %d of them bundled", resolved.size(), groups.size(), bundled.get());
+            log.infof("Resolved %d of %d artifacts, %d of them bundled", found.size(), groups.size(), bundled.get());
         }
+        final List<ArtifactGroup> resolved = asLoaded(found, extractTo);
 
         // 2. analyze them
         final Cryptid.Builder cryptid = Cryptid.builder();
@@ -352,6 +359,50 @@ public class GenerateCbomCommand implements Callable<Integer> {
                 result.componentsWithAssets(),
                 (System.currentTimeMillis() - start) / 1000);
         return 0;
+    }
+
+    /**
+     * Puts the classes a JAR that is no Maven artifact has in common with artifacts in place of
+     * theirs: it was made for this application, as Quarkus' {@code transformed-bytecode.jar}, and its
+     * changed copies are what the application loads. They're analyzed as the artifacts' classes, where
+     * a reader knows them, and the originals, which never run, aren't. The JAR keeps its other
+     * classes, and is left out if it has none.
+     */
+    private static List<ArtifactGroup> asLoaded(List<ArtifactGroup> resolved, Path extractTo) throws IOException {
+        final List<ArtifactGroup> result = new ArrayList<>(resolved);
+        for (ArtifactGroup file : resolved) {
+            if (!file.first().isFile()) {
+                continue;
+            }
+            final Set<String> own = Distribution.classEntries(file.jar());
+            final Set<String> copies = new HashSet<>();
+            int changed = 0;
+            for (int i = 0; i < result.size() && !own.isEmpty(); i++) {
+                final ArtifactGroup g = result.get(i);
+                if (g.first().isFile()) {
+                    continue;
+                }
+                final Set<String> common = Distribution.classEntries(g.jar());
+                common.retainAll(own);
+                if (!common.isEmpty()) {
+                    copies.addAll(common);
+                    result.set(i, new ArtifactGroup(g.members(), Distribution.replacing(g.jar(), common, file.jar(),
+                            extractTo)));
+                    changed++;
+                }
+            }
+            if (!copies.isEmpty()) {
+                log.infof("%s: its %d copies of classes of %d artifacts are analyzed in place of theirs",
+                        name(file.first().sbomComponent()), copies.size(), changed);
+            }
+            final int at = result.indexOf(file);
+            if (copies.size() == own.size()) {
+                result.remove(at);
+            } else if (!copies.isEmpty()) {
+                result.set(at, new ArtifactGroup(file.members(), Distribution.replacing(file.jar(), copies, null, extractTo)));
+            }
+        }
+        return result;
     }
 
     /**
@@ -483,7 +534,8 @@ public class GenerateCbomCommand implements Callable<Integer> {
                     "Application artifacts: those with groupId %s, the SBOM metadata component's; name others with --application",
                     group);
         }
-        return c -> patterns.stream().anyMatch(p -> p.matcher(c.groupId() + ":" + c.artifactId()).matches());
+        // nobody else published a JAR that is no Maven artifact: it was made for this application
+        return c -> c.isFile() || patterns.stream().anyMatch(p -> p.matcher(c.groupId() + ":" + c.artifactId()).matches());
     }
 
     private static List<InputArtifact> inputs(Bom sbom, List<ArtifactGroup> resolved, Predicate<MavenComponent> application) {

@@ -48,7 +48,10 @@ class KeycloakEndToEndIT {
                 .then()
                 .stdout()
                 .hasLinesContaining("Read keycloak-quarkus-dist-26.8.2.zip: 483 bundled JARs",
-                        "Resolved 477 of 477 artifacts, 477 of them bundled", "Analyzed 477 artifacts", ", 0 failed",
+                        "Resolved 480 of 480 artifacts, 480 of them bundled",
+                        // the code Quarkus generated is analyzed, and the classes it changed in place of the originals
+                        "pkg:generic/transformed-bytecode.jar@26.8.2: its 175 copies of classes of 14 artifacts",
+                        "Analyzed 478 artifacts", ", 0 failed",
                         "call graph: ")
                 .doesNotHaveLinesContaining("Exception", "ERROR")
                 .exitCodeIs(0)

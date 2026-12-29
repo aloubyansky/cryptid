@@ -16,7 +16,7 @@ What's next, and everything still open. This is the only list: other documents s
 Proposed from the [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause over Jenkins, Keycloak and a sample of its dependencies.
 
 1. **APIs without specs**: XML signatures (A6), OCSP (A2) and the default TLS (A5), 3 or fewer each.
-2. **What runs and is marked not reached**: what Jenkins' views call (R2), 8 places with XStream's and winstone; the code Quarkus generates (R5), 3 recorded uses and 12 more.
+2. **What runs and is marked not reached**: what Jenkins' views call (R2), 8 places with XStream's and winstone; what else Quarkus creates (R5), 8 uses.
 3. **Which mechanisms of the value analysis are needed**, measured by switching each off, and then S1: the code simplified around those.
 4. **Calls marked reached that never run** (R6), 18 of 100 sampled: the libraries not shipped first.
 5. **Sizes** (P4, P23), 16 places, and names in our terms (P22, P24), on the simplified code.
@@ -76,7 +76,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | R2 | What Jenkins' Jelly views call isn't an entry point | with XStream's converters and winstone, loaded by name, 8 of the 81 reached places [reviewed](quality-plan.md#jenkins-reviewed-2026-12-29). `@Extension` as a bean annotation reaches none of them, nor any other use |
 | R3 | Command-line tools a distribution ships | Keycloak's `kcadm` and `kcreg`, supplied by hand with `--entry-points` today |
 | R4 | The provider order the reached code sets up | an insert's position, the JDK's aliases, `--jdk` and `--java-security` ([provider resolution](provider-resolution.md)) |
-| R5 | Code Quarkus generates at build time isn't read, so an application's start-up isn't reached | 3 recorded uses and 12 more on Keycloak, and probably the trust store loaded at start-up (`FileTruststoreProviderFactory:105`, recorded, not traced), measured in the [quality plan](quality-plan.md#why-start-up-isnt-reached); with it `@ApplicationPath` classes as beans and picocli's commands as instantiated |
+| R5 | Classes Quarkus creates that nothing in its generated code shows | `@ApplicationPath` classes as beans and picocli's `@Command`s as instantiated: 35 more recorded methods in a [trial](quality-plan.md#why-start-up-isnt-reached), 8 more reached occurrences |
 | R6 | Calls marked reached that never run | 18 of 100 sampled in Keycloak's dependencies: mostly a branch on a value nobody passes, e.g. a provider or H2's `-tcpSSL`, then libraries not shipped ([quality plan](quality-plan.md#keycloaks-dependencies-a-sample-reviewed-2026-12-29)) |
 | F1 | What isn't read of a distribution | an identity for bundled JARs without a single `pom.properties`, and for class directories; the CBOM's metadata saying what was read |
 

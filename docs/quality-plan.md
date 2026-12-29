@@ -111,6 +111,8 @@ The calls were counted in the bytecode of all JARs, reached as the CBOM's walk h
 
 ### Why start-up isn't reached
 
+Reported since 2026-12-29: the generated JAR that ships is analyzed as the SBOM's component, its `Application.doStart` is an entry point, and the classes Quarkus changed are analyzed in place of the originals. 713 of the 954 methods are reached, and 32 occurrences more, with the three, and the trust store loaded at start-up (`FileTruststoreProviderFactory:105`). What follows is how it was before.
+
 The stacks name 954 application methods that ran, so the walk should reach them. It reaches 520; 34 aren't in what's analyzed; 400 are, and aren't reached.
 
 Quarkus starts an application from code generated at build time, `lib/quarkus/generated-bytecode.jar`: it calls the extensions' recorders, creates the beans and notifies their observers. cryptid doesn't read that file, with `--distribution` neither. So `KeycloakRecorder` isn't called, no `QuarkusKeycloakSessionFactory` is created, and what follows from it isn't reached.

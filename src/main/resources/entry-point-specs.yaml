@@ -267,6 +267,8 @@ entryPoints:
     methodAnnotations:
       - io.quarkus.runtime.Startup
     overrides:
+      # generated when the application is built: starts the extensions, creates the beans
+      - io.quarkus.runtime.Application#doStart(...)
       - io.quarkus.runtime.QuarkusApplication#run(...)
 
   # the runtime calls these on the beans it creates
