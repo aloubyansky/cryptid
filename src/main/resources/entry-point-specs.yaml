@@ -4,7 +4,9 @@
 # An entry point is a method something outside the analyzed code calls. A method is matched by
 # the first spec, in this order, with any of its forms: methodAnnotations, classAnnotations (the
 # public methods of the class), parameterAnnotations, overrides (owner#name(parameter types), or
-# (...) for any parameters) or signature; with requiredClassAnnotations, only in a class, or a
+# (...) for any parameters), shape (a public method whose name matches a pattern and that has one
+# of the parameter or return types) or signature; never with one of its excludedAnnotations, and
+# with publicOnly only a public method; with requiredClassAnnotations, only in a class, or a
 # subtype of one, carrying one of them. Entry points are searched for in the application's
 # artifacts only.
 #
@@ -150,6 +152,49 @@ entryPoints:
       - javax.servlet.http.HttpServlet#doPut(...)
       - javax.servlet.http.HttpServlet#service(...)
       - javax.servlet.Filter#doFilter(...)
+
+  # Stapler's web methods, called on the objects a URL leads to, by the rule Jenkins sets
+  # (jenkins.security.stapler.DoActionFilter): one annotated as such, by an interceptor or on a
+  # parameter, or do*, not followed by a lower-case letter, given the request or response or
+  # returning an HttpResponse. Their address isn't known: the objects' getters make the URL.
+  - id: stapler
+    kind: http
+    exposure: external
+    callback: true
+    publicOnly: true
+    excludedAnnotations:
+      - jenkins.security.stapler.StaplerNotDispatchable
+    methodAnnotations:
+      - jenkins.security.stapler.StaplerDispatchable
+      - org.kohsuke.stapler.WebMethod
+      - org.kohsuke.stapler.bind.JavaScriptMethod
+      - org.kohsuke.stapler.interceptor.JsonOutputFilter
+      - org.kohsuke.stapler.interceptor.RequirePOST
+      - org.kohsuke.stapler.interceptor.RespondSuccess
+      - org.kohsuke.stapler.json.JsonResponse
+      - org.kohsuke.stapler.verb.DELETE
+      - org.kohsuke.stapler.verb.GET
+      - org.kohsuke.stapler.verb.POST
+      - org.kohsuke.stapler.verb.PUT
+    parameterAnnotations:
+      - org.kohsuke.stapler.AncestorInPath
+      - org.kohsuke.stapler.Header
+      - org.kohsuke.stapler.QueryParameter
+      - org.kohsuke.stapler.json.JsonBody
+      - org.kohsuke.stapler.json.SubmittedForm
+    shape:
+      name: do[^a-z].*
+      parameterTypes:
+        - jakarta.servlet.http.HttpServletRequest
+        - jakarta.servlet.http.HttpServletResponse
+        - javax.servlet.http.HttpServletRequest
+        - javax.servlet.http.HttpServletResponse
+        - org.kohsuke.stapler.StaplerRequest
+        - org.kohsuke.stapler.StaplerRequest2
+        - org.kohsuke.stapler.StaplerResponse
+        - org.kohsuke.stapler.StaplerResponse2
+      returnTypes:
+        - org.kohsuke.stapler.HttpResponse
 
   - id: websocket
     kind: websocket

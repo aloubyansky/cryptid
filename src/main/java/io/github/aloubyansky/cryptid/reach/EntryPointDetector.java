@@ -206,6 +206,9 @@ public final class EntryPointDetector {
     /** How a method matches a spec, or {@code null} if it doesn't. */
     private Match matches(EntryPointSpec s, Program.Artifact a, ClassDeclaration c, MethodDeclaration m,
             Map<String, List<ClassDeclaration>> byClass) {
+        if (s.publicOnly() && !m.isPublic() || first(m.annotations(), s.excludedAnnotations()) != null) {
+            return null;
+        }
         if (!s.methodAnnotations().isEmpty()) {
             final AnnotationInstance own = first(m.annotations(), s.methodAnnotations());
             if (own != null) {
@@ -248,6 +251,9 @@ public final class EntryPointDetector {
                 }
             }
         }
+        if (s.shape() != null && m.isPublic() && !m.isStatic() && !m.isAbstract() && has(s.shape(), m)) {
+            return new Match(NO_ANNOTATION, m);
+        }
         final EntryPointSpecs.Signature sig = s.signature();
         if (sig != null && sig.name().equals(m.name()) && sig.descriptor().equals(m.descriptor())
                 && (!sig.isStatic() || m.isStatic()) && (!sig.isPublic() || m.isPublic())) {
@@ -258,6 +264,29 @@ public final class EntryPointDetector {
             }
         }
         return null;
+    }
+
+    /** Whether a method has the name and one of the types of a shape. */
+    private boolean has(EntryPointSpecs.Shape shape, MethodDeclaration m) {
+        if (!shape.name().matcher(m.name()).matches()) {
+            return false;
+        }
+        final MethodTypeDesc type = MethodTypeDesc.ofDescriptor(m.descriptor());
+        for (int i = 0; i < type.parameterCount(); i++) {
+            if (shape.parameterTypes().contains(binaryName(type.parameterType(i)))) {
+                return true;
+            }
+        }
+        final String returned = binaryName(type.returnType());
+        if (shape.returnTypes().contains(returned)) {
+            return true;
+        }
+        for (String t : shape.returnTypes()) {
+            if (hierarchy.supertypes(returned.replace('.', '/')).contains(t.replace('.', '/'))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean parametersMatch(List<String> expected, String descriptor) {

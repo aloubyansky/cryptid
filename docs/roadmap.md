@@ -16,7 +16,7 @@ What's next, and everything still open. This is the only list: other documents s
 Proposed from the [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause over Jenkins, Keycloak and a sample of its dependencies.
 
 1. **APIs without specs**: XML signatures (A6), OCSP (A2) and the default TLS (A5), 3 or fewer each.
-2. **What runs and is marked not reached**: Jenkins' web methods and views (R2), 13 places with XStream's and winstone; the code Quarkus generates (R5), 3 recorded uses and 12 more.
+2. **What runs and is marked not reached**: what Jenkins' views call (R2), 8 places with XStream's and winstone; the code Quarkus generates (R5), 3 recorded uses and 12 more.
 3. **Which mechanisms of the value analysis are needed**, measured by switching each off, and then S1: the code simplified around those.
 4. **Calls marked reached that never run** (R6), 18 of 100 sampled: the libraries not shipped first.
 5. **Sizes** (P4, P23), 16 places, and names in our terms (P22, P24), on the simplified code.
@@ -73,7 +73,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | --- | --- | --- |
 | P15 | Values from configuration | Keycloak's default signature algorithm, `https-protocols`, `fips-mode`; most of WildFly's choices in `standalone.xml`. What an option means is data per product, its default is read from the bytecode |
 | R1 | Classes created by reflection from a provider's registrations aren't reached | Elytron's `PasswordFactorySpiImpl` ([WildFly benchmark](wildfly-benchmark.md#4-classes-the-walk-doesnt-instantiate)) |
-| R2 | Jenkins' web methods aren't entry points | with the getters its Jelly views call, 10 of the 81 reached places [reviewed](quality-plan.md#jenkins-reviewed-2026-12-29); XStream's converters, 2 more, and winstone, loaded by name, 1. Begun on the branch `parked-composable-annotations` |
+| R2 | What Jenkins' Jelly views call isn't an entry point | with XStream's converters and winstone, loaded by name, 8 of the 81 reached places [reviewed](quality-plan.md#jenkins-reviewed-2026-12-29). `@Extension` as a bean annotation reaches none of them, nor any other use |
 | R3 | Command-line tools a distribution ships | Keycloak's `kcadm` and `kcreg`, supplied by hand with `--entry-points` today |
 | R4 | The provider order the reached code sets up | an insert's position, the JDK's aliases, `--jdk` and `--java-security` ([provider resolution](provider-resolution.md)) |
 | R5 | Code Quarkus generates at build time isn't read, so an application's start-up isn't reached | 3 recorded uses and 12 more on Keycloak, and probably the trust store loaded at start-up (`FileTruststoreProviderFactory:105`, recorded, not traced), measured in the [quality plan](quality-plan.md#why-start-up-isnt-reached); with it `@ApplicationPath` classes as beans and picocli's commands as instantiated |

@@ -163,7 +163,7 @@ The errors by cause, in places affected:
 
 | Cause | Places | Which |
 | --- | --- | --- |
-| Reachability | 13 | Stapler's web methods and the Jelly views calling getters, 10; XStream's converters, 2; winstone, loaded by name, 1 |
+| Reachability | 13 | Stapler's web methods, entry points since 2026-12-29, 5; the methods Jelly views call and XStream's converters, 7; winstone, loaded by name, 1 |
 | Value not followed | 10 | sizes: the length of an array, mostly IVs, 6; a key kept in a field, 2; an RSA key encoded in the code, 2 |
 | API without a spec | 9 | key stores, 4; TLS by opening a URL or with the default `HttpClient`, 3; a certificate path, 1; the CLI's SSH client, 1 |
 | Not a use of its own | 5 | bcrypt once per constructor calling another, 4; a generator inside the CLI's bundled Bouncy Castle, 1, not traced |

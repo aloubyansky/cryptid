@@ -7,7 +7,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -55,6 +57,9 @@ public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints,
      * @param overrides a method overriding one of these, {@code owner#name(parameter types)} with
      *        binary names, or {@code (...)} for any parameters
      * @param signature a method of this name and descriptor
+     * @param shape a public method of this name pattern with one of these parameter or return types
+     * @param excludedAnnotations a method carrying one of these isn't an entry point of this spec
+     * @param publicOnly whether the framework calls public methods only, whatever form they match
      * @param mainClass with {@code signature}: only in a main class, the class the artifact's
      *        manifest names as {@code Main-Class} or a class carrying one of {@code
      *     mainClassAnnotations}
@@ -69,6 +74,7 @@ public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints,
      */
     public record EntryPointSpec(String id, String kind, String exposure, List<String> methodAnnotations,
             List<String> classAnnotations, List<String> parameterAnnotations, List<String> overrides, Signature signature,
+            Shape shape, List<String> excludedAnnotations, boolean publicOnly,
             boolean mainClass, List<String> mainClassAnnotations, boolean inherited, List<String> requiredClassAnnotations,
             boolean callback, Address address) {
 
@@ -79,6 +85,7 @@ public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints,
             parameterAnnotations = parameterAnnotations == null ? List.of() : List.copyOf(parameterAnnotations);
             overrides = overrides == null ? List.of() : List.copyOf(overrides);
             mainClassAnnotations = mainClassAnnotations == null ? List.of() : List.copyOf(mainClassAnnotations);
+            excludedAnnotations = excludedAnnotations == null ? List.of() : List.copyOf(excludedAnnotations);
             requiredClassAnnotations = requiredClassAnnotations == null ? List.of() : List.copyOf(requiredClassAnnotations);
         }
     }
@@ -93,6 +100,24 @@ public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints,
      */
     public record Signature(String name, String descriptor, @JsonProperty("static") boolean isStatic,
             @JsonProperty("public") boolean isPublic) {
+    }
+
+    /**
+     * What a framework calling methods by their name and types looks for, e.g. Stapler's {@code
+     * doX(StaplerRequest2)}: the name, and any one of the types.
+     *
+     * @param name the pattern the whole name matches
+     * @param parameterTypes binary names: a parameter of one of these types
+     * @param returnTypes binary names: a return type that is one of these or a subtype
+     */
+    public record Shape(Pattern name, List<String> parameterTypes, List<String> returnTypes) {
+
+        /** Normalizes missing lists to empty ones. */
+        public Shape {
+            Objects.requireNonNull(name, "name");
+            parameterTypes = parameterTypes == null ? List.of() : List.copyOf(parameterTypes);
+            returnTypes = returnTypes == null ? List.of() : List.copyOf(returnTypes);
+        }
     }
 
     /**
@@ -210,6 +235,7 @@ public record EntryPointSpecs(int specVersion, List<EntryPointSpec> entryPoints,
             result.addAll(e.parameterAnnotations());
             result.addAll(e.mainClassAnnotations());
             result.addAll(e.requiredClassAnnotations());
+            result.addAll(e.excludedAnnotations());
             if (e.address() != null) {
                 result.addAll(e.address().path());
                 if (e.address().value() != null) {

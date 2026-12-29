@@ -52,6 +52,15 @@ class EntryPointDetectorTest {
                         + " @Retention(RetentionPolicy.RUNTIME) public @interface QuarkusMain {}");
         API.put("jakarta/servlet/http/HttpServlet.java", "package jakarta.servlet.http;"
                 + " public abstract class HttpServlet { protected void doGet(Object req, Object resp) {} }");
+        API.put("org/kohsuke/stapler/StaplerRequest2.java", "package org.kohsuke.stapler; public interface StaplerRequest2 {}");
+        API.put("org/kohsuke/stapler/HttpResponse.java", "package org.kohsuke.stapler; public interface HttpResponse {}");
+        API.put("org/kohsuke/stapler/WebMethod.java", "package org.kohsuke.stapler; import java.lang.annotation.*;"
+                + " @Retention(RetentionPolicy.RUNTIME) public @interface WebMethod { String[] name(); }");
+        API.put("org/kohsuke/stapler/QueryParameter.java", "package org.kohsuke.stapler; import java.lang.annotation.*;"
+                + " @Retention(RetentionPolicy.RUNTIME) public @interface QueryParameter {}");
+        API.put("jenkins/security/stapler/StaplerNotDispatchable.java",
+                "package jenkins.security.stapler; import java.lang.annotation.*;"
+                        + " @Retention(RetentionPolicy.RUNTIME) public @interface StaplerNotDispatchable {}");
     }
 
     private static final ArtifactCoordinates APP = ArtifactCoordinates.jar("org.acme", "app", "1");
@@ -105,6 +114,22 @@ class EntryPointDetectorTest {
                 package org.acme;
                 public class Servlet extends jakarta.servlet.http.HttpServlet {
                     @Override protected void doGet(Object req, Object resp) {}
+                }
+                """);
+        app.put("org/acme/Job.java", """
+                package org.acme;
+                import org.kohsuke.stapler.*;
+                public class Job {
+                    public static class Page implements HttpResponse {}
+                    public void doBuild(StaplerRequest2 req) {}
+                    public Page doPage() { return null; }
+                    public void doCheckName(@QueryParameter String name) {}
+                    @WebMethod(name = "job.xml") public void xml() {}
+                    @jenkins.security.stapler.StaplerNotDispatchable public void doHidden(StaplerRequest2 req) {}
+                    public void doNothing() {}
+                    public void domain(StaplerRequest2 req) {}
+                    void doInternal(StaplerRequest2 req) {}
+                    @WebMethod(name = "hidden") void notPublic() {}
                 }
                 """);
         app.put("org/acme/Main.java", "package org.acme; public class Main { public static void main(String[] args) {} }");
@@ -200,6 +225,15 @@ class EntryPointDetectorTest {
         assertTrue(at("org.acme.QMain", "main").isPresent());
         assertTrue(at("org.acme.Other", "main").isEmpty());
         assertTrue(at("org.acme.tool.Tool", "main").isEmpty());
+    }
+
+    @Test
+    void staplersWebMethodsByAnnotationOrNameAndTypes() {
+        // called on the object a URL leads to, so callbacks
+        assertEquals(List.of("doBuild", "doCheckName", "doPage", "xml"),
+                result.callbacks().get("org/acme/Job").stream().map(e -> e.method().name()).sorted().toList());
+        assertEquals(EntryPoint.HTTP, callback("org.acme.Job", "doBuild").orElseThrow().kind());
+        assertEquals(EntryPoint.Exposure.EXTERNAL, callback("org.acme.Job", "doBuild").orElseThrow().exposure());
     }
 
     @Test

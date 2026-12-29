@@ -36,8 +36,8 @@ import io.github.aloubyansky.cryptid.program.Types;
  * initializer is reached;
  * <li>an instantiated type's methods that override a method of a JDK supertype are reached,
  * since the JDK calls them, e.g. {@code Runnable.run};
- * <li>an instantiated type's callbacks, e.g. a JAX-RS sub-resource's methods, become entry
- * points of their own.
+ * <li>an instantiated type's callbacks, its own and those it inherits, e.g. a JAX-RS
+ * sub-resource's methods, become entry points of their own.
  * </ol>
  *
  * Types the runtime instantiates, e.g. beans, are instantiated at the start, and their
@@ -241,16 +241,38 @@ public final class ReachabilityWalk {
         for (int m : jdkOverrides(type)) {
             reach(m, from, pred);
         }
-        // its callbacks become entry points
-        final List<EntryPoint> callbacks = pendingCallbacks.remove(graph.typeName(type));
-        if (callbacks != null) {
-            for (EntryPoint cb : callbacks) {
-                addEntryPoint(cb);
-                final int e = entryPoints.size() - 1;
-                for (int m : entryMethods.get(e)) {
-                    reach(m, e, -1);
-                }
+        for (int s : supers) {
+            callbacks(s, type);
+        }
+    }
+
+    /**
+     * Makes the callbacks a type declares entry points, those that an instance of it or of a
+     * subtype runs: an abstract class's are called on its subclasses' objects.
+     */
+    private void callbacks(int declaring, int type) {
+        final List<EntryPoint> pending = pendingCallbacks.get(graph.typeName(declaring));
+        if (pending == null) {
+            return;
+        }
+        final List<EntryPoint> overridden = new ArrayList<>();
+        for (EntryPoint cb : pending) {
+            final String member = cb.method().name() + cb.method().descriptor();
+            final int m = graph.implementation(type, member);
+            if (m < 0 || graph.typeOfMethod(m) != declaring) {
+                overridden.add(cb);
+                continue;
             }
+            addEntryPoint(cb);
+            final int e = entryPoints.size() - 1;
+            for (int method : entryMethods.get(e)) {
+                reach(method, e, -1);
+            }
+        }
+        if (overridden.isEmpty()) {
+            pendingCallbacks.remove(graph.typeName(declaring));
+        } else {
+            pendingCallbacks.put(graph.typeName(declaring), overridden);
         }
     }
 
