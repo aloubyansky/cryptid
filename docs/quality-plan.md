@@ -80,8 +80,9 @@ Of 6,540 requests, 2,495 were made by the JDK itself on the way, e.g. verifying 
 One request counts twice: `SHA-384` at `HashUtils:59` is found on some stacks, by hand on others.
 
 - **By hand:** `HashUtils:59`'s digests are chosen in `SHA256HashProviderFactory:36` and its siblings, which have returned by then; `SHA256WithRSAEncryption` is chosen at `BCCertificateUtilsProvider:200` and used at line 220. The CBOM has them there, reached.
-- **Wrongly not reached:** `MD5` at `MD5Util:55` (Liquibase's checksums), `TLS` in the initializer of Vert.x's `DefaultJDKCipherSuite`, the random generator at `MigrationModelAdapter:90`. All three run at start-up. Why the walk doesn't get there isn't traced yet.
+- **Wrongly not reached:** `MD5` at `MD5Util:55` (Liquibase's checksums), `TLS` in the initializer of Vert.x's `DefaultJDKCipherSuite`, the random generator at `MigrationModelAdapter:90`. All three run at start-up; the cause is [below](#why-start-up-isnt-reached).
 - **Not covered:** 8 requests for a `KeyStore` (A1 in the [roadmap](roadmap.md)), 5 for a `CertificateFactory`, 4 each for a `KeyManagerFactory` and a `TrustManagerFactory`, 1 for an `XMLSignatureFactory`. Only key stores were decided to be reported.
+- **Missed, and in the reference neither: SAML's XML signatures.** `XMLSignatureUtil` names the signature and the digest in `XMLSignatureFactory.newSignatureMethod` and `newDigestMethod`, `javax.xml.crypto.dsig`, which has no spec (A6 in the roadmap). The JDK then makes the requests itself, `SHA256withRSA` and `SHA-256` at line 804, so they were counted above as the JDK's own, and the 0 is of direct requests only. The other requests made by the JDK are to be looked through for more of these.
 
 **What this doesn't show**, besides the limits above:
 
@@ -89,6 +90,26 @@ One request counts twice: `SHA-384` at `HashUtils:59` is found on some stacks, b
 - Bouncy Castle keeps the services it has looked up, so only the first request for each of its algorithms is recorded, wherever later ones come from.
 - For a transformation without a service of its own the event has the plain algorithm: `AES`, where the code asked for `AES/CBC/ISO10126Padding`. The mode isn't checked then.
 - Names are compared, not parameters: `SHA256withRSAandMGF1` counts as found at `RSA-PSS`, whatever its digest.
+
+### Why start-up isn't reached
+
+The stacks name 954 application methods that ran, so the walk should reach them. It reaches 520; 34 aren't in what's analyzed; 400 are, and aren't reached.
+
+Quarkus starts an application from code generated at build time, `lib/quarkus/generated-bytecode.jar`: it calls the extensions' recorders, creates the beans and notifies their observers. cryptid doesn't read that file, with `--distribution` neither. So `KeycloakRecorder` isn't called, no `QuarkusKeycloakSessionFactory` is created, and what follows from it isn't reached.
+
+Tried in a scratch copy, the changes one at a time and together:
+
+| | Of the 954, reached | Reached occurrences outside Bouncy Castle | The three |
+| --- | --- | --- | --- |
+| Today | 520 | 1,045 | none |
+| `@ApplicationPath` classes as beans, as Quarkus has them | 539 | 1,045 | none |
+| And picocli's `@Command` classes as instantiated | 555 | 1,053 | none |
+| What the generated start-up code calls, as entry points | 680 | 1,058 | all |
+| All of these | 708 | 1,066 | all |
+
+- Nothing that was reached is lost. 15 distinct uses are new, e.g. `RSA` and `EC` keys read by Vert.x's `KeyStoreHelper` and `SHA-256` at `CachingEmbeddedMetadataProvider:79`.
+- Of the 212 still not reached with all of these, 193 are Bouncy Castle's, most of them provider classes the JCA creates by reflection (R1 in the [roadmap](roadmap.md)). The other 19 are mostly Netty's, Vert.x's and Quarkus' own plumbing.
+- The generated code's calls were listed with `javap` for the trial. The fix is to analyze the file itself, as it's part of what ships.
 
 ## Check B: review a sample of what is reached
 
@@ -135,3 +156,7 @@ Step 1 alone may show that the matching rule or the scenarios need changing, so 
 ## Open
 
 - Whether the recordings are kept in the repository, or only what they matched, as now.
+- The reference CBOM, checked against the recording: every direct request for a covered service in Keycloak's code has an entry, with the name recorded. Proposed changes, each from evidence and never from cryptid's output:
+  - entries for `XMLSignatureUtil`;
+  - `reached: true` for the 61 entries whose line is on a recorded stack; all 273 say `unknown` today, and the score then checks it;
+  - nothing marked not reached from a recording, which can't show that.

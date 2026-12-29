@@ -58,6 +58,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | A3 | Argon2's parameters, scrypt | the variant, memory and iterations are set on a builder |
 | A4 | Elytron's own password algorithms | bcrypt, SHA crypt, SCRAM and others it implements itself ([WildFly benchmark](wildfly-benchmark.md#3-elytrons-own-algorithms)) |
 | A5 | `AlgorithmParameters`, trust and key managers, the default `SSLContext`, Kerberos, SASL mechanisms | [counted on WildFly](wildfly-benchmark.md#1-apis-without-specs) |
+| A6 | XML signatures through the JDK: `XMLSignatureFactory.newSignatureMethod`, `newDigestMethod` | SAML documents Keycloak signs and verifies, in `XMLSignatureUtil`; missing from the reference too ([quality plan](quality-plan.md#keycloak-recorded-2026-12-28)) |
 
 ### Beyond the code
 
@@ -68,6 +69,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | R2 | Jenkins' web methods aren't entry points | 6 assets in `jenkins-core`; begun on the branch `parked-composable-annotations` |
 | R3 | Command-line tools a distribution ships | Keycloak's `kcadm` and `kcreg`, supplied by hand with `--entry-points` today |
 | R4 | The provider order the reached code sets up | an insert's position, the JDK's aliases, `--jdk` and `--java-security` ([provider resolution](provider-resolution.md)) |
+| R5 | Code Quarkus generates at build time isn't read, so an application's start-up isn't reached | 3 recorded uses and 12 more on Keycloak, measured in the [quality plan](quality-plan.md#why-start-up-isnt-reached); with it `@ApplicationPath` classes as beans and picocli's commands as instantiated |
 | F1 | What isn't read of a distribution | an identity for bundled JARs without a single `pom.properties`, and for class directories; the CBOM's metadata saying what was read |
 
 ## What the CBOM says
