@@ -269,7 +269,7 @@ The last one is measured, on Keycloak: 80,102 classes, of whose 759,790 methods 
 | Processor time interpreting | 31% |
 | Processor time following values and objects between methods | 2% |
 
-Most of the rest of the heap is strings and hash maps. By their number, they're mostly the per-JAR indexes of all methods by name, kept for the run; that's inferred, not measured apart.
+Measured apart, the second read's result is 1.2 GB: 0.7 GB are indexes of all methods and fields by name, the rest class files and their models. What else is kept, about 0.5 GB, are the analyzers' tables.
 
 **Five ideas**
 
@@ -386,8 +386,8 @@ A finding's own relations (3) are the finding's, not the value analysis's.
 
 **What isn't known**, and would decide against parts of it:
 
-1. **How many rounds a run needs.** Each goes a level up the callers, and waits for its slowest method. Many short ones would leave threads idle; today's question bits exist to avoid that wait.
-2. **What the once-only read must record** for dependencies, and its size as numbers. Which strings a method's code loads, and which maps it fills, is needed too.
+1. **How many rounds a run needs**: measured, [below](#measured-rounds-and-the-single-read).
+2. **What the once-only read must record**, and its size as numbers: measured, below.
 3. **Whether results stay the same.** Some of today's rules hold in one JAR only (which array may be changed by others, which getter is followed). Over the program each gives more, or less: every difference to be reviewed.
 4. **Contention on one table** with 12 threads, where today each JAR has its own.
 5. **Reading interpreted classes again** from the JAR, against keeping their bytes.
@@ -401,7 +401,51 @@ A finding's own relations (3) are the finding's, not the value analysis's.
 - *Interpreting the whole program at once*, without questions: no rounds, but 760,000 methods instead of 35,000.
 - *Summaries only, bottom up*, each method once in the order of calls: simplest, but fields and recursion need the repetition, and names come down from callers.
 
-**Status**: shape agreed 2026-12-29 (D20), subject to a throwaway measurement of 1 and 2, as they carry the design. The way there is planned after it.
+**Status**: shape agreed 2026-12-29 (D20); the measurement of 1 and 2, which carry it, speaks for it. The way there is decided too, below.
+
+##### Measured: rounds and the single read
+
+Throwaway, 2026-12-29, 12 threads, single runs.
+
+**Rounds**: today's engine, but a method not interpreted yet is noted, and all noted are interpreted at once, as one question. **The CBOMs are identical on all three applications.**
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Rounds of interpreting | 5 | 7 | 14 |
+| Methods kept after the first, of all | 86% | 78% | 62% |
+| Time interpreting in the first round, in all others | 2.1, 0.3 s | 6.2, 0.8 s | 5.0, 2.4 s |
+| JARs with a question open after the first round, after the fifth | 13, 0 | 46, 4 | 81, 3 |
+| Scan, today and in rounds | 4.1, 5.5 s | 11.6, 16.3 s | 13.2, 23.2 s |
+
+- Waiting for a round's end costs little: later rounds are short, and there are few.
+- The added time is the trial's own: it asks a JAR's questions all again when one is open, which takes 0.5 to 1.2 s for one JAR of WildFly's in each of its last rounds. Asking only the open questions again is needed, and not tried.
+- In Keycloak's first round, 12 threads do the work of 4, as a JAR is interpreted by one thread at a time. Methods as units would lift that; not tried.
+
+**The single read**: what the second read records, as numbers instead of names.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Kept by the second read today | 468 MB | 1,212 MB | 1,640 MB |
+| The same facts as numbers, with the names | 88 MB | 238 MB | 331 MB |
+| of this, the names, some of which the call graph has already | 67 MB | 182 MB | 261 MB |
+| Two reads apart, today | 1.4 s | 3.0 s | 3.2 s |
+| Both opening the classes once | 1.1 s | 2.3 s | 2.6 s |
+
+- That's with two walks over the instructions. One walk for both, and finding the calls of specified APIs without the walk of its own they take today, would save more; not tried.
+- Class files aren't kept here: reading all of Keycloak's again takes 0.3 s, and 5% of the methods are needed.
+
+##### The way there (decided 2026-12-29)
+
+In place, in steps, each with the same CBOMs unless said, compared for time and memory:
+
+1. **The single read.** `Program` records what `JarModels` indexes, as numbers. The largest gain measured, and no result changes.
+2. **Rounds**, with only open questions asked again. Question bits go from `Workers` and `Worklist`.
+3. **One answer to what a call may run**, `Calls`: first as today for each asker, then its differences settled one by one, with their CBOM changes.
+4. **Interpreting as a function**, its stores applied by the engine; `Operations` apart, after which P27 can be done.
+5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.
+6. **Following**: one `Path`, then `Origins` and `Uses`.
+
+Not taken: a new analysis beside the old one until they agree, which is two to maintain, with nothing gained before the end. Steps 1 and 2 are backed by the trial. 5 is the largest and least known, and comes when 1 to 4 have made what it replaces smaller.
 
 #### What a value says about its possibilities (reviewed 2026-12-28)
 
@@ -807,7 +851,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D17 | What a lookup by a key known at run time only gives | 3.2 | done 2026-12-28: the table's rows, as alternatives of one finding |
 | D18 | Sizes of an object with several names | 3.6 | decided 2026-12-28: left out where there are several names, even of a single size since D17, as is what a generator initialized again makes; pairing them is P1 of [the roadmap's accuracy list](roadmap.md#accuracy) |
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
-| D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29, subject to measuring: the program read once, methods instead of JARs as units, facts asked for in rounds. Rounds and the single read to be measured before planning |
+| D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29: the program read once, methods instead of JARs as units, facts asked for in rounds; rounds and the single read measured, for it; the way there decided: in place, in six steps |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 
