@@ -460,7 +460,16 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
    | Highest live memory seen, sampled | 0.34, 0.33 GB | 1.07, 1.03 GB | 1.39, 1.30 GB |
 
    Times are the middle of three runs. At first WildFly took 8 s more: a finding is built for each caller passing values, and each time the values were followed up from all callers again, 0.8 s for one call in each of its last rounds. They're now found once for a call each time it's asked (`FindingBuilder.Values`). Most of the time is the first round's, where a JAR is still interpreted by one thread at a time: step 5.
-3. **One answer to what a call may run**, `Calls`: first as today for each asker, then its differences settled one by one, with their CBOM changes.
+3. **One answer to what a call may run**. The rules are in two places instead of eight (2026-12-29), each asker still following its own, with identical CBOMs: `Calls`, over the class table, for callers, objects and reachability, and `Callee`, what a call the interpreter meets runs. Where they differ is to be settled one by one. Reachability follows the JVM in all of these; examples are in `CommonCodeTest`, disabled:
+
+   | What a call runs | Reachability | Values and objects | Settled |
+   | --- | --- | --- | --- |
+   | A method a class inherits: static or final and called through a subclass, `super.m()`, a setter called on a subclass | the one inherited | none: a call runs only what the class it names declares. The value is `unknown`, or what any caller stored | as the JVM does, D21, decided 2026-12-29 |
+   | The receiver's class is known: default methods, and which implementation a call through an interface runs | the default method; all instantiated implementations | default methods aren't looked for; what a call passes goes to all implementations | open |
+   | An interface only a subclass implements | by the subclass instantiated | the call isn't one of the inherited method's callers | open |
+   | A method that could be overridden, receiver not known (P16) | all instantiated subclasses' | `unknown`, but for getters of the JAR that read no field and call nothing | open |
+
+   D21 tried in a scratch copy, the inherited method taken: Jenkins the same; Keycloak 12 occurrences more, 6 reached, the curves `secp384r1` and `secp521r1` of generated keys; WildFly 4 keys more, reached, 12 occurrences for 2 `unknown`s in a JWT library, not reached, and 18 `unknown`s not reached give way to the rows of the table looked up, which are reported there.
 4. **Interpreting as a function**, its stores applied by the engine; `Operations` apart, after which P27 can be done.
 5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.
 6. **Following**: one `Path`, then `Origins` and `Uses`.

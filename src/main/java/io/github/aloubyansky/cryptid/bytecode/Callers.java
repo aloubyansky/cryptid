@@ -2,10 +2,8 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,9 +12,8 @@ import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
-import io.github.aloubyansky.cryptid.program.Hierarchy;
-import io.github.aloubyansky.cryptid.program.Types;
 
 /**
  * Resolving the values of a method's parameters from its callers: the call sites passing them,
@@ -224,26 +221,26 @@ public final class Callers {
      * come from a lookup no caller resolves, from every call storing the field. A method nothing
      * calls gives nothing: a library's provision, resolved where a caller elsewhere uses it.
      *
-     * @param hierarchy the class table, for the methods a call may dispatch to
+     * @param program which calls may run a method
      * @param callsTo the calls reaching a method, by its declaring key, in {@link Call#ORDER}
      * @param params resolves parameters left over, through all callers of their methods
      * @param method the method reading the field
      * @param stored its stored parameter, tagged with the receiver
      * @return the constants found, each with the call site choosing it
      */
-    static List<Hit> resolveOnReceiver(Hierarchy hierarchy, Function<String, List<Call>> callsTo, CallResolver params,
+    static List<Hit> resolveOnReceiver(Calls program, Function<String, List<Call>> callsTo, CallResolver params,
             String method, AVal.StoredParam stored) {
         final List<Hit> hits = new ArrayList<>();
-        if (onReceiver(hierarchy, callsTo, params, method, stored, new HashSet<>(), hits) && hits.isEmpty()) {
+        if (onReceiver(program, callsTo, params, method, stored, new HashSet<>(), hits) && hits.isEmpty()) {
             // calls whose objects give nothing, e.g. a provider a registry hands out, called through
             // its interface: every call storing the field, each value where it's chosen
-            return everyStoring(hierarchy, params, method, stored);
+            return everyStoring(program, params, method, stored);
         }
         return hits;
     }
 
     /** Adds the values for the calls' objects; whether a call's objects gave nothing. */
-    private static boolean onReceiver(Hierarchy hierarchy, Function<String, List<Call>> callsTo, CallResolver params,
+    private static boolean onReceiver(Calls program, Function<String, List<Call>> callsTo, CallResolver params,
             String method, AVal.StoredParam stored, Set<String> visited, List<Hit> hits) {
         // as far up the callers as receivers are passed on: each method once
         if (!visited.add(method + "#" + stored)) {
@@ -252,9 +249,9 @@ public final class Callers {
         // a callback only the JDK calls, e.g. a provider's engineGenerateKey, on objects it creates
         // from registrations: every caller of the storing method, until uses are resolved to the
         // registrations that serve them (roadmap: provider resolution)
-        final List<Call> calls = reaching(hierarchy, callsTo, method);
-        if (calls.isEmpty() && overridesJdk(hierarchy, method)) {
-            hits.addAll(everyStoring(hierarchy, params, method, stored));
+        final List<Call> calls = reaching(program, callsTo, method);
+        if (calls.isEmpty() && program.jdkMayCall(method)) {
+            hits.addAll(everyStoring(program, params, method, stored));
             return false;
         }
         boolean unknown = false;
@@ -273,7 +270,7 @@ public final class Callers {
                 final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
                 if (objects.remove(AVal.RECEIVER)) {
                     // the caller's own receiver: from its callers
-                    unknown |= onReceiver(hierarchy, callsTo, params, c.caller().method(),
+                    unknown |= onReceiver(program, callsTo, params, c.caller().method(),
                             new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), visited, hits);
                     if (objects.isEmpty()) {
                         continue;
@@ -293,9 +290,9 @@ public final class Callers {
      * {@code engineGenerateKey}, each value is chosen in the class whose registration would make
      * the JCA create the object.
      */
-    private static List<Hit> everyStoring(Hierarchy hierarchy, CallResolver params, String method, AVal.StoredParam stored) {
+    private static List<Hit> everyStoring(Calls program, CallResolver params, String method, AVal.StoredParam stored) {
         final List<Hit> found = params.resolveStored(stored);
-        if (found.isEmpty() || !overridesJdk(hierarchy, method)) {
+        if (found.isEmpty() || !program.jdkMayCall(method)) {
             return found;
         }
         final List<Hit> served = new ArrayList<>(found.size());
@@ -305,37 +302,6 @@ public final class Callers {
                     h.open(), h.row()));
         }
         return served;
-    }
-
-    /**
-     * Whether a method overrides a method of the JDK, which the JDK may call on an object of its
-     * class, e.g. an SPI's {@code engineGenerateKey}.
-     *
-     * @param hierarchy the class table
-     * @param method {@code owner.name+descriptor}
-     * @return {@code true} if a JDK supertype of its class declares or inherits it
-     */
-    static boolean overridesJdk(Hierarchy hierarchy, String method) {
-        final int dot = method.indexOf('.');
-        final String member = method.substring(dot + 1);
-        final Deque<String> todo = new ArrayDeque<>(List.of(method.substring(0, dot)));
-        final Set<String> seen = new HashSet<>();
-        while (!todo.isEmpty()) {
-            final String name = todo.pop();
-            if (!seen.add(name)) {
-                continue;
-            }
-            final ClassInfo info = hierarchy.get(name);
-            if (info == null) {
-                if (Types.jdkMembers(name).contains(member)) {
-                    return true;
-                }
-                continue;
-            }
-            todo.add(info.superclass() == null ? "java/lang/Object" : info.superclass());
-            todo.addAll(info.interfaces());
-        }
-        return false;
     }
 
     /** The order call sites are resolved in, independent of the order they were found in. */
@@ -413,14 +379,14 @@ public final class Callers {
      * Returns the calls that may run a method: those to it and to the same method declared in its
      * class's supertypes.
      *
-     * @param hierarchy the class table
+     * @param program which calls may run a method
      * @param callsTo the calls reaching a method, by its declaring key
      * @param method {@code owner.name+descriptor}
-     * @return the calls, by the method they invoke as {@link #dispatchSources} orders them, each
+     * @return the calls, by the method they invoke as {@link Calls#named} orders them, each
      *         group in the order {@code callsTo} gives
      */
-    static List<Call> reaching(Hierarchy hierarchy, Function<String, List<Call>> callsTo, String method) {
-        final List<String> sources = dispatchSources(hierarchy, method);
+    static List<Call> reaching(Calls program, Function<String, List<Call>> callsTo, String method) {
+        final List<String> sources = program.named(method);
         if (sources.size() == 1) {
             return callsTo.apply(sources.get(0));
         }
@@ -432,42 +398,18 @@ public final class Callers {
     }
 
     /**
-     * Returns the methods whose calls may dispatch to a method: itself, and the same method
-     * declared in any of its class's supertypes.
-     *
-     * @param method {@code owner.name+descriptor}
-     * @return method keys
-     */
-    static List<String> dispatchSources(Hierarchy hierarchy, String method) {
-        final int dot = method.indexOf('.');
-        final String owner = method.substring(0, dot);
-        final String member = method.substring(dot + 1);
-        final List<String> result = new ArrayList<>(List.of(method));
-        if (member.startsWith("<init>") || member.startsWith("<clinit>")) {
-            return result;
-        }
-        for (String t : hierarchy.supertypes(owner)) {
-            final ClassInfo ci = hierarchy.get(t);
-            if (ci != null && ci.methods().contains(member)) {
-                result.add(t + "." + member);
-            }
-        }
-        return result;
-    }
-
-    /**
      * Resolves the values of a method's parameters from its callers, given the call sites
      * reaching each method.
      *
-     * @param hierarchy the class table, for the methods a call may dispatch to
+     * @param program which calls may run a method
      * @param sitesOf the call sites reaching a method, by its declaring key, in {@link #SITE_ORDER}
      * @param method the method, {@code owner.name+descriptor}
      * @param params the parameters to resolve, one bit per parameter index
      * @return the constants passed by callers, each with the call site passing it
      */
-    static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
+    static List<Hit> resolve(Calls program, Function<String, List<Site>> sitesOf, String method,
             long params) {
-        return resolve(hierarchy, sitesOf, method, params, null);
+        return resolve(program, sitesOf, method, params, null);
     }
 
     /**
@@ -478,19 +420,19 @@ public final class Callers {
      * @param gaps receives each gap; {@code null} not to collect them
      * @return the constants passed by callers, each with the call site passing it
      */
-    static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
+    static List<Hit> resolve(Calls program, Function<String, List<Site>> sitesOf, String method,
             long params, Flow.Gaps gaps) {
-        return resolve(hierarchy, sitesOf, method, params, gaps, new LongAdder());
+        return resolve(program, sitesOf, method, params, gaps, new LongAdder());
     }
 
     /**
-     * {@link #resolve(Hierarchy, Function, String, long, Flow.Gaps)}, counting what routes leave out.
+     * {@link #resolve(Calls, Function, String, long, Flow.Gaps)}, counting what routes leave out.
      *
      * @param otherWays incremented for each other way down from a method already walked up from
      */
-    static List<Hit> resolve(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method,
+    static List<Hit> resolve(Calls program, Function<String, List<Site>> sitesOf, String method,
             long params, Flow.Gaps gaps, LongAdder otherWays) {
-        final Walk walk = new Walk(hierarchy, sitesOf, Walk.VALUES, gaps, otherWays);
+        final Walk walk = new Walk(program, sitesOf, Walk.VALUES, gaps, otherWays);
         walk.up(method, params, null);
         return walk.hits;
     }
@@ -556,7 +498,7 @@ public final class Callers {
     /**
      * Resolves where constants selected by a method's parameters are chosen (see {@link Selected}).
      *
-     * @param hierarchy the class table, for the methods a call may dispatch to
+     * @param program which calls may run a method
      * @param sitesOf the call sites reaching a method, by its declaring key, in {@link #SITE_ORDER}
      * @param method the method, {@code owner.name+descriptor}
      * @param selectors the parameters selecting the constants, one bit per parameter index
@@ -564,30 +506,30 @@ public final class Callers {
      * @param open whether the value may also be other than the constants
      * @return where they're chosen
      */
-    static Selected select(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method, long selectors,
+    static Selected select(Calls program, Function<String, List<Site>> sitesOf, String method, long selectors,
             Set<Object> consts, boolean open) {
-        return select(hierarchy, sitesOf, method, selectors, consts, open, null, new LongAdder());
+        return select(program, sitesOf, method, selectors, consts, open, null, new LongAdder());
     }
 
     /**
      * Resolves where constants selected by a method's parameters are chosen, as {@link
-     * #select(Hierarchy, Function, String, long, Set, boolean)} does, each caller passing
+     * #select(Calls, Function, String, long, Set, boolean)} does, each caller passing
      * constants given what they evaluate to.
      *
      * @param evaluator evaluates the constants on a caller's, or {@code null} for all at each
      * @param otherWays incremented for each other way down from a method already walked up from
      * @return where they're chosen
      */
-    static Selected select(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, String method, long selectors,
+    static Selected select(Calls program, Function<String, List<Site>> sitesOf, String method, long selectors,
             Set<Object> consts, boolean open, Evaluator evaluator, LongAdder otherWays) {
-        final long naming = naming(hierarchy, method, selectors);
+        final long naming = naming(program, method, selectors);
         if (naming == 0) {
             // selected by objects' state, e.g. a message's: chosen where the mapping is
             return Selected.atCallOnly();
         }
         final boolean[] atCall = new boolean[1];
         final Flow.Gaps gaps = new Flow.Gaps();
-        final Walk walk = new Walk(hierarchy, sitesOf, Walk.selecting(consts, open, atCall, evaluator), gaps, otherWays);
+        final Walk walk = new Walk(program, sitesOf, Walk.selecting(consts, open, atCall, evaluator), gaps, otherWays);
         walk.up(method, naming, null);
         return new Selected(walk.hits, atCall[0], gaps.list());
     }
@@ -601,28 +543,28 @@ public final class Callers {
      * @param params parameters, one bit per index
      * @return those naming a choice
      */
-    static long naming(Hierarchy hierarchy, String method, long params) {
+    static long naming(Calls program, String method, long params) {
         if (params == 0) {
             return 0;
         }
         final List<ClassDesc> types = MethodTypeDesc.ofDescriptor(method.substring(method.indexOf('('))).parameterList();
         long result = 0;
         for (int p = 0; p < types.size() && p < AVal.MAX_PARAMS; p++) {
-            if ((params & (1L << p)) != 0 && namesChoice(hierarchy, types.get(p).descriptorString())) {
+            if ((params & (1L << p)) != 0 && namesChoice(program, types.get(p).descriptorString())) {
                 result |= 1L << p;
             }
         }
         return result;
     }
 
-    private static boolean namesChoice(Hierarchy hierarchy, String descriptor) {
+    private static boolean namesChoice(Calls program, String descriptor) {
         if (descriptor.equals("I") || descriptor.equals("Ljava/lang/String;")) {
             return true;
         }
         if (!descriptor.startsWith("L")) {
             return false;
         }
-        final ClassInfo info = hierarchy.get(descriptor.substring(1, descriptor.length() - 1));
+        final ClassInfo info = program.classes().get(descriptor.substring(1, descriptor.length() - 1));
         return info != null && "java/lang/Enum".equals(info.superclass());
     }
 
@@ -676,7 +618,7 @@ public final class Callers {
                     final AVal.Passed v = a.value();
                     final long all = v.params() | v.selectors();
                     // further up only through parameters naming the choice
-                    final long dependsOn = naming(walk.hierarchy, site.callerMethod(), all);
+                    final long dependsOn = naming(walk.program, site.callerMethod(), all);
                     if (!v.consts().isEmpty() || v.completeness() != AVal.Completeness.EXACT || dependsOn != all
                             || dependsOn == 0 && v.stored().isEmpty()) {
                         chosenAt(walk, site);
@@ -743,7 +685,7 @@ public final class Callers {
             return a.value().params();
         };
 
-        private final Hierarchy hierarchy;
+        private final Calls program;
         private final Function<String, List<Site>> sitesOf;
         private final Step step;
         private final Flow.Gaps gaps;
@@ -786,8 +728,8 @@ public final class Callers {
          * @param gaps receives the gaps, or {@code null}
          * @param otherWays incremented for each other way down from a method already walked up from
          */
-        Walk(Hierarchy hierarchy, Function<String, List<Site>> sitesOf, Step step, Flow.Gaps gaps, LongAdder otherWays) {
-            this.hierarchy = hierarchy;
+        Walk(Calls program, Function<String, List<Site>> sitesOf, Step step, Flow.Gaps gaps, LongAdder otherWays) {
+            this.program = program;
             this.sitesOf = sitesOf;
             this.step = step;
             this.gaps = gaps;
@@ -862,7 +804,7 @@ public final class Callers {
             final Frame frame = new Frame(params, via, below, passed, method, stored, routed,
                     routed && via != null ? below.from(via) : null);
             final List<Site> sites = new ArrayList<>();
-            for (String source : dispatchSources(hierarchy, method)) {
+            for (String source : program.named(method)) {
                 for (Site s : sitesOf.apply(source)) {
                     // the method calling a supertype's declaration of itself, super.m(...), reaches
                     // that declaration, not the method

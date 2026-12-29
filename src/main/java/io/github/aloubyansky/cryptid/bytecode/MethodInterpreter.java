@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.JarModels;
@@ -784,83 +783,6 @@ final class MethodInterpreter {
         return env.heap().onCall(returned, receiver, args, key, method, at).inCaller(args);
     }
 
-    private static String dispatch(MethodEnv env, InvokeInstruction ii, AVal receiver) {
-        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
-            return null;
-        }
-        final Set<String> types = env.heap().allocatedTypes(receiver);
-        if (types == null) {
-            return null;
-        }
-        final JarModels models = env.models();
-        final String member = ii.name().stringValue() + ii.type().stringValue();
-        String target = null;
-        for (String type : types) {
-            final String m = models.implementation(type, member);
-            if (m == null || (target != null && !target.equals(m))) {
-                return null;
-            }
-            target = m;
-        }
-        return target != null && (models.isDispatchable(target) || models.isExact(target)) ? target : null;
-    }
-
-    /**
-     * Resolves a virtual or interface call on a receiver whose concrete allocated class(es) all
-     * resolve to the same method in another analyzed artifact, or {@code null}.
-     *
-     * @param env the method environment
-     * @param ii the invoke instruction
-     * @param receiver the call's receiver value
-     * @return the resolved target method {@code owner.name+descriptor} in another artifact, or {@code null}
-     */
-    private static String externalDispatch(MethodEnv env, InvokeInstruction ii, AVal receiver) {
-        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
-            return null;
-        }
-        final Set<String> types = env.heap().allocatedTypes(receiver);
-        if (types == null) {
-            return null;
-        }
-        final String member = ii.name().stringValue() + ii.type().stringValue();
-        String target = null;
-        for (String type : types) {
-            final String m = env.externalReturns().dispatchTarget(type, member);
-            if (m == null || (target != null && !target.equals(m))) {
-                return null;
-            }
-            target = m;
-        }
-        return target;
-    }
-
-    private static JarModels.Overrides union(MethodEnv env, InvokeInstruction ii, AVal receiver, String callee) {
-        if (ii.opcode() != Opcode.INVOKEVIRTUAL && ii.opcode() != Opcode.INVOKEINTERFACE) {
-            return null;
-        }
-        final JarModels models = env.models();
-        final JarModels.Overrides all = models.overrides(callee);
-        if (all == null) {
-            return null;
-        }
-        final Set<String> types = env.heap().allocatedTypes(receiver);
-        if (types == null) {
-            return all;
-        }
-        final String member = callee.substring(callee.lastIndexOf('.', callee.indexOf('(')) + 1);
-        final Set<String> methods = new TreeSet<>();
-        boolean complete = true;
-        for (String type : types) {
-            final String m = models.implementation(type, member);
-            if (m != null && models.isLeaf(m)) {
-                methods.add(m);
-            } else {
-                complete = false;
-            }
-        }
-        return methods.isEmpty() ? null : new JarModels.Overrides(List.copyOf(methods), complete);
-    }
-
     private static void invoke(MethodEnv env, State s, InvokeInstruction ii, String method, String source, int index, int line,
             Map<Integer, CallSite> calls, Map<Integer, Integer> newSites) {
         final MethodTypeDesc t = ii.typeSymbol();
@@ -907,13 +829,9 @@ final class MethodInterpreter {
             cs.created = id;
             final String callee = owner + "." + name + desc;
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
-            final String target = models.isExact(callee) ? callee : dispatch(env, ii, receiver);
-            final String extDispatched = target == null ? externalDispatch(env, ii, receiver) : null;
-            final String externalTarget = extDispatched != null ? extDispatched : callee;
-            final ExternalReturns.Summary external = target != null ? null
-                    : extDispatched != null ? env.externalDispatched(extDispatched)
-                            : !models.hasClass(owner) ? env.externalReturned(callee)
-                                    : null;
+            final Callee runs = Callee.of(env, ii, callee, receiver);
+            final String target = runs.here();
+            final ExternalReturns.Summary external = runs.summary(env);
             heap.callResult(id, target == null ? callee : target, target != null, cs.args);
             final String implemented = target != null ? target
                     : isStatic ? null : models.implementation(owner, name + desc);
@@ -937,7 +855,7 @@ final class MethodInterpreter {
                 folded = constantTest(env, cs, receiver, args);
             }
             final JarModels.Overrides union = folded == null && target == null && external == null
-                    ? union(env, ii, receiver, callee)
+                    ? runs.overrides(env, ii, callee)
                     : null;
             if (folded != null) {
                 result = target == null ? folded
@@ -964,12 +882,12 @@ final class MethodInterpreter {
             } else if (external != null) {
                 final AVal.Passed extVal = external.value();
                 final AVal evaluated = extVal.selectors() != 0
-                        ? env.evaluatedExternalReturn(externalTarget, extVal.selectors(), args)
+                        ? env.evaluatedExternalReturn(runs.elsewhere(), extVal.selectors(), args)
                         : null;
                 // before the arguments go in: only what's lost in the other artifact is reported here
                 final AVal returned = (evaluated == null ? AVal.of(extVal) : evaluated)
                         .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line);
-                result = heap.onCall(returned, receiver, args, externalTarget, method, method + "#" + index).inCaller(args)
+                result = heap.onCall(returned, receiver, args, runs.elsewhere(), method, method + "#" + index).inCaller(args)
                         .withObject(new AVal.Result(id));
                 if (extVal.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));

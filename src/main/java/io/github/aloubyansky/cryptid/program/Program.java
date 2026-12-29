@@ -27,7 +27,7 @@ import io.smallrye.classfile.ClassModel;
  * classes, the calls between their methods, and each artifact as it sees them.
  *
  * <p>
- * Methods are identified by the ids of {@link #calls}, one per copy of a class.
+ * Methods are identified by the ids of {@link #graph}, one per copy of a class.
  *
  * <p>
  * Thread-safe. Holds the artifacts' JARs open until closed; what was read stays usable after.
@@ -123,7 +123,8 @@ public final class Program implements AutoCloseable {
     private final JarCache jars;
     private final Set<String> classNames;
     private final Hierarchy classes;
-    private final CallGraph calls;
+    private final Calls calls;
+    private final CallGraph graph;
     /** In the order of the analysis. */
     private final List<Artifact> artifacts;
     /** Of artifacts differing in their type only, which have one path, the last. */
@@ -131,12 +132,13 @@ public final class Program implements AutoCloseable {
     /** What each JAR's classes declare and their methods do; none for a JAR that couldn't be read. */
     private final Map<Path, JarIndex> indexes;
 
-    private Program(JarCache jars, Set<String> classNames, Hierarchy classes, CallGraph calls, List<Artifact> artifacts,
+    private Program(JarCache jars, Set<String> classNames, Hierarchy classes, CallGraph graph, List<Artifact> artifacts,
             Map<String, Artifact> byPath, Map<Path, JarIndex> indexes) {
         this.jars = jars;
         this.classNames = classNames;
         this.classes = classes;
-        this.calls = calls;
+        this.calls = new Calls(classes);
+        this.graph = graph;
         this.artifacts = List.copyOf(artifacts);
         this.byPath = byPath;
         this.indexes = indexes;
@@ -312,12 +314,21 @@ public final class Program implements AutoCloseable {
     }
 
     /**
+     * Which method a call runs, and which calls may run a method.
+     *
+     * @return the rules, over the class table
+     */
+    public Calls calls() {
+        return calls;
+    }
+
+    /**
      * The calls between the methods of all artifacts, whose ids identify methods.
      *
      * @return the call graph, finished
      */
-    public CallGraph calls() {
-        return calls;
+    public CallGraph graph() {
+        return graph;
     }
 
     /**

@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Site;
+import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 
@@ -43,6 +44,7 @@ public final class CallIndex implements CallResolver {
 
     private final Set<String> analyzedClasses;
     private final Hierarchy hierarchy;
+    private final Calls calls;
     private final Map<String, List<Site>> byInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Site>> byDeclaring;
     private final Map<String, List<Callers.Call>> callsByInvoked = new ConcurrentHashMap<>();
@@ -69,6 +71,7 @@ public final class CallIndex implements CallResolver {
     public CallIndex(Set<String> analyzedClasses, Hierarchy hierarchy) {
         this.analyzedClasses = analyzedClasses;
         this.hierarchy = hierarchy;
+        this.calls = new Calls(hierarchy);
     }
 
     /**
@@ -193,33 +196,33 @@ public final class CallIndex implements CallResolver {
         // artifacts are indexed in parallel: order the sites, so values resolve in the same order in every run
         result.values().forEach(sites -> sites.sort(Callers.SITE_ORDER));
         byDeclaring = result;
-        final Map<String, List<Callers.Call>> calls = new HashMap<>();
-        callsByInvoked.forEach((key, c) -> calls.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(c));
-        calls.values().forEach(c -> c.sort(Callers.Call.ORDER));
-        callsByDeclaring = calls;
+        final Map<String, List<Callers.Call>> found = new HashMap<>();
+        callsByInvoked.forEach((key, c) -> found.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(c));
+        found.values().forEach(c -> c.sort(Callers.Call.ORDER));
+        callsByDeclaring = found;
     }
 
     @Override
     public List<Hit> resolve(String method, long params, Flow.Gaps gaps) {
-        return Callers.resolve(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, params, gaps);
+        return Callers.resolve(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, params, gaps);
     }
 
     @Override
     public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
             String artifact) {
-        return Callers.select(hierarchy, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts,
+        return Callers.select(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts,
                 open);
     }
 
     @Override
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-        return Callers.resolveOnReceiver(hierarchy, source -> callsByDeclaring.getOrDefault(source, List.of()), this, method,
+        return Callers.resolveOnReceiver(calls, source -> callsByDeclaring.getOrDefault(source, List.of()), this, method,
                 stored);
     }
 
     @Override
     public List<Callers.Call> callsReaching(String method) {
-        return Callers.reaching(hierarchy, source -> callsByDeclaring.getOrDefault(source, List.of()), method);
+        return Callers.reaching(calls, source -> callsByDeclaring.getOrDefault(source, List.of()), method);
     }
 
     @Override

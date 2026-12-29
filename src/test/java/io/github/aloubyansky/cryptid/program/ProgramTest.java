@@ -74,10 +74,10 @@ class ProgramTest {
                 InputArtifact.builder(c("lib"), lib).build()), Set.of(), new Parallel(2))) {
             assertEquals(Set.of("org/acme/App", "org/acme/Lib"), program.classNames());
             // <init> and run, <init> and call
-            assertEquals(4, program.calls().methodCount());
-            final int run = program.calls().method("org.acme/app/1.0", "org/acme/App.run()V");
-            final int call = program.calls().method("org.acme/lib/1.0", "org/acme/Lib.call()V");
-            assertEquals(List.of(run), Arrays.stream(program.calls().callers(call)).boxed().toList());
+            assertEquals(4, program.graph().methodCount());
+            final int run = program.graph().method("org.acme/app/1.0", "org/acme/App.run()V");
+            final int call = program.graph().method("org.acme/lib/1.0", "org/acme/Lib.call()V");
+            assertEquals(List.of(run), Arrays.stream(program.graph().callers(call)).boxed().toList());
             assertEquals(1, program.artifact("org.acme/app/1.0").declarations().classes().size());
             assertEquals(0, program.artifact("org.acme/lib/1.0").declarations().classes().size());
         }

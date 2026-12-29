@@ -198,6 +198,110 @@ class CommonCodeTest {
                         """);
     }
 
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: a method a class inherits")
+    void nameFromAnInheritedMethod() throws Exception {
+        assertAssets(List.of("SHA-256 in ofStatic", "SHA-384 in ofFinal"), """
+                static class Base {
+                    private String name = "SHA-384";
+                    static String alg() { return "SHA-256"; }
+                    final String name() { return name; }
+                }
+                static class Sub extends Base { }
+                static void ofStatic() throws Exception { MessageDigest.getInstance(Sub.alg()); }
+                static void ofFinal(Sub sub) throws Exception { MessageDigest.getInstance(sub.name()); }
+                """);
+    }
+
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: a method a class inherits")
+    void nameFromTheSuperclass() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Base { String alg() { return "SHA-256"; } }
+                static class Sub extends Base { String alg() { return super.alg(); } }
+                static void digest() throws Exception { MessageDigest.getInstance(new Sub().alg()); }
+                """);
+    }
+
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: a method a class inherits")
+    void nameSetByAnInheritedSetter() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"),
+                """
+                        static class Base {
+                            String alg;
+                            void alg(String alg) { this.alg = alg; }
+                            String alg() { return alg; }
+                        }
+                        static class Sub extends Base { }
+                        static void digest() throws Exception { Sub s = new Sub(); s.alg("SHA-256"); MessageDigest.getInstance(s.alg()); }
+                        static void label() { Sub s = new Sub(); s.alg("MD5"); System.out.println(s.alg()); }
+                        """);
+    }
+
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: the receiver's class")
+    void nameFromADefaultMethod() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Named { default String alg() { return "SHA-256"; } }
+                static class Impl implements Named { }
+                static void digest() throws Exception { MessageDigest.getInstance(new Impl().alg()); }
+                """);
+    }
+
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: the receiver's class")
+    void namePassedToAnotherImplementation() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"),
+                """
+                        interface Sink { void accept(String s) throws Exception; }
+                        static class Hash implements Sink { public void accept(String s) throws Exception { MessageDigest.getInstance(s); } }
+                        static class Print implements Sink { public void accept(String s) { System.out.println(s); } }
+                        static void digest() throws Exception { Sink s = new Hash(); s.accept("SHA-256"); }
+                        static void print() throws Exception { Sink s = new Print(); s.accept("MD5"); }
+                        """);
+    }
+
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: an interface only a subclass implements")
+    void namePassedThroughASubclassInterface() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Sink { void accept(String s) throws Exception; }
+                static class Hash { public void accept(String s) throws Exception { MessageDigest.getInstance(s); } }
+                static class HashSink extends Hash implements Sink { }
+                static void digest(Sink s) throws Exception { s.accept("SHA-256"); }
+                static void make() throws Exception { digest(new HashSink()); }
+                """);
+    }
+
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: a method that could be overridden")
+    void nameFromAGetterThatCouldBeOverridden() throws Exception {
+        assertAssets(List.of("SHA-256 in make"), """
+                static class Conf {
+                    private final String alg;
+                    Conf(String alg) { this.alg = alg; }
+                    public String alg() { return alg; }
+                }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }
+                static void make() throws Exception { digest(new Conf("SHA-256")); }
+                """);
+    }
+
+    @Test
+    @Disabled("docs/design-modelling.md, what a call runs: a method that could be overridden")
+    void nameFromOneOfTwoObjects() throws Exception {
+        assertAssets(List.of("SHA-256 in digest", "SHA-512 in digest"), """
+                interface Named { String alg(); }
+                static class Two implements Named { private String alg = "SHA-256"; public String alg() { return alg; } }
+                static class Five implements Named { private String alg = "SHA-512"; public String alg() { return alg; } }
+                static void digest(boolean two) throws Exception {
+                    Named n = two ? new Two() : new Five();
+                    MessageDigest.getInstance(n.alg());
+                }
+                """);
+    }
+
     /**
      * Asserts the assets of a class using a library in another JAR, each as {@code <name> in <method>},
      * {@code , open} where it's said that it may be another.

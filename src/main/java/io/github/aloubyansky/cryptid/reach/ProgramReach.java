@@ -76,7 +76,7 @@ public final class ProgramReach {
         final long t0 = System.currentTimeMillis();
         final Set<String> runtimeInstantiated = new HashSet<>(detected.instantiated());
         input.instantiatedClasses().forEach(c -> runtimeInstantiated.add(c.replace('.', '/')));
-        final CallGraph calls = program.calls();
+        final CallGraph calls = program.graph();
         final ReachabilityWalk walk = new ReachabilityWalk(calls, program.classes(), roots, detected.callbacks())
                 .skipping(availability);
         final ReachabilityWalk.Summary summary = walk.walk(runtimeInstantiated);

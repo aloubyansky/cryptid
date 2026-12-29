@@ -173,7 +173,7 @@ public final class Availability {
 
         /** The classes whose methods call a method, by its declaring key, internal names. */
         private Collection<String> callers(String key) {
-            final CallGraph calls = program.calls();
+            final CallGraph calls = program.graph();
             final Set<String> result = new TreeSet<>();
             for (int m : calls.methods(key)) {
                 for (int caller : calls.callers(m)) {

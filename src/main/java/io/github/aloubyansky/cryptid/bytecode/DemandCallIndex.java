@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +23,7 @@ import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.Program;
@@ -101,7 +101,7 @@ public final class DemandCallIndex implements CallResolver {
         this.program = program;
         this.analyzedClasses = program.classNames();
         this.hierarchy = program.classes();
-        this.graph = program.calls();
+        this.graph = program.graph();
         this.orderOf = orderOf;
     }
 
@@ -144,16 +144,16 @@ public final class DemandCallIndex implements CallResolver {
 
     @Override
     public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
-        return Callers.resolve(hierarchy, this::sitesOf, method, params, gaps, otherWays);
+        return Callers.resolve(program.calls(), this::sitesOf, method, params, gaps, otherWays);
     }
 
     @Override
     public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
             String artifact) {
         if (call.index < 0) {
-            return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open);
+            return Callers.select(program.calls(), this::sitesOf, method, selectors, consts, open);
         }
-        return Callers.select(hierarchy, this::sitesOf, method, selectors, consts, open,
+        return Callers.select(program.calls(), this::sitesOf, method, selectors, consts, open,
                 (top, params, below) -> evaluate(top, params, below, artifact, method, call.index, arg), otherWays);
     }
 
@@ -261,7 +261,7 @@ public final class DemandCallIndex implements CallResolver {
 
     @Override
     public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-        return Callers.resolveOnReceiver(hierarchy, this::callsTo, this, method, stored);
+        return Callers.resolveOnReceiver(program.calls(), this::callsTo, this, method, stored);
     }
 
     /**
@@ -270,12 +270,12 @@ public final class DemandCallIndex implements CallResolver {
      * interpretation in that artifact.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @return the calls, by the method they invoke as {@link Callers#dispatchSources} orders them,
+     * @return the calls, by the method they invoke as {@link Calls#named} orders them,
      *         then in {@link Callers.Call#ORDER}
      */
     @Override
     public List<Callers.Call> callsReaching(String method) {
-        return Callers.reaching(hierarchy, this::callsTo, method);
+        return Callers.reaching(program.calls(), this::callsTo, method);
     }
 
     /**
@@ -311,7 +311,7 @@ public final class DemandCallIndex implements CallResolver {
                 }
                 for (CallSite cs : m.calls()) {
                     if (analyzedClasses.contains(cs.owner)
-                            && hierarchy.declaring(cs.owner + "." + cs.name + cs.descriptor).equals(source)) {
+                            && program.calls().declared(cs.owner + "." + cs.name + cs.descriptor).equals(source)) {
                         found.add(new Callers.Call(analyzer, objects, m, cs, src == null ? null : src.coordinates(),
                                 artifact.isEmpty() ? "" : artifact + "/"));
                     }
@@ -667,8 +667,7 @@ public final class DemandCallIndex implements CallResolver {
         if (artifact == null || artifact.equals(from) || program.artifact(artifact) == null) {
             return null;
         }
-        final ClassInfo info = view.get(owner);
-        return info != null && info.exact().contains(call.substring(dot + 1)) ? new Node(artifact, call) : null;
+        return Calls.runsNamed(view, call) ? new Node(artifact, call) : null;
     }
 
     /**
@@ -707,25 +706,12 @@ public final class DemandCallIndex implements CallResolver {
      */
     private String resolveDispatch(String from, String receiverType, String member) {
         final Hierarchy.View view = view(from);
-        String type = receiverType;
-        final Set<String> seen = new HashSet<>();
-        while (type != null && seen.add(type)) {
-            if (!analyzedClasses.contains(type)) {
-                return null;
-            }
-            final ClassInfo info = view.get(type);
-            if (info == null) {
-                return null;
-            }
-            if (info.methods().contains(member)) {
-                final String artifact = view.artifactOf(type);
-                return artifact != null && !artifact.equals(from) && program.artifact(artifact) != null
-                        ? type + "." + member
-                        : null;
-            }
-            type = info.superclass();
+        final String method = Calls.runOn(view, receiverType, member);
+        if (method == null) {
+            return null;
         }
-        return null;
+        final String artifact = view.artifactOf(method.substring(0, method.indexOf('.')));
+        return artifact != null && !artifact.equals(from) && program.artifact(artifact) != null ? method : null;
     }
 
     /** The static field of another analyzed artifact as seen from {@code from}, or {@code null}. */

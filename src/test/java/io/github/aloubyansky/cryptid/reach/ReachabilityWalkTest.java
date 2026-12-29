@@ -50,7 +50,7 @@ class ReachabilityWalkTest {
                 "org/acme/Unused", List.of(entryPoint("org.acme.Unused", "doNothing", "()V")));
         try (Program program = Program.read(List.of(InputArtifact.builder(APP, jar).application(true).build()), Set.of(),
                 new Parallel(1))) {
-            final ReachabilityWalk walk = new ReachabilityWalk(program.calls(), program.classes(),
+            final ReachabilityWalk walk = new ReachabilityWalk(program.graph(), program.classes(),
                     List.of(entryPoint("org.acme.Main", "main", "([Ljava/lang/String;)V")), callbacks);
             assertEquals(List.of("main", "doRename"),
                     walk.walk(Set.of()).entryPoints().stream().map(e -> e.method().name()).toList());

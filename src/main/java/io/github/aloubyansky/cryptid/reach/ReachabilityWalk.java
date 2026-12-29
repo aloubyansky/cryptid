@@ -6,7 +6,6 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +15,7 @@ import java.util.TreeSet;
 import io.github.aloubyansky.cryptid.EntryPoint;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.program.CallGraph;
-import io.github.aloubyansky.cryptid.program.ClassInfo;
+import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.Types;
 
@@ -281,25 +280,9 @@ public final class ReachabilityWalk {
     /** The methods an instance of a type runs for the instance methods its JDK supertypes declare. */
     private int[] jdkOverrides(int type) {
         return jdkOverrideCache.computeIfAbsent(type, t -> {
-            final Set<String> members = new HashSet<>();
             final Hierarchy.View view = hierarchy.view(List.of(graph.typeArtifact(t)));
-            final Deque<String> todo = new ArrayDeque<>(List.of(graph.typeName(t)));
-            final Set<String> seen = new HashSet<>();
-            while (!todo.isEmpty()) {
-                final String name = todo.pop();
-                if (!seen.add(name)) {
-                    continue;
-                }
-                final ClassInfo info = view.get(name);
-                if (info == null) {
-                    members.addAll(Types.jdkMembers(name));
-                    continue;
-                }
-                todo.add(info.superclass() == null ? "java/lang/Object" : info.superclass());
-                todo.addAll(info.interfaces());
-            }
             final Set<Integer> result = new TreeSet<>();
-            for (String member : members) {
+            for (String member : Calls.jdkMembers(view, graph.typeName(t))) {
                 final int m = graph.implementation(t, member);
                 if (m >= 0) {
                     result.add(m);
