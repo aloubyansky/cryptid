@@ -21,6 +21,8 @@ import java.util.function.Predicate;
 public final class Calls {
 
     private final Hierarchy classes;
+    /** Found on the first question, once the class table is complete. */
+    private volatile SubclassInterfaces subclassInterfaces;
 
     /**
      * Creates the rules over a class table.
@@ -180,11 +182,13 @@ public final class Calls {
     }
 
     /**
-     * The methods whose calls may run a method: itself, and the same method declared in any of its
-     * class's supertypes. A call that names one of them may run another of its overrides instead.
+     * The methods whose calls may run a method: itself, and the same method declared in any
+     * supertype of its class, or of a subclass inheriting it, see {@link SubclassInterfaces}. A call that names one of them may
+     * run another of its overrides instead.
      *
      * @param method the method
-     * @return the methods, itself first, then its class's supertypes', nearest first
+     * @return the methods, itself first, then its class's supertypes', nearest first, then those of
+     *         its subclasses' interfaces
      */
     public List<String> named(String method) {
         final int dot = method.indexOf('.');
@@ -199,6 +203,21 @@ public final class Calls {
                 result.add(t + "." + member);
             }
         }
+        result.addAll(subclassInterfaces().methods().getOrDefault(method, Set.of()));
+        return result;
+    }
+
+    private SubclassInterfaces subclassInterfaces() {
+        SubclassInterfaces result = subclassInterfaces;
+        if (result == null) {
+            synchronized (this) {
+                result = subclassInterfaces;
+                if (result == null) {
+                    result = SubclassInterfaces.of(classes);
+                    subclassInterfaces = result;
+                }
+            }
+        }
         return result;
     }
 
@@ -207,12 +226,14 @@ public final class Calls {
      * JDK's, e.g. an SPI's {@code engineGenerateKey}.
      *
      * @param method the method
-     * @return {@code true} if a JDK supertype of its class declares or inherits it
+     * @return {@code true} if a JDK supertype of its class, or of a subclass inheriting it, declares
+     *         or inherits it
      */
     public boolean jdkMayCall(String method) {
         final int dot = method.indexOf('.');
         final String member = method.substring(dot + 1);
-        return anyJdkSupertype(classes::get, method.substring(0, dot), t -> Types.jdkMembers(t).contains(member));
+        return anyJdkSupertype(classes::get, method.substring(0, dot), t -> Types.jdkMembers(t).contains(member))
+                || subclassInterfaces().calledByJdk().contains(method);
     }
 
     /**

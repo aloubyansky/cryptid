@@ -340,6 +340,29 @@ class PackagingTest {
                 digests(library, Map.of(coords("org.app/app/1.0"), app, library, lib)));
     }
 
+    /** The library's class has the method, the application's subclass makes it one of its interface. */
+    @Test
+    void interfaceOfASubclass() throws Exception {
+        final ArtifactCoordinates library = coords("org.lib/lib/1.0");
+        final Path lib = TestJars.compile(tmp, "lib", Map.of("org/lib/Hash.java", """
+                package org.lib;
+                public class Hash {
+                    public void accept(String s) throws Exception { java.security.MessageDigest.getInstance(s); }
+                }
+                """), null);
+        final Path app = TestJars.compile(tmp, "app", Map.of("org/app/User.java", """
+                package org.app;
+                public class User {
+                    interface Sink { void accept(String s) throws Exception; }
+                    static class HashSink extends org.lib.Hash implements Sink { }
+                    static void digest(Sink s) throws Exception { s.accept("SHA-256"); }
+                    static void make() throws Exception { digest(new HashSink()); }
+                }
+                """), lib);
+        assertEquals(List.of("SHA-256 @ org.app/User.java:5"),
+                digests(library, Map.of(coords("org.app/app/1.0"), app, library, lib)));
+    }
+
     private static final Map<String, String> GETTERS = Map.of("org/lib/Algorithm.java", """
             package org.lib;
             public class Algorithm {

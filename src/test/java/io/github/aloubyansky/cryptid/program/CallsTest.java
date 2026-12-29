@@ -63,6 +63,21 @@ class CallsTest {
     }
 
     @Test
+    void calledThroughASubclassInterface() {
+        final Hierarchy h = new Hierarchy();
+        h.add("g/app/1", Map.of(
+                "I", new ClassInfo(OBJECT, List.of(), Set.of("m()V", "o()V")),
+                "J", new ClassInfo(OBJECT, List.of("I"), Set.of()),
+                "A", new ClassInfo(OBJECT, List.of(), Set.of("m()V", "o()V", "run()V", "x()V")),
+                "B", new ClassInfo("A", List.of("J", "java/lang/Runnable"), Set.of("o()V"))));
+        final Calls calls = new Calls(h);
+        assertEquals(List.of("A.m()V", "I.m()V"), calls.named("A.m()V"));
+        assertEquals(List.of("A.o()V"), calls.named("A.o()V"), "the subclass has its own");
+        assertTrue(calls.jdkMayCall("A.run()V"));
+        assertFalse(calls.jdkMayCall("A.x()V"));
+    }
+
+    @Test
     void calledByTheJdk() {
         final Calls calls = new Calls(classes());
         assertTrue(calls.jdkMayCall("A.run()V"));

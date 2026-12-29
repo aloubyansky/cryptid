@@ -276,7 +276,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("docs/design-modelling.md, what a call runs: an interface only a subclass implements")
     void namePassedThroughASubclassInterface() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 interface Sink { void accept(String s) throws Exception; }
@@ -284,6 +283,30 @@ class CommonCodeTest {
                 static class HashSink extends Hash implements Sink { }
                 static void digest(Sink s) throws Exception { s.accept("SHA-256"); }
                 static void make() throws Exception { digest(new HashSink()); }
+                """);
+    }
+
+    @Test
+    void methodTheJdkCallsThroughASubclassInterface() throws Exception {
+        assertAssets(List.of("SHA-256 in <init>"), """
+                static class Base {
+                    private final String alg;
+                    Base(String alg) { this.alg = alg; }
+                    public void run() { try { MessageDigest.getInstance(alg); } catch (Exception e) { } }
+                }
+                static class Task extends Base implements Runnable { Task() { super("SHA-256"); } }
+                static void start() { new Thread(new Task()).start(); }
+                """);
+    }
+
+    @Test
+    @Disabled("docs/roadmap.md, P28: a JDK interface's method called by the program")
+    void namePassedThroughAJdkInterface() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Hash implements java.util.function.Consumer<String> {
+                    public void accept(String s) { try { MessageDigest.getInstance(s); } catch (Exception e) { } }
+                }
+                static void digest() { java.util.function.Consumer<String> c = new Hash(); c.accept("SHA-256"); }
                 """);
     }
 

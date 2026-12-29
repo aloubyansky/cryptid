@@ -464,10 +464,11 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    | What a call runs | Reachability | Values and objects | Settled |
    | --- | --- | --- | --- |
-   | An interface only a subclass implements | by the subclass instantiated | the call isn't one of the inherited method's callers | open |
    | A method that could be overridden, receiver not known (P16) | all instantiated subclasses' | `unknown`, but for getters of the JAR that read no field and call nothing | open |
 
    Settled: where the receiver's class is known, values and objects follow the method that class runs (D22, built 2026-12-29): a default method, the most specific one, and for a call through an interface only the implementation run, `CallSite.receiverTypes`. Not followed: a default method of the JAR for a class whose superclass is in another. In the CBOMs no reached use changes: keys of Bouncy Castle's key stores are no longer reported a second time where a helper creates them (12 occurrences on each application), and three HMAC keys derived from passwords are new on Keycloak and WildFly.
+
+   Settled: a method is also called through an interface only a subclass of its class implements, the program's or the JDK's (D24, built 2026-12-29), `SubclassInterfaces`. The CBOMs of the three applications are the same.
 
    Settled: values and objects follow a method a class inherits as the JVM does (D21, built 2026-12-29), i.e. one that is static or final and called through a subclass, `super.m()`, and a setter or a helper called on a subclass, in any JAR. Jenkins' CBOM is the same; Keycloak's has 12 occurrences more, 6 reached, the curves `secp384r1` and `secp521r1` of generated keys; WildFly's 4 reached keys more, 12 occurrences for 2 `unknown`s in a JWT library, not reached, and 18 `unknown`s, not reached, gave way to the rows of the table looked up, which are reported there. Runs take 0.2 to 1.3 s longer, interpreting 2 to 11% more methods.
 4. **Interpreting as a function**, its stores applied by the engine; `Operations` apart, after which P27 can be done.

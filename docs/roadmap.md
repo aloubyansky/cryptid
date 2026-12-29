@@ -53,6 +53,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | P24 | Names not in our terms | `HMACRIPEMD160`, Elytron's `SHA-512-256` | Aliases in the catalog | the dependencies' reference |
 | P26 | Why a key store's format isn't known, at 5 reached places | MySQL's `ExportControlled$SslContextBuilder:520`, `:521`, `:578` and `:579`, a field holding the JDK's default type or what a caller gives, and Elytron's `ElytronXmlParser:3566`: neither a format nor a cause. Not traced | | |
 | P27 | A name put together from what a caller passes, or by an operation that isn't folded | `sha(512)` calling `getInstance("SHA-" + bits)`, `"AES/" + mode + "/" + padding`, `byName("sha-1")` calling `n.toUpperCase()`: `unknown` at the helper, though each caller passes a constant. Also with constants only: `StringBuilder`, `String.format`, `replace` | Such a helper evaluated on what its callers pass, as one selecting a constant is. Common in other programs; how many reached uses here isn't counted | `CommonCodeTest`, 3 disabled |
+| P28 | A name the program passes through a method of a JDK interface | `Consumer<String> c = new Hash(); c.accept("SHA-256")`: `unknown` in `Hash.accept`. Reached uses not counted | Calls naming a JDK interface's method kept as callers of its implementations, at least where the receiver's class is known | `CommonCodeTest.namePassedThroughAJdkInterface`, disabled |
 
 ### APIs without specs
 

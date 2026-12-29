@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.program;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -169,6 +170,11 @@ public final class Hierarchy {
             }
         }
         return result.stream().sorted(this::compare).toList();
+    }
+
+    /** The internal names of all analyzed classes. */
+    Set<String> names() {
+        return Collections.unmodifiableSet(classes.keySet());
     }
 
     /**
