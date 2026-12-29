@@ -663,9 +663,15 @@ final class Heap {
             }
             final Set<Ref> objects = new HashSet<>();
             boolean anyObject = false;
+            boolean pendingReceiver = false;
             for (Ref o : p.objects()) {
                 if (o instanceof AVal.Receiver) {
-                    if (receiverObjects == null) {
+                    if (receiver == AVal.PENDING) {
+                        // Must not be any object's here, even for now: values only grow, so it would
+                        // stay once the receiver is made, e.g. by a method of another artifact, and
+                        // this method is interpreted again (getterOfAnObjectMadeLater)
+                        pendingReceiver = true;
+                    } else if (receiverObjects == null) {
                         anyObject = true;
                     } else {
                         objects.addAll(receiverObjects);
@@ -690,7 +696,9 @@ final class Heap {
             if (anyObject) {
                 stored.add(p.ofAnyObject());
             } else if (objects.isEmpty()) {
-                unknownOriginRead(method, at);
+                if (!pendingReceiver) {
+                    unknownOriginRead(method, at);
+                }
             } else {
                 stored.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
             }

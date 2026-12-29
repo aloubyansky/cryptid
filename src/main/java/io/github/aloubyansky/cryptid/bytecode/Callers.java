@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -680,7 +681,11 @@ public final class Callers {
             }
             // a field the caller passes on: from the callers of the method that stored it
             for (AVal.StoredParam sp : a.value().stored()) {
-                walk.up(sp.method(), 1L << sp.index(), site);
+                if (Walk.keepsAnyObject(sp)) {
+                    walk.upHolder(sp, site);
+                } else {
+                    walk.up(sp.method(), 1L << sp.index(), site);
+                }
             }
             return a.value().params();
         };
@@ -693,6 +698,10 @@ public final class Callers {
         private final Set<String> visited = new HashSet<>();
         /** The method and parameters whose callers are being read, for {@link #evaluate} and routes. */
         private Frame current;
+        /** Whether what's followed is anything put into objects keeping any, see {@link #upHolder}. */
+        private boolean inHolder;
+        /** Whether a gap was left out there. */
+        private boolean leftOut;
 
         /**
          * A method and parameters the walk reached.
@@ -738,8 +747,42 @@ public final class Callers {
 
         /** Adds a gap, if collected. */
         void gap(Flow.Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
-            if (gaps != null) {
+            if (inHolder) {
+                leftOut = true;
+            } else if (gaps != null) {
                 gaps.add(kind, method, at, route, causes);
+            }
+        }
+
+        /** Whether a stored parameter is of a type any object is, as those of a pair or a list's node. */
+        private static boolean keepsAnyObject(AVal.StoredParam p) {
+            return MethodTypeDesc.ofDescriptor(p.method().substring(p.method().indexOf('('))).parameterType(p.index())
+                    .equals(ConstantDescs.CD_Object);
+        }
+
+        /**
+         * Walks up from the parameter of a method storing it in an object that keeps any, e.g. a
+         * pair, where it isn't known which one the site reads: what's put into the others has
+         * nothing to do with the call asked about, so only constants are taken from there, and
+         * the rest is one gap at the site, not one at each place anything unknown is put into one.
+         *
+         * @param p the stored parameter
+         * @param via the site passing on the value read
+         */
+        private void upHolder(AVal.StoredParam p, Site via) {
+            if (inHolder) {
+                up(p.method(), 1L << p.index(), via);
+                return;
+            }
+            final Route route = current.from(via);
+            final int before = hits.size();
+            inHolder = true;
+            leftOut = false;
+            up(p.method(), 1L << p.index(), via);
+            inHolder = false;
+            if (leftOut) {
+                gap(hits.size() > before ? Flow.Kind.OPEN : Flow.Kind.UNKNOWN, via.callerMethod(), via, route,
+                        Set.of(AVal.Unknown.of(AVal.Cause.FIELD, p.method(), via.callerMethod(), via.line())));
             }
         }
 
@@ -794,7 +837,7 @@ public final class Callers {
 
         private void up(String method, long params, Site via, Frame below, boolean passed, boolean stored) {
             // as far up the callers as values are passed on: each method and parameter set once
-            if (!visited.add(method + "#" + params)) {
+            if (!visited.add(method + (inHolder ? "#any#" : "#") + params)) {
                 if (!walkingUpFrom(method, below)) {
                     otherWays.increment();
                 }

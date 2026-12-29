@@ -246,7 +246,7 @@ final class ObjectCalls {
      * Expands a stored parameter through the calls of its objects to the storing method: the
      * constants passed there, located at those calls, and, as untagged stored parameters, the
      * parameters of the calling methods passed on, and the parameter itself for any object or
-     * objects without such calls here. A lookup keyed by a parameter, which no call resolved,
+     * objects such a call elsewhere may be on. A lookup keyed by a parameter, which no call resolved,
      * gives all its map holds.
      *
      * @param hits the constants found
@@ -275,7 +275,8 @@ final class ObjectCalls {
                 continue;
             }
             final int from = hits.size();
-            anyObject |= !at(alloc.site()).expand(p, alloc, visited, hits, rest);
+            final ObjectCalls there = at(alloc.site());
+            anyObject |= !there.expand(p, alloc, visited, hits, rest) && there.mayStoreElsewhere(p, alloc);
             if (alloc.row()) {
                 asRows(hits, from);
             }
@@ -283,6 +284,77 @@ final class ObjectCalls {
         if (anyObject) {
             rest.add(new AVal.StoredParam(p.method(), p.index()));
         }
+    }
+
+    /**
+     * Whether a method storing a parameter, which no call here runs on an object, may run on it by
+     * another call: a constructor only if one the object's runs isn't known, as an object is
+     * constructed once; a setter if a call to it in the program may be on the object, e.g. one it's
+     * passed to. Without this, a value set in one object, e.g. a pair, would be one of all others.
+     */
+    private boolean mayStoreElsewhere(AVal.StoredParam p, AVal.Alloc alloc) {
+        final String storing = p.method();
+        if (storing.contains(".<init>(")) {
+            boolean constructed = false;
+            for (On on : on(alloc.site())) {
+                if (on.call().name().equals("<init>")) {
+                    constructed = true;
+                    if (!constructorsKnown(on, new HashSet<>())) {
+                        return true;
+                    }
+                }
+            }
+            return !constructed;
+        }
+        if (program == null) {
+            return true;
+        }
+        final AVal.StoredParam onReceiver = new AVal.StoredParam(storing, p.index(), List.of(AVal.RECEIVER));
+        for (Callers.Call c : program.callsReaching(storing)) {
+            if (c.analyzer() == null || mayBe(alloc, c.analyzer().onReceiver(onReceiver, c.call(), c.caller().method()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether an object may be among those a call's receiver is, given as a parameter stored on them. */
+    private static boolean mayBe(AVal.Alloc alloc, Set<AVal.StoredParam> onReceiver) {
+        // none: what the receiver is comes from code that isn't followed
+        boolean known = false;
+        for (AVal.StoredParam p : onReceiver) {
+            for (AVal.Ref o : p.objects()) {
+                if (!(o instanceof AVal.Alloc a) || a.site() == alloc.site()) {
+                    return true;
+                }
+                known = true;
+            }
+        }
+        return !known;
+    }
+
+    /** Whether the constructors a constructor call runs, by {@code this(...)} and {@code super(...)}, are all known. */
+    private boolean constructorsKnown(On on, Set<String> visited) {
+        final String called = called(on.call());
+        if (on.call().owner().startsWith("java/") || !visited.add(called)) {
+            return true;
+        }
+        ObjectCalls in = on.in();
+        Analyzer.MethodResult callee = in.method(called);
+        if (callee == null && program != null) {
+            in = program.callsOf(in.path(), called);
+            callee = in == null ? null : in.method(called);
+        }
+        if (callee == null) {
+            return false;
+        }
+        for (CallSite inner : callee.calls()) {
+            if (inner.name().equals("<init>") && inner.created() < 0
+                    && !constructorsKnown(new On(in, callee, inner), visited)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Expands a stored parameter through the calls here on one object; whether any stores it. */

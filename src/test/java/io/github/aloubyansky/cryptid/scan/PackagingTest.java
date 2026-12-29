@@ -4,6 +4,7 @@ import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.bom;
 import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.coords;
 import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.names;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -193,6 +194,102 @@ class PackagingTest {
                 }
             }
             """);
+
+    private static final Map<String, String> PAIR = Map.of("org/lib/Pair.java", """
+            package org.lib;
+            public final class Pair<A, B> {
+                private A a;
+                private B b;
+                public Pair(A a, B b) { this.a = a; this.b = b; }
+                public A getA() { return a; }
+                public B getB() { return b; }
+                public void setB(B b) { this.b = b; }
+                public static Pair<String, String> of(String a, String b) { return new Pair<>(a, b); }
+            }
+            """);
+
+    /** A value read from an object is what's put into that one, not into others of its class. */
+    @Test
+    void setterCalledOnOtherObjects() throws Exception {
+        assertDigests(List.of("SHA-384 @ org.app/User.java:9"), PAIR, pairUser("""
+                static MessageDigest use() throws Exception {
+                    return MessageDigest.getInstance(new Pair<>("x", "SHA-384").getB()); }"""));
+    }
+
+    @Test
+    void setterCalledOnAReturnedObject() throws Exception {
+        assertPairDigest("""
+                static MessageDigest use() throws Exception {
+                    Pair<String, String> p = Pair.of("x", null); p.setB("SHA-384");
+                    return MessageDigest.getInstance(p.getB()); }""");
+    }
+
+    @Test
+    void setterCalledWhereTheObjectIsPassed() throws Exception {
+        assertPairDigest("""
+                static void fill(Pair<String, String> p) { p.setB("SHA-384"); }
+                static MessageDigest use() throws Exception {
+                    Pair<String, String> p = new Pair<>("x", null); fill(p); return MessageDigest.getInstance(p.getB()); }""");
+    }
+
+    @Test
+    void setterCalledOnTheObjectOfAField() throws Exception {
+        assertPairDigest("""
+                private final Pair<String, String> f = new Pair<>("x", null);
+                void set() { f.setB("SHA-384"); }
+                MessageDigest use() throws Exception { return MessageDigest.getInstance(f.getB()); }""");
+    }
+
+    /** Artemis' {@code NettyAcceptor}: the getter's result is known before the object it's called on. */
+    @Test
+    void getterOfAnObjectMadeLater() throws Exception {
+        final List<String> digests = pairDigests(
+                """
+                        static MessageDigest early() throws Exception { return MessageDigest.getInstance(new Pair<>("x", "SHA-1").getB()); }
+                        private final String type;
+                        User(String t) { Pair<String, String> v = Pair.of("x", t); type = v.getB(); }
+                        static MessageDigest load(String n) throws Exception { return MessageDigest.getInstance(n); }
+                        MessageDigest run() throws Exception { return load(type); }
+                        static MessageDigest use() throws Exception { return new User("SHA-384").run(); }""");
+        assertEquals(List.of("SHA-1", "SHA-384"), digests);
+    }
+
+    /** It isn't known which pair is passed: one unknown where it's read, not one for each pair made. */
+    @Test
+    void unknownsPutIntoOtherObjects() throws Exception {
+        final Map<String, String> user = pairUser("""
+                static Object other(java.util.Map<String, Object> m) { return new Pair<>(m.get("a"), m.get("b")); }
+                static MessageDigest load(String n) throws Exception { return MessageDigest.getInstance(n); }
+                static MessageDigest use(Pair<String, String> p) throws Exception {
+                    return load(p.getB()); }""");
+        assertDigests(List.of("orders @ org.app/User.java:7", "unknown @ org.app/User.java:11"), PAIR, user);
+    }
+
+    /** A user of pairs, with others that a message's name goes into. */
+    private static Map<String, String> pairUser(String code) {
+        return Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.MessageDigest;
+                import org.lib.Pair;
+                public class User {
+                    private static final Pair<Object, Object> OTHER = new Pair<>(null, null);
+                    static void queue() {
+                        OTHER.setB("orders"); }
+                %s
+                }
+                """.formatted(code));
+    }
+
+    private List<String> pairDigests(String code) throws IOException {
+        final ArtifactCoordinates app = coords("org.app/app/1.0");
+        final Path lib = TestJars.compile(tmp, "lib", PAIR, null);
+        return digests(app, Map.of(app, TestJars.compile(tmp, "app", pairUser(code), lib), coords("org.lib/lib/1.0"), lib))
+                .stream().map(d -> d.replaceAll(" @.*", "")).toList();
+    }
+
+    private void assertPairDigest(String code) throws IOException {
+        assertTrue(pairDigests(code).contains("SHA-384"), () -> "SHA-384 isn't found");
+    }
 
     private static final Map<String, String> GETTERS = Map.of("org/lib/Algorithm.java", """
             package org.lib;
