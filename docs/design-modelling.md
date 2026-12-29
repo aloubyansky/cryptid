@@ -477,6 +477,50 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
 Not taken: a new analysis beside the old one until they agree, which is two to maintain, with nothing gained before the end. Steps 1 and 2 are backed by the trial. 5 is the largest and least known, and comes when 1 to 4 have made what it replaces smaller.
 
+##### Sketch: a method interpreted for what it's given (2026-12-30, open)
+
+Case 4 of step 3 asks which method `conf.getAlgorithm()` runs where `conf` is a parameter. A method is interpreted once for all its callers, so its parameters have neither class nor state there. At run time nothing is asked: the object given has both. So, as close to that as is affordable:
+
+```
+interpret(method, input) -> result        input: the receiver and the arguments that matter
+
+digest(Conf("SHA-256"))  -> SHA-256       a getter, on an object with its class and state
+digest(Old())            -> MD5           only if some caller passes one
+sha(512)                 -> SHA-512       P27, a name put together from what's passed
+```
+
+It exists for constants: `DemandCallIndex.evaluate` interprets the methods on a value's way again with the constants a caller passes (`Analyzer.specializedCalls`), at most 16 combinations. New is that an input may hold **objects**, each with its class and what its constructor was given.
+
+- **What matters** is found from the call asked about: the parameters its name or size depends on, by being them, selecting them, or an operation or a call on them. The rest isn't part of the input, e.g. the provider in `getInstance(name, provider)`.
+- **Where inputs come from**: (1) the callers, a few calls up; (2) where no caller says which object it is, as it comes from a registry, a list or a framework, the objects the program creates of the classes that have the method, each an input of its own, one alternative of one finding, as the rows of a table are (D17).
+- **Two objects with the same class and state are one input.** Where a value was chosen isn't part of it, the route says that.
+- **A class belongs to the object passed, not to the parameter** (agreed 2026-12-30). It isn't collected per method, which would mix the callers: `digest(new Conf())` would get the `MD5` of a subclass another caller passes.
+- **Limits**: beyond some inputs or calls up, one result for all. Its input is the merge of theirs and keeps the classes of the objects, so that a call on one still runs only what those classes run. The cause says which limit.
+- **An object never seen created**, e.g. made by a framework, has no class to pass, only the declared type. There a call runs the one implementation the program has, if it's the only one; that tells the method, not the object's state, so a getter of a constant gets its name and one of a field may not.
+- **Lifecycle**: an input and its result live for the question; results are kept by method and input for the run.
+- **Order**: after step 4, as interpreting changes shared state until then.
+
+**Measured**, throwaway: for each call of a specified API, the distinct inputs of its method as far as its name or size depends on them, by how many calls up are followed, with a limit of 16 inputs per method. Two calls up on Keycloak, three on the others.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Reached calls | 87 | 733 | 380 |
+| that need no input | 81 | 580 | 275 |
+| with up to 16 inputs | 6 | 138 | 99 |
+| with more | 0 | 15 | 6 |
+| Inputs of all methods on the ways, all calls, reached or not | 1,303 | 2,451 | 5,603 |
+| More methods to interpret to have the callers | 2,900 | 3,823 | 9,776 |
+| of, interpreted today | 13,048 | 35,722 | 45,751 |
+| Reached calls with an operation or a call on the input | 5 | 96 | 80 |
+| of these, with an input known in full | 0 | 7 | 5 |
+
+- **Affordable if it stops early.** Without a limit on the calls up, 61,000 more methods are interpreted on Jenkins and 198,000 on WildFly.
+- **Inputs from callers alone give little here**: 12 reached calls at most, five of them sizes in Bouncy Castle, and some have names already. Of the 34 reached `unknown`s case 4 could solve, 31 are in jose4j (24), SSHD (6) and WebAuthn (1), whose algorithms are objects in a registry or table, picked by a name in a token, a connection or a credential. No caller knows which. That's source (2), and it isn't measured: jose4j's factory creates about 40 algorithms, but few per class asking.
+- Other programs may gain more from callers: it's ordinary code, and `CommonCodeTest` has the examples of P27.
+- Keycloak wasn't counted beyond two calls up: interpreting more of its methods overflows the stack in `Heap.objects`, P29 of the [roadmap](roadmap.md).
+
+**Not known**: whether objects in a registry keep their state apart, so that HMAC code gets HMAC names only; the time of interpreting for each input; what `this` is where a method is called through a framework.
+
 #### What a value says about its possibilities (reviewed 2026-12-28)
 
 Asked because table lookups, choices depending on each other and arrays seemed to share a gap: a value as a flat set of possibilities. Checked on the code and on Keycloak and WildFly, **that isn't so: values mostly hold what's needed, and it's lost after them.**
