@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,33 @@ class ReferenceScoreTest {
     }
 
     @Test
+    void readsCallersInOtherArtifactsAndSitesThatNeverRun(@TempDir Path tmp) throws Exception {
+        final Path cbom = tmp.resolve("cbom.json");
+        Files.writeString(cbom, CBOM.formatted("""
+                {"name": "EC-secp384r1", "cryptoProperties": {"assetType": "algorithm",
+                   "algorithmProperties": {"primitive": "signature"}},
+                 "properties": [{"name": "cryptid:reached", "value": "o1 0 runtime"}],
+                 "evidence": {"occurrences": [{"bom-ref": "o1", "location": "org.other/lib/2.0/org/other/Y.java",
+                   "line": 7, "symbol": "org.other.Y#a()V"}]}}
+                """));
+        final Path reference = tmp.resolve("reference.yaml");
+        Files.writeString(reference, """
+                entries:
+                  - at: {component: "pkg:maven/org.acme/app@1.0", class: org.acme.X, method: "a()V", line: 10}
+                    assets: []
+                    chosen-at:
+                      - at: {component: "pkg:maven/org.other/lib@2.0", class: org.other.Y, line: 7}
+                        assets: [{name: EC, primitive: signature, parameters: {curve: secp384r1}}]
+                        reached: false
+                    status: reviewed
+                """);
+        final ReferenceScore.Result r = ReferenceScore.score(cbom, reference);
+        // the curve in the name isn't a different name
+        assertTrue(r.outcomes().size() == 1 && r.outcomes().get(0).exact(), r.outcomes().toString());
+        assertEquals(Set.of("org.other:lib:2.0|org.other.Y|7"), r.notRun());
+    }
+
+    @Test
     void checksThatASizeTheCodeFixesIsStated(@TempDir Path tmp) throws Exception {
         final Path cbom = tmp.resolve("cbom.json");
         final String sized = """
@@ -168,7 +196,8 @@ class ReferenceScoreTest {
         final Path baseline = tmp.resolve("baseline.tsv");
         ReferenceScore.write(r, baseline);
         final ReferenceScore.Result lost = new ReferenceScore.Result(r.outcomes(), r.extras(), r.unknowns(),
-                Map.of("org.acme:app:1.0|org.acme.X|a()V|10", false, "org.acme:app:1.0|org.acme.X|b()V|20", true), r.sizes());
+                Map.of("org.acme:app:1.0|org.acme.X|a()V|10", false, "org.acme:app:1.0|org.acme.X|b()V|20", true), r.sizes(),
+                r.notRun());
         assertEquals(Map.of("regressions", List.of("org.acme:app:1.0|org.acme.X|a()V|10\treached"), "improvements",
                 List.of("org.acme:app:1.0|org.acme.X|b()V|20\treached")), ReferenceScore.compare(lost, baseline));
     }

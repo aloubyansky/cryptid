@@ -1,6 +1,7 @@
 # Outcomes of the reference CBOM's expected assets in cryptid's CBOM: site, asset, found or missed;
-# and, as "reached", whether a site known to be reached is marked so.
-# Written by KeycloakEndToEndIT with -Dreference.updateBaseline=true; see docs/reference-cbom.md.
+# and, as "reached", whether a site known to be reached is marked so;
+# as "size", whether a size the code fixes is stated.
+# Written by the end-to-end test with -Dreference.updateBaseline=true; see docs/reference-cbom.md.
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.common.util.CertificateUtils|isSelfSigned(Ljava/security/cert/X509Certificate;)Z|100	unknown (signature)	missed
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.common.util.KeyUtils|createKeyId(Ljava/security/Key;)Ljava/lang/String;|100	SHA-256	found
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.common.util.KeyUtils|extractPublicKey(Ljava/security/PrivateKey;)Ljava/security/PublicKey;|70	public-key (public-key for RSA)	found

@@ -33,7 +33,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | --- | --- | --- | --- | --- |
 | P1 | Which size goes with which name (D18). An object with several names, or what a generator initialized again makes, is given no size. One with a single name is given all its sizes, **also wrong ones**, set for another name in a finding of its own | Without a size: Elytron's `SelfSignedX509CertificateAndSigningKey:367`, `DSA` on WildFly. Wrong: `DSA-256` there on Keycloak, `RSA-256` at Elytron's `CredentialStoreCommand:617` and `:894`, 256 being meant for `EC`; `DESede128-CBC` and `DESede256-CBC` at Bouncy Castle's `OpenSSHPrivateKeyUtil`, where the trees gave `DESede-CBC` | Pairing values chosen together: a value records the parameters that select it (`AVal.selectors`), the finding ignores them; for branches, which branch set it. First of this list, as it's the one giving wrong results | `StatedAssetsTest.sizesArePairedWithTheNamesChosenWithThem` (disabled) |
 | P3 | Whether an array's elements are all used or one of them is | `setEnabledProtocols` with TLS 1.2 and 1.3 is as code choosing one of the two | Options that hold several values; the elements told from a choice by where they're stored | |
-| P4 | Lengths of arrays | `new SecretKeySpec(new byte[32], "AES")` has no size; IVs and salts likewise: 6 reached places on Jenkins | Following an array's length as a value | `StatedAssetsTest.aKeyOfAnArraysLength` (disabled) |
+| P4 | Lengths of arrays | `new SecretKeySpec(new byte[32], "AES")` has no size; IVs and salts likewise: 6 reached places on Jenkins, 1 of 73 sampled in Keycloak's dependencies | Following an array's length as a value | `StatedAssetsTest.aKeyOfAnArraysLength` (disabled) |
 | P5 | A lookup by what a method's callers pass isn't followed up to them: all the table's rows are given, though a caller may pass a constant; a map in another artifact's static field, looked up directly, gives only its cause | A helper `algorithm(String id)` over a constant table, called with constants | Resolving a pending key at each caller | |
 | P6 | Objects aren't followed into other artifacts, and of several routes a value comes down only the first is | A helper in another JAR setting a generator's size: `AES` instead of `AES-192` | Detection asking the program for a method's interpretation, whatever its artifact | |
 | P9 | The place of a value that isn't the algorithm's name | Keycloak's `EphemeralKey:44` chooses the curve `secp256r1`: `EC-secp256r1` is reported at `KeyUtils:88`, which names `EC` | More than one place for an asset, each saying what is chosen there | |
@@ -48,12 +48,14 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | P20 | Names an API rejects, for other APIs than the JCA's and secret keys | a name from a table of all kinds given to a Bouncy Castle builder | The specs saying what kind of algorithm an API takes | |
 | P21 | What is chosen by a call on a library's constant | bc-fips' `FipsEC.DH.withKDF(…)`, `WRAP_OAEP.withDigest(SHA256)`: 3 of the reference's misses, in `keycloak-crypto-fips1402` | Those calls as contracts | the reference's baseline |
 | P22 | The segment size of CFB and OFB | `AES/CFB8/NoPadding` is `AES-CFB`: 2 reached places on Jenkins | The number `JcaModeMapper` splits from the mode's name carried into ours | the exact names in Jenkins' reference |
+| P23 | What is done with an object kept in a field, in another method than the one creating it | the SQL Server driver's `SecureStringUtil`: its cipher's IV isn't reported, nor its key's size; the size of Jenkins' `DefaultConfidentialStore` key | Fields followed as routes for objects | Jenkins' and the dependencies' references |
+| P24 | Names not in our terms | `HMACRIPEMD160`, Elytron's `SHA-512-256` | Aliases in the catalog | the dependencies' reference |
 
 ### APIs without specs
 
 | # | API | Known so far |
 | --- | --- | --- |
-| A1 | Key stores: `KeyStore.getInstance` | the reference's misses at `KeystoreUtil`, `DefaultCryptoProvider`, `FIPS1402Provider`, `JavaKeystoreKeyProvider` and `FilesKeystoreVaultProvider`; 63 calling classes on WildFly. How to report them is [decided](reference-cbom.md#key-stores) |
+| A1 | Key stores: `KeyStore.getInstance` | the reference's misses at `KeystoreUtil`, `DefaultCryptoProvider`, `FIPS1402Provider`, `JavaKeystoreKeyProvider` and `FilesKeystoreVaultProvider`; 63 calling classes on WildFly; 4 reached places on Jenkins, 8 of 73 sampled in Keycloak's dependencies. How to report them is [decided](reference-cbom.md#key-stores) |
 | P12 | Protocols and suites set on `SSLSocket`, `SSLEngine` and `SSLParameters` | only `SSLServerSocket`'s suites are seen |
 | A2 | OCSP and certificates signed by name from a key | Keycloak's OCSP and certificate providers |
 | A3 | Argon2's parameters, scrypt | the variant, memory and iterations are set on a builder |
@@ -75,6 +77,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | R3 | Command-line tools a distribution ships | Keycloak's `kcadm` and `kcreg`, supplied by hand with `--entry-points` today |
 | R4 | The provider order the reached code sets up | an insert's position, the JDK's aliases, `--jdk` and `--java-security` ([provider resolution](provider-resolution.md)) |
 | R5 | Code Quarkus generates at build time isn't read, so an application's start-up isn't reached | 3 recorded uses and 12 more on Keycloak, measured in the [quality plan](quality-plan.md#why-start-up-isnt-reached); with it `@ApplicationPath` classes as beans and picocli's commands as instantiated |
+| R6 | Calls marked reached that never run | 18 of 100 sampled in Keycloak's dependencies: mostly a branch on a value nobody passes, e.g. a provider or H2's `-tcpSSL`, then libraries not shipped ([quality plan](quality-plan.md#keycloaks-dependencies-a-sample-reviewed-2026-12-29)) |
 | F1 | What isn't read of a distribution | an identity for bundled JARs without a single `pom.properties`, and for class directories; the CBOM's metadata saying what was read |
 
 ## What the CBOM says

@@ -2410,7 +2410,7 @@ entries:
     apis: ["javax.net.ssl.SSLSocket#setEnabledCipherSuites([Ljava/lang/String;)V"]
     assets: []
     why: "a delegating SSLSocket passing the caller's cipher suites on: it chooses none"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2420,7 +2420,7 @@ entries:
     apis: ["javax.net.ssl.SSLSocket#setEnabledProtocols([Ljava/lang/String;)V"]
     assets: []
     why: "passes the caller's protocols on: it chooses none"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2433,7 +2433,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "a SecureRandom for the certificate's serial number"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2447,7 +2447,7 @@ entries:
         functions: ["sign"]
         uses: ["SHA-256"]
     why: "as BCCertificateUtilsProvider:139, with Bouncy Castle's FIPS provider"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2461,7 +2461,7 @@ entries:
         functions: ["sign"]
         uses: ["SHA-256"]
     why: "as BCCertificateUtilsProvider:143"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2475,7 +2475,7 @@ entries:
         functions: ["sign"]
         uses: ["SHA-256"]
     why: "createSigner for an RSA key"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2489,7 +2489,7 @@ entries:
         functions: ["sign"]
         uses: ["SHA-256"]
     why: "createSigner for an EC key"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2507,7 +2507,7 @@ entries:
         functions: ["sign"]
         uses: ["SHAKE256"]
     why: "createSigner for an Ed25519 or Ed448 key, the key's algorithm name, as BCCertificateUtilsProvider:212. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2520,7 +2520,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "a SecureRandom for a test certificate's serial number"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2534,7 +2534,7 @@ entries:
         functions: ["sign"]
         uses: ["SHA-256"]
     why: "signs a test certificate"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2545,7 +2545,7 @@ entries:
     part-of: "org.keycloak.crypto.fips.BCFIPSECDSACryptoProvider:86"
     assets: []
     why: "the public point and key spec from the private key"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2559,7 +2559,7 @@ entries:
         material-type: "public-key"
         for: "EC"
     why: "derives an EC public key from its private key"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2574,7 +2574,7 @@ entries:
         functions: ["decrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256]}}
     why: "FipsAES.KW unwrapping the CEK with the key ECDH-ES derives, at the call creating the unwrapper (moved from line 93)"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2589,7 +2589,7 @@ entries:
         functions: ["encrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256]}}
     why: "FipsAES.KW wrapping the CEK, at the call creating the wrapper (moved from line 130)"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2611,7 +2611,7 @@ entries:
         material-type: "private-key"
         for: "EC"
     why: "ECDH-ES's ephemeral key pair from Bouncy Castle's FIPS provider, as BCEcdhEsAlgorithmProvider:132; reported without the curve"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2624,7 +2624,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "provider": "BCFIPS", "needs": "the FIPS provider, which the distribution doesn't ship"}}
     why: "SecureRandom.getInstance(\"DEFAULT\", \"BCFIPS\"): the FIPS provider's default DRBG, named. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2636,7 +2636,7 @@ entries:
     assets: []
     contributes: {"curve": "the recipient's key's"}
     why: "initialize with the recipient's curve"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2650,7 +2650,7 @@ entries:
         primitive: "key-agree"
         functions: ["keyagree"]
     why: "FipsEC.DH agreement, JWE ECDH-ES, at the call creating the agreement with its parameters (moved from line 164)"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2665,7 +2665,7 @@ entries:
         functions: ["keyderive"]
         uses: ["SHA-256"]
     why: "FipsKDF.CONCATENATION.withPRF(AgreementKDFPRF.SHA256), ECDH-ES's Concat KDF. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2676,7 +2676,7 @@ entries:
     part-of: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider:205"
     assets: []
     why: "the point"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2687,7 +2687,7 @@ entries:
     part-of: "org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider:205"
     assets: []
     why: "the key spec"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2701,7 +2701,7 @@ entries:
         material-type: "public-key"
         for: "EC"
     why: "the sender's ephemeral public key, from the FIPS provider"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2715,7 +2715,7 @@ entries:
         functions: ["digest"]
         at: 118
     why: "the OCSP certificate ID's SHA-1, CertificateID.HASH_SHA1 at line 118. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2730,7 +2730,7 @@ entries:
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the certificate's signature algorithm"}}
     why: "the OCSP responder's certificate, verified with the issuer's key, as BCOCSPProvider:318. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2744,7 +2744,7 @@ entries:
         functions: ["verify"]
         parameters: {"algorithm": {"runtime": "the OCSP response's signature algorithm"}}
     why: "verifies the OCSP response's signature. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2755,7 +2755,7 @@ entries:
     part-of: "org.keycloak.jose.jwk.JWKParser:126"
     assets: []
     why: "createECParams: the named curve's field, for the EC JWK's public key"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2766,7 +2766,7 @@ entries:
     part-of: "org.keycloak.jose.jwk.JWKParser:126"
     assets: []
     why: "createECParams: the named curve's field"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2777,7 +2777,7 @@ entries:
     part-of: "org.keycloak.jose.jwk.JWKParser:126"
     assets: []
     why: "createECParams: the curve"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2788,7 +2788,7 @@ entries:
     part-of: "org.keycloak.jose.jwk.JWKParser:126"
     assets: []
     why: "createECParams: the generator"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2799,7 +2799,7 @@ entries:
     part-of: "org.keycloak.jose.jwk.JWKParser:126"
     assets: []
     why: "createECParams: the curve's parameters"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2811,7 +2811,7 @@ entries:
     chosen-at:
       - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:131"
     why: "getKeyPairGen with the caller's algorithm, from the FIPS provider: the same callers as the default provider's, in FIPS mode"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2823,7 +2823,7 @@ entries:
     chosen-at:
       - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:137"
     why: "getKeyFactory with the caller's algorithm, in FIPS mode"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2837,7 +2837,7 @@ entries:
         functions: ["encrypt", "decrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256]}}
     why: "as DefaultCryptoProvider:143, from the FIPS provider; reported as AES-CBC-PKCS7Padding"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2851,7 +2851,7 @@ entries:
         functions: ["encrypt", "decrypt"]
         parameters: {"tag-length": {"value": 128, "at": "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider:92"}, "size": {"possibilities": [128, 192, 256]}}
     why: "as DefaultCryptoProvider:148"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2863,7 +2863,7 @@ entries:
     chosen-at:
       - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:153"
     why: "getSecretKeyFact for PBKDF2, in FIPS mode"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2877,7 +2877,7 @@ entries:
         material-type: "other"
         parameters: {"format": {"possibilities": ["BCFKS", "PKCS12", "JKS"], "runtime": "the caller's KeystoreFormat"}, "protection": {"configured": "the FIPS provider's defaults", "needs": "the FIPS provider"}}
     why: "KeyStore.getInstance(format) from the FIPS provider. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2889,7 +2889,7 @@ entries:
     chosen-at:
       - see: "keycloak-crypto-default org.keycloak.crypto.def.DefaultCryptoProvider:185"
     why: "the signature fallback, from the FIPS provider"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2902,7 +2902,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.strongAlgorithms", "needs": "jdk"}}
     why: "SecureRandom.getInstanceStrong(), which the FIPS provider requires, checked before inserting it"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2915,7 +2915,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "the fallback when no strong algorithm is configured: the default SecureRandom's algorithm is set as the strong one (line 351)"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2928,7 +2928,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "provider": "BCFIPS", "needs": "the FIPS provider"}}
     why: "SecureRandom.getInstance(\"DEFAULT\", \"BCFIPS\") after inserting the provider"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2943,7 +2943,7 @@ entries:
         functions: ["decrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256], "runtime": "the realm's AES key"}}
     why: "FipsAES.KW for JWE's A128KW..A256KW, as AesKeyWrapAlgorithmProvider:39; at the call creating the unwrapper with its parameters, not the factory's constructor (moved from line 26 on 2026-12-06, see anchoring in reference-cbom.md)"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2958,7 +2958,7 @@ entries:
         functions: ["encrypt"]
         parameters: {"size": {"possibilities": [128, 192, 256], "runtime": "the realm's AES key"}}
     why: "as line 27, wrapping (moved from line 36)"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2990,7 +2990,7 @@ entries:
             uses: ["SHA-256", "MGF1"]
         why: "FipsRSA.WRAP_OAEP.withDigest(SHA256) for RSA-OAEP-256"
     why: "the FIPS API's RSA key unwrapping with the wrap parameters each provider's constructor is given; wrapping at line 51. Not reported"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -3003,7 +3003,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "needs": "the provider serving DEFAULT, the FIPS provider in FIPS mode"}}
     why: "the randomness of RSA key unwrapping"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -3015,7 +3015,7 @@ entries:
     part-of: "org.keycloak.crypto.fips.FIPSRsaKeyEncryptionJWEAlgorithmProvider:37"
     assets: []
     why: "key wrapping with the same parameters"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -3028,7 +3028,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"value": "DEFAULT", "needs": "the provider serving DEFAULT"}}
     why: "the randomness of RSA key wrapping"
-    reached: unknown
+    reached: false
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-ldap-federation@26.8.2"

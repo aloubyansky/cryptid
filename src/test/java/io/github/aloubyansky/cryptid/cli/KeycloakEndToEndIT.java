@@ -57,6 +57,8 @@ class KeycloakEndToEndIT {
 
         final Cli.Cbom cbom = Cli.Cbom.read(output);
         ReferenceScore.check(output, "keycloak-26.8.2");
+        // a random sample of the calls in its dependencies (docs/quality-plan.md, check B)
+        ReferenceScore.check(output, "keycloak-26.8.2-dependencies");
         assertEquals("pkg:maven/org.keycloak/keycloak-quarkus-dist@26.8.2?type=zip",
                 cbom.bom().getMetadata().getComponent().getPurl());
         // 650 since fields are read per object: xmlsec's registration rows no lookup chooses are gone;

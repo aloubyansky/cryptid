@@ -172,6 +172,30 @@ The errors by cause, in places affected:
 
 No name was wrong for lack of following a value, except the property's. What the review doesn't cover: `https` connections whose address is configured, the libraries bundled in the CLI and remoting, Jetty's own TLS, and code marked not reached outside Jenkins' own JARs, but for the session ids'.
 
+### Keycloak's dependencies, a sample reviewed 2026-12-29
+
+100 calls drawn at random, by artifact, from the 255 that choose cryptography in methods of Keycloak's dependencies cryptid marks reached, Bouncy Castle left out; the calls are the bytecode's, not the CBOM's. They're in `src/test/resources/reference/keycloak-26.8.2-dependencies.yaml`, each with the number of calls it stands for, and scored by `KeycloakEndToEndIT`. They were judged before the CBOM was opened, and by the distribution as shipped: what needs a library a user would add doesn't run. Eight entries were corrected after, listed in the file's header: six had a value at another line, or under another name, than the reference's rules say; one class is in two JARs; and one was judged reached with Bouncy Castle's FIPS JARs, which aren't shipped.
+
+| | The sample |
+| --- | --- |
+| Assets found | 114 of 129, 88.4% |
+| Exact names, of those found | 112 of 114 |
+| Reported and not expected | 2, a digest beside a key read for Ed25519 |
+| Sizes stated, of those the code fixes | 3 of 9 |
+| Calls marked reached that Keycloak never runs | 18 of 100, standing for 18% of the 255 |
+
+Counted by calls that Keycloak can run and that should give an asset, 61 of 73 have all of theirs and 12 none, 83.3% when weighted: a table's rows make the count by assets higher.
+
+| Cause | Calls | Which |
+| --- | --- | --- |
+| Reachability: never run | 18 | a value or flag nobody passes, 11: a provider never set, H2's `-tcpSSL`, `S384` as a digest's name; another JDK or Nashorn inside it, 3; libraries not shipped, 3: Azure's, Bouncy Castle's TLS; vertx-auth's hashes, whose loader nobody calls, 1 |
+| API without a spec | 10 | key stores, 8 and one never run; the default TLS factory, 1; a certificate path, 1 |
+| Value not followed | 7 | sizes, 6: a key's length checked elsewhere, 3, a key kept in a field, 2, an array's length, 1; the SASL ciphers in a table of objects of another artifact, `unknown` with its cause, 1 |
+| Object not followed | 1 | the IV of a cipher kept in a field and initialized in another method |
+| Name misread | 2 | `HMACRIPEMD160`, `SHA-512-256` |
+
+What it doesn't show: calls cryptid wrongly marks not reached, as the sample is drawn from the reached ones; those the recording shows. Database drivers count as reached, as each is with its database configured.
+
 ## What comes out: errors ranked by cause
 
 Each miss, wrong result and `unknown` gets one cause:
@@ -198,7 +222,7 @@ Each is reviewed before the next.
 
 1. Record Keycloak and match the recording with its CBOM. Done 2026-12-28, see [above](#keycloak-recorded-2026-12-28).
 2. Review Jenkins' reached sites, and score them. Done 2026-12-29, see [above](#jenkins-reviewed-2026-12-29); the user's check of a random part is open.
-3. Review the sample of Keycloak's dependencies, and score it.
+3. Review the sample of Keycloak's dependencies, and score it. Done 2026-12-29, see [above](#keycloaks-dependencies-a-sample-reviewed-2026-12-29); the user's check of a random part is open.
 4. Rank the causes, and propose the order of work from it.
 
 Step 1 alone may show that the matching rule or the scenarios need changing, so 2 and 3 are planned in detail after it.

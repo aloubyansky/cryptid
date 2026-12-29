@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -59,10 +60,11 @@ final class ReferenceScore {
      * counted on their own, its {@code unknown} ones there: an algorithm chosen at runtime, or not
      * followed, of the API's kind, and material for one. {@code reached} has the sites known to be
      * reached where an expected asset is found, and whether the CBOM marks one of those reached;
-     * {@code sizes} the found assets whose size the code fixes, and whether the CBOM states it.
+     * {@code sizes} the found assets whose size the code fixes, and whether the CBOM states it;
+     * {@code notRun} the sites judged never to run that the CBOM marks reached.
      */
     record Result(List<Outcome> outcomes, Map<String, List<String>> extras, Map<String, List<String>> unknowns,
-            Map<String, Boolean> reached, Map<String, Boolean> sizes) {
+            Map<String, Boolean> reached, Map<String, Boolean> sizes, Set<String> notRun) {
 
         /**
          * A summary: totals, and per component.
@@ -106,6 +108,10 @@ final class ReferenceScore {
                     lines.add("  not marked reached: " + site);
                 }
             });
+            if (!notRun.isEmpty()) {
+                lines.add("marked reached, though judged never to run: " + notRun.size());
+                notRun.forEach(site -> lines.add("  never run: " + site));
+            }
             lines.add(String.format("sizes: %d of %d the code fixes are stated",
                     sizes.values().stream().filter(s -> s).count(), sizes.size()));
             sizes.forEach((asset, stated) -> {
@@ -141,7 +147,7 @@ final class ReferenceScore {
                     + e.path("at").path("line").asInt(), e);
         }
         final Result result = new Result(new ArrayList<>(), new TreeMap<>(), new TreeMap<>(), new TreeMap<>(),
-                new TreeMap<>());
+                new TreeMap<>(), new TreeSet<>());
         for (JsonNode e : entries) {
             if (!"reviewed".equals(e.path("status").asText())) {
                 continue;
@@ -161,8 +167,7 @@ final class ReferenceScore {
             }
             final String site = gav + "|" + at.path("class").asText() + "|" + at.path("method").asText() + "|"
                     + at.path("line").asInt();
-            score(gav, site, source.path("assets"), bySite.getOrDefault(site, List.of()), e.path("reached").asBoolean(),
-                    result);
+            score(gav, site, source.path("assets"), bySite.getOrDefault(site, List.of()), copy ? null : reached(e), result);
             for (JsonNode c : source.path("chosen-at")) {
                 if (!c.has("assets")) {
                     continue;
@@ -172,20 +177,27 @@ final class ReferenceScore {
                     // a caller in another component isn't the bundled copy's
                     continue;
                 }
-                final String cgav = cat.has("component")
-                        ? gav(purl.replaceFirst("/keycloak-[^@/]+@", "/" + cat.path("component").asText() + "@"))
-                        : gav;
+                final String component = cat.path("component").asText(null);
+                final String cgav = component == null ? gav
+                        : gav(component.startsWith("pkg:") ? component
+                                : purl.replaceFirst("/keycloak-[^@/]+@", "/" + component + "@"));
                 final String line = cgav + "|" + cat.path("class").asText() + "|" + cat.path("line").asInt();
                 // a copy's caller isn't the one seen running
                 score(cgav, line, c.path("assets"), byLine.getOrDefault(line, List.of()),
-                        !copy && c.path("reached").asBoolean(), result);
+                        copy ? null : reached(c), result);
             }
         }
         return result;
     }
 
+    /** Whether an entry says that its site is reached, null if it doesn't know. */
+    private static Boolean reached(JsonNode entry) {
+        final JsonNode reached = entry.path("reached");
+        return reached.isBoolean() ? reached.asBoolean() : null;
+    }
+
     /** Scores the expected assets at one site against the CBOM's there. */
-    private static void score(String gav, String site, JsonNode expected, List<Actual> actual, boolean reached,
+    private static void score(String gav, String site, JsonNode expected, List<Actual> actual, Boolean reached,
             Result result) {
         if (!expected.isArray() || expected.isEmpty()) {
             return;
@@ -230,8 +242,8 @@ final class ReferenceScore {
                         found = true;
                         used.add(a);
                         final String name = x.path("name").asText();
-                        exact |= a.name().equalsIgnoreCase(name)
-                                || size != null && a.name().replaceFirst("-" + size + "(?=-|$)", "").equalsIgnoreCase(name);
+                        exact |= a.name().equalsIgnoreCase(name) || without(a.name(), size).equalsIgnoreCase(name)
+                                || without(a.name(), x.path("parameters").path("curve").asText(null)).equalsIgnoreCase(name);
                         stated |= states(a, size);
                     }
                 }
@@ -241,7 +253,10 @@ final class ReferenceScore {
                 result.sizes().put(site + "\t" + describe(x), stated);
             }
         }
-        if (reached && !used.isEmpty()) {
+        if (Boolean.FALSE.equals(reached) && used.stream().anyMatch(Actual::reached)) {
+            result.notRun().add(site);
+        }
+        if (Boolean.TRUE.equals(reached) && !used.isEmpty()) {
             // one is enough: of several possibilities, a run shows the line, not which one it was
             result.reached().merge(site, used.stream().anyMatch(Actual::reached), Boolean::logicalOr);
         }
@@ -279,6 +294,12 @@ final class ReferenceScore {
         final JsonNode size = x.path("parameters").path("size");
         final JsonNode value = size.has("value") ? size.path("value") : size;
         return value.isInt() ? value.asText() : null;
+    }
+
+    /** A name without a parameter the code fixes, which the reference has apart, e.g. EC-secp384r1's curve. */
+    private static String without(String name, String parameter) {
+        return parameter == null || parameter.isEmpty() ? name
+                : name.replaceFirst("-" + Pattern.quote(parameter) + "(?=-|$)", "");
     }
 
     private static boolean states(Actual a, String size) {

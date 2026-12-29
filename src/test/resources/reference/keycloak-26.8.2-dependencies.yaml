@@ -1,0 +1,2068 @@
+# What a correct CBOM reports at 100 crypto calls in the dependencies of Keycloak 26.8.2: see docs/quality-plan.md, check B.
+# Drawn at random from the 255 choosing calls in methods cryptid marks reached, by artifact; each stands for its weight of them.
+# Judged from published source and bytecode, before looking at what cryptid reports. Corrected after, by the rules of
+# docs/reference-cbom.md: the lines of EdDSANamedCurveTable, TlsServerEndpoint, DigestUtil and xmlsec's KeyUtils, the name of
+# two generators chosen by a property, SASL's reached, a class that's in two JARs, and BouncyCastleAlpnSslUtils' reached.
+# What runs is judged by the distribution as shipped, not with libraries a user could add.
+release: keycloak-26.8.2
+entries:
+- at:
+    component: pkg:maven/com.github.hypfvieh/dbus-java-core@5.2.0
+    class: org.freedesktop.dbus.connections.SASL
+    method: doResponse(ILjava/lang/String;Ljava/lang/String;Lorg/freedesktop/dbus/connections/SASL$Command;)Lorg/freedesktop/dbus/connections/SASL$SaslResult;
+    line: 358
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 3.0
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: the DBUS_COOKIE_SHA1 response. Reached by the SSSD federation connecting to D-Bus; the class is in keycloak-sssd-federation too, and which one is loaded depends on the class path
+  reached: unknown
+  status: reviewed
+- at:
+    component: pkg:maven/com.h2database/h2@2.4.240
+    class: org.h2.security.CipherFactory
+    method: createServerSocket(ILjava/net/InetAddress;)Ljava/net/ServerSocket;
+    line: 122
+  apis:
+  - javax.net.ssl.SSLServerSocket#setEnabledProtocols([Ljava/lang/String;)V
+  weight: 2.6
+  assets: []
+  why: 'sets protocols on the socket of line 115''s factory, TLS. Never run: only H2''s -tcpSSL or -webSSL give ssl as true, and Keycloak starts no H2 server with them'
+  reached: false
+  part-of: org.h2.security.CipherFactory:115
+  status: reviewed
+- at:
+    component: pkg:maven/com.h2database/h2@2.4.240
+    class: org.h2.security.CipherFactory
+    method: createSocket(Ljava/net/InetAddress;I)Ljava/net/Socket;
+    line: 93
+  apis:
+  - javax.net.ssl.SSLSocketFactory#getDefault()Ljavax/net/SocketFactory;
+  weight: 2.6
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: 'the default TLS factory. Reached when the database is H2, at a jdbc:h2:ssl: URL'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.h2database/h2@2.4.240
+    class: org.h2.security.CipherFactory
+    method: getKeyStore(Ljava/lang/String;)Ljava/security/KeyStore;
+    line: 155
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 2.6
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: the JDK's keystore.type
+        needs: jdk
+  why: 'setKeystore''s built-in key store. Reached when the database is H2, at a jdbc:h2:ssl: URL'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.h2database/h2@2.4.240
+    class: org.h2.security.SHA256
+    method: getHash([BZ)[B
+    line: 146
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.6
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: hashes the user's password. Reached when the database is H2
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.h2database/h2@2.4.240
+    class: org.h2.util.MathUtils
+    method: getSecureRandom()Ljava/security/SecureRandom;
+    line: 73
+  apis:
+  - java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;
+  weight: 2.6
+  assets:
+  - name: SHA1PRNG
+    primitive: drbg
+  why: the generator for salts and ids. Reached when the database is H2
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.httpcomponents/httpclient@4.5.14
+    class: org.apache.http.conn.ssl.SSLConnectionSocketFactory
+    method: createLayeredSocket(Ljava/net/Socket;Ljava/lang/String;ILorg/apache/http/protocol/HttpContext;)Ljava/net/Socket;
+    line: 399
+  apis:
+  - javax.net.ssl.SSLSocket#setEnabledProtocols([Ljava/lang/String;)V
+  weight: 2.5
+  assets: []
+  why: 'only with protocols given to the constructor, which Keycloak doesn''t: HttpClientBuilder:275 to 284. The TLS is its SSLContext''s'
+  reached: false
+  part-of: the SSLContext given to the factory
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.httpcomponents/httpclient@4.5.14
+    class: org.apache.http.conn.ssl.SSLConnectionSocketFactory
+    method: createLayeredSocket(Ljava/net/Socket;Ljava/lang/String;ILorg/apache/http/protocol/HttpContext;)Ljava/net/Socket;
+    line: 410
+  apis:
+  - javax.net.ssl.SSLSocket#setEnabledProtocols([Ljava/lang/String;)V
+  weight: 2.5
+  assets: []
+  why: 'enables the socket''s own protocols without SSL''s: the TLS is its SSLContext''s. Reached by any HTTPS request of Keycloak''s client'
+  reached: true
+  part-of: the SSLContext given to the factory
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.httpcomponents/httpcore@4.4.16
+    class: org.apache.http.ssl.SSLContextBuilder
+    method: build()Ljavax/net/ssl/SSLContext;
+    line: 384
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;Ljava/security/Provider;)Ljavax/net/ssl/SSLContext;
+  weight: 2.0
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: protocolStr is TLS, as nobody sets another. Reached by HttpClientBuilder.createSslContext
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.httpcomponents/httpcore@4.4.16
+    class: org.apache.http.ssl.SSLContextBuilder
+    method: loadTrustMaterial(Ljava/io/File;[CLorg/apache/http/ssl/TrustStrategy;)Lorg/apache/http/ssl/SSLContextBuilder;
+    line: 251
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 2.0
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: the JDK's keystore.type
+        needs: jdk
+  why: loads a trust store file. Only the admin CLI gives a file, HttpUtil.setTruststore; HttpClientBuilder gives a KeyStore
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/org.infinispan/infinispan-commons@16.0.15
+    class: org.infinispan.commons.util.SslContextFactory
+    method: getTrustManager()Ljavax/net/ssl/X509ExtendedTrustManager;
+    line: 196
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  - java.security.KeyStore#getInstance(Ljava/lang/String;Ljava/security/Provider;)Ljava/security/KeyStore;
+  weight: 4.0
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: the remote cache's trust store type
+        default: PKCS12
+  why: the trust store. Reached by a remote cache with TLS
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.jgroups/jgroups@5.5.5.Final
+    class: org.jgroups.util.SslContextFactory
+    method: build()Lorg/jgroups/util/SslContextFactory$Context;
+    line: 140
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;Ljava/security/Provider;)Ljavax/net/ssl/SSLContext;
+  weight: 2.5
+  assets: []
+  why: only with a provider's name, which Keycloak doesn't give
+  reached: false
+  part-of: org.jgroups.util.SslContextFactory:142
+  status: reviewed
+- at:
+    component: pkg:maven/org.jgroups/jgroups@5.5.5.Final
+    class: org.jgroups.util.SslContextFactory
+    method: build()Lorg/jgroups/util/SslContextFactory$Context;
+    line: 142
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  weight: 2.5
+  assets: []
+  why: the protocol of the caller. Reached by FileJGroupsCertificateProvider.create, with key and trust store files configured
+  reached: true
+  chosen-at:
+  - at:
+      component: pkg:maven/org.keycloak/keycloak-model-infinispan@26.8.2
+      class: org.keycloak.jgroups.certificates.FileJGroupsCertificateProvider
+      line: 45
+    assets:
+    - name: TLS
+      type: protocol
+      parameters:
+        version:
+          configured: the JDK's defaults
+          needs: jdk
+    why: sslProtocol("TLS")
+    reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.liquibase/liquibase-core@4.33.0
+    class: liquibase.util.StringClauses
+    method: <init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+    line: 22
+  apis:
+  - java.security.SecureRandom#<init>()V
+  weight: 3.0
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: random keys for clauses. Reached by KeycloakLogger, migrating the database at start-up
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.client.impl.StandardClient
+    method: validateFingerPrint(Lorg/mariadb/jdbc/plugin/AuthenticationPlugin;[B[BLorg/mariadb/jdbc/plugin/Credential;[B)Z
+    line: 661
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.556
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: the server certificate's fingerprint. Reached when the database is MariaDB
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.CachingSha2PasswordPlugin
+    method: encrypt(Ljava/security/PublicKey;Ljava/lang/String;[B)[B
+    line: 149
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.556
+  assets:
+  - name: RSA-OAEP
+    primitive: pke
+    functions:
+    - encrypt
+    uses:
+    - SHA-1
+    - MGF1
+  why: encrypts the password with the server's key. Reached when the database is MariaDB
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.Ed25519PasswordPlugin
+    method: ed25519SignWithPassword(Ljava/lang/String;[B)[B
+    line: 44
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.556
+  assets:
+  - name: SHA-512
+    primitive: hash
+    functions:
+    - digest
+  why: inside its own Ed25519. Reached when the database is MariaDB
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.Ed25519PasswordPlugin
+    method: hash(Lorg/mariadb/jdbc/plugin/Credential;)[B
+    line: 131
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.556
+  assets:
+  - name: SHA-512
+    primitive: hash
+    functions:
+    - digest
+  why: inside its own Ed25519. Reached when the database is MariaDB
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.NativePasswordPlugin
+    method: hash(Lorg/mariadb/jdbc/plugin/Credential;)[B
+    line: 118
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.556
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: mysql_native_password. Reached when the database is MariaDB
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.ParsecPasswordPlugin
+    method: process(Lorg/mariadb/jdbc/client/socket/Writer;Lorg/mariadb/jdbc/client/socket/Reader;Lorg/mariadb/jdbc/client/Context;Z)Lorg/mariadb/jdbc/client/ReadableByteBuf;
+    line: 119
+  apis:
+  - java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;
+  weight: 2.556
+  assets:
+  - name: private-key
+    type: related-crypto-material
+    material-type: private-key
+    for: Ed25519
+  why: generatePrivate at line 143. Reached when the database is MariaDB
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.ParsecPasswordPlugin
+    method: process(Lorg/mariadb/jdbc/client/socket/Writer;Lorg/mariadb/jdbc/client/socket/Reader;Lorg/mariadb/jdbc/client/Context;Z)Lorg/mariadb/jdbc/client/ReadableByteBuf;
+    line: 120
+  apis:
+  - java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;
+  weight: 2.556
+  assets:
+  - name: Ed25519
+    primitive: signature
+    functions:
+    - sign
+    uses:
+    - SHA-512
+  why: signs the challenge. Reached when the database is MariaDB
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.ParsecPasswordPlugin
+    method: process(Lorg/mariadb/jdbc/client/socket/Writer;Lorg/mariadb/jdbc/client/socket/Reader;Lorg/mariadb/jdbc/client/Context;Z)Lorg/mariadb/jdbc/client/ReadableByteBuf;
+    line: 124
+  apis:
+  - java.security.KeyFactory#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyFactory;
+  weight: 2.556
+  assets:
+  - name: private-key
+    type: related-crypto-material
+    material-type: private-key
+    for: Ed25519
+  why: 'the same from Bouncy Castle, on a JDK without Ed25519. Never run: Keycloak needs Java 21, which has it'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.10
+    class: org.mariadb.jdbc.plugin.authentication.standard.ed25519.spec.EdDSAParameterSpec
+    method: <init>(Lorg/mariadb/jdbc/plugin/authentication/standard/ed25519/math/Curve;Ljava/lang/String;Lorg/mariadb/jdbc/plugin/authentication/standard/ed25519/math/ScalarOps;Lorg/mariadb/jdbc/plugin/authentication/standard/ed25519/math/GroupElement;)V
+    line: 42
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.556
+  assets: []
+  why: only asks the length of its digest. Reached when the database is MariaDB
+  reached: true
+  chosen-at:
+  - at:
+      class: org.mariadb.jdbc.plugin.authentication.standard.ed25519.spec.EdDSANamedCurveTable
+      line: 39
+    assets:
+    - name: SHA-512
+      primitive: hash
+      functions:
+      - digest
+    why: '"SHA-512" for Ed25519'
+    reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.BaseAttestationRequest
+    method: createSessionSecret([B)[B
+    line: 369
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.619
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: hashes the ECDH secret. Reached when the database is SQL Server with an enclave
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.BaseAttestationRequest
+    method: initBcryptECDH()V
+    line: 377
+  apis:
+  - java.security.KeyPairGenerator#getInstance(Ljava/lang/String;)Ljava/security/KeyPairGenerator;
+  weight: 2.619
+  assets:
+  - name: EC
+    primitive: key-agree
+    functions:
+    - keygen
+    parameters:
+      curve: secp384r1
+  - name: private-key
+    type: related-crypto-material
+    material-type: private-key
+    for: EC
+  - name: public-key
+    type: related-crypto-material
+    material-type: public-key
+    for: EC
+  why: the ECDH pair, used at line 366. Reached when the database is SQL Server with an enclave
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.BaseAttestationResponse
+    method: validateDHPublicKey()V
+    line: 459
+  apis:
+  - java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;
+  weight: 2.619
+  assets:
+  - name: RSA-PKCS1-1.5-SHA-256
+    primitive: signature
+    functions:
+    - verify
+    uses:
+    - SHA-256
+  why: verifies the enclave's key. Reached when the database is SQL Server with an enclave
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.NTLMAuthentication
+    method: generateNtlmAuthenticate()[B
+    line: 825
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  weight: 2.619
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: HMAC-MD5
+  why: the NTLM session key. Reached when the database is SQL Server with NTLM
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerAeadAes256CbcHmac256Algorithm
+    method: decryptData([B[BII)[B
+    line: 300
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.619
+  assets:
+  - name: AES-CBC-PKCS5
+    primitive: block-cipher
+    functions:
+    - decrypt
+    parameters:
+      size: 256
+  why: KEYSIZE 256, checked by the key's constructor. Reached when the database is SQL Server and its columns are encrypted
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerAeadAes256CbcHmac256Algorithm
+    method: encryptData([BZ)[B
+    line: 165
+  apis:
+  - javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;
+  weight: 2.619
+  assets:
+  - name: HMAC-SHA-256
+    primitive: mac
+    functions:
+    - tag
+    uses:
+    - SHA-256
+  why: the authentication tag. Reached when the database is SQL Server and its columns are encrypted
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerAeadAes256CbcHmac256Algorithm
+    method: prepareAuthenticationTag([B[BII)[B
+    line: 335
+  apis:
+  - javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;
+  weight: 2.619
+  assets:
+  - name: HMAC-SHA-256
+    primitive: mac
+    functions:
+    - tag
+    uses:
+    - SHA-256
+  why: the tag compared when decrypting. Reached when the database is SQL Server and its columns are encrypted
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerAeadAes256CbcHmac256Algorithm
+    method: prepareAuthenticationTag([B[BII)[B
+    line: 336
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  weight: 2.619
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: HMAC-SHA-256
+    parameters:
+      size: 256
+  why: the MAC key, 32 bytes. Reached when the database is SQL Server and its columns are encrypted
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils
+    method: getSecretKeyFromHash([B[B)[B
+    line: 497
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BIILjava/lang/String;)V
+  weight: 2.619
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: RC4
+    parameters:
+      size: 128
+  why: 16 bytes of the hash, for old PVK files. Reached when the database is SQL Server with a client certificate
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerCertificateUtils
+    method: readPKCS8Certificate(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljavax/net/ssl/KeyManager;
+    line: 348
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 2.619
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        value: JKS
+  why: holds the client certificate. Reached when the database is SQL Server with a client certificate
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionAzureKeyVaultProvider
+    method: decryptColumnEncryptionKey(Ljava/lang/String;Ljava/lang/String;[B)[B
+    line: 418
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.619
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: 'Never run: the provider needs Azure''s libraries, which the distribution doesn''t ship'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionAzureKeyVaultProvider
+    method: verifyColumnMasterKeyMetadata(Ljava/lang/String;Z[B)Z
+    line: 883
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.619
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: 'Never run: the provider needs Azure''s libraries, which the distribution doesn''t ship'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionJavaKeyStoreProvider
+    method: getCertificateDetails(Ljava/lang/String;)Lcom/microsoft/sqlserver/jdbc/CertificateDetails;
+    line: 222
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 2.619
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        value: JKS
+  why: the column master key's store. Reached when the database is SQL Server and its columns are encrypted
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerColumnEncryptionJavaKeyStoreProvider
+    method: verifyColumnMasterKeyMetadata(Ljava/lang/String;Z[B)Z
+    line: 131
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.619
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: the master key's metadata, signed. Reached when the database is SQL Server with an enclave
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SQLServerSecurityUtility
+    method: getHMACWithSHA256([B[BI)[B
+    line: 82
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  weight: 2.619
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: HMAC-SHA-256
+    parameters:
+      size: 256
+  why: the root key or IV key, 32 bytes. Reached when the database is SQL Server and its columns are encrypted
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SecureStringUtil
+    method: <init>()V
+    line: 88
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.619
+  assets:
+  - name: AES-GCM
+    primitive: ae
+    functions:
+    - encrypt
+    parameters:
+      size: 256
+      tag-length: 128
+  why: keeps passwords encrypted in memory. Reached when the database is SQL Server
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SecureStringUtil
+    method: <init>()V
+    line: 89
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.619
+  assets:
+  - name: AES-GCM
+    primitive: ae
+    functions:
+    - decrypt
+    parameters:
+      size: 256
+      tag-length: 128
+  why: keeps passwords encrypted in memory. Reached when the database is SQL Server
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.SecureStringUtil
+    method: getEncryptedBytes([C)[B
+    line: 118
+  apis:
+  - javax.crypto.spec.GCMParameterSpec#<init>(I[B)V
+  weight: 2.619
+  assets:
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+    parameters:
+      size: 96
+  why: IV_LENGTH 12. Reached when the database is SQL Server
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.TDSChannel
+    method: enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+    line: 1762
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 2.619
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: trustStoreType
+        default: JKS
+  why: the trust store. Reached when the database is SQL Server
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.TDSChannel
+    method: enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V
+    line: 1843
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  weight: 2.619
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: sslProtocol
+        default: TLS
+  why: the connection. Reached when the database is SQL Server
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.microsoft.sqlserver/mssql-jdbc@13.4.0.jre11
+    class: com.microsoft.sqlserver.jdbc.Util
+    method: getHashedSecret([Ljava/lang/String;)Ljava/lang/String;
+    line: 1069
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.619
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: a cache's key from secrets. Reached when the database is SQL Server
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.protocol.ExportControlled
+    method: performTlsHandshake(Ljava/net/Socket;Lcom/mysql/cj/protocol/SocketConnection;Lcom/mysql/cj/ServerVersion;Lcom/mysql/cj/log/Log;)Ljava/net/Socket;
+    line: 205
+  apis:
+  - javax.net.ssl.SSLSocket#setEnabledCipherSuites([Ljava/lang/String;)V
+  weight: 2.6
+  assets: []
+  why: the suites both sides allow, on the connection's socket. Reached when the database is MySQL
+  reached: true
+  part-of: com.mysql.cj.protocol.ExportControlled$SslContextBuilder, its SSLContext
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.protocol.ExportControlled$SslContextBuilder
+    method: build()Ljavax/net/ssl/SSLContext;
+    line: 579
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 2.6
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: trustCertificateKeyStoreType
+        default: JKS
+  why: the trust store. Reached when the database is MySQL
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.protocol.ExportControlled$X509TrustManagerWrapper
+    method: <init>(Ljavax/net/ssl/X509TrustManager;)V
+    line: 686
+  apis:
+  - java.security.cert.CertPathValidator#getInstance(Ljava/lang/String;)Ljava/security/cert/CertPathValidator;
+  weight: 2.6
+  assets: []
+  why: PKIX, whose validate is a use of its own, in checkServerTrusted. Reached when the database is MySQL
+  reached: true
+  part-of: com.mysql.cj.protocol.ExportControlled$X509TrustManagerWrapper, its validate
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.protocol.Security
+    method: scrambleCachingSha2([B[B)[B
+    line: 142
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.6
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: caching_sha2_password. Reached when the database is MySQL
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.sasl.ScramSha1SaslClient
+    method: h([B)[B
+    line: 81
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.6
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: Reached when the database is MySQL with LDAP authentication
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.sasl.ScramSha1SaslClient
+    method: hi(Ljava/lang/String;[BI)[B
+    line: 130
+  apis:
+  - javax.crypto.SecretKeyFactory#getInstance(Ljava/lang/String;)Ljavax/crypto/SecretKeyFactory;
+  weight: 2.6
+  assets:
+  - name: PBKDF2-HMAC-SHA-1
+    primitive: kdf
+    functions:
+    - keyderive
+    uses:
+    - HMAC-SHA-1
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: PBKDF2-HMAC-SHA-1
+    parameters:
+      size: 160
+  why: SHA1_HASH_LENGTH * 8. Reached when the database is MySQL with LDAP authentication
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.sasl.ScramSha1SaslClient
+    method: hmac([B[B)[B
+    line: 103
+  apis:
+  - javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;
+  weight: 2.6
+  assets:
+  - name: HMAC-SHA-1
+    primitive: mac
+    functions:
+    - tag
+    uses:
+    - SHA-1
+  why: Reached when the database is MySQL with LDAP authentication
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.sasl.ScramSha1SaslClient
+    method: hmac([B[B)[B
+    line: 104
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  weight: 2.6
+  assets:
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: HMAC-SHA-1
+  why: Reached when the database is MySQL with LDAP authentication
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.sasl.ScramSha256SaslClient
+    method: h([B)[B
+    line: 82
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.6
+  assets:
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  why: Reached when the database is MySQL with LDAP authentication
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.mysql/mysql-connector-j@9.7.0
+    class: com.mysql.cj.sasl.ScramSha256SaslClient
+    method: hi(Ljava/lang/String;[BI)[B
+    line: 131
+  apis:
+  - javax.crypto.SecretKeyFactory#getInstance(Ljava/lang/String;)Ljavax/crypto/SecretKeyFactory;
+  weight: 2.6
+  assets:
+  - name: PBKDF2-HMAC-SHA-256
+    primitive: kdf
+    functions:
+    - keyderive
+    uses:
+    - HMAC-SHA-256
+  - name: secret-key
+    type: related-crypto-material
+    material-type: secret-key
+    for: PBKDF2-HMAC-SHA-256
+    parameters:
+      size: 256
+  why: SHA256_HASH_LENGTH * 8. Reached when the database is MySQL with LDAP authentication
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.openjdk.nashorn/nashorn-core@15.4
+    class: org.openjdk.nashorn.internal.codegen.OptimisticTypesPersistence
+    method: getJrtVersionDirName()Ljava/lang/String;
+    line: 575
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 3.0
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: 'Never run: only with Nashorn inside the JDK''s image, a jrt: URL; Keycloak ships it as a JAR'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-common@4.1.139.Final
+    class: io.netty.util.internal.ThreadLocalRandom$1
+    method: run()V
+    line: 89
+  apis:
+  - java.security.SecureRandom#<init>()V
+  weight: 2.0
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: a seed. Reached by Netty's start-up
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.BouncyCastleAlpnSslUtils
+    method: <clinit>()V
+    line: 65
+  apis:
+  - java.security.SecureRandom#<init>()V
+  weight: 2.545
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: 'Never run: for a context of Bouncy Castle''s TLS, whose library the distribution doesn''t ship; isBcTlsAvailable is false'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.JdkSslClientContext
+    method: newSSLContext(Ljava/security/Provider;[Ljava/security/cert/X509Certificate;Ljavax/net/ssl/TrustManagerFactory;[Ljava/security/cert/X509Certificate;Ljava/security/PrivateKey;Ljava/lang/String;Ljavax/net/ssl/KeyManagerFactory;JJLjava/security/SecureRandom;Ljava/lang/String;Lio/netty/handler/ssl/ResumptionController;)Ljavax/net/ssl/SSLContext;
+    line: 298
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;Ljava/security/Provider;)Ljavax/net/ssl/SSLContext;
+  weight: 2.545
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: PROTOCOL. Reached by a client context built from trust certificates
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.JdkSslContext
+    method: configureAndWrapEngine(Ljavax/net/ssl/SSLEngine;Lio/netty/buffer/ByteBufAllocator;)Ljavax/net/ssl/SSLEngine;
+    line: 362
+  apis:
+  - javax.net.ssl.SSLEngine#setEnabledCipherSuites([Ljava/lang/String;)V
+  weight: 2.545
+  assets: []
+  why: the context's suites and protocols on its engine. Reached by any TLS connection of Netty's
+  reached: true
+  part-of: the context's SSLContext
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.JdkSslContext
+    method: supportedCiphers(Ljavax/net/ssl/SSLEngine;)Ljava/util/Set;
+    line: 160
+  apis:
+  - javax.net.ssl.SSLEngine#setEnabledCipherSuites([Ljava/lang/String;)V
+  weight: 2.545
+  assets: []
+  why: 'tries a suite''s other name, to learn whether it''s supported: no use. Only on IBM''s JDKs, whose suites start with SSL_'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.JdkSslEngine
+    method: setEnabledCipherSuites([Ljava/lang/String;)V
+    line: 132
+  apis:
+  - javax.net.ssl.SSLEngine#setEnabledCipherSuites([Ljava/lang/String;)V
+  weight: 2.545
+  assets: []
+  why: 'a delegating SSLEngine passing the caller''s suites on: it chooses none'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.SslContext
+    method: getPrivateKeyFromByteBuffer(Lio/netty/buffer/ByteBuf;Ljava/lang/String;)Ljava/security/PrivateKey;
+    line: 1243
+  apis:
+  - java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;
+  weight: 2.545
+  assets:
+  - name: private-key
+    type: related-crypto-material
+    material-type: private-key
+    for: RSA
+  why: reads a PEM key as RSA. Reached by a context built with a key file
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.SslContext
+    method: getPrivateKeyFromByteBuffer(Lio/netty/buffer/ByteBuf;Ljava/lang/String;)Ljava/security/PrivateKey;
+    line: 1249
+  apis:
+  - java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;
+  weight: 2.545
+  assets:
+  - name: private-key
+    type: related-crypto-material
+    material-type: private-key
+    for: EC
+  why: then as EC. Reached by a context built with a key file
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.SslUtils
+    method: getSSLContext(Ljava/security/Provider;Ljava/security/SecureRandom;)Ljavax/net/ssl/SSLContext;
+    line: 252
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  weight: 2.545
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        value: TLSv1.3
+  why: 'Never run: only Bouncy Castle''s ALPN support calls it, with a provider, at line 254'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.SslUtils
+    method: newInitContext(Ljava/security/Provider;)Ljavax/net/ssl/SSLContext;
+    line: 237
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;Ljava/security/Provider;)Ljavax/net/ssl/SSLContext;
+  weight: 2.545
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: learns what the JDK supports. Reached by SslUtils' static initializer
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.util.LazyX509Certificate
+    method: verify(Ljava/security/PublicKey;)V
+    line: 210
+  apis:
+  - java.security.cert.X509Certificate#verify(Ljava/security/PublicKey;)V
+  weight: 2.545
+  assets: []
+  why: 'a certificate read when first used, passing its caller''s key on to the JDK''s: the use is the caller''s'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-handler@4.1.139.Final
+    class: io.netty.handler.ssl.util.LazyX509Certificate
+    method: verify(Ljava/security/PublicKey;Ljava/lang/String;)V
+    line: 217
+  apis:
+  - java.security.cert.X509Certificate#verify(Ljava/security/PublicKey;Ljava/lang/String;)V
+  weight: 2.545
+  assets: []
+  why: 'a certificate read when first used, passing its caller''s key on to the JDK''s: the use is the caller''s'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.netty/netty-resolver-dns@4.1.139.Final
+    class: io.netty.resolver.dns.DnsQueryIdSpace
+    method: <init>()V
+    line: 36
+  apis:
+  - java.security.SecureRandom#<init>()V
+  weight: 1.0
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: DNS query ids. Reached by looking up a name
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.postgresql/postgresql@42.7.13
+    class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+    method: hmac([B[B)[B
+    line: 203
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  weight: 2.667
+  assets: []
+  why: the mechanism's HMAC, one PostgreSQL offers. Reached when the database is PostgreSQL
+  reached: true
+  chosen-at:
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 48
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-1
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 52
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-1
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 56
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-224
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 60
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-224
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 64
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-256
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 68
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-256
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 72
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-384
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 76
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-384
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 80
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-512
+    reached: true
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+      line: 84
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-512
+    reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.postgresql/postgresql@42.7.13
+    class: org.postgresql.shaded.com.ongres.scram.common.ScramMechanism
+    method: isAlgorithmSupported(Lorg/postgresql/shaded/com/ongres/scram/common/ScramMechanism;)Z
+    line: 264
+  apis:
+  - javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;
+  weight: 2.667
+  assets: []
+  why: 'asks whether the JDK has the mechanism''s MAC: no use. Reached when the database is PostgreSQL'
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.postgresql/postgresql@42.7.13
+    class: org.postgresql.shaded.com.ongres.scram.common.util.TlsServerEndpoint
+    method: getDigestAlgorithm(Ljava/lang/String;)Ljava/security/MessageDigest;
+    line: 61
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.667
+  assets: []
+  why: the digest of the server certificate's signature. Reached when the database is PostgreSQL
+  reached: true
+  chosen-at:
+  - at:
+      class: org.postgresql.shaded.com.ongres.scram.common.util.TlsServerEndpoint
+      line: 82
+    assets:
+    - name: SHA-256
+      primitive: hash
+      functions:
+      - digest
+      parameters:
+        algorithm:
+          runtime: the certificate's signature algorithm's digest; SHA-256 for MD5 and SHA-1
+    why: passes the certificate's signature algorithm, which selects it
+    reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.postgresql/postgresql@42.7.13
+    class: org.postgresql.ssl.LazyKeyManager
+    method: getPrivateKey(Ljava/lang/String;)Ljava/security/PrivateKey;
+    line: 240
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.667
+  assets:
+  - name: unknown
+    primitive: unknown
+    functions:
+    - decrypt
+    parameters:
+      algorithm:
+        runtime: the key file's encryption algorithm
+  why: decrypts the client's key. Reached when the database is PostgreSQL with an encrypted client key
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.postgresql/postgresql@42.7.13
+    class: org.postgresql.ssl.LibPQFactory
+    method: <init>(Ljava/util/Properties;)V
+    line: 153
+  apis:
+  - javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;
+  weight: 2.667
+  assets:
+  - name: TLS
+    type: protocol
+    parameters:
+      version:
+        configured: the JDK's defaults
+        needs: jdk
+  why: Reached when the database is PostgreSQL
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.postgresql/postgresql@42.7.13
+    class: org.postgresql.ssl.PKCS12KeyManager
+    method: <init>(Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;)V
+    line: 37
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 2.667
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        value: PKCS12
+  why: Reached when the database is PostgreSQL with a .p12 client key
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.smallrye.config/smallrye-config-source-keystore@3.17.2
+    class: io.smallrye.config.source.keystore.KeyStoreConfigSourceFactory$UrlKeyStoreConfigSource
+    method: loadKeyStore(Lio/smallrye/config/source/keystore/KeyStoreConfig$KeyStore;[C)Lorg/eclipse/microprofile/config/spi/ConfigSource;
+    line: 146
+  apis:
+  - java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;
+  weight: 1.0
+  assets:
+  - name: key-store
+    type: related-crypto-material
+    material-type: other
+    parameters:
+      format:
+        configured: the configuration source's type
+        default: PKCS12
+  why: Reached by Keycloak's config-keystore option
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.twitter4j/twitter4j-core@4.1.2
+    class: twitter4j.OAuthAuthorization
+    method: generateSignature(Ljava/lang/String;Ltwitter4j/OAuthToken;)Ljava/lang/String;
+    line: 376
+  apis:
+  - javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;
+  weight: 3.0
+  assets:
+  - name: HMAC-SHA-1
+    primitive: mac
+    functions:
+    - tag
+    uses:
+    - SHA-1
+  why: OAuth 1.0's signature. Reached by the Twitter identity provider
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/io.vertx/vertx-auth-common@4.5.35
+    class: io.vertx.ext.auth.impl.hash.AbstractMDHash
+    method: <init>(Ljava/lang/String;)V
+    line: 39
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.0
+  assets: []
+  why: 'Never run: only HashingStrategy.load gives these, which nothing in the distribution calls'
+  reached: false
+  chosen-at:
+  - at:
+      class: io.vertx.ext.auth.impl.hash.SHA1
+      line: 27
+    assets:
+    - name: SHA-1
+      primitive: hash
+      functions:
+      - digest
+    reached: false
+  - at:
+      class: io.vertx.ext.auth.impl.hash.SHA256
+      line: 27
+    assets:
+    - name: SHA-256
+      primitive: hash
+      functions:
+      - digest
+    reached: false
+  - at:
+      class: io.vertx.ext.auth.impl.hash.SHA512
+      line: 26
+    assets:
+    - name: SHA-512
+      primitive: hash
+      functions:
+      - digest
+    reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/com.webauthn4j/webauthn4j-core@0.30.3.RELEASE
+    class: com.webauthn4j.util.ECUtil
+    method: <clinit>()V
+    line: 38
+  apis:
+  - java.security.SecureRandom#<init>()V
+  weight: 2.4
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: Reached by WebAuthn, an authenticator's EC key
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.webauthn4j/webauthn4j-core@0.30.3.RELEASE
+    class: com.webauthn4j.util.ECUtil
+    method: createPublicKey(Ljava/security/spec/ECPublicKeySpec;)Ljava/security/PublicKey;
+    line: 61
+  apis:
+  - java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;
+  weight: 2.4
+  assets:
+  - name: public-key
+    type: related-crypto-material
+    material-type: public-key
+    for: EC
+  why: the authenticator's key. Reached by WebAuthn
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/com.webauthn4j/webauthn4j-core@0.30.3.RELEASE
+    class: com.webauthn4j.util.MessageDigestUtil
+    method: createMessageDigest(Ljava/lang/String;)Ljava/security/MessageDigest;
+    line: 39
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.4
+  assets:
+  - name: SHA-384
+    primitive: hash
+    functions:
+    - digest
+  why: 'Never run: nobody passes the names S256, S384 or S512, only SHA-1 to SHA-512, which go to line 43'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/com.webauthn4j/webauthn4j-core@0.30.3.RELEASE
+    class: com.webauthn4j.util.MessageDigestUtil
+    method: createMessageDigest(Ljava/lang/String;)Ljava/security/MessageDigest;
+    line: 41
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.4
+  assets:
+  - name: SHA-512
+    primitive: hash
+    functions:
+    - digest
+  why: 'Never run: nobody passes the names S256, S384 or S512, only SHA-1 to SHA-512, which go to line 43'
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/com.webauthn4j/webauthn4j-core@0.30.3.RELEASE
+    class: com.webauthn4j.verifier.attestation.trustworthiness.certpath.DefaultCertPathTrustworthinessVerifier
+    method: verifyCertPath(Ljava/security/cert/CertPath;Ljava/util/Set;Ljava/time/Instant;)Ljava/security/cert/TrustAnchor;
+    line: 101
+  apis:
+  - java.security.cert.CertPathValidator#validate(Ljava/security/cert/CertPath;Ljava/security/cert/CertPathParameters;)Ljava/security/cert/CertPathValidatorResult;
+  weight: 2.4
+  assets:
+  - name: unknown
+    primitive: signature
+    functions:
+    - verify
+    parameters:
+      algorithm:
+        runtime: each certificate's signature algorithm
+  why: the attestation's certificate path. Reached by WebAuthn with a trust store
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-digest@2.9.2.SP1
+    class: org.wildfly.security.sasl.digest.AbstractDigestMechanism
+    method: <init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V
+    line: 134
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.75
+  assets:
+  - name: MD5
+    primitive: hash
+    functions:
+    - digest
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  - name: SHA-256
+    primitive: hash
+    functions:
+    - digest
+  - name: SHA-384
+    primitive: hash
+    functions:
+    - digest
+  - name: SHA-512
+    primitive: hash
+    functions:
+    - digest
+  - name: SHA-512/256
+    primitive: hash
+    functions:
+    - digest
+  why: the mechanism's digest, by DigestUtil.messageDigestAlgorithm. Reached by Infinispan's Hot Rod client authenticating to a remote cache
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-digest@2.9.2.SP1
+    class: org.wildfly.security.sasl.digest.AbstractDigestMechanism
+    method: createCipher(Z)Ljavax/crypto/Cipher;
+    line: 434
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.75
+  assets: []
+  why: the cipher both sides agree on. Reached by Infinispan's Hot Rod client authenticating to a remote cache with DIGEST-MD5 and confidentiality
+  reached: true
+  chosen-at:
+  - at:
+      component: pkg:maven/org.wildfly.security/wildfly-elytron-util@2.9.2.SP1
+      class: org.wildfly.security.util.DefaultTransformationMapper
+      line: 45
+    assets:
+    - name: DESede-CBC-NoPadding
+      primitive: block-cipher
+      functions:
+      - encrypt
+      - decrypt
+    - name: DES-CBC-NoPadding
+      primitive: block-cipher
+      functions:
+      - encrypt
+      - decrypt
+    - name: RC4
+      primitive: stream-cipher
+      functions:
+      - encrypt
+      - decrypt
+    why: the mapper's table
+    reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-digest@2.9.2.SP1
+    class: org.wildfly.security.sasl.digest.AbstractDigestMechanism
+    method: createCipher(Z)Ljavax/crypto/Cipher;
+    line: 454
+  apis:
+  - javax.crypto.spec.IvParameterSpec#<init>([B)V
+  weight: 2.75
+  assets:
+  - name: iv
+    type: related-crypto-material
+    material-type: initialization-vector
+    parameters:
+      size: 64
+  why: the last 8 bytes of the 16 of an MD5. Reached by Infinispan's Hot Rod client authenticating to a remote cache with DIGEST-MD5 and confidentiality
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-digest@2.9.2.SP1
+    class: org.wildfly.security.sasl.digest.AbstractDigestMechanism
+    method: generateNonce()[B
+    line: 176
+  apis:
+  - java.security.SecureRandom#<init>()V
+  weight: 2.75
+  assets:
+  - name: DRBG
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the JDK's securerandom.source and provider order
+        needs: jdk
+  why: the nonce. Reached by Infinispan's Hot Rod client authenticating to a remote cache
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-gs2@2.9.2.SP1
+    class: org.wildfly.security.sasl.gs2.Gs2
+    method: getSaslNameForMechanism(Lorg/ietf/jgss/Oid;Z)Ljava/lang/String;
+    line: 89
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 1.0
+  assets:
+  - name: SHA-1
+    primitive: hash
+    functions:
+    - digest
+  why: a mechanism's name from its OID. Reached by Infinispan's Hot Rod client authenticating to a remote cache with GS2
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-scram@2.9.2.SP1
+    class: org.wildfly.security.sasl.scram.ScramUtil
+    method: getSecureRandom(Ljava/util/Map;)Ljava/security/SecureRandom;
+    line: 47
+  apis:
+  - java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;
+  weight: 1.0
+  assets:
+  - name: unknown
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: the secure-rng property
+  why: only with the property set. Reached by Infinispan's Hot Rod client authenticating to a remote cache with SCRAM
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.algorithms.MessageDigestAlgorithm
+    method: getDigestInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+    line: 114
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.75
+  assets: []
+  why: the document's digest URI. Reached by XMLEncryptionUtil, encrypting or decrypting a SAML assertion
+  reached: true
+  chosen-at:
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 62
+    assets:
+    - name: MD5
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 66
+    assets:
+    - name: RIPEMD160
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 70
+    assets:
+    - name: SHA-1
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 74
+    assets:
+    - name: SHA-224
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 78
+    assets:
+    - name: SHA-256
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 82
+    assets:
+    - name: SHA-384
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 86
+    assets:
+    - name: SHA-512
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 90
+    assets:
+    - name: WHIRLPOOL
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 94
+    assets:
+    - name: SHA3-224
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 98
+    assets:
+    - name: SHA3-256
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 102
+    assets:
+    - name: SHA3-384
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 106
+    assets:
+    - name: SHA3-512
+      primitive: hash
+      functions:
+      - digest
+    reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.algorithms.MessageDigestAlgorithm
+    method: getDigestInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+    line: 116
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.75
+  assets: []
+  why: only with JCEMapper's provider set, which Keycloak doesn't
+  reached: false
+  part-of: org.apache.xml.security.algorithms.MessageDigestAlgorithm:114
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.encryption.XMLCipher
+    method: constructCipher(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Exception;)Ljavax/crypto/Cipher;
+    line: 1690
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.75
+  assets:
+  - name: RSA-OAEP
+    primitive: pke
+    functions:
+    - encrypt
+    - decrypt
+    uses:
+    - SHA-224
+    - MGF1
+  why: Reached by XMLEncryptionUtil, encrypting or decrypting a SAML assertion, where the JDK lacks OAEPPadding
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.encryption.XMLCipher
+    method: constructCipher(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Exception;)Ljavax/crypto/Cipher;
+    line: 1692
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.75
+  assets:
+  - name: RSA-OAEP
+    primitive: pke
+    functions:
+    - encrypt
+    - decrypt
+    uses:
+    - SHA-224
+    - MGF1
+  why: only with the cipher's provider set, which Keycloak doesn't
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.encryption.XMLCipher
+    method: constructCipher(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Exception;)Ljavax/crypto/Cipher;
+    line: 1700
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.75
+  assets:
+  - name: RSA-OAEP
+    primitive: pke
+    functions:
+    - encrypt
+    - decrypt
+    uses:
+    - SHA-256
+    - MGF1
+  why: Reached by XMLEncryptionUtil, encrypting or decrypting a SAML assertion, where the JDK lacks OAEPPadding
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.encryption.XMLCipher
+    method: constructCipher(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Exception;)Ljavax/crypto/Cipher;
+    line: 1702
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.75
+  assets:
+  - name: RSA-OAEP
+    primitive: pke
+    functions:
+    - encrypt
+    - decrypt
+    uses:
+    - SHA-256
+    - MGF1
+  why: only with the cipher's provider set, which Keycloak doesn't
+  reached: false
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.encryption.XMLCipher
+    method: decryptToByteArray(Lorg/w3c/dom/Element;)[B
+    line: 1881
+  apis:
+  - javax.crypto.Cipher#getInstance(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/Cipher;
+  weight: 2.75
+  assets: []
+  why: only with the cipher's provider set, which Keycloak doesn't; its algorithms are at line 1879
+  reached: false
+  part-of: org.apache.xml.security.encryption.XMLCipher:1879
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.encryption.keys.content.derivedKey.HKDF
+    method: initHMac(Ljava/lang/String;[BZ)Ljavax/crypto/Mac;
+    line: 170
+  apis:
+  - javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V
+  weight: 2.75
+  assets: []
+  why: HKDF's HMAC, the document's. Reached by XMLEncryptionUtil, encrypting or decrypting a SAML assertion with a key agreement
+  reached: true
+  chosen-at:
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 235
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-MD5
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 239
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-RIPEMD160
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 243
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-1
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 247
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-224
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 251
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-256
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 255
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-384
+    reached: true
+  - at:
+      class: org.apache.xml.security.algorithms.JCEMapper
+      line: 259
+    assets:
+    - name: secret-key
+      type: related-crypto-material
+      material-type: secret-key
+      for: HMAC-SHA-512
+    reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.keys.content.x509.XMLX509Digest
+    method: getDigestBytesFromCert(Ljava/security/cert/X509Certificate;Ljava/lang/String;)[B
+    line: 121
+  apis:
+  - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
+  weight: 2.75
+  assets: []
+  why: a certificate's digest, the document's URI. Reached by X509DigestResolver, looking up a key
+  reached: true
+  chosen-at:
+  - see: org.apache.xml.security.algorithms.MessageDigestAlgorithm:114
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.stax.ext.XMLSecurityConstants
+    method: generateBytes(I)[B
+    line: 90
+  apis:
+  - java.security.SecureRandom#getInstance(Ljava/lang/String;)Ljava/security/SecureRandom;
+  weight: 2.75
+  assets:
+  - name: unknown
+    primitive: drbg
+    parameters:
+      algorithm:
+        configured: org.apache.xml.security.securerandom.algorithm
+  why: only with the property set. Reached by XMLEncryptionUtil, encrypting or decrypting a SAML assertion
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.utils.KeyUtils
+    method: aesWrapKeyWithDHGeneratedKey(Lorg/apache/xml/security/encryption/params/KeyAgreementParameters;)Ljavax/crypto/SecretKey;
+    line: 211
+  apis:
+  - javax.crypto.KeyAgreement#getInstance(Ljava/lang/String;)Ljavax/crypto/KeyAgreement;
+  weight: 2.75
+  assets:
+  - name: unknown
+    primitive: key-agree
+    functions:
+    - keyagree
+    parameters:
+      algorithm:
+        runtime: 'the public key''s: ECDH, X25519, X448 or DH'
+  why: Reached by XMLEncryptionUtil, encrypting or decrypting a SAML assertion with a key agreement
+  reached: true
+  status: reviewed
+- at:
+    component: pkg:maven/org.apache.santuario/xmlsec@3.0.6
+    class: org.apache.xml.security.utils.KeyUtils
+    method: createKeyPairGenerator(Ljava/lang/String;Ljava/security/Provider;)Ljava/security/KeyPairGenerator;
+    line: 192
+  apis:
+  - java.security.KeyPairGenerator#getInstance(Ljava/lang/String;Ljava/security/Provider;)Ljava/security/KeyPairGenerator;
+  weight: 2.75
+  assets: []
+  why: an ephemeral pair. Reached by XMLEncryptionUtil, encrypting or decrypting a SAML assertion with a key agreement
+  reached: true
+  chosen-at:
+  - at:
+      class: org.apache.xml.security.utils.KeyUtils
+      line: 163
+    assets:
+    - name: unknown
+      primitive: key-agree
+      functions:
+      - keygen
+      parameters:
+        algorithm:
+          runtime: the recipient's key's
+    - name: private-key
+      type: related-crypto-material
+      material-type: private-key
+    - name: public-key
+      type: related-crypto-material
+      material-type: public-key
+    why: the recipient's key's algorithm
+    reached: true
+  - at:
+      class: org.apache.xml.security.utils.KeyUtils
+      line: 174
+    assets:
+    - name: unknown
+      primitive: key-agree
+      functions:
+      - keygen
+      parameters:
+        algorithm:
+          runtime: the recipient's key's
+    - name: private-key
+      type: related-crypto-material
+      material-type: private-key
+    - name: public-key
+      type: related-crypto-material
+      material-type: public-key
+    why: the recipient's key's algorithm
+    reached: true
+  status: reviewed
