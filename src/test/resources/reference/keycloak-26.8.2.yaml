@@ -572,17 +572,19 @@ entries:
             primitive: "hash"
             functions: ["digest"]
       - at: {"component": "keycloak-core", "class": "org.keycloak.jose.jwk.RSAPublicJWK", "line": 75}
+        reached: true
         assets:
           - name: "SHA-1"
             primitive: "hash"
             functions: ["digest"]
       - at: {"component": "keycloak-core", "class": "org.keycloak.jose.jwk.RSAPublicJWK", "line": 76}
+        reached: true
         assets:
           - name: "SHA-256"
             primitive: "hash"
             functions: ["digest"]
     why: "MessageDigest.getInstance(encoding) for JWKs' x5t (SHA-1) and x5t#S256 (SHA-256) certificate thumbprints, through PemUtils.generateThumbprint. Not reported"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -675,7 +677,7 @@ entries:
         material-type: "public-key"
         for: "RSA"
     why: "an RSA public key extracted from a private key"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -686,6 +688,7 @@ entries:
     assets: []
     chosen-at:
       - at: {"component": "keycloak-services", "class": "org.keycloak.keys.GeneratedEddsaKeyProviderFactory", "line": 110}
+        reached: true
         assets:
           - name: "Ed25519"
             primitive: "signature"
@@ -705,7 +708,7 @@ entries:
         see: "line 110 of the same class"
         why: "regenerates the keys when the curve changes"
     why: "KeyPairGenerator.getInstance(curveName) with the caller's curve"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -727,7 +730,7 @@ entries:
         material-type: "public-key"
         for: "EC"
     why: "an EC key pair on the caller's curve, the spec at line 90; EphemeralKey's secp256r1 is reported at its line, the providers' configured curves aren't"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -740,7 +743,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "the SecureRandom the EC key pair is generated with"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -763,7 +766,7 @@ entries:
     part-of: "org.keycloak.common.util.KeyUtils:88"
     assets: []
     why: "initialize with the curve and randomness"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -776,7 +779,7 @@ entries:
         primitive: "hash"
         functions: ["digest"]
     why: "key IDs, a SHA-256 of the key's encoding (DEFAULT_MESSAGE_DIGEST)"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -790,7 +793,7 @@ entries:
         material-type: "other"
         parameters: {"format": {"possibilities": ["JKS", "PKCS12", "BCFKS"], "runtime": "the caller's type, or the file's extension"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
     why: "KeyStore.getInstance(keystoreType) for key and trust stores loaded from files. Not reported"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-common@26.8.2"
@@ -803,7 +806,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "the static SecureRandom of Keycloak's SecretGenerator"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -857,7 +860,7 @@ entries:
         functions: ["sign"]
         uses: ["SHAKE256"]
     why: "JavaAlgorithm.getJavaAlgorithm(alg, curve) (JavaAlgorithm.java) maps RS*, PS* (SHA*withRSAandMGF1), ES*, and EdDSA to the key's curve or Ed25519; the curve is Ed448 for Keycloak's Ed448 keys (KeyWrapper.getCurve). HS* and AES map too, which Signature rejects."
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -868,7 +871,7 @@ entries:
     part-of: "org.keycloak.crypto.AsymmetricSignatureSignerContext:51"
     assets: []
     why: "initSign with the key wrapper's private key, given by the caller"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -879,7 +882,7 @@ entries:
     part-of: "org.keycloak.crypto.AsymmetricSignatureVerifierContext:60"
     assets: []
     why: "initVerify with the key wrapper's public key"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -933,7 +936,7 @@ entries:
         functions: ["verify"]
         uses: ["SHAKE256"]
     why: "as AsymmetricSignatureSignerContext:51; the retry at line 64 asks the crypto provider for the same name"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -955,7 +958,7 @@ entries:
         functions: ["tag"]
         uses: ["SHA-512"]
     why: "JavaAlgorithm.getJavaAlgorithm maps HS256..HS512 to HMACSHA256..512; the other names it maps Mac rejects"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -966,7 +969,7 @@ entries:
     part-of: "org.keycloak.crypto.MacSignatureSignerContext:47"
     assets: []
     why: "init with the key wrapper's secret key"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -988,7 +991,7 @@ entries:
         functions: ["verify"]
         uses: ["SHA-512"]
     why: "as MacSignatureSignerContext:47; verifies by computing the tag and comparing (MessageDigest.isEqual)"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -999,7 +1002,7 @@ entries:
     part-of: "org.keycloak.crypto.MacSignatureVerifierContext:45"
     assets: []
     why: "init with the key wrapper's secret key"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -1012,7 +1015,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "new SecureRandom() for JWE content encryption keys and IVs (generateSecret)"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -1151,7 +1154,7 @@ entries:
     part-of: "org.keycloak.crypto.def.DefaultCryptoProvider:148"
     assets: []
     why: "init ENCRYPT_MODE: encrypt"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -1457,6 +1460,7 @@ entries:
             functions: ["digest"]
         why: "sha256UrlEncodedHash: PKCE, OID4VC nonces and codes, organization brokering"
       - at: {"class": "org.keycloak.jose.jws.crypto.HashUtils", "line": 86}
+        reached: true
         assets:
           - name: "SHA-384"
             primitive: "hash"
@@ -1489,11 +1493,13 @@ entries:
             primitive: "hash"
             functions: ["digest"]
       - at: {"component": "keycloak-services", "class": "org.keycloak.forms.login.freemarker.model.AuthenticationSessionBean", "line": 39}
+        reached: true
         assets:
           - name: "SHA-384"
             primitive: "hash"
             functions: ["digest"]
       - at: {"component": "keycloak-services", "class": "org.keycloak.services.managers.AuthenticationSessionManager", "line": 122}
+        reached: true
         assets:
           - name: "SHA-384"
             primitive: "hash"
@@ -1510,7 +1516,7 @@ entries:
             functions: ["digest"]
     open: "SdJwtUtils:58, DecoyEntry:36 and JavaAlgorithmHashProvider:35 pass their callers' algorithm: not traced yet"
     why: "MessageDigest.getInstance(javaAlgorithmName) with the caller's name; callers found by searching Keycloak's source for HashUtils' methods (2026-12-05: the first review's search missed services' and Infinispan's)"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-core@26.8.2"
@@ -1719,7 +1725,7 @@ entries:
         functions: ["sign"]
         uses: ["SHA-256"]
     why: "createSigner for an RSA private key"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-default@26.8.2"
@@ -1991,6 +1997,7 @@ entries:
     assets: []
     chosen-at:
       - at: {"component": "keycloak-common", "class": "org.keycloak.common.util.KeyUtils", "line": 53}
+        reached: true
         assets:
           - name: "RSA"
             primitive: "pke"
@@ -2019,7 +2026,7 @@ entries:
             for: "RSA"
         why: "initialize(2048, ...) at line 30; reported as RSA: the generator comes through the CryptoProvider interface, whose calls the caller's next calls aren't followed through"
     why: "KeyPairGenerator.getInstance(algorithm) with the caller's algorithm; the keys of each are typed public and private"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-default@26.8.2"
@@ -2039,6 +2046,7 @@ entries:
             for: {"possibilities": ["RSA", "EC"], "runtime": "decodePublicKey's type, RSA from PemUtilsProvider.decodePublicKey(pem)"}
         why: "reported as a secret-key for RSA: wrong type"
       - at: {"component": "keycloak-common", "class": "org.keycloak.common.util.DerUtils", "line": 92}
+        reached: true
         assets:
           - name: "private-key"
             type: "related-crypto-material"
@@ -2050,7 +2058,7 @@ entries:
             for: "EC"
         why: "tries RSA, then EC, from a constant array (line 89). Not reported: arrays' contents aren't followed"
     why: "KeyFactory.getInstance(algorithm) with the caller's algorithm"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-default@26.8.2"
@@ -2078,7 +2086,7 @@ entries:
         functions: ["encrypt", "decrypt"]
         parameters: {"tag-length": {"value": 128, "at": "org.keycloak.jose.jwe.enc.AesGcmEncryptionProvider:92"}, "size": {"possibilities": [128, 192, 256], "why": "the CEK (AesGcmEncryptionProvider:151)"}}
     why: "JWE's A128GCM..A256GCM content encryption"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-default@26.8.2"
@@ -2133,7 +2141,7 @@ entries:
         material-type: "other"
         parameters: {"format": {"possibilities": ["JKS", "PKCS12"], "runtime": "the caller's KeystoreFormat, from configuration or a request"}, "protection": {"configured": "the JDK's keystore.pkcs12.* defaults", "needs": "jdk"}}
     why: "KeyStore.getInstance(format) from the JDK's providers; Keycloak loads keys and certificates from it (KeystoreUtil, client certificates, JGroups' certificates). Not reported"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-default@26.8.2"
@@ -2147,7 +2155,7 @@ entries:
         material-type: "other"
         parameters: {"format": "BCFKS", "protection": {"configured": "Bouncy Castle's BCFKS defaults", "needs": "jdk"}}
     why: "KeyStore.getInstance for BCFKS, Bouncy Castle's FIPS key store, from its provider. Not reported"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-default@26.8.2"
@@ -2291,7 +2299,7 @@ entries:
         functions: ["keyderive"]
         parameters: {"variant": {"configured": "the argon2 password hashing provider's options"}}
     why: "Argon2BytesGenerator, Keycloak's default password hashing; its variant and cost parameters are configured"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-default@26.8.2"
@@ -2302,7 +2310,7 @@ entries:
     part-of: "org.keycloak.crypto.hash.Argon2PasswordHashProvider:130"
     assets: []
     why: "a pool of memory blocks for Argon2"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-crypto-fips1402@26.8.2"
@@ -2951,7 +2959,7 @@ entries:
     apis: ["javax.net.ssl.KeyManagerFactory#getInstance(Ljava/lang/String;)Ljavax/net/ssl/KeyManagerFactory;"]
     assets: []
     why: "KeyManagerFactory for the default algorithm: key management for JGroups' TLS, not an asset of its own"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-model-infinispan@26.8.2"
@@ -2961,7 +2969,7 @@ entries:
     apis: ["javax.net.ssl.TrustManagerFactory#getInstance(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;"]
     assets: []
     why: "TrustManagerFactory for the default algorithm (PKIX): certificate path validation, not an asset of its own"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-model-infinispan@26.8.2"
@@ -2974,7 +2982,7 @@ entries:
         type: "protocol"
         parameters: {"version": {"value": "TLSv1.3", "at": 238}}
     why: "JGroups' TLS between cluster nodes, TLS_PROTOCOL; the server parameters set TLS_PROTOCOL_VERSION TLSv1.3 at line 238. Reported without the version"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-model-infinispan@26.8.2"
@@ -2985,7 +2993,7 @@ entries:
     part-of: "org.keycloak.spi.infinispan.impl.embedded.JGroupsConfigurator:226"
     assets: []
     why: "init with the cluster's key and trust managers"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-model-infinispan@26.8.2"
@@ -3034,7 +3042,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "a SecureRandom for a resource tag"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-model-jpa@26.8.2"
@@ -3187,7 +3195,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "a SecureRandom for the assertion encryption key's bytes"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-saml-core@26.8.2"
@@ -3313,6 +3321,79 @@ entries:
     reached: unknown
     status: reviewed
   - at:
+      component: "pkg:maven/org.keycloak/keycloak-saml-core@26.8.2"
+      class: "org.keycloak.saml.processing.core.util.XMLSignatureUtil"
+      method: "validateUsingKeySelector(Lorg/w3c/dom/Node;Ljavax/xml/crypto/KeySelector;Ljava/util/Set;)Z"
+      line: 571
+    apis: ["javax.xml.crypto.dsig.XMLSignatureFactory#unmarshalXMLSignature(Ljavax/xml/crypto/dsig/XMLValidateContext;)Ljavax/xml/crypto/dsig/XMLSignature;"]
+    found-by: review
+    assets:
+      - name: "unknown"
+        primitive: "signature"
+        functions: ["verify"]
+        parameters: {"algorithm": {"runtime": "the document's SignatureMethod"}}
+      - name: "unknown"
+        primitive: "hash"
+        functions: ["digest"]
+        parameters: {"algorithm": {"runtime": "the DigestMethod of each of the document's references"}}
+    why: "verifies a SAML document's XML signature, signature.validate(valContext) at line 572, in whatever algorithms the document names. Not reported"
+    reached: unknown
+    status: reviewed
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-saml-core@26.8.2"
+      class: "org.keycloak.saml.processing.core.util.XMLSignatureUtil"
+      method: "signImpl(Ljavax/xml/crypto/dsig/dom/DOMSignContext;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/security/PublicKey;Ljava/security/cert/X509Certificate;Ljava/lang/String;)V"
+      line: 779
+    apis: ["javax.xml.crypto.dsig.XMLSignatureFactory#newDigestMethod(Ljava/lang/String;Ljavax/xml/crypto/dsig/spec/DigestMethodParameterSpec;)Ljavax/xml/crypto/dsig/DigestMethod;"]
+    found-by: review
+    assets: []
+    chosen-at:
+      - at: {"class": "org.keycloak.saml.SignatureAlgorithm", "line": 29}
+        assets:
+          - name: "SHA-1"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"class": "org.keycloak.saml.SignatureAlgorithm", "line": 30}
+        assets:
+          - name: "SHA-256"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"class": "org.keycloak.saml.SignatureAlgorithm", "line": 31}
+        assets:
+          - name: "SHA-256"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"class": "org.keycloak.saml.SignatureAlgorithm", "line": 32}
+        assets:
+          - name: "SHA-512"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"class": "org.keycloak.saml.SignatureAlgorithm", "line": 33}
+        assets:
+          - name: "SHA-512"
+            primitive: "hash"
+            functions: ["digest"]
+      - at: {"class": "org.keycloak.saml.SignatureAlgorithm", "line": 34}
+        assets:
+          - name: "SHA-1"
+            primitive: "hash"
+            functions: ["digest"]
+    why: "the digest of the signed document, each enum constant's xmlSignatureDigestMethod, a URI, set by BaseSAML2BindingBuilder:342 and SAMLMetadataUtil:198; SAML2Signature:57's SHA-1 is always replaced. A digest of its own, beside the signature's. Not scored until XML signatures are reported: the signature's digest, reported at the same lines, would stand for it"
+    reached: true
+    status: expected-not-yet
+    needs: ["A6"]
+  - at:
+      component: "pkg:maven/org.keycloak/keycloak-saml-core@26.8.2"
+      class: "org.keycloak.saml.processing.core.util.XMLSignatureUtil"
+      method: "signImpl(Ljavax/xml/crypto/dsig/dom/DOMSignContext;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/security/PublicKey;Ljava/security/cert/X509Certificate;Ljava/lang/String;)V"
+      line: 793
+    apis: ["javax.xml.crypto.dsig.XMLSignatureFactory#newSignatureMethod(Ljava/lang/String;Ljavax/xml/crypto/dsig/spec/SignatureMethodParameterSpec;)Ljavax/xml/crypto/dsig/SignatureMethod;"]
+    found-by: review
+    assets: []
+    why: "the XML signature, signed at line 804, in each enum constant's xmlSignatureMethod, a URI, set by BaseSAML2BindingBuilder:338 and SAMLMetadataUtil:197; SAML2Signature:55's RSA-SHA1 is always replaced. The same algorithms at the same lines as SignatureAlgorithm:87's, listed and counted there"
+    reached: true
+    status: reviewed
+  - at:
       component: "pkg:maven/org.keycloak/keycloak-server-spi-private@26.8.2"
       class: "org.keycloak.broker.provider.AbstractIdentityProvider"
       method: "getLinkingUrl(Ljakarta/ws/rs/core/UriInfo;Lorg/keycloak/models/ClientModel;Lorg/keycloak/models/UserSessionModel;)Ljava/lang/String;"
@@ -3361,7 +3442,7 @@ entries:
         primitive: "drbg"
         parameters: {"algorithm": {"configured": "the JDK's securerandom.source and provider order", "needs": "jdk"}}
     why: "a SecureRandom for password salts"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-server-spi-private@26.8.2"
@@ -3398,7 +3479,7 @@ entries:
         primitive: "hash"
         functions: ["digest"]
     why: "a SAML artifact's SourceID, SHA-1 of the issuer as the SAML specification sets"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-server-spi@26.8.2"
@@ -3668,7 +3749,7 @@ entries:
         for: "EC"
         parameters: {"curve": {"configured": "the provider's curve", "default": "secp256r1", "possibilities": ["secp256r1", "secp384r1", "secp521r1"]}}
     why: "the realm's generated ECDSA signing key, as GeneratedEcdhKeyProvider:58. The public key isn't reported"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
@@ -3708,7 +3789,7 @@ entries:
         material-type: "public-key"
         for: {"possibilities": ["Ed25519", "Ed448"], "configured": "the provider's curve", "default": "Ed25519"}
     why: "the realm's generated EdDSA signing key, private and public from KeyFactory EdDSA; the curve is the provider's, Ed25519 by default (GeneratedEddsaKeyProviderFactory.DEFAULT_EDDSA_ELLIPTIC_CURVE). Reported as private-key@EdDSA, without the public key or curve"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
@@ -3890,7 +3971,7 @@ entries:
         type: "protocol"
         parameters: {"version": {"configured": "the JDK's TLS defaults", "needs": "jdk"}}
     why: "SSLContext.getInstance(\"TLS\") for connections using Keycloak's truststore SPI"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
@@ -3901,7 +3982,7 @@ entries:
     part-of: "org.keycloak.truststore.JSSETruststoreConfigurator:59"
     assets: []
     why: "init with the truststore's trust managers"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
@@ -3911,7 +3992,7 @@ entries:
     apis: ["javax.net.ssl.TrustManagerFactory#getInstance(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;"]
     assets: []
     why: "TrustManagerFactory for the default algorithm (PKIX): certificate path validation, which isn't an asset of its own (certificates are a non-goal)"
-    reached: unknown
+    reached: true
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"

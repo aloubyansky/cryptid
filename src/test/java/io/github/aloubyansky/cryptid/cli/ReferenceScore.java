@@ -31,11 +31,15 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
  * its component, class, method and line; a {@code chosen-at} caller's, its component, class and line.
  * A {@code copy-of} entry is the other's, at its own component, with the other's callers in the
  * same component.
+ *
+ * <p>
+ * An entry or caller {@code reached: true}, e.g. as a recording of the application shows its line
+ * running, is checked too: the CBOM should mark an asset it's found by reached there.
  */
 final class ReferenceScore {
 
     /** An asset of the CBOM at a site. */
-    record Actual(String name, String kind, String primitive, String materialType) {
+    record Actual(String name, String kind, String primitive, String materialType, boolean reached) {
     }
 
     /** An expected asset's outcome: its site, a description, and whether found and exact. */
@@ -50,9 +54,11 @@ final class ReferenceScore {
     /**
      * The outcomes, the assets the CBOM reports at reviewed sites that no entry expects, and,
      * counted on their own, its {@code unknown} ones there: an algorithm chosen at runtime, or not
-     * followed, of the API's kind, and material for one.
+     * followed, of the API's kind, and material for one. {@code reached} has the sites known to be
+     * reached where an expected asset is found, and whether the CBOM marks one of those reached.
      */
-    record Result(List<Outcome> outcomes, Map<String, List<String>> extras, Map<String, List<String>> unknowns) {
+    record Result(List<Outcome> outcomes, Map<String, List<String>> extras, Map<String, List<String>> unknowns,
+            Map<String, Boolean> reached) {
 
         /**
          * A summary: totals, and per component.
@@ -89,6 +95,13 @@ final class ReferenceScore {
                     100.0 * exact / Math.max(1, found), 100.0 * found / Math.max(1, found + extra)));
             lines.add(String.format("unknown at reviewed sites: %d, at %d sites",
                     unknowns.values().stream().mapToInt(List::size).sum(), unknowns.size()));
+            lines.add(String.format("marked reached: %d of %d found sites known to be reached",
+                    reached.values().stream().filter(m -> m).count(), reached.size()));
+            reached.forEach((site, marked) -> {
+                if (!marked) {
+                    lines.add("  not marked reached: " + site);
+                }
+            });
             return lines;
         }
     }
@@ -114,9 +127,7 @@ final class ReferenceScore {
             byKey.put(e.path("at").path("component").asText() + "|" + e.path("at").path("class").asText() + "|"
                     + e.path("at").path("line").asInt(), e);
         }
-        final List<Outcome> outcomes = new ArrayList<>();
-        final Map<String, List<String>> extras = new TreeMap<>();
-        final Map<String, List<String>> unknowns = new TreeMap<>();
+        final Result result = new Result(new ArrayList<>(), new TreeMap<>(), new TreeMap<>(), new TreeMap<>());
         for (JsonNode e : entries) {
             if (!"reviewed".equals(e.path("status").asText())) {
                 continue;
@@ -136,7 +147,8 @@ final class ReferenceScore {
             }
             final String site = gav + "|" + at.path("class").asText() + "|" + at.path("method").asText() + "|"
                     + at.path("line").asInt();
-            score(gav, site, source.path("assets"), bySite.getOrDefault(site, List.of()), outcomes, extras, unknowns);
+            score(gav, site, source.path("assets"), bySite.getOrDefault(site, List.of()), e.path("reached").asBoolean(),
+                    result);
             for (JsonNode c : source.path("chosen-at")) {
                 if (!c.has("assets")) {
                     continue;
@@ -150,15 +162,17 @@ final class ReferenceScore {
                         ? gav(purl.replaceFirst("/keycloak-[^@/]+@", "/" + cat.path("component").asText() + "@"))
                         : gav;
                 final String line = cgav + "|" + cat.path("class").asText() + "|" + cat.path("line").asInt();
-                score(cgav, line, c.path("assets"), byLine.getOrDefault(line, List.of()), outcomes, extras, unknowns);
+                // a copy's caller isn't the one seen running
+                score(cgav, line, c.path("assets"), byLine.getOrDefault(line, List.of()),
+                        !copy && c.path("reached").asBoolean(), result);
             }
         }
-        return new Result(outcomes, extras, unknowns);
+        return result;
     }
 
     /** Scores the expected assets at one site against the CBOM's there. */
-    private static void score(String gav, String site, JsonNode expected, List<Actual> actual, List<Outcome> outcomes,
-            Map<String, List<String>> extras, Map<String, List<String>> unknowns) {
+    private static void score(String gav, String site, JsonNode expected, List<Actual> actual, boolean reached,
+            Result result) {
         if (!expected.isArray() || expected.isEmpty()) {
             return;
         }
@@ -202,16 +216,20 @@ final class ReferenceScore {
                     }
                 }
             }
-            outcomes.add(new Outcome(artifact(gav), site, describe(x), found, exact));
+            result.outcomes().add(new Outcome(artifact(gav), site, describe(x), found, exact));
+        }
+        if (reached && !used.isEmpty()) {
+            // one is enough: of several possibilities, a run shows the line, not which one it was
+            result.reached().merge(site, used.stream().anyMatch(Actual::reached), Boolean::logicalOr);
         }
         for (Actual a : actual) {
             if (used.contains(a) || "algorithm".equals(a.kind()) && covers(parts, a.name())) {
                 continue;
             }
             if (a.name().equals("unknown") || a.name().endsWith("@unknown")) {
-                unknowns.computeIfAbsent(site, k -> new ArrayList<>()).add(a.name());
+                result.unknowns().computeIfAbsent(site, k -> new ArrayList<>()).add(a.name());
             } else {
-                extras.computeIfAbsent(site, k -> new ArrayList<>()).add(a.name());
+                result.extras().computeIfAbsent(site, k -> new ArrayList<>()).add(a.name());
             }
         }
     }
@@ -307,6 +325,10 @@ final class ReferenceScore {
             sb.append(" (").append(x.path("material-type").asText()).append(" for ").append(String.join("|", forAlgorithms(x)))
                     .append(')');
         }
+        if ("unknown".equals(x.path("name").asText())) {
+            // tells a site's unknown signature from its unknown digest
+            sb.append(" (").append(x.path("primitive").asText()).append(')');
+        }
         if (x.has("uses")) {
             final List<String> uses = new ArrayList<>();
             x.path("uses").forEach(u -> uses.add(u.asText()));
@@ -322,9 +344,13 @@ final class ReferenceScore {
             if (cp.isMissingNode()) {
                 continue;
             }
-            final Actual a = new Actual(c.path("name").asText(), cp.path("assetType").asText(),
-                    cp.path("algorithmProperties").path("primitive").asText(null),
-                    cp.path("relatedCryptoMaterialProperties").path("type").asText(null));
+            // each value starts with the reached occurrence's bom-ref
+            final Set<String> reached = new HashSet<>();
+            for (JsonNode p : c.path("properties")) {
+                if ("cryptid:reached".equals(p.path("name").asText())) {
+                    reached.add(p.path("value").asText().split(" ", 2)[0]);
+                }
+            }
             for (JsonNode o : c.path("evidence").path("occurrences")) {
                 final String[] location = o.path("location").asText().split("/", 4);
                 final String symbol = o.path("symbol").asText();
@@ -334,6 +360,10 @@ final class ReferenceScore {
                 }
                 final String gav = location[0] + ":" + location[1] + ":" + location[2];
                 final String cls = symbol.substring(0, hash);
+                final Actual a = new Actual(c.path("name").asText(), cp.path("assetType").asText(),
+                        cp.path("algorithmProperties").path("primitive").asText(null),
+                        cp.path("relatedCryptoMaterialProperties").path("type").asText(null),
+                        reached.contains(o.path("bom-ref").asText()));
                 bySite.computeIfAbsent(gav + "|" + cls + "|" + symbol.substring(hash + 1) + "|" + o.path("line").asInt(),
                         k -> new ArrayList<>()).add(a);
                 byLine.computeIfAbsent(gav + "|" + cls + "|" + o.path("line").asInt(), k -> new ArrayList<>()).add(a);
@@ -353,7 +383,8 @@ final class ReferenceScore {
     }
 
     /**
-     * Compares a result with a baseline: expected assets found in the baseline and not now.
+     * Compares a result with a baseline: expected assets found in the baseline and not now, and sites
+     * marked reached in it and not now.
      *
      * @param result the result
      * @param baseline the baseline file: per expected asset, its key and found or missed
@@ -374,14 +405,24 @@ final class ReferenceScore {
         diff.put("regressions", new ArrayList<>());
         diff.put("improvements", new ArrayList<>());
         for (Outcome o : result.outcomes()) {
-            final String was = before.get(o.key());
-            if ("found".equals(was) && !o.found()) {
-                diff.get("regressions").add(o.key());
-            } else if ("missed".equals(was) && o.found()) {
-                diff.get("improvements").add(o.key());
-            }
+            compare(o.key(), o.found(), before, diff);
         }
+        result.reached().forEach((site, marked) -> compare(reachedKey(site), marked, before, diff));
         return diff;
+    }
+
+    private static void compare(String key, boolean found, Map<String, String> before, Map<String, List<String>> diff) {
+        final String was = before.get(key);
+        if ("found".equals(was) && !found) {
+            diff.get("regressions").add(key);
+        } else if ("missed".equals(was) && found) {
+            diff.get("improvements").add(key);
+        }
+    }
+
+    /** The key in the baseline of whether a site known to be reached is marked so. */
+    private static String reachedKey(String site) {
+        return site + "\treached";
     }
 
     /**
@@ -396,8 +437,10 @@ final class ReferenceScore {
         for (Outcome o : result.outcomes()) {
             lines.add(o.key() + "\t" + (o.found() ? "found" : "missed"));
         }
+        result.reached().forEach((site, marked) -> lines.add(reachedKey(site) + "\t" + (marked ? "found" : "missed")));
         final List<String> out = new ArrayList<>();
-        out.add("# Outcomes of the reference CBOM's expected assets in cryptid's CBOM: site, asset, found or missed.");
+        out.add("# Outcomes of the reference CBOM's expected assets in cryptid's CBOM: site, asset, found or missed;");
+        out.add("# and, as \"reached\", whether a site known to be reached is marked so.");
         out.add("# Written by KeycloakEndToEndIT with -Dreference.updateBaseline=true; see docs/reference-cbom.md.");
         out.addAll(lines);
         Files.write(baseline, out);

@@ -58,7 +58,7 @@ Not in order: the ranking gives it. *Pinned by* names a test that shows the gap;
 | A3 | Argon2's parameters, scrypt | the variant, memory and iterations are set on a builder |
 | A4 | Elytron's own password algorithms | bcrypt, SHA crypt, SCRAM and others it implements itself ([WildFly benchmark](wildfly-benchmark.md#3-elytrons-own-algorithms)) |
 | A5 | `AlgorithmParameters`, trust and key managers, the default `SSLContext`, Kerberos, SASL mechanisms | [counted on WildFly](wildfly-benchmark.md#1-apis-without-specs) |
-| A6 | XML signatures through the JDK: `XMLSignatureFactory.newSignatureMethod`, `newDigestMethod` | SAML documents Keycloak signs and verifies, in `XMLSignatureUtil`; missing from the reference too ([quality plan](quality-plan.md#keycloak-recorded-2026-12-28)) |
+| A6 | XML signatures through the JDK: `XMLSignatureFactory.newSignatureMethod`, `newDigestMethod` | SAML documents Keycloak signs and verifies, in `XMLSignatureUtil`; the reference expects 2 more assets for verifying, and the signed documents' digests once this is done ([quality plan](quality-plan.md#keycloak-recorded-2026-12-28)) |
 
 ### Beyond the code
 

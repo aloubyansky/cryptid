@@ -1,4 +1,5 @@
-# Outcomes of the reference CBOM's expected assets in cryptid's CBOM: site, asset, found or missed.
+# Outcomes of the reference CBOM's expected assets in cryptid's CBOM: site, asset, found or missed;
+# and, as "reached", whether a site known to be reached is marked so.
 # Written by KeycloakEndToEndIT with -Dreference.updateBaseline=true; see docs/reference-cbom.md.
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.common.util.KeyUtils|createKeyId(Ljava/security/Key;)Ljava/lang/String;|100	SHA-256	found
 org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.common.util.KeyUtils|extractPublicKey(Ljava/security/PrivateKey;)Ljava/security/PublicKey;|70	public-key (public-key for RSA)	found
@@ -84,17 +85,24 @@ org.keycloak:keycloak-admin-cli:26.8.2|org.keycloak.util.JWKSUtils|175	SHA-256	m
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|75	public-key (public-key for RSA|EC)	missed
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|92	private-key (private-key for EC)	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|92	private-key (private-key for RSA)	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.DerUtils|92	reached	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|53	RSA	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|53	private-key (private-key for RSA)	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|53	public-key (public-key for RSA)	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|53	reached	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|createKeyId(Ljava/security/Key;)Ljava/lang/String;|100	SHA-256	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|createKeyId(Ljava/security/Key;)Ljava/lang/String;|100	reached	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|extractPublicKey(Ljava/security/PrivateKey;)Ljava/security/PublicKey;|70	public-key (public-key for RSA)	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|extractPublicKey(Ljava/security/PrivateKey;)Ljava/security/PublicKey;|70	reached	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;|88	EC	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;|88	private-key (private-key for EC)	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;|88	public-key (public-key for EC)	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;|88	reached	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;|89	DRBG	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeyUtils|generateEcKeyPair(Ljava/lang/String;)Ljava/security/KeyPair;|89	reached	found
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.KeystoreUtil|loadKeyStore(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/security/KeyStore;|101	key-store (other for )	missed
 org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.SecretGenerator|<clinit>()V|34	DRBG	found
+org.keycloak:keycloak-common:26.8.2|org.keycloak.common.util.SecretGenerator|<clinit>()V|34	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	ECDSA-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	ECDSA-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	ECDSA-SHA-512 uses SHA-512	found
@@ -106,6 +114,7 @@ org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerC
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	RSA-PSS uses SHA-256+MGF1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	RSA-PSS uses SHA-384+MGF1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	RSA-PSS uses SHA-512+MGF1	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureSignerContext|sign([B)[B|51	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|63	ECDSA-SHA-512 uses SHA-512	found
@@ -127,13 +136,17 @@ org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifie
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|getSignature()Ljava/security/Signature;|60	RSA-PSS uses SHA-256+MGF1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|getSignature()Ljava/security/Signature;|60	RSA-PSS uses SHA-384+MGF1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|getSignature()Ljava/security/Signature;|60	RSA-PSS uses SHA-512+MGF1	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.AsymmetricSignatureVerifierContext|getSignature()Ljava/security/Signature;|60	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureSignerContext|sign([B)[B|47	HMAC-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureSignerContext|sign([B)[B|47	HMAC-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureSignerContext|sign([B)[B|47	HMAC-SHA-512 uses SHA-512	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureSignerContext|sign([B)[B|47	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureVerifierContext|verify([B[B)Z|45	HMAC-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureVerifierContext|verify([B[B)Z|45	HMAC-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureVerifierContext|verify([B[B)Z|45	HMAC-SHA-512 uses SHA-512	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.crypto.MacSignatureVerifierContext|verify([B[B)Z|45	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.JWEUtils|generateSecret(I)[B|32	DRBG	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.JWEUtils|generateSecret(I)[B|32	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider|computeAuthenticationTag([B[B[BLjava/security/Key;)[B|150	HMAC-SHA-512 uses SHA-512	found
@@ -151,7 +164,9 @@ org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.JWKParser|createRSAPubli
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.JWK|137	SHA-1	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.JWK|152	SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.RSAPublicJWK|75	SHA-1	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.RSAPublicJWK|75	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.RSAPublicJWK|76	SHA-256	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jwk.RSAPublicJWK|76	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.JWSBuilder$EncodingBuilder|206	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.JWSBuilder$EncodingBuilder|211	RSA-PKCS1-1.5-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.JWSBuilder$EncodingBuilder|216	RSA-PKCS1-1.5-SHA-512 uses SHA-512	found
@@ -174,6 +189,7 @@ org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.HashUtils|44	SHA-
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.HashUtils|44	SHAKE256	missed
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.HashUtils|80	SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.HashUtils|86	SHA-384	found
+org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.HashUtils|86	reached	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.RSAProvider|86	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.RSAProvider|86	RSA-PKCS1-1.5-SHA-384 uses SHA-384	found
 org.keycloak:keycloak-core:26.8.2|org.keycloak.jose.jws.crypto.RSAProvider|86	RSA-PKCS1-1.5-SHA-512 uses SHA-512	found
@@ -191,6 +207,7 @@ org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.AesKeyWrapAl
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCCertificateUtilsProvider|createServicesTestCertificate(Ljava/lang/String;Ljava/util/Date;Ljava/util/Date;Ljava/security/KeyPair;[Ljava/lang/String;)Ljava/security/cert/X509Certificate;|299	DRBG	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCCertificateUtilsProvider|createServicesTestCertificate(Ljava/lang/String;Ljava/util/Date;Ljava/util/Date;Ljava/security/KeyPair;[Ljava/lang/String;)Ljava/security/cert/X509Certificate;|316	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCCertificateUtilsProvider|createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;|200	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
+org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCCertificateUtilsProvider|createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;|200	reached	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCCertificateUtilsProvider|createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;|206	ECDSA-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCCertificateUtilsProvider|createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;|212	Ed25519 uses SHA-512	missed
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCCertificateUtilsProvider|createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;|212	Ed448 uses SHAKE256	missed
@@ -208,15 +225,17 @@ org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCEcdhEsAlgo
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCEcdhEsAlgorithmProvider|generateEcKeyPair(Ljava/security/spec/ECParameterSpec;)Ljava/security/KeyPair;|133	DRBG	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCEcdhEsAlgorithmProvider|toPublicKey(Lorg/keycloak/jose/jwk/ECPublicJWK;)Ljava/security/PublicKey;|199	public-key (public-key for EC)	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCOCSPProvider|check(Lorg/keycloak/models/KeycloakSession;Ljava/security/cert/X509Certificate;Ljava/security/cert/X509Certificate;Ljava/util/List;Ljava/security/cert/X509Certificate;Ljava/util/Date;)Lorg/keycloak/utils/OCSPProvider$OCSPRevocationStatus;|117	SHA-1	missed
-org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCOCSPProvider|verifySignature(Lorg/bouncycastle/cert/ocsp/BasicOCSPResp;Ljava/security/cert/X509Certificate;)Z|365	unknown	missed
+org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.BCOCSPProvider|verifySignature(Lorg/bouncycastle/cert/ocsp/BasicOCSPResp;Ljava/security/cert/X509Certificate;)Z|365	unknown (signature)	missed
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|60	RSA-PKCS1-1.5	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|61	RSA-OAEP uses SHA-1+MGF1	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|62	RSA-OAEP uses SHA-256+MGF1	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|getAesCbcCipher()Ljavax/crypto/Cipher;|143	AES-CBC-PKCS7	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|getAesGcmCipher()Ljavax/crypto/Cipher;|148	AES-GCM	found
+org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|getAesGcmCipher()Ljavax/crypto/Cipher;|148	reached	found
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|getKeyStore(Lorg/keycloak/common/util/KeystoreUtil$KeystoreFormat;)Ljava/security/KeyStore;|159	key-store (other for )	missed
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.def.DefaultCryptoProvider|getKeyStore(Lorg/keycloak/common/util/KeystoreUtil$KeystoreFormat;)Ljava/security/KeyStore;|161	key-store (other for )	missed
 org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.hash.Argon2PasswordHashProvider|lambda$encode$0(Ljava/lang/String;Ljava/lang/String;[BIIIILjava/lang/String;Lio/opentelemetry/api/trace/Span;)Ljava/lang/String;|130	Argon2	found
+org.keycloak:keycloak-crypto-default:26.8.2|org.keycloak.crypto.hash.Argon2PasswordHashProvider|lambda$encode$0(Ljava/lang/String;Ljava/lang/String;[BIIIILjava/lang/String;Lio/opentelemetry/api/trace/Span;)Ljava/lang/String;|130	reached	found
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider|createServicesTestCertificate(Ljava/lang/String;Ljava/util/Date;Ljava/util/Date;Ljava/security/KeyPair;[Ljava/lang/String;)Ljava/security/cert/X509Certificate;|300	DRBG	found
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider|createServicesTestCertificate(Ljava/lang/String;Ljava/util/Date;Ljava/util/Date;Ljava/security/KeyPair;[Ljava/lang/String;)Ljava/security/cert/X509Certificate;|319	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSCertificateUtilsProvider|createSigner(Ljava/security/PrivateKey;)Lorg/bouncycastle/operator/ContentSigner;|203	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
@@ -237,7 +256,7 @@ org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSEcdh
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider|generateEcKeyPair(Ljava/security/spec/ECParameterSpec;)Ljava/security/KeyPair;|143	DEFAULT	found
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSEcdhEsAlgorithmProvider|toPublicKey(Lorg/keycloak/jose/jwk/ECPublicJWK;)Ljava/security/PublicKey;|205	public-key (public-key for EC)	found
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSOCSPProvider|check(Lorg/keycloak/models/KeycloakSession;Ljava/security/cert/X509Certificate;Ljava/security/cert/X509Certificate;Ljava/util/List;Ljava/security/cert/X509Certificate;Ljava/util/Date;)Lorg/keycloak/utils/OCSPProvider$OCSPRevocationStatus;|116	SHA-1	missed
-org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSOCSPProvider|verifySignature(Lorg/bouncycastle/cert/ocsp/BasicOCSPResp;Ljava/security/cert/X509Certificate;)Z|364	unknown	missed
+org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.BCFIPSOCSPProvider|verifySignature(Lorg/bouncycastle/cert/ocsp/BasicOCSPResp;Ljava/security/cert/X509Certificate;)Z|364	unknown (signature)	missed
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.FIPS1402Provider|95	RSA-PKCS1-1.5	found
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.FIPS1402Provider|96	RSA-OAEP uses SHA-1+MGF1	found
 org.keycloak:keycloak-crypto-fips1402:26.8.2|org.keycloak.crypto.fips.FIPS1402Provider|97	RSA-OAEP uses SHA-256+MGF1	missed
@@ -255,8 +274,10 @@ org.keycloak:keycloak-ldap-federation:26.8.2|org.keycloak.storage.ldap.mappers.H
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.connections.infinispan.TopologyInfo|generateNodeName()Ljava/lang/String;|85	DRBG	found
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.infinispan.compatibility.CachingEmbeddedMetadataProvider|79	SHA-256	found
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.spi.infinispan.impl.embedded.JGroupsConfigurator|createSocketFactory(Lorg/keycloak/spi/infinispan/JGroupsCertificateProvider;)Lorg/jgroups/util/SocketFactory;|226	TLS	found
+org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.spi.infinispan.impl.embedded.JGroupsConfigurator|createSocketFactory(Lorg/keycloak/spi/infinispan/JGroupsCertificateProvider;)Lorg/jgroups/util/SocketFactory;|226	reached	found
 org.keycloak:keycloak-model-infinispan:26.8.2|org.keycloak.spi.infinispan.impl.remote.DefaultCacheRemoteConfigProviderFactory|createSSLContext()Ljavax/net/ssl/SSLContext;|237	TLS	found
 org.keycloak:keycloak-model-jpa:26.8.2|org.keycloak.models.jpa.MigrationModelAdapter|createResourceTag()Ljava/lang/String;|90	DRBG	found
+org.keycloak:keycloak-model-jpa:26.8.2|org.keycloak.models.jpa.MigrationModelAdapter|createResourceTag()Ljava/lang/String;|90	reached	missed
 org.keycloak:keycloak-model-jpa:26.8.2|org.keycloak.storage.jpa.JpaHashUtils|hash([B)[B|44	SHA-512	found
 org.keycloak:keycloak-saml-core-public:26.8.2|org.keycloak.dom.xmlsec.w3.xmldsig.DSAKeyValueType|convertToPrivateKey()Ljava/security/interfaces/DSAPrivateKey;|234	private-key (private-key for DSA)	found
 org.keycloak:keycloak-saml-core-public:26.8.2|org.keycloak.dom.xmlsec.w3.xmldsig.DSAKeyValueType|convertToPublicKey()Ljava/security/interfaces/DSAPublicKey;|211	public-key (public-key for DSA)	found
@@ -264,6 +285,7 @@ org.keycloak:keycloak-saml-core-public:26.8.2|org.keycloak.dom.xmlsec.w3.xmldsig
 org.keycloak:keycloak-saml-core-public:26.8.2|org.keycloak.dom.xmlsec.w3.xmldsig.RSAKeyValueType|convertToPublicKey()Ljava/security/interfaces/RSAPublicKey;|103	public-key (public-key for RSA)	found
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.BaseSAML2BindingBuilder|encryptDocument(Lorg/w3c/dom/Document;)V|320	secret-key (secret-key for AES)	missed
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.RandomSecret|createRandomSecret(I)[B|37	DRBG	found
+org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.RandomSecret|createRandomSecret(I)[B|37	reached	found
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.SignatureAlgorithm|29	RSA-PKCS1-1.5-SHA-1 uses SHA-1	found
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.SignatureAlgorithm|30	RSA-PKCS1-1.5-SHA-256 uses SHA-256	found
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.SignatureAlgorithm|31	RSA-PSS uses SHA-256+MGF1	found
@@ -272,6 +294,8 @@ org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.SignatureAlgorithm|33	R
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.SignatureAlgorithm|34	DSA-SHA-1 uses SHA-1	found
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.processing.core.saml.v2.util.SignatureUtil|getSignature(Ljava/lang/String;)Ljava/security/Signature;|212	DSA-SHA-1 uses SHA-1	found
 org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.processing.core.saml.v2.util.SignatureUtil|getSignature(Ljava/lang/String;)Ljava/security/Signature;|214	RSA-PKCS1-1.5-SHA-1 uses SHA-1	found
+org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.processing.core.util.XMLSignatureUtil|validateUsingKeySelector(Lorg/w3c/dom/Node;Ljavax/xml/crypto/KeySelector;Ljava/util/Set;)Z|571	unknown (hash)	missed
+org.keycloak:keycloak-saml-core:26.8.2|org.keycloak.saml.processing.core.util.XMLSignatureUtil|validateUsingKeySelector(Lorg/w3c/dom/Node;Ljavax/xml/crypto/KeySelector;Ljava/util/Set;)Z|571	unknown (signature)	missed
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.broker.provider.AbstractIdentityProvider|getLinkingUrl(Ljakarta/ws/rs/core/UriInfo;Lorg/keycloak/models/ClientModel;Lorg/keycloak/models/UserSessionModel;)Ljava/lang/String;|141	SHA-256	found
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.credential.hash.Pbkdf2PasswordHashProviderFactory|52	PBKDF2-HMAC-SHA-1 uses HMAC-SHA-1	found
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.credential.hash.Pbkdf2PasswordHashProviderFactory|52	secret-key (secret-key for PBKDF2-HMAC-SHA-1)	found
@@ -281,9 +305,11 @@ org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.credential.hash.Pbk
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.credential.hash.Pbkdf2Sha512PasswordHashProviderFactory|23	PBKDF2-HMAC-SHA-512 uses HMAC-SHA-512	found
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.credential.hash.Pbkdf2Sha512PasswordHashProviderFactory|23	secret-key (secret-key for PBKDF2-HMAC-SHA-512)	found
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.credential.hash.Salt|generateSalt()[B|8	DRBG	found
+org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.credential.hash.Salt|generateSalt()[B|8	reached	found
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.models.utils.KeycloakModelUtils|getSecretKey(Ljava/lang/String;)Ljava/security/Key;|229	secret-key (secret-key for HMAC-SHA-256)	found
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.models.utils.TimeBasedOTP|40	HMAC-SHA-1 uses SHA-1	found
 org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.protocol.saml.util.ArtifactBindingUtils|computeArtifactBindingIdentifier(Ljava/lang/String;)[B|48	SHA-1	found
+org.keycloak:keycloak-server-spi-private:26.8.2|org.keycloak.protocol.saml.util.ArtifactBindingUtils|computeArtifactBindingIdentifier(Ljava/lang/String;)[B|48	reached	found
 org.keycloak:keycloak-server-spi:26.8.2|org.keycloak.models.utils.HmacOTP|generateSecret(I)Ljava/lang/String;|51	DRBG	found
 org.keycloak:keycloak-server-spi:26.8.2|org.keycloak.models.utils.HmacOTP|hmac_sha1(Ljava/lang/String;[B[B)[B|161	secret-key (secret-key for HMAC-SHA-1|HMAC-SHA-256|HMAC-SHA-512)	found
 org.keycloak:keycloak-server-spi:26.8.2|org.keycloak.models.utils.RecoveryAuthnCodesUtils|39	SHA-512	found
@@ -299,6 +325,7 @@ org.keycloak:keycloak-services:26.8.2|org.keycloak.credential.OTPCredentialProvi
 org.keycloak:keycloak-services:26.8.2|org.keycloak.credential.OTPCredentialProvider|104	HMAC-SHA-512 uses SHA-512	missed
 org.keycloak:keycloak-services:26.8.2|org.keycloak.crypto.ClientMacSignatureVerifierContext|getKey(Lorg/keycloak/models/KeycloakSession;Lorg/keycloak/models/ClientModel;Ljava/lang/String;)Lorg/keycloak/crypto/KeyWrapper;|37	secret-key (secret-key for HMAC-SHA-256|HMAC-SHA-384|HMAC-SHA-512)	missed
 org.keycloak:keycloak-services:26.8.2|org.keycloak.forms.login.freemarker.model.AuthenticationSessionBean|39	SHA-384	found
+org.keycloak:keycloak-services:26.8.2|org.keycloak.forms.login.freemarker.model.AuthenticationSessionBean|39	reached	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedEcKeyProviderFactory|getCurveFromPublicKey(Ljava/lang/String;)Ljava/lang/String;|117	public-key (public-key for EC)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedSecretKeyProvider|55	secret-key (secret-key for AES)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.AbstractGeneratedSecretKeyProvider|55	secret-key (secret-key for HMAC-SHA-256|HMAC-SHA-384|HMAC-SHA-512)	found
@@ -306,12 +333,15 @@ org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdhKeyProvider
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdhKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|58	public-key (public-key for EC)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdsaKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|58	private-key (private-key for EC)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdsaKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|58	public-key (public-key for EC)	found
+org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEcdsaKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|58	reached	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProviderFactory|110	Ed25519 uses SHA-512	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProviderFactory|110	private-key (private-key for Ed25519|Ed448)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProviderFactory|110	public-key (public-key for Ed25519|Ed448)	found
+org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProviderFactory|110	reached	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProviderFactory|getCurveFromPublicKey(Ljava/lang/String;)Ljava/lang/String;|135	public-key (public-key for Ed25519|Ed448)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|51	private-key (private-key for Ed25519|Ed448)	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|51	public-key (public-key for Ed25519|Ed448)	found
+org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.GeneratedEddsaKeyProvider|loadKey(Lorg/keycloak/models/RealmModel;Lorg/keycloak/component/ComponentModel;)Lorg/keycloak/crypto/KeyWrapper;|51	reached	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.keys.JavaKeystoreKeyProvider|loadKeyStore(Ljava/io/FileInputStream;Ljava/lang/String;)Ljava/security/KeyStore;|143	key-store (other for )	missed
 org.keycloak:keycloak-services:26.8.2|org.keycloak.protocol.docker.DockerKeyIdentifier|<init>(Ljava/security/Key;)V|37	SHA-256	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.protocol.docker.installation.compose.DockerComposeCertsDirectory|29	RSA-2048	found
@@ -324,9 +354,11 @@ org.keycloak:keycloak-services:26.8.2|org.keycloak.protocol.oidc.par.endpoints.A
 org.keycloak:keycloak-services:26.8.2|org.keycloak.protocol.saml.DefaultSamlArtifactResolver|createArtifact(Ljava/lang/String;)Ljava/lang/String;|104	DRBG	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.services.clientpolicy.executor.PKCEEnforcerExecutor|generateS256CodeChallenge(Ljava/lang/String;)Ljava/lang/String;|230	SHA-256	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.services.managers.AuthenticationSessionManager|122	SHA-384	found
+org.keycloak:keycloak-services:26.8.2|org.keycloak.services.managers.AuthenticationSessionManager|122	reached	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.services.resources.IdentityBrokerService|clientInitiatedAccountLinking(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljakarta/ws/rs/core/Response;|283	SHA-256	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.services.util.DPoPUtil$DPoPReplayCheck|408	SHA-1	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.services.util.MtlsHoKTokenUtil|getCertificateThumbprintInSHA256DERX509Base64UrlEncoded(Ljava/security/cert/X509Certificate;)Ljava/lang/String;|139	SHA-256	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.JSSETruststoreConfigurator|getSSLSocketFactory()Ljavax/net/ssl/SSLSocketFactory;|59	TLS	found
+org.keycloak:keycloak-services:26.8.2|org.keycloak.truststore.JSSETruststoreConfigurator|getSSLSocketFactory()Ljavax/net/ssl/SSLSocketFactory;|59	reached	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.utils.BrokerUtil|createClientInitiatedLinkURI(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/net/URI;)Lorg/keycloak/representations/account/AccountLinkUriRepresentation;|44	SHA-256	found
 org.keycloak:keycloak-services:26.8.2|org.keycloak.vault.FilesKeystoreVaultProvider|obtainSecretInternal(Ljava/lang/String;)Lorg/keycloak/vault/VaultRawSecret;|54	key-store (other for )	missed

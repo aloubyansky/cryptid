@@ -152,7 +152,7 @@ How an expected asset is matched with the CBOM's at its site (component, class, 
 - what an expected asset `uses`, or the algorithm key material is `for`, also nested, e.g. the SHA-1 of PBKDF2-HMAC-SHA-1, is part of it, not an extra; anything else the CBOM reports at a reviewed site is an **extra**;
 - a `copy-of` entry is scored as the other's at its own component, with only the callers in the same component.
 
-The score per component and in total: recall (found of expected), exact identity (exact of found), precision (found of found and extras). Parameters (`parameters`, `contributes`) and reachability aren't scored yet.
+The score per component and in total: recall (found of expected), exact identity (exact of found), precision (found of found and extras). Parameters (`parameters`, `contributes`) aren't scored yet. Reachability is where it's known: at a site or caller `reached: true` where an expected asset is found, the CBOM should mark one of those reached.
 
 The first score, 2026-12-05, cryptid at `main` with the reference's 273 entries:
 
@@ -177,12 +177,13 @@ Recall 64.9%, exact identity 92.4% of found, precision 94.3%.
 | 2026-12-06 | constant array elements | 237 | 77.7% | 94.1% | 95.2% | `DerUtils:92`'s RSA and EC private keys, tried in a loop over `new String[] {"RSA", "EC"}` |
 | 2026-12-06 | Bouncy Castle FIPS API, static fields by owner | 241 | 79.0% | 92.5% | 95.3% | the four AES key wraps, named `AES` where the reference says `AES-KW`; the five FIPS entries moved to the creating call first (see *Factories*) |
 | 2026-12-06 | fields read on objects that give nothing | 243 | 79.7% | 92.2% | 95.3% | `FIPS1402Provider:95` and `:96`, the RSA key wraps' parameters each constructor call stores, read in `decodeCek` on a provider from a registry; PKCS#1 v1.5 named `RSA` where the reference says `RSA-PKCS1-1.5` |
+| 2026-12-29 | XML signatures verified added to the reference, now 332 expected | 293 of 332 | 88.3% | 90.8% | 97.3% | the CBOM is the same: 88.8% of 330 before; 28 of 29 sites known to be reached are marked so |
 
 ## Open questions
 
 1. ~~**Phase 1's scope**~~: Keycloak's own JARs only (decided 2026-12-03); the dependencies are sampled in phase 2.
 2. ~~**Runtime choices**~~ (decided 2026-12-04): a site whose algorithm is chosen at runtime, e.g. per realm (JWS signing), lists the possibilities its code maps to, each an expected asset. The default a new realm gets (RS256) is decided elsewhere in Keycloak's code: it's an `expected-not-yet` entry with `needs: configuration` (roadmap step 7.7), so it doesn't count against today's recall.
-3. ~~**Reachability's ground truth**~~ (decided 2026-12-04): spot-checked on a sample, e.g. 20 sites cryptid reports reached and 20 it reports not reached, each judged by reasoning from the entry points with the path recorded; other entries say `reached: unknown`. If the sample shows systematic errors, it's widened. Phase 1's review goes to recall, identity and parameters.
+3. ~~**Reachability's ground truth**~~ (decided 2026-12-04): spot-checked on a sample, e.g. 20 sites cryptid reports reached and 20 it reports not reached, each judged by reasoning from the entry points with the path recorded; other entries say `reached: unknown`. Since 2026-12-29, an entry or a caller is `reached: true` when a recording of the running server has its line on a stack ([quality plan](quality-plan.md#the-reference-updated-from-the-recording)). If the sample shows systematic errors, it's widened. Phase 1's review goes to recall, identity and parameters.
 4. ~~**Where the reference lives**~~ (decided 2026-12-04): in this repository, beside the test scoring against it, while its format changes in phase 1; moved to a repository of its own, if scoring other generators becomes a goal, once the format has settled.
 
 Measured on 2026-12-03 and noted for the review: both `keycloak-crypto-default` and `keycloak-crypto-fips1402` are reached (27 and 13 occurrences). Keycloak loads its crypto provider through a service loader, so which one runs depends on `fips-mode`, a configuration option; the reference should say so rather than take both as reached uses.

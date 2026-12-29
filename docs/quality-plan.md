@@ -20,7 +20,7 @@ Improvements were chosen from examples found on the way, and judged by comparing
 | reached, but `unknown` | 1 | 70 | 99 |
 
 - Most of what the totals count isn't reached. Giving a table lookup's rows (D17) made it 56 occurrences more on Jenkins and 306 on WildFly, and not one more reached. On Keycloak it was 261 more reached, nearly all xmlsec's `JCEMapper` rows, and nothing says how many of those are used.
-- The [reference CBOM](reference-cbom.md) scores Keycloak's own JARs only: 273 sites, recall 88.8%, precision 97.3%. It doesn't score dependencies, parameters such as key sizes, or reachability, and every entry says `reached: unknown`.
+- The [reference CBOM](reference-cbom.md) scores Keycloak's own JARs only: 273 sites, recall 88.8%, precision 97.3%. It doesn't score dependencies or parameters such as key sizes. Reachability is scored since the recording, where it shows a line running ([below](#the-reference-updated-from-the-recording)).
 - Jenkins and WildFly have no reference at all.
 
 So a change in a dependency, where most recent work was, can't move any score.
@@ -82,7 +82,7 @@ One request counts twice: `SHA-384` at `HashUtils:59` is found on some stacks, b
 - **By hand:** `HashUtils:59`'s digests are chosen in `SHA256HashProviderFactory:36` and its siblings, which have returned by then; `SHA256WithRSAEncryption` is chosen at `BCCertificateUtilsProvider:200` and used at line 220. The CBOM has them there, reached.
 - **Wrongly not reached:** `MD5` at `MD5Util:55` (Liquibase's checksums), `TLS` in the initializer of Vert.x's `DefaultJDKCipherSuite`, the random generator at `MigrationModelAdapter:90`. All three run at start-up; the cause is [below](#why-start-up-isnt-reached).
 - **Not covered:** 8 requests for a `KeyStore` (A1 in the [roadmap](roadmap.md)), 5 for a `CertificateFactory`, 4 each for a `KeyManagerFactory` and a `TrustManagerFactory`, 1 for an `XMLSignatureFactory`. Only key stores were decided to be reported.
-- **Missed, and in the reference neither: SAML's XML signatures.** `XMLSignatureUtil` names the signature and the digest in `XMLSignatureFactory.newSignatureMethod` and `newDigestMethod`, `javax.xml.crypto.dsig`, which has no spec (A6 in the roadmap). The JDK then makes the requests itself, `SHA256withRSA` and `SHA-256` at line 804, so they were counted above as the JDK's own, and the 0 is of direct requests only. The other requests made by the JDK are to be looked through for more of these.
+- **Missed, and in the reference neither: SAML's XML signatures.** `XMLSignatureUtil` names the signature and the digest in `XMLSignatureFactory.newSignatureMethod` and `newDigestMethod`, `javax.xml.crypto.dsig`, which has no spec (A6 in the roadmap). The JDK then makes the requests itself, `SHA256withRSA` and `SHA-256` at line 804, so they were counted above as the JDK's own, and the 0 is of direct requests only. The signing algorithms themselves are in the CBOM, at `SignatureAlgorithm:29-34`, as the same constants name them for `Signature.getInstance`; what's missing is that they sign XML too, the documents' own digests, and the verifying of signatures in whatever algorithm a document names. The other requests made by the JDK are to be looked through for more of these.
 
 **What this doesn't show**, besides the limits above:
 
@@ -110,6 +110,13 @@ Tried in a scratch copy, the changes one at a time and together:
 - Nothing that was reached is lost. 15 distinct uses are new, e.g. `RSA` and `EC` keys read by Vert.x's `KeyStoreHelper` and `SHA-256` at `CachingEmbeddedMetadataProvider:79`.
 - Of the 212 still not reached with all of these, 193 are Bouncy Castle's, most of them provider classes the JCA creates by reflection (R1 in the [roadmap](roadmap.md)). The other 19 are mostly Netty's, Vert.x's and Quarkus' own plumbing.
 - The generated code's calls were listed with `javap` for the trial. The fix is to analyze the file itself, as it's part of what ships.
+
+### The reference, updated from the recording
+
+Every direct request for a covered service in Keycloak's code had an entry, with the name recorded. Two changes, each from evidence and never from cryptid's output:
+
+- **XML signatures:** three entries for `XMLSignatureUtil`, from its source. Verifying, two expected assets, isn't reported: recall is 88.3%, 293 of 332, from 88.8%. The signing algorithms are counted at `SignatureAlgorithm:87` already. The signed documents' digests wait for A6: the signatures' own digests are reported at the same lines and would be taken for them.
+- **Reached:** 41 entries and 8 callers whose line is on a recorded stack say `reached: true`; `keycloak-admin-cli`'s copies of the same classes don't, as the server doesn't run them. The CBOM marks 28 of the 29 such sites it reports, all but `MigrationModelAdapter:90` (R5). Nothing is marked not reached from a recording, which can't show that.
 
 ## Check B: review a sample of what is reached
 
@@ -156,7 +163,3 @@ Step 1 alone may show that the matching rule or the scenarios need changing, so 
 ## Open
 
 - Whether the recordings are kept in the repository, or only what they matched, as now.
-- The reference CBOM, checked against the recording: every direct request for a covered service in Keycloak's code has an entry, with the name recorded. Proposed changes, each from evidence and never from cryptid's output:
-  - entries for `XMLSignatureUtil`;
-  - `reached: true` for the 61 entries whose line is on a recorded stack; all 273 say `unknown` today, and the score then checks it;
-  - nothing marked not reached from a recording, which can't show that.

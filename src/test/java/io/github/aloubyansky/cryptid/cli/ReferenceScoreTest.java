@@ -90,4 +90,61 @@ class ReferenceScoreTest {
         assertEquals(5, r.outcomes().size(), r.outcomes().toString());
         assertEquals(Map.of("org.acme:app:1.0|org.acme.X|key()V|30", List.of("RAW")), r.extras());
     }
+
+    @Test
+    void checksThatAUseSeenRunningIsMarkedReached(@TempDir Path tmp) throws Exception {
+        final Path cbom = tmp.resolve("cbom.json");
+        Files.writeString(cbom,
+                """
+                        {"components": [
+                          {"name": "SHA-256", "cryptoProperties": {"assetType": "algorithm", "algorithmProperties": {"primitive": "hash"}},
+                           "properties": [{"name": "cryptid:reached", "value": "c/occurrence/1 2 http GET /x"},
+                                          {"name": "cryptid:reached", "value": "c/occurrence/4 0 runtime"}],
+                           "evidence": {"occurrences": [
+                             {"bom-ref": "c/occurrence/1", "location": "org.acme/app/1.0/org/acme/X.java", "line": 10, "symbol": "org.acme.X#a()V"},
+                             {"bom-ref": "c/occurrence/2", "location": "org.acme/app/1.0/org/acme/X.java", "line": 20, "symbol": "org.acme.X#b()V"},
+                             {"bom-ref": "c/occurrence/3", "location": "org.acme/app/1.0/org/acme/X.java", "line": 30, "symbol": "org.acme.X#c()V"},
+                             {"bom-ref": "c/occurrence/4", "location": "org.acme/app/1.0/org/acme/X.java", "line": 40, "symbol": "org.acme.X#d()V"}]}}]}
+                        """);
+        final Path reference = tmp.resolve("reference.yaml");
+        Files.writeString(reference, """
+                entries:
+                  - at: {component: "pkg:maven/org.acme/app@1.0", class: org.acme.X, method: "a()V", line: 10}
+                    assets: [{name: SHA-256, primitive: hash}]
+                    reached: true
+                    status: reviewed
+                  - at: {component: "pkg:maven/org.acme/app@1.0", class: org.acme.X, method: "b()V", line: 20}
+                    assets: [{name: SHA-256, primitive: hash}]
+                    reached: true
+                    status: reviewed
+                  - at: {component: "pkg:maven/org.acme/app@1.0", class: org.acme.X, method: "c()V", line: 30}
+                    assets: [{name: SHA-256, primitive: hash}]
+                    reached: unknown
+                    status: reviewed
+                  - at: {component: "pkg:maven/org.acme/app@1.0", class: org.acme.X, method: "e()V", line: 50}
+                    assets: []
+                    chosen-at:
+                      - at: {class: org.acme.X, line: 40}
+                        reached: true
+                        assets: [{name: SHA-256, primitive: hash}]
+                    reached: true
+                    status: reviewed
+                  - at: {component: "pkg:maven/org.acme/app@1.0", class: org.acme.X, method: "f()V", line: 60}
+                    assets: [{name: SHA-256, primitive: hash}]
+                    reached: true
+                    status: reviewed
+                """);
+        final ReferenceScore.Result r = ReferenceScore.score(cbom, reference);
+        // line 30 isn't judged; line 60's asset isn't in the CBOM, which recall counts
+        assertEquals(Map.of("org.acme:app:1.0|org.acme.X|a()V|10", true, "org.acme:app:1.0|org.acme.X|b()V|20", false,
+                "org.acme:app:1.0|org.acme.X|40", true), r.reached());
+
+        // a mark lost since the baseline is a regression
+        final Path baseline = tmp.resolve("baseline.tsv");
+        ReferenceScore.write(r, baseline);
+        final ReferenceScore.Result lost = new ReferenceScore.Result(r.outcomes(), r.extras(), r.unknowns(),
+                Map.of("org.acme:app:1.0|org.acme.X|a()V|10", false, "org.acme:app:1.0|org.acme.X|b()V|20", true));
+        assertEquals(Map.of("regressions", List.of("org.acme:app:1.0|org.acme.X|a()V|10\treached"), "improvements",
+                List.of("org.acme:app:1.0|org.acme.X|b()V|20\treached")), ReferenceScore.compare(lost, baseline));
+    }
 }
