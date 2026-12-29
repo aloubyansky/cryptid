@@ -270,14 +270,14 @@ Each mechanism of the value analysis, and of following objects between methods, 
 | An object followed along its value's route | 0 | 59 | 0 | IVs and sizes of other callers' ciphers |
 | A table's rows, for a key passed in | 0 | 8 | 0 | `unknown` again, and 26 links |
 
-Ten change no reached use and no score, by themselves or together. Checking on three applications keeps the implementation practical, and isn't meant to narrow it to them, so each was reviewed for other programs, nine of them on short examples of common code scanned with and without it. **All ten stay:**
+Ten change no reached use and no score, by themselves or together. Checking on three applications keeps the implementation practical, and isn't meant to narrow it to them, so each was reviewed for other programs, nine of them on short examples of common code scanned with and without it, now `CommonCodeTest`. **All ten stay:**
 
 | Mechanism | On the three applications | Without it, in common code |
 | --- | --- | --- |
 | Methods returning their receiver | nothing | `new Spec("SHA3-256").salted().alg()` is `unknown`; two builders' names are mixed, a label reported as an algorithm |
 | The order of calls on an object | nothing | a generator initialized for 128 bits, then for 256: each cipher is said to use both |
 | Strings concatenated | nothing | `"SHA256with" + conf.alg()` is `unknown` |
-| `toUpperCase`, `trim` and the like, which no test has | nothing | `" MD5 ".trim()` is `unknown` |
+| `toUpperCase`, `trim` and the like, which no test had | nothing | `" MD5 ".trim()` is `unknown` |
 | Method references | 1 use lost on Keycloak, 1 on WildFly | `MessageDigest::getInstance` isn't reported at all |
 | Names of class literals | 22 lost on Keycloak, 30 on WildFly | not tried: providers register their classes so, `put("MessageDigest.X", X.class.getName())` |
 | A field read on the method's receiver, from the objects it's called on | 7 lost, 3 added | another object's string is reported as an algorithm |

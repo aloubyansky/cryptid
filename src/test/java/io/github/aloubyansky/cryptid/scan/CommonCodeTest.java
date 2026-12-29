@@ -1,0 +1,247 @@
+package io.github.aloubyansky.cryptid.scan;
+
+import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.bom;
+import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.coords;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.cyclonedx.model.Bom;
+import org.cyclonedx.model.Component;
+import org.cyclonedx.model.Property;
+import org.cyclonedx.model.component.evidence.Occurrence;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.TestJars;
+import io.github.aloubyansky.cryptid.program.JarCache;
+
+/**
+ * What code of any program commonly does with algorithm names and crypto objects, one short example
+ * each: what the applications the CBOMs are checked on use little may be all another program does. A
+ * mechanism of the value analysis none of those needs is shown here to be needed; a disabled test
+ * is what isn't followed yet.
+ */
+class CommonCodeTest {
+
+    private static final String LIBRARY = """
+            package org.lib;
+            public class Names {
+                public static String hash = "SHA-384";
+                public static Spec strong() { return new Spec("SHA3-512"); }
+                public static class Spec {
+                    private final String alg;
+                    public Spec(String alg) { this.alg = alg; }
+                    public String alg() { return alg; }
+                }
+                public abstract static class Fluent {
+                    public final Fluent fluent() { return this; }
+                    public abstract String alg();
+                }
+            }
+            """;
+
+    @TempDir
+    Path tmp;
+
+    @Test
+    void builder() throws Exception {
+        // each builder with its own name, and the label of one that makes no digest isn't one
+        assertAssets(List.of("SHA-256 in made", "SHA3-256 in asked"),
+                """
+                        static class Builder {
+                            private String alg;
+                            Builder alg(String alg) { this.alg = alg; return this; }
+                            Builder salted() { return this; }
+                            MessageDigest build() throws Exception { return MessageDigest.getInstance(alg); }
+                            String alg() { return alg; }
+                        }
+                        static void made() throws Exception { new Builder().alg("SHA-256").salted().build(); }
+                        static void asked() throws Exception { MessageDigest.getInstance(new Builder().alg("SHA3-256").salted().alg()); }
+                        static void label() { System.out.println(new Builder().alg("MD5").salted().alg()); }
+                        """);
+    }
+
+    @Test
+    void builderOfALibrary() throws Exception {
+        assertAssets(List.of("SHA-512 in made"), """
+                static class Strong extends Names.Fluent { public String alg() { return "SHA-512"; } }
+                static class Weak extends Names.Fluent { public String alg() { return "MD5"; } }
+                static void made() throws Exception { MessageDigest.getInstance(new Strong().fluent().alg()); }
+                """);
+    }
+
+    @Test
+    void generatorInitializedAgain() throws Exception {
+        // neither cipher is said to use both sizes
+        assertAssets(List.of("AES-128 in keys", "AES-256 in keys", "AES-CBC-PKCS5 in keys", "AES-CTR in keys",
+                "secret-key@AES-128 in keys", "secret-key@AES-256 in keys"), """
+                        static void keys() throws Exception {
+                            KeyGenerator kg = KeyGenerator.getInstance("AES");
+                            kg.init(128);
+                            Cipher.getInstance("AES/CBC/PKCS5Padding").init(Cipher.ENCRYPT_MODE, kg.generateKey());
+                            kg.init(256);
+                            Cipher.getInstance("AES/CTR/NoPadding").init(Cipher.ENCRYPT_MODE, kg.generateKey());
+                        }
+                        """);
+    }
+
+    @Test
+    void namePutTogether() throws Exception {
+        assertAssets(List.of("RSA-PKCS1-1.5-SHA-256 in sign", "SHA-256 in sign"), """
+                static class Conf { private String alg = "RSA"; final String alg() { return alg; } }
+                static void sign() throws Exception { Signature.getInstance("SHA256with" + new Conf().alg()); }
+                """);
+    }
+
+    @Test
+    void nameTrimmedOrInAnotherCase() throws Exception {
+        assertAssets(List.of("MD5 in trimmed", "SHA-1 in upper"), """
+                static void trimmed() throws Exception { MessageDigest.getInstance(" MD5 ".trim()); }
+                static void upper() throws Exception { MessageDigest.getInstance("sha-1".toUpperCase()); }
+                """);
+    }
+
+    @Test
+    void methodReference() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), """
+                interface Maker { MessageDigest make(String name) throws Exception; }
+                static MessageDigest with(Maker maker, String name) throws Exception { return maker.make(name); }
+                static void digest() throws Exception { with(MessageDigest::getInstance, "SHA-512/256"); }
+                """);
+    }
+
+    @Test
+    void fieldOfTheObjectAMethodIsCalledOn() throws Exception {
+        assertAssets(List.of("SHA3-256 in digest"), """
+                static class Hasher {
+                    private final String alg;
+                    Hasher(String alg) { this.alg = alg; }
+                    String alg() { return alg; }
+                    byte[] hash(byte[] b) throws Exception { return MessageDigest.getInstance(alg).digest(b); }
+                }
+                static String label() { return new Hasher("not-an-algorithm").alg(); }
+                static void digest(byte[] b) throws Exception { new Hasher("SHA3-256").hash(b); }
+                """);
+    }
+
+    @Test
+    void arrayAHelperMayWrite() throws Exception {
+        assertAssets(List.of("MD5 in kept", "SHA3-384 in passed, open"), """
+                static void change(String[] names) { names[0] = System.getProperty("alg"); }
+                static void passed() throws Exception {
+                    String[] names = { "SHA3-384" };
+                    change(names);
+                    MessageDigest.getInstance(names[0]);
+                }
+                static void kept() throws Exception {
+                    String[] names = { "MD5" };
+                    MessageDigest.getInstance(names[0]);
+                }
+                """);
+    }
+
+    @Test
+    void nameFromALibrary() throws Exception {
+        assertAssets(List.of("SHA-384 in ofField", "SHA3-512 in strong"), """
+                static void ofField() throws Exception { MessageDigest.getInstance(Names.hash); }
+                static void ofObject() throws Exception { MessageDigest.getInstance(Names.strong().alg()); }
+                """);
+    }
+
+    @Test
+    void nameChosenByWhatACallerPasses() throws Exception {
+        assertAssets(List.of("SHA-512 in digest"), """
+                static MessageDigest of(int bits) throws Exception {
+                    return MessageDigest.getInstance(bits == 256 ? "SHA-256" : "SHA-512");
+                }
+                static void digest() throws Exception { of(512); }
+                """);
+    }
+
+    @Test
+    @Disabled("P27 in docs/roadmap.md: a name put together from what a caller passes")
+    void namePutTogetherFromWhatACallerPasses() throws Exception {
+        assertAssets(List.of("AES-CTR in encrypt", "SHA-512 in digest"), """
+                static MessageDigest of(int bits) throws Exception { return MessageDigest.getInstance("SHA-" + bits); }
+                static void digest() throws Exception { of(512); }
+                static Cipher cipher(String mode, String padding) throws Exception {
+                    return Cipher.getInstance("AES/" + mode + "/" + padding);
+                }
+                static void encrypt() throws Exception { cipher("CTR", "NoPadding"); }
+                """);
+    }
+
+    @Test
+    @Disabled("P27 in docs/roadmap.md: an operation on what a caller passes")
+    void nameACallerPassesInAnotherCase() throws Exception {
+        assertAssets(List.of("SHA-1 in digest"), """
+                static MessageDigest of(String name) throws Exception { return MessageDigest.getInstance(name.toUpperCase()); }
+                static void digest() throws Exception { of("sha-1"); }
+                """);
+    }
+
+    @Test
+    @Disabled("P27 in docs/roadmap.md: operations on strings that aren't folded")
+    void nameBuiltFormattedOrReplaced() throws Exception {
+        assertAssets(List.of("SHA-224 in built", "SHA-256 in replaced", "SHA-384 in formatted"),
+                """
+                        static void built() throws Exception { MessageDigest.getInstance(new StringBuilder("SHA-").append(224).toString()); }
+                        static void formatted() throws Exception { MessageDigest.getInstance(String.format("SHA-%d", 384)); }
+                        static void replaced() throws Exception { MessageDigest.getInstance("SHA_256".replace('_', '-')); }
+                        """);
+    }
+
+    /**
+     * Asserts the assets of a class using a library in another JAR, each as {@code <name> in <method>},
+     * {@code , open} where it's said that it may be another.
+     */
+    private void assertAssets(List<String> expected, String members) throws IOException {
+        final Path lib = TestJars.compile(tmp, "lib", Map.of("org/lib/Names.java", LIBRARY), null);
+        final Path app = TestJars.compile(tmp, "app", Map.of("org/app/App.java", """
+                package org.app;
+                import java.security.*;
+                import javax.crypto.*;
+                import org.lib.Names;
+                public class App {
+                %s
+                }
+                """.formatted(members)), lib);
+        final ArtifactCoordinates artifact = coords("org.app/app/1.0");
+        try (JarCache jars = new JarCache()) {
+            assertEquals(expected, assets(bom(Scans.read(jars, Map.of(artifact, app, coords("org.lib/lib/1.0"), lib))
+                    .scan(artifact))));
+        }
+    }
+
+    private static List<String> assets(Bom bom) {
+        final List<String> result = new ArrayList<>();
+        for (Component c : bom.getComponents()) {
+            for (Occurrence o : c.getEvidence().getOccurrences()) {
+                final String symbol = o.getSymbol().substring(0, o.getSymbol().indexOf('('));
+                result.add(c.getName() + " in " + symbol.substring(symbol.lastIndexOf('#') + 1)
+                        + (isOpen(c, o) ? ", open" : ""));
+            }
+        }
+        result.sort(null);
+        return result;
+    }
+
+    private static boolean isOpen(Component c, Occurrence o) {
+        if (c.getProperties() != null) {
+            for (Property p : c.getProperties()) {
+                if ((p.getName().equals("cryptid:unresolved") || p.getName().equals("cryptid:open-values"))
+                        && p.getValue().split(" ")[0].equals(o.getBomRef())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+}

@@ -240,6 +240,169 @@ It has one public mutable field (`interpretations`) and one public counter that'
 
 **Status**: open (D4). Behaviour-preserving. The tests that pin interpretation counts and results (`WorklistTest`, `ExternalOrderTest`) are the safety net.
 
+#### The value analysis designed afresh (D20, proposed 2026-12-29)
+
+What it would be if written today, knowing what we know, held to the [aims and the five guarantees](#how-to-read-and-use-this). It isn't a plan: how to get there is decided after the shape is. All mechanisms [found needed](quality-plan.md#which-mechanisms-are-needed-measured-2026-12-29) have a place in it.
+
+**What today's shape costs**
+
+The classes follow how the analysis grew: within a method, within a JAR, over all JARs; first for values, then for objects. So each question is answered again at each stage:
+
+| Question | Answered today in |
+| --- | --- |
+| Which methods may a call run? | six places: `JarModels` (`isExact`, `isDispatchable`, `overrides`: in one JAR), `MethodInterpreter` (`dispatch`, `externalDispatch`, `union`), `DemandCallIndex.resolveDispatch`, `Callers.dispatchSources` (from a method to its calls), `MethodSource.target` (the exact signature, for objects), `CallGraph.dispatch` (for reachability) |
+| By which calls did it come here? | five types: `Callers.Route`, `Walk.Frame`, `Callers.Link`, `CallChain`, and `AVal.Alloc.via` for one level |
+| Where does it come from, between methods? | four walks: `Callers.Walk`, `Callers.onReceiver`, `ObjectCalls.expand`, `CryptoCallIndex` |
+| What changed, and who read it? | twice: `Worklist` with `Fixpoint` within a JAR, `Workers` with `Published`, subscribers and question bits between JARs |
+| What is in this class? | twice: `Program.read` for the call graph, then each JAR's analyzer again, for its index |
+
+The last one is measured, on Keycloak: 80,102 classes, of whose 759,790 methods 35,365 (5%) are interpreted.
+
+| | |
+| --- | --- |
+| Live heap once the program is read | 0.26 GB |
+| Live heap at the end of the scan | 2.0 GB |
+| of this, the engine's own classes: values, call sites and the like | 0.05 GB |
+| of this, class files, at most | 0.34 GB |
+| Processor time reading and indexing the program | 24% |
+| Processor time indexing and screening the same classes again for the analysis | 29% |
+| Processor time interpreting | 31% |
+| Processor time following values and objects between methods | 2% |
+
+Most of the rest of the heap is strings and hash maps. By their number, they're mostly the per-JAR indexes of all methods by name, kept for the run; that's inferred, not measured apart.
+
+**Five ideas**
+
+1. **The program is read once**, and what the analysis needs to know of all classes is recorded then: calls, fields read and written, objects created. Methods, fields and classes are numbers from there on. A class's bytes are read again only to interpret one of its methods.
+2. **The unit is the method, not the JAR.** One table of facts for the program, one record of who read what. A JAR says where code is reported and which copy of a class it sees, which a method's number includes.
+3. **Interpreting is a function**: a method's code and the facts it reads give an immutable result, with what it stores as part of it. The engine applies the result. Interpreting with a caller's constants is the same function, its stores not applied.
+4. **Facts only grow, and are asked for in rounds.** A round interprets all that a set of methods depends on, until nothing changes; then it's final. Between rounds nothing is running, so whoever reads the facts needs no locks and sees no half answers.
+5. **Following is apart from interpreting.** Interpretation says what a method does in its own terms; where a parameter comes from and where an object goes is asked afterwards, over final results.
+
+**The parts**
+
+```mermaid
+flowchart TB
+  detect["<b>Detection</b><br/>findings, and what each call is given"]
+  origins["<b>Origins</b><br/>where a value was chosen"]
+  uses["<b>Uses</b><br/>what is called on an object"]
+  facts["<b>Facts</b><br/>what is known of each method, field and object"]
+  interp["<b>Interpreter</b><br/>one method, over facts"]
+  ops["<b>Operations</b><br/>what an operation gives for constants"]
+  program["<b>Program</b><br/>classes, methods, fields;<br/><b>Calls</b>: what a call may run, what may call a method"]
+  detect --> origins & uses
+  origins --> facts & program
+  uses --> facts & program
+  facts --> interp
+  interp --> ops & program
+```
+
+Arrows go down only. The interpreter reads facts through an interface of its own, `Reads`, so it doesn't know who keeps them.
+
+```java
+/** Read once, immutable. */
+final class Program {
+    Calls calls();                       // targets(call, receiver) and callers(method): the one answer, for values, objects and reachability
+    int[] dependencies(int method);      // the methods its interpretation may read: callees, writers of the fields it reads
+    MethodCode code(int method);         // read from the JAR when asked for, not kept
+}
+
+/** What one method does, in its own terms. Immutable. */
+record Interpretation(int method, List<Call> calls, Value returned, List<Store> stores) {}
+
+/** One method's instructions over what's known so far; keeps nothing. */
+final class Interpreter {
+    Interpretation interpret(int method, Reads reads, Constants bound);   // bound: a caller's constants, or none
+}
+
+/** What is known of the program. Grows during a round, final between rounds. */
+final class Facts {
+    void require(IntSet methods);        // a round: these and all they depend on, until nothing changes
+    Interpretation of(int method);
+    Value field(int field);
+    Contents contents(int object);       // what an object's fields, a map or an array hold, and the calls on it
+    Value evaluate(int method, Constants bound);
+}
+
+/** The calls something came through, innermost first. Immutable, shared tails. */
+record Path(Call call, Path below) {}
+
+final class Origins { Answer of(Value value, Path at); }   // constants with the place each was chosen, or why not known
+final class Uses    { Answer of(int object, Path at); }    // the calls on an object, each with its path
+```
+
+`Value` stays as it is (`AVal`): the [review](#what-a-value-says-about-its-possibilities-reviewed-2026-12-28) found it holds what's needed. `Origins` takes in the walks up for parameters, receivers and an object's setup; `Uses`, following an object up and down.
+
+**What lives how long**
+
+| Lives for | What | Made | Changes |
+| --- | --- | --- | --- |
+| the run | `Program` | first, in parallel by JAR | never |
+| the run | `Facts`: interpretations, fields, contents of objects | as rounds ask | grows within a round; final between |
+| the run | an object's number: the site creating it | with the program | never |
+| a round | the queue, who read what, class files being interpreted | at its start | dropped at its end, but the readers of what a later round may still ask |
+| one interpretation | locals and stack | at its start | dropped; only the `Interpretation` leaves |
+| a question | the walk of `Origins` or `Uses`, what it visited | per argument or object | dropped; the `Answer` leaves |
+| an artifact's scan | findings, objects and events | per artifact | dropped once stated as assets |
+| the run | assets and occurrences | per artifact, merged last | never once made |
+
+Today the queue, reads, question bits, names, parsed classes and indexes of every JAR live for the run.
+
+**A run through it**
+
+```java
+Program program = Program.read(artifacts);
+Facts facts = new Facts(program);
+Set<Question> open = Detection.questions(program, specs);     // the methods calling specified APIs, and what is asked there
+while (!open.isEmpty()) {
+    facts.require(methodsNeededBy(open));                      // parallel by method
+    open = answer(open, facts);                                // parallel by question; those meeting a method not interpreted yet stay open
+}
+```
+
+A question stopping at a caller not interpreted yet is asked again from its start in the next round, which is cheap: following is 2% of the time.
+
+**Held to the aims**
+
+| | How |
+| --- | --- |
+| Plain | six parts, each a question, arrows one way; a run reads as four lines |
+| Efficient | one read of the classes; numbers in place of names; class files not kept |
+| Accurate, one interpretation (1) | a method has one result, whichever JAR asks |
+| Objects as values (2) | the same `Calls`, `Path` and rounds for both, over the program |
+| Nothing lost (4) | an `Answer` has what's known or why it isn't; a limit is a cause |
+| New sources (5) | configuration would be another giver of facts for a field or a call's result |
+
+A finding's own relations (3) are the finding's, not the value analysis's.
+
+**What's asked of it next**
+
+| Item | In this shape |
+| --- | --- |
+| P27, a name put together from what a caller passes | `Origins` meets a value computed from parameters, and asks `evaluate` with the caller's constants |
+| P6, objects into other JARs | nothing of its own: there's no JAR in `Uses` |
+| P16, a getter that could be overridden | `Calls` says what may run, for the whole program |
+| P4, lengths of arrays | in `Contents` |
+
+**What isn't known**, and would decide against parts of it:
+
+1. **How many rounds a run needs.** Each goes a level up the callers, and waits for its slowest method. Many short ones would leave threads idle; today's question bits exist to avoid that wait.
+2. **What the once-only read must record** for dependencies, and its size as numbers. Which strings a method's code loads, and which maps it fills, is needed too.
+3. **Whether results stay the same.** Some of today's rules hold in one JAR only (which array may be changed by others, which getter is followed). Over the program each gives more, or less: every difference to be reviewed.
+4. **Contention on one table** with 12 threads, where today each JAR has its own.
+5. **Reading interpreted classes again** from the JAR, against keeping their bytes.
+6. **Growth.** Some rules aren't of the kind that only grows, e.g. a helper evaluated for constants while there are few of them. Today such a reader is interpreted again and the last result counts. An engine applying whole results can replace a method's stores, but then a fact can shrink, and rounds must still end: the limit of interpretations per method stays.
+
+**For later: JARs the application doesn't use.** A distribution ships JARs no reached code runs. They're to be covered, but as present, with a lower priority, rather than analyzed as eagerly as the rest. Rounds give this a place: the questions of reached methods first, the others after, or in less depth. Reachability is known before the first round, so nothing in the shape has to change. To be decided then: what "present" says in the CBOM, and how sure "not reached" has to be, as code that runs is still marked so in places (R2, R5 of the [roadmap](roadmap.md)).
+
+**Alternatives considered**
+
+- *The parts as sketched before, JARs kept as units*: `Workers`, `Published` and the second read stay, which is most of the engine's complexity and memory.
+- *Interpreting the whole program at once*, without questions: no rounds, but 760,000 methods instead of 35,000.
+- *Summaries only, bottom up*, each method once in the order of calls: simplest, but fields and recursion need the repetition, and names come down from callers.
+
+**Status**: shape agreed 2026-12-29 (D20), subject to a throwaway measurement of 1 and 2, as they carry the design. The way there is planned after it.
+
 #### What a value says about its possibilities (reviewed 2026-12-28)
 
 Asked because table lookups, choices depending on each other and arrays seemed to share a gap: a value as a flat set of possibilities. Checked on the code and on Keycloak and WildFly, **that isn't so: values mostly hold what's needed, and it's lost after them.**
@@ -644,6 +807,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D17 | What a lookup by a key known at run time only gives | 3.2 | done 2026-12-28: the table's rows, as alternatives of one finding |
 | D18 | Sizes of an object with several names | 3.6 | decided 2026-12-28: left out where there are several names, even of a single size since D17, as is what a generator initialized again makes; pairing them is P1 of [the roadmap's accuracy list](roadmap.md#accuracy) |
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
+| D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29, subject to measuring: the program read once, methods instead of JARs as units, facts asked for in rounds. Rounds and the single read to be measured before planning |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 

@@ -8,6 +8,7 @@ What's next, and everything still open. This is the only list: other documents s
 
 - An item is here once, with an ID that doesn't change. Done items are removed: git has the record.
 - A decision that accepts less accuracy adds a row to [Accuracy](#accuracy).
+- What common code of other programs does counts too, not only the applications checked: an example goes into `CommonCodeTest`, disabled if it isn't followed yet.
 - An accuracy item isn't started until it's known how many reached uses it should fix ([quality plan](quality-plan.md)). An example isn't enough.
 - A step is checked by the build with `-Pe2e` and a comparison of the Jenkins, Keycloak and WildFly CBOMs, each difference reviewed. More than 10% on Keycloak's run time is agreed before it merges.
 
@@ -52,7 +53,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | P24 | Names not in our terms | `HMACRIPEMD160`, Elytron's `SHA-512-256` | Aliases in the catalog | the dependencies' reference |
 | P25 | A value read from an object nothing is known about is any stored in that field | a key store of the format `SETTHREADPOOLS` on WildFly, at Artemis' `ServerLocatorImpl:96`: a string kept for something else. Presumably this; not traced | Knowing which object is read; or, for key stores, formats told from other names | |
 | P26 | Why a key store's format isn't known, at 5 reached places | MySQL's `ExportControlled$SslContextBuilder:520`, `:521`, `:578` and `:579`, a field holding the JDK's default type or what a caller gives, and Elytron's `ElytronXmlParser:3566`: neither a format nor a cause. Not traced | | |
-| P27 | A name put together from what a caller passes, or by an operation that isn't folded | `sha(512)` calling `getInstance("SHA-" + bits)`, `"AES/" + mode + "/" + padding`, `byName("sha-1")` calling `n.toUpperCase()`: `unknown` at the helper, though each caller passes a constant. Also with constants only: `StringBuilder`, `String.format`, `replace` | Such a helper evaluated on what its callers pass, as one selecting a constant is. Common in other programs; how many reached uses here isn't counted | |
+| P27 | A name put together from what a caller passes, or by an operation that isn't folded | `sha(512)` calling `getInstance("SHA-" + bits)`, `"AES/" + mode + "/" + padding`, `byName("sha-1")` calling `n.toUpperCase()`: `unknown` at the helper, though each caller passes a constant. Also with constants only: `StringBuilder`, `String.format`, `replace` | Such a helper evaluated on what its callers pass, as one selecting a constant is. Common in other programs; how many reached uses here isn't counted | `CommonCodeTest`, 3 disabled |
 
 ### APIs without specs
 
@@ -99,7 +100,7 @@ From the [design modelling](design-modelling.md), where the decisions are.
 
 | # | What | Why |
 | --- | --- | --- |
-| S1 | How values and objects are followed: about eight classes, among them `Heap`, `Callers`, `Flow`, `ObjectCalls` and `CryptoCallIndex` | D17, one idea, changed 12 source files. Each needed mechanism is to have one place |
+| S1 | How values and objects are followed: about eight classes, among them `Heap`, `Callers`, `Flow`, `ObjectCalls` and `CryptoCallIndex` | D17, one idea, changed 12 source files. First [the design afresh](design-modelling.md#the-value-analysis-designed-afresh-d20-proposed-2026-12-29) (D20), then the way there |
 | S2 (D4) | `Analyzer` in named parts, the interpreter behind an interface | 1,810 lines. Part of S1 |
 | S3 (D3) | A name for `DemandCallIndex` that says what it does | It interprets all a scan needs, not only callers. With S1 |
 | S4 (D5) | One identity for methods inside the engine | Measured first |
