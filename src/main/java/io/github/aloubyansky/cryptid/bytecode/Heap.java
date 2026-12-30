@@ -261,9 +261,6 @@ final class Heap {
      * @param method the storing method
      */
     void arrayStore(AVal array, AVal element, String method) {
-        if (frozen > 0) {
-            return;
-        }
         final Set<Integer> sites = new HashSet<>();
         arraySites(array, sites);
         for (int a : sites) {
@@ -274,34 +271,34 @@ final class Heap {
     }
 
     /**
-     * Records the arrays a value may be as leaving a method on a path: passed to a call, which may
-     * write their elements, e.g. {@code System.arraycopy}, returned, or stored where other code
-     * reads them. Stored into a private field, the methods reading the field, all in the same
-     * analysis, decide whether they leak; otherwise they're leaked.
+     * The arrays a value may be, as far as followed: those that leave a method with it.
      *
-     * @param value the value leaving
-     * @param intoPrivateField whether it's stored into a private field
-     * @param left the arrays that left the method so far on the path
-     * @return {@code left} with these arrays added
+     * @param value the value
+     * @return their allocation sites
      */
-    Set<Integer> leave(AVal value, boolean intoPrivateField, Set<Integer> left) {
+    Set<Integer> arraysOf(AVal value) {
         if (!value.hasCreated()) {
-            return left;
+            return Set.of();
         }
-        Set<Integer> result = left;
+        Set<Integer> arrays = Set.of();
         for (int a : allocationsOf(value)) {
-            if (!arrayCreators.containsKey(a)) {
-                continue;
+            if (arrayCreators.containsKey(a)) {
+                if (arrays.isEmpty()) {
+                    arrays = new HashSet<>();
+                }
+                arrays.add(a);
             }
-            if (!intoPrivateField && frozen == 0 && leaked.add(a)) {
+        }
+        return arrays;
+    }
+
+    /** Records arrays that left a method for where code outside the analysis may write their elements. */
+    void leaked(Set<Integer> arrays) {
+        for (int a : arrays) {
+            if (leaked.add(a)) {
                 tracker.changed(ARRAY, a);
             }
-            if (!result.contains(a)) {
-                result = new HashSet<>(result);
-                result.add(a);
-            }
         }
-        return result;
     }
 
     /**
@@ -523,9 +520,6 @@ final class Heap {
      * the key, or under any key if the key isn't known.
      */
     void put(AVal receiver, AVal key, AVal value) {
-        if (frozen > 0) {
-            return;
-        }
         if (!value.hasCreated()) {
             return;
         }

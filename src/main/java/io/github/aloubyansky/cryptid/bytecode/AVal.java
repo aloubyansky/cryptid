@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -881,6 +882,44 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                 : new AVal(consts, completeness, params, stored,
                         OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE),
                         selectors, causes);
+    }
+
+    /**
+     * The value as stored into a field or an array, where methods other than the storing one read
+     * it: the storing method's parameters become its stored parameters, and the storing method's
+     * receiver isn't kept, only objects created at sites.
+     *
+     * @param method the storing method, {@code owner.name+descriptor}
+     * @return the value, no longer in the storing method's terms
+     */
+    AVal storedBy(String method) {
+        if (params == 0 && stored.isEmpty() && onlyCreated()) {
+            return this;
+        }
+        final Set<StoredParam> own = new HashSet<>();
+        for (int p = 0; p < MAX_PARAMS; p++) {
+            if ((params & (1L << p)) != 0) {
+                own.add(new StoredParam(method, p));
+            }
+        }
+        final Set<StoredParam> kept = new HashSet<>();
+        for (StoredParam p : stored) {
+            kept.add(Heap.detached(p));
+        }
+        final Set<StoredParam> all = union(ordered(kept), own);
+        final boolean dropped = all.size() < kept.size() + own.size();
+        return new AVal(consts, dropped ? completeness.max(Completeness.OPEN) : completeness, 0, all,
+                createdObjects().objects(),
+                0, dropped ? causes(causes, Set.of(TOO_MANY_STORED)) : causes);
+    }
+
+    private boolean onlyCreated() {
+        for (Ref r : objects) {
+            if (!(r instanceof Created)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

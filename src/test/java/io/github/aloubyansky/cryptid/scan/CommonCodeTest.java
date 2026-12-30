@@ -69,6 +69,87 @@ class CommonCodeTest {
     }
 
     @Test
+    void readInTheMethodStoringIt() throws Exception {
+        // stores are applied once the method is interpreted, which it then is again
+        assertAssets(List.of("SHA-256 in field", "SHA-384 in array", "SHA-512 in map"), """
+                static String alg;
+                static void field() throws Exception { alg = "SHA-256"; MessageDigest.getInstance(alg); }
+                static void array() throws Exception {
+                    String[] algs = new String[1];
+                    algs[0] = "SHA-384";
+                    MessageDigest.getInstance(algs[0]);
+                }
+                static void map() throws Exception {
+                    java.util.Map<String, Md> digests = new java.util.HashMap<>();
+                    digests.put("strong", new Md("SHA-512"));
+                    MessageDigest.getInstance(digests.get("strong").alg);
+                }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
+    @Test
+    @Disabled("P30 in docs/roadmap.md: a field named by the class it's accessed through")
+    void nameStoredIntoAnInheritedField() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static abstract class Base {
+                    protected String alg;
+                    final String alg() { return alg; }
+                }
+                static class Strong extends Base { Strong() { alg = "SHA-256"; } }
+                static void digest() throws Exception { MessageDigest.getInstance(new Strong().alg()); }
+                """);
+    }
+
+    @Test
+    @Disabled("P31 in docs/roadmap.md: a constant stored into a field is any object's")
+    void nameEachObjectSetsItself() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Conf {
+                    private String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    MessageDigest.getInstance(c.alg());
+                }
+                static void label() { Conf c = new Conf(); c.weak(); System.out.println(c.alg()); }
+                """);
+    }
+
+    @Test
+    @Disabled("P31 in docs/roadmap.md: what a field held before stays")
+    void nameOverwritten() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Conf { String alg; }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.alg = "MD5";
+                    c.alg = "SHA-256";
+                    MessageDigest.getInstance(c.alg);
+                }
+                """);
+    }
+
+    @Test
+    @Disabled("P17 in docs/roadmap.md: a map keeps objects only")
+    void nameFromAMapOfStrings() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static void digest() throws Exception {
+                    Map<String, String> names = new HashMap<>();
+                    names.put("alg", "SHA-256");
+                    MessageDigest.getInstance(names.get("alg"));
+                }
+                """);
+    }
+
+    @Test
     void builderOfALibrary() throws Exception {
         assertAssets(List.of("SHA-512 in made"), """
                 static class Strong extends Names.Fluent { public String alg() { return "SHA-512"; } }

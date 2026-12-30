@@ -17,8 +17,8 @@ final class Frame {
     private AVal[] stack;
     private boolean[] wide;
     private int sp;
-    /** Arrays created by the method that left it on the paths here, see {@link Heap#leave}; shared, replaced on change. */
-    Set<Integer> leftArrays = Set.of();
+    /** The arrays that left the method on the paths here, by allocation site; shared, replaced on change. */
+    private Set<Integer> leftArrays = Set.of();
 
     Frame(int localCount) {
         locals = new AVal[localCount];
@@ -92,6 +92,20 @@ final class Frame {
             changed = true;
         }
         return changed;
+    }
+
+    /** The arrays that left the method on the paths here, by allocation site. */
+    Set<Integer> leftArrays() {
+        return leftArrays;
+    }
+
+    /** Adds arrays leaving the method here. */
+    void leave(Set<Integer> arrays) {
+        if (!leftArrays.containsAll(arrays)) {
+            final Set<Integer> union = new HashSet<>(leftArrays);
+            union.addAll(arrays);
+            leftArrays = union;
+        }
     }
 
     /** Pushes a value taking one slot. */

@@ -6,15 +6,15 @@ import java.util.function.Predicate;
 import io.github.aloubyansky.cryptid.program.JarModels;
 
 /**
- * The interprocedural environment a {@link MethodInterpreter} reads from and (in fixpoint mode)
- * writes to while interpreting a single method.
+ * The interprocedural environment a {@link MethodInterpreter} reads from while interpreting a
+ * single method. What the method stores is part of its result; what its calls give is still
+ * recorded in the {@link #heap} meanwhile.
  *
  * <p>
  * Separates intraprocedural bytecode semantics from {@link Analyzer}'s fixpoint scheduling,
- * dependency tracking, and constant-bound specialization: fixpoint interpretation runs against a
- * mutable environment backed by the analyzer's tables and {@link Heap}; specialization runs
- * against a read-only environment whose {@link #putField} is a no-op and whose specialization
- * hooks bind stored parameters and evaluate callees on constants.
+ * dependency tracking, and constant-bound specialization: fixpoint interpretation runs against
+ * the analyzer's tables and {@link Heap}, noting what's read; specialization runs against them
+ * frozen, with hooks that bind stored parameters and evaluate callees on constants.
  */
 interface MethodEnv {
 
@@ -69,25 +69,6 @@ interface MethodEnv {
      * @return the field's value, or {@code null} if nothing has been stored into it
      */
     AVal fieldValue(String fieldKey);
-
-    /**
-     * Merges a value stored into a field (no-op in specializing mode).
-     *
-     * @param fieldKey {@code owner.name}
-     * @param stored the value being stored
-     * @param method the storing method, {@code owner.name+descriptor}
-     */
-    void putField(String fieldKey, AVal stored, String method);
-
-    /**
-     * Stores a value into a static field, which other artifacts may read, in fixpoint mode;
-     * ignored in specializing mode.
-     *
-     * @param fieldKey {@code owner.name}
-     * @param stored the value being stored
-     * @param method the storing method, {@code owner.name+descriptor}
-     */
-    void putStatic(String fieldKey, AVal stored, String method);
 
     /**
      * Reads the current return summary of a method in this artifact, recording a dependency in

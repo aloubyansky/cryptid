@@ -764,6 +764,8 @@ public final class Analyzer {
                             fixpointEnv, method, source, mm, mm.code().get(), null);
                     calls.addAll(in.calls());
                     returned = in.returned();
+                    // before the commit, as finding the arrays and maps stored into is reading, too
+                    apply(in, method);
                 } catch (RuntimeException e) {
                     failed.add(method);
                     returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "failed", method, -1));
@@ -1179,6 +1181,28 @@ public final class Analyzer {
         return siteIds.computeIfAbsent(method + "#" + index, k -> numbering.next(method));
     }
 
+    /**
+     * Applies what a method stores. If it read what this changes, it's interpreted again, as any
+     * other reader is.
+     */
+    private void apply(MethodInterpreter.Interpretation in, String method) {
+        for (Store store : in.stores()) {
+            if (store instanceof Store.ToField f) {
+                putField(f.field(), f.value(), method);
+            } else if (store instanceof Store.ToStatic s) {
+                putField(s.field(), s.value(), method);
+                if (s.value().hasCreated()) {
+                    storedStatics.add(s.field());
+                }
+            } else if (store instanceof Store.ToArray a) {
+                heap.arrayStore(a.array(), a.value().storedBy(method), method);
+            } else if (store instanceof Store.ToMap m) {
+                heap.put(m.map(), m.key(), m.value());
+            }
+        }
+        heap.leaked(in.leaving());
+    }
+
     private void putField(String key, AVal stored, String method) {
         if (models.isEnumConstantField(key)) {
             final int dot = key.indexOf('.');
@@ -1193,7 +1217,7 @@ public final class Analyzer {
                 }
             }
         }
-        final AVal v = MethodInterpreter.asStored(stored, method);
+        final AVal v = stored.storedBy(method);
         final AVal prev = fields.get(key);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
@@ -1201,13 +1225,6 @@ public final class Analyzer {
             if (fixpoint != null) {
                 fixpoint.changed(fixpoint.key(FIELD, key));
             }
-        }
-    }
-
-    private void putStatic(String field, AVal stored, String method) {
-        putField(field, stored, method);
-        if (stored.hasCreated()) {
-            storedStatics.add(field);
         }
     }
 
@@ -1383,16 +1400,6 @@ public final class Analyzer {
         }
 
         @Override
-        public void putField(String fieldKey, AVal stored, String method) {
-            Analyzer.this.putField(fieldKey, stored, method);
-        }
-
-        @Override
-        public void putStatic(String fieldKey, AVal stored, String method) {
-            Analyzer.this.putStatic(fieldKey, stored, method);
-        }
-
-        @Override
         public AVal returnOf(String method) {
             return Analyzer.this.returnOf(method);
         }
@@ -1501,16 +1508,6 @@ public final class Analyzer {
         @Override
         public AVal fieldValue(String fieldKey) {
             return fields.get(fieldKey);
-        }
-
-        @Override
-        public void putField(String fieldKey, AVal stored, String method) {
-            // read-only: what holds only for some constants isn't a field's value
-        }
-
-        @Override
-        public void putStatic(String fieldKey, AVal stored, String method) {
-            // read-only, as putField
         }
 
         @Override

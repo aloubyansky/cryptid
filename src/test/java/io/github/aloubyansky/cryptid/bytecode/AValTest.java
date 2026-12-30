@@ -196,6 +196,18 @@ class AValTest {
                 () -> new AVal.Passed(Set.of(), Completeness.EXACT, 0, Set.of(byKey), 0, Set.of()));
     }
 
+    /** What's stored is read by other methods: parameters say whose they are, the receiver goes. */
+    @Test
+    void storedValueLeavesTheMethodsTerms() {
+        final AVal created = AVal.allocated(7, AVal.Unknown.of(AVal.Cause.OBJECT, "new a", "a.m()V", 1));
+        assertSame(created, created.storedBy("a.m()V"));
+        final AVal stored = AVal.param(1).merge(AVal.SELF).merge(created).storedBy("a.set(II)V");
+        assertEquals(0, stored.params());
+        assertEquals(Set.of(new AVal.StoredParam("a.set(II)V", 1)), stored.stored());
+        assertFalse(stored.mayBeThis());
+        assertEquals(created.objects(), stored.objects());
+    }
+
     /** Any object is said, not left to an empty list. */
     @Test
     void anyObjectIsExplicit() {

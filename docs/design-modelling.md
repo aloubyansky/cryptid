@@ -175,7 +175,7 @@ flowchart TB
   end
   subgraph values["Values (interpretation)"]
     Analyzer --> MethodInterpreter & Heap & Worklist
-    MethodInterpreter --> Frame & MeetingPoints & Operations
+    MethodInterpreter --> Frame & MeetingPoints & Operations & Store
     Operations --> AVal
   end
   subgraph cross["Across artifacts"]
@@ -213,7 +213,7 @@ flowchart TB
 
 ### 3.2 Values in one artifact: `Analyzer`, `MethodInterpreter`, `MethodEnv`, `Heap`, `AVal`, `Worklist`, `DependencyOrder`
 
-**As is.** `MethodInterpreter` (837) interprets one method over `AVal`s against a `MethodEnv`; what operations give for values is in `Operations`. `Analyzer` (1,770) runs the fixpoint over an artifact's methods and has these roles:
+**As is.** `MethodInterpreter` (824) interprets one method over `AVal`s against a `MethodEnv`; what operations give for values is in `Operations`, and what the method stores is part of the result, as `Store`s. `Analyzer` (1,610) applies them and runs the fixpoint over an artifact's methods and has these roles:
 
 1. the fixpoint: units, reads, `changed`, the cap, `PENDING` handling (`Fixpoint`, `interpret`, `run`);
 2. the cross-artifact protocol: question bits (`ask`, `spread`, `questionsOf`, `questionsOfField`, `workers`);
@@ -474,7 +474,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
    Settled: values and objects follow a method a class inherits as the JVM does (D21, built 2026-12-29), i.e. one that is static or final and called through a subclass, `super.m()`, and a setter or a helper called on a subclass, in any JAR. Jenkins' CBOM is the same; Keycloak's has 12 occurrences more, 6 reached, the curves `secp384r1` and `secp521r1` of generated keys; WildFly's 4 reached keys more, 12 occurrences for 2 `unknown`s in a JWT library, not reached, and 18 `unknown`s, not reached, gave way to the rows of the table looked up, which are reported there. Runs take 0.2 to 1.3 s longer, interpreting 2 to 11% more methods.
 4. **Interpreting as a function**, its stores applied by the engine; `Operations` apart, after which P27 can be done.
 
-   Today `MethodInterpreter` changes the analyzer's tables and `Heap` while it runs, and reads them back:
+   Before part 3, `MethodInterpreter` changed the analyzer's tables and `Heap` while it ran, and read them back:
 
    | What it writes | Where | Read back in the same interpretation |
    | --- | --- | --- |
@@ -500,7 +500,8 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    1. **`Operations` apart** (built 2026-12-30): constants, arithmetic, conversions, comparisons, `String` methods and concatenation, over values only.
    2. **The interpreter's own parts apart** (built 2026-12-30): `Frame`, `MeetingPoints` (where the sides of branches meet) and `ElementQueue` are classes of their own. A `MethodInterpreter` is made for each interpretation and keeps what it needs as fields, in place of up to nine parameters passed along; its loop is `pass`, one instruction `step`.
-   3. **Stores in the result**: `Interpretation.stores`, for fields, arrays and maps, applied by the analyzer.
+   3. **Stores in the result** (built 2026-12-30): `Interpretation.stores`, for fields, arrays and maps, in the method's own terms, and `leaving`, the arrays leaving it. The analyzer applies them (`Analyzer.apply`) before the commit, and a method that read what it then changed is interpreted again. Of an instruction run several times, what it stored last counts, when its frame has all that reaches it. The CBOMs are identical and runs take as long as before. A field's store says which object it's into, for scopes; it isn't used yet when applied. 3 to 4% more interpretations, all repeats. Sites creating objects and arrays are still recorded meanwhile, with the calls.
+      Before part 4, fields a class inherits get one name (P30 of the [roadmap](roadmap.md)), or scopes would be built on two.
    4. **Calls in the result**: what each call gives is one immutable record, `CallResult`. The interpretation keeps its own and `Heap` is asked through them, its own first, then the program's. The analyzer compares them with the previous interpretation's, in place of `Heap.recorded` and `commit`. The most delicate part.
 
       Where a record is kept and what others see of it follows from its scope: [below](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30).

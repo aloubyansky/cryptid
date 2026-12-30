@@ -4,6 +4,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -50,11 +51,11 @@ import io.smallrye.classfile.instruction.ThrowInstruction;
 import io.smallrye.classfile.instruction.TypeCheckInstruction;
 
 /**
- * Intraprocedural abstract bytecode interpreter over {@link AVal}frame.
+ * Intraprocedural abstract bytecode interpreter over {@link AVal}s.
  *
  * <p>
  * Each {@link #interpret} call makes one for a single method and runs its worklist fixpoint against
- * the supplied {@link MethodEnv}, producing its {@link CallSite}s and returned {@link AVal}. Both
+ * the supplied {@link MethodEnv}, producing its {@link CallSite}s, returned {@link AVal} and {@link Store}s. Both
  * normal fixpoint rounds and constant-bound specializations run through this class, differing only
  * in their {@link MethodEnv} and optional {@code bound} parameter constants. What the code does to
  * values is in {@link Operations}, the locals and the stack in {@link Frame}, and which parameters
@@ -63,12 +64,17 @@ import io.smallrye.classfile.instruction.TypeCheckInstruction;
 final class MethodInterpreter {
 
     /**
-     * A method's call sites and returned value, from one interpretation.
+     * What one interpretation of a method gives. What it stores isn't applied: until whoever asked
+     * for it does, the method reads its fields, arrays and maps as they were before.
      *
      * @param calls the call sites, in bytecode order
      * @param returned the merged value returned across normal return paths
+     * @param stores what it stores, in the order first met
+     * @param leaving the arrays leaving it to where code outside the analysis may write them, by
+     *        allocation site: passed to a call, returned, or stored other than into a private field,
+     *        whose readers, all in the same analysis, decide whether they leave
      */
-    record Interpretation(List<CallSite> calls, AVal returned) {
+    record Interpretation(List<CallSite> calls, AVal returned, Collection<Store> stores, Set<Integer> leaving) {
     }
 
     /** A synthetic {@code $SwitchMap$} array an enum's {@code switch} looks its case up in, read only in specializations. */
@@ -100,6 +106,9 @@ final class MethodInterpreter {
     private Map<Integer, CallSite> calls;
     /** The sites of the objects it created. */
     private Set<Integer> newSites;
+    /** Per element, what it stores: as of the last time it ran, when its frame has all that reaches it. */
+    private Map<Integer, Store> stores;
+    private Set<Integer> leaving;
     /** Merged into by every return, from nothing yet. */
     private AVal returned;
     /** Whether some return gives nothing yet, and whether some gives a value. */
@@ -182,6 +191,8 @@ final class MethodInterpreter {
         frames[0] = entry;
         calls = new LinkedHashMap<>();
         newSites = new HashSet<>();
+        stores = new LinkedHashMap<>();
+        leaving = new HashSet<>();
         returned = AVal.NONE;
         returnsPending = false;
         returnsValue = false;
@@ -212,7 +223,15 @@ final class MethodInterpreter {
             MethodCfg.guards(elements, labels, handlers, calls);
         }
         // only nothing yet returned: nothing yet, not a value that's none, e.g. of a method that always throws
-        return new Interpretation(new ArrayList<>(calls.values()), returnsPending && !returnsValue ? AVal.PENDING : returned);
+        return new Interpretation(new ArrayList<>(calls.values()), returnsPending && !returnsValue ? AVal.PENDING : returned,
+                stores.values(), leaving);
+    }
+
+    /** Notes the arrays a value may be as leaving the method. */
+    private void leave(Frame frame, AVal value) {
+        final Set<Integer> arrays = heap.arraysOf(value);
+        leaving.addAll(arrays);
+        frame.leave(arrays);
     }
 
     /** Merges a frame into the one at a target, which is run again if that changes it. */
@@ -292,8 +311,8 @@ final class MethodInterpreter {
         } else if (el instanceof ArrayStoreInstruction) {
             final AVal value = frame.pop();
             frame.pop();
-            heap.arrayStore(frame.pop(), asStored(value, method), method);
-            frame.leftArrays = heap.leave(value, false, frame.leftArrays);
+            stores.put(i, new Store.ToArray(frame.pop(), value));
+            leave(frame, value);
         } else if (el instanceof TypeCheckInstruction tc) {
             final AVal v = frame.pop();
             frame.push(tc.opcode() == Opcode.CHECKCAST ? v : Operations.instanceOf(v, method, lines[i]));
@@ -338,7 +357,8 @@ final class MethodInterpreter {
         // for (String alg : new String[] {"RSA", "EC"}); an index computed from
         // parameters selects the element
         frame.push(heap
-                .element(frame.pop(), method, frame.leftArrays, AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, lines[i]))
+                .element(frame.pop(), method, frame.leftArrays(),
+                        AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, lines[i]))
                 .selectedBy(index), al.typeKind().slotSize());
     }
 
@@ -373,7 +393,7 @@ final class MethodInterpreter {
         if (r.opcode() == Opcode.ARETURN) {
             // returns on the sides of a branch on parameters meet at the exit
             returned = meeting.meetAtExit(returned, top);
-            heap.leave(top, false, frame.leftArrays);
+            leave(frame, top);
         } else {
             // a primitive's value isn't summarized, the parameters it's computed from are
             returned = returned.merge(AVal.computed(List.of(top),
@@ -469,27 +489,23 @@ final class MethodInterpreter {
                 final AVal read = heap.read(field == null ? unknown : field, receiver, method, method + "#" + index, unknown);
                 frame.push(env.bindStored(read), size);
             }
-            case PUTSTATIC -> {
-                final AVal v = frame.pop();
-                frame.leftArrays = heap.leave(v, models.isPrivateArrayField(key), frame.leftArrays);
-                env.putStatic(key, v, method);
-            }
+            case PUTSTATIC -> stores.put(index, new Store.ToStatic(key, stored(frame, key)));
             default -> {
-                final AVal v = frame.pop();
-                frame.leftArrays = heap.leave(v, models.isPrivateArrayField(key), frame.leftArrays);
-                env.putField(key, v, method);
-                frame.pop();
+                final AVal value = stored(frame, key);
+                stores.put(index, new Store.ToField(frame.pop(), key, value));
             }
         }
     }
 
-    private static boolean onlyCreated(AVal v) {
-        for (AVal.Ref r : v.objects()) {
-            if (!(r instanceof AVal.Created)) {
-                return false;
-            }
+    /** Takes the value stored into a field off the stack; its arrays leave the method. */
+    private AVal stored(Frame frame, String field) {
+        final AVal value = frame.pop();
+        if (models.isPrivateArrayField(field)) {
+            frame.leave(heap.arraysOf(value));
+        } else {
+            leave(frame, value);
         }
-        return true;
+        return value;
     }
 
     private AVal newArray(int index, String type, int dimensions) {
@@ -509,32 +525,6 @@ final class MethodInterpreter {
         }
         return v.objects().isEmpty() ? v
                 : new AVal(v.consts(), v.completeness(), v.params(), v.stored(), Set.of(), v.selectors(), v.causes());
-    }
-
-    /**
-     * A value as stored into the heap (fields or arrays), where methods other than the storing one
-     * read it: the storing method's parameters become its stored parameters, and the storing
-     * method's receiver isn't kept, only objects created at sites.
-     */
-    static AVal asStored(AVal stored, String method) {
-        if (stored.params() == 0 && stored.stored().isEmpty() && onlyCreated(stored)) {
-            return stored;
-        }
-        final Set<AVal.StoredParam> params = new HashSet<>();
-        for (int p = 0; p < AVal.MAX_PARAMS; p++) {
-            if ((stored.params() & (1L << p)) != 0) {
-                params.add(new AVal.StoredParam(method, p));
-            }
-        }
-        final Set<AVal.StoredParam> kept = new HashSet<>();
-        for (AVal.StoredParam p : stored.stored()) {
-            kept.add(Heap.detached(p));
-        }
-        final Set<AVal.StoredParam> all = AVal.union(AVal.ordered(kept), params);
-        final boolean dropped = all.size() < kept.size() + params.size();
-        return new AVal(stored.consts(), dropped ? stored.completeness().max(AVal.Completeness.OPEN) : stored.completeness(),
-                0, all, stored.createdObjects().objects(), 0,
-                dropped ? AVal.causes(stored.causes(), Set.of(AVal.TOO_MANY_STORED)) : stored.causes());
     }
 
     private AVal returnedBy(String key, AVal[] args, AVal receiver, int index) {
@@ -571,10 +561,10 @@ final class MethodInterpreter {
         cs.receiver = cs.receiver.merge(receiver);
         for (int p = 0; p < args.length; p++) {
             cs.args[p] = cs.args[p]
-                    .merge(t.parameterType(p).isArray() ? passedArray(args[p], line, frame.leftArrays) : args[p]);
+                    .merge(t.parameterType(p).isArray() ? passedArray(args[p], line, frame.leftArrays()) : args[p]);
         }
         for (AVal arg : args) {
-            frame.leftArrays = heap.leave(arg, false, frame.leftArrays);
+            leave(frame, arg);
         }
         if (Callee.isVirtual(ii)) {
             // of all paths reaching the call, as its receiver is
@@ -612,7 +602,7 @@ final class MethodInterpreter {
             if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
                 heap.lookup(id, method, cs.receiver, cs.args[contract.key()]);
             } else if (contract != null && contract.value() != null && contract.value() < args.length) {
-                heap.put(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]);
+                stores.put(index, new Store.ToMap(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]));
             }
             AVal folded = owner.equals("java/lang/String") ? Operations.stringMethod(name, receiver, args) : null;
             if (folded == null && specializing) {
@@ -816,7 +806,7 @@ final class MethodInterpreter {
         final AVal[] args = new AVal[t.parameterCount()];
         for (int p = args.length - 1; p >= 0; p--) {
             args[p] = frame.pop();
-            frame.leftArrays = heap.leave(args[p], false, frame.leftArrays);
+            leave(frame, args[p]);
         }
         if (t.returnType().descriptorString().equals("V")) {
             return;
