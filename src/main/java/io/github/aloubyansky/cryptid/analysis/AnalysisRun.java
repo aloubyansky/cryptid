@@ -112,10 +112,11 @@ public final class AnalysisRun {
             // the program is read also when every scan is cached: reachability, availability and
             // failing without entry points come from it and aren't in the scans, so a cached run would
             // differ from a first one
-            reach = ProgramReach.of(program, input, options, specs.entryPoints());
+            final Providers providers = providers(program);
+            reach = ProgramReach.of(program, input, options, specs.entryPoints(),
+                    options.reachability() ? providers.creations(parallel) : List.of());
             final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(specs));
 
-            final Providers providers = providers(program);
             // not needed when every scan is cached, nor are the names it translates with
             final BytecodeScanner scanner = cached.size() == artifacts.size() ? null
                     : new BytecodeScanner(specs, program, callers, new RegistryTables(specs.cryptoApis().registries(), program,

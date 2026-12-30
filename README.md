@@ -149,7 +149,7 @@ Reachability is computed unless `--no-reachability` is given: entry points are d
 - `evidence.callstack` of a reached asset is a shortest path from an entry point to it, innermost frame first;
 - `metadata` has `cryptid:reachability` (`computed`, or `unknown` with `--no-reachability`) and `cryptid:reachability:entry-points`, a count per kind, exposure and source.
 
-A virtual call reaches the implementations of the classes instantiated in reached code, or by the runtime: beans, service providers, the classes declaring entry points. A class's static initializer is reached with its first reached method, or where reached code reads or writes a static field it declares (since 2026-12-30). Reflection, other than service loading, isn't followed.
+A virtual call reaches the implementations of the classes instantiated in reached code, or by the runtime: beans, service providers, the classes declaring entry points. A class's static initializer is reached with its first reached method, or where reached code reads or writes a static field it declares (since 2026-12-30). A service a method asks a security provider for and creates, `provider.getService("PasswordFactory", …).newInstance(…)`, reaches the classes registered for that type, and for the algorithm where the method names it, by registrations that are reached, too (since 2026-12-30). Other reflection, except service loading, isn't followed, nor is what the JCA creates for `getInstance`.
 
 #### Availability
 

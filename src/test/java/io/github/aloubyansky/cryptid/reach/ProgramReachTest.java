@@ -91,7 +91,8 @@ class ProgramReachTest {
         for (EntryPoint e : entryPoints) {
             input.entryPoint(e);
         }
-        return ProgramReach.of(program, input.build(), AnalysisOptions.builder().reachability(reachability).build(), specs);
+        return ProgramReach.of(program, input.build(), AnalysisOptions.builder().reachability(reachability).build(), specs,
+                List.of());
     }
 
     @Test

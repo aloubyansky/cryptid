@@ -15,6 +15,7 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.jboss.logging.Logger;
@@ -22,6 +23,7 @@ import org.jboss.logging.Logger;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.reach.ProgramReach;
+import io.github.aloubyansky.cryptid.reach.ServiceCreation;
 import io.github.aloubyansky.cryptid.util.Parallel;
 
 /**
@@ -35,6 +37,8 @@ import io.github.aloubyansky.cryptid.util.Parallel;
 public final class Providers {
 
     private static final Logger log = Logger.getLogger(Providers.class);
+
+    private static final String PROVIDER = "java/security/Provider";
 
     private final Program program;
     private final Function<Path, ProviderRegistrations.Registrations> reader;
@@ -80,7 +84,7 @@ public final class Providers {
         final long t0 = System.currentTimeMillis();
         // the JDK's read while the artifacts' are
         final CompletableFuture<List<ProviderRegistrations.Registrations>> jdks = CompletableFuture.supplyAsync(this::jdk);
-        final List<Path> jars = program.classes().artifactsWithSubtypes("java/security/Provider").stream()
+        final List<Path> jars = program.classes().artifactsWithSubtypes(PROVIDER).stream()
                 .map(path -> program.artifact(path).jar()).toList();
         final List<ProviderRegistrations.Registrations> artifacts = parallel.apply(jars, j -> {
             final long t = System.currentTimeMillis();
@@ -94,6 +98,69 @@ public final class Providers {
         log.infof("Names of JCA services: the JDK's providers' and those of %d artifacts with providers, read in %d ms",
                 jars.size(), System.currentTimeMillis() - t0);
         return new ServiceNames(all);
+    }
+
+    /**
+     * The classes the program's methods create as services they ask a provider for: those that
+     * the providers in the program register for the type asked for, and the algorithm where the method
+     * says it. Which provider is asked isn't known, so any whose registering is reached may be.
+     *
+     * @param parallel reads the artifacts
+     * @return the creations, in the order of the analysis; none if only the JDK's providers have the
+     *         services
+     * @throws IOException if reading is interrupted
+     */
+    public List<ServiceCreation> creations(Parallel parallel) throws IOException {
+        final long t0 = System.currentTimeMillis();
+        final Predicate<String> isProvider = c -> c.equals(PROVIDER) || program.classes().supertypes(c).contains(PROVIDER);
+        final List<List<ServiceRequests.Request>> requests = parallel.apply(program.artifacts(),
+                a -> program.isRead(a.jar()) ? ServiceRequests.read(program.models(a.jar()), isProvider) : List.of(),
+                "Read service requests of");
+        if (requests.stream().allMatch(List::isEmpty)) {
+            return List.of();
+        }
+        final List<String> providers = program.classes().artifactsWithSubtypes(PROVIDER);
+        final List<ProviderRegistrations.Registrations> registered = parallel.apply(providers,
+                path -> registrations(program.artifact(path).jar()), "Read registrations of");
+        final List<ServiceCreation> result = new ArrayList<>();
+        for (int i = 0; i < requests.size(); i++) {
+            final String artifact = program.artifacts().get(i).path();
+            for (ServiceRequests.Request r : requests.get(i)) {
+                for (int p = 0; p < providers.size(); p++) {
+                    final Map<String, Set<String>> registeredIn = registered.get(p).registeredIn();
+                    for (String c : classesFor(r, registered.get(p))) {
+                        result.add(new ServiceCreation(artifact, r.method(), providers.get(p), registeredIn.get(c),
+                                c.replace('.', '/')));
+                        log.debugf("%s may create %s, registered in %s", r.method(), c, registeredIn.get(c));
+                    }
+                }
+            }
+        }
+        log.infof(
+                "Services methods ask a provider for and create: %d requests, %d classes registered for them in the artifacts,"
+                        + " read in %d ms",
+                requests.stream().mapToInt(List::size).sum(), result.size(),
+                System.currentTimeMillis() - t0);
+        return result;
+    }
+
+    /** The names of the classes registered for what's asked for. */
+    private static Set<String> classesFor(ServiceRequests.Request request, ProviderRegistrations.Registrations r) {
+        final Set<String> result = new TreeSet<>();
+        for (String algorithm : request.algorithms()) {
+            result.addAll(ProviderResolution.lookup(r, request.type(), algorithm));
+        }
+        if (request.algorithms().isEmpty()) {
+            final int length = request.type().length();
+            r.services().forEach((key, classes) -> {
+                // type.algorithm, the type in any case, as Provider looks it up
+                if (key.length() > length && key.charAt(length) == '.'
+                        && key.regionMatches(true, 0, request.type(), 0, length)) {
+                    result.addAll(classes);
+                }
+            });
+        }
+        return result;
     }
 
     /**

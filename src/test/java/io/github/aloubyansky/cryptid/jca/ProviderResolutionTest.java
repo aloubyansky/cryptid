@@ -27,14 +27,15 @@ class ProviderResolutionTest {
                     "Cipher.AES/GCM", Set.of("org.bouncycastle.jcajce.provider.symmetric.AES$GCM"),
                     "SecretKeyFactory.PBKDF2WITHHMACSHA256",
                     Set.of("org.bouncycastle.jcajce.provider.symmetric.PBEPBKDF2$PBKDF2withSHA256"),
-                    "MessageDigest.SHA-256", Set.of("org.bouncycastle.jcajce.provider.digest.SHA256$Digest")));
+                    "MessageDigest.SHA-256", Set.of("org.bouncycastle.jcajce.provider.digest.SHA256$Digest")),
+            Map.of());
 
     private static final String SPI = "org.bouncycastle.jcajce.provider.symmetric.PBEPBKDF2$PBKDF2withSHA256";
 
     /** The JDK's own provider registering the PBKDF2 name too, as SunJCE does. */
     private static final ProviderRegistrations.Registrations SUNJCE = new ProviderRegistrations.Registrations(0, Set.of(),
             Set.of(), Map.of(), Map.of(),
-            Map.of("SecretKeyFactory.PBKDF2WithHmacSHA256", Set.of("com.sun.crypto.provider.PBKDF2Core$HmacSHA256")));
+            Map.of("SecretKeyFactory.PBKDF2WithHmacSHA256", Set.of("com.sun.crypto.provider.PBKDF2Core$HmacSHA256")), Map.of());
 
     private static ProviderResolution.Result resolve(Set<String> providers, List<ProviderRegistrations.Registrations> jdk) {
         final Hierarchy hierarchy = new Hierarchy(List.of("org.bouncycastle/bcprov/1"));

@@ -81,6 +81,10 @@ class ProviderRegistrationsTest {
                 "Cipher.Blowfish", Set.of("org.acme.spi.Blowfish$ECB"),
                 "Signature.SHA256WITHRSAANDMGF1", Set.of("org.acme.spi.Pss"),
                 "Signature.SHA256WITHRSAANDSHAKE128", Set.of("org.acme.spi.Pss")), r.services());
+        // all through the constructor, also those a helper it calls registers
+        final Set<String> constructor = Set.of("org/acme/AcmeProvider.<init>()V");
+        assertEquals(Map.of("org.acme.spi.Acme256", constructor, "org.acme.spi.Aes$ECB", constructor,
+                "org.acme.spi.Blowfish$ECB", constructor, "org.acme.spi.Pss", constructor), r.registeredIn());
         assertEquals(Map.of("ALG.ALIAS.CIPHER.AES", "AES", "ALG.ALIAS.CIPHER.BLOWFISH", "Blowfish",
                 "ALG.ALIAS.SIGNATURE.SHA256WITHRSASSA-PSS", "SHA256WITHRSAANDMGF1"), r.aliases());
         assertTrue(r.partial().isEmpty(), r.partial().toString());

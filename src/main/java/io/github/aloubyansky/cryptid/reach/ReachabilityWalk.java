@@ -35,6 +35,8 @@ import io.github.aloubyansky.cryptid.program.Types;
  * and of those whose static fields it reads or writes are reached;
  * <li>an instantiated type's methods that override a method of a JDK supertype are reached,
  * since the JDK calls them, e.g. {@code Runnable.run};
+ * <li>the services it creates by asking a provider are instantiated, with their constructors
+ * reached, once a method registering them is, too;
  * <li>an instantiated type's callbacks, its own and those it inherits, e.g. a JAX-RS
  * sub-resource's methods, become entry points of their own.
  * </ol>
@@ -115,6 +117,29 @@ public final class ReachabilityWalk {
         return this;
     }
 
+    /** Method creating or registering services -> these services: whichever is processed last finds both reached. */
+    private final Map<Integer, List<ServiceCreation>> creations = new HashMap<>();
+
+    /**
+     * Has methods create services by reflection.
+     *
+     * @param services the services
+     * @return this walk
+     */
+    public ReachabilityWalk creating(List<ServiceCreation> services) {
+        for (ServiceCreation s : services) {
+            final int method = graph.method(s.artifact(), s.method());
+            if (method < 0) {
+                continue;
+            }
+            creations.computeIfAbsent(method, k -> new ArrayList<>()).add(s);
+            for (String registering : s.registeredIn()) {
+                creations.computeIfAbsent(graph.method(s.provider(), registering), k -> new ArrayList<>()).add(s);
+            }
+        }
+        return this;
+    }
+
     /**
      * What the walk found.
      *
@@ -135,12 +160,7 @@ public final class ReachabilityWalk {
     public Summary walk(Set<String> runtimeInstantiated) {
         for (String name : new TreeSet<>(runtimeInstantiated)) {
             for (int t : graph.types(name)) {
-                instantiate(t, RUNTIME, -1);
-                for (int m : graph.declaredMethods(t)) {
-                    if (graph.member(m).startsWith("<init>")) {
-                        reach(m, RUNTIME, -1);
-                    }
-                }
+                construct(t, RUNTIME, -1);
             }
         }
         for (int e = 0; e < entryPoints.size(); e++) {
@@ -202,6 +222,35 @@ public final class ReachabilityWalk {
         }
         for (int t : graph.instantiated(m)) {
             instantiate(t, from, m);
+        }
+        for (ServiceCreation s : creations.getOrDefault(m, List.of())) {
+            create(s);
+        }
+    }
+
+    /** Creates a service, if the method creating it and one registering it are reached. */
+    private void create(ServiceCreation service) {
+        final int method = graph.method(service.artifact(), service.method());
+        if (!isReached(method)) {
+            return;
+        }
+        for (String registering : service.registeredIn()) {
+            if (isReached(graph.method(service.provider(), registering))) {
+                for (int t : graph.types(service.className())) {
+                    construct(t, origin[method], method);
+                }
+                return;
+            }
+        }
+    }
+
+    /** Instantiates a type by reflection: which of its constructors runs isn't known. */
+    private void construct(int type, int from, int pred) {
+        instantiate(type, from, pred);
+        for (int m : graph.declaredMethods(type)) {
+            if (graph.member(m).startsWith("<init>")) {
+                reach(m, from, pred);
+            }
         }
     }
 

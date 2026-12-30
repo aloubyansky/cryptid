@@ -34,7 +34,7 @@ final class RegistrationsCache {
     private static final Logger log = Logger.getLogger(RegistrationsCache.class);
 
     /** The format version; files of another version aren't read. */
-    static final int FORMAT = 1;
+    static final int FORMAT = 2;
 
     private static final ObjectMapper JSON = new ObjectMapper()
             .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)

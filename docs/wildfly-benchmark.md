@@ -120,7 +120,7 @@ Elytron implements its password types itself and offers them as `PasswordFactory
 
 ### 4. Classes the walk doesn't instantiate
 
-Elytron's providers register their services with class names as strings. `WildFlyElytronBaseProvider` registers every `PasswordFactory` algorithm to `org.wildfly.security.password.impl.PasswordFactorySpiImpl`, and the JCA instantiates the class by reflection when it's asked for. Provider resolution reads these registrations for names, but the reachability walk doesn't count the classes as instantiated. So `password-impl`, `credential-store`, `mechanism-scram` and `jose-jwk` are not reached, although the server uses them.
+Elytron's providers register their services with class names as strings. `WildFlyElytronBaseProvider` registers every `PasswordFactory` algorithm to `org.wildfly.security.password.impl.PasswordFactorySpiImpl`, and the JCA instantiates the class by reflection when it's asked for. Since 2026-12-30 the reachability walk counts a class as instantiated where a reached method asks a provider for its type of service and creates it, as `PasswordFactory.getInstance` does, and a reached method registers it. With that, 172 more occurrences are reached: 130 in `password-impl` and 42 in `credential-store`. Any class registered for the type counts, as the algorithm comes from the caller. Not followed are the classes the JCA creates for `getInstance` (R1 in the [roadmap](roadmap.md)), and Elytron's SASL and HTTP mechanism factories, which keep the service's type outside the method asking for it.
 
 ### 5. Configuration
 

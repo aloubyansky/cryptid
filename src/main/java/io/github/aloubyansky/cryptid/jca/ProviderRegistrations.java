@@ -58,9 +58,11 @@ public final class ProviderRegistrations {
      * @param aliases alias key, upper case -> the name it is an alias for, as read; {@code a|b} if
      *        it may be several
      * @param services service key, as read -> the class names registered for it
+     * @param registeredIn registered class name -> the outermost method of each evaluation registering
+     *        it, {@code owner.name+descriptor}: where it's reached, so is the registration
      */
     public record Registrations(int sinks, Set<String> keys, Set<String> partial, Map<String, Integer> partialAt,
-            Map<String, String> aliases, Map<String, Set<String>> services) {
+            Map<String, String> aliases, Map<String, Set<String>> services, Map<String, Set<String>> registeredIn) {
 
         /** Sorted, unmodifiable copies: the same iteration order however they were made, e.g. read from a cache. */
         public Registrations {
@@ -68,9 +70,14 @@ public final class ProviderRegistrations {
             partial = Collections.unmodifiableSet(new TreeSet<>(partial));
             partialAt = Collections.unmodifiableMap(new TreeMap<>(partialAt));
             aliases = Collections.unmodifiableMap(new TreeMap<>(aliases));
-            final Map<String, Set<String>> s = new TreeMap<>();
-            services.forEach((k, v) -> s.put(k, Collections.unmodifiableSet(new TreeSet<>(v))));
-            services = Collections.unmodifiableMap(s);
+            services = sorted(services);
+            registeredIn = sorted(registeredIn);
+        }
+
+        private static Map<String, Set<String>> sorted(Map<String, Set<String>> map) {
+            final Map<String, Set<String>> result = new TreeMap<>();
+            map.forEach((k, v) -> result.put(k, Collections.unmodifiableSet(new TreeSet<>(v))));
+            return Collections.unmodifiableMap(result);
         }
     }
 
@@ -136,7 +143,7 @@ public final class ProviderRegistrations {
         }
         return new Registrations(sinks, Collections.unmodifiableSet(keys), Collections.unmodifiableSet(partial),
                 Collections.unmodifiableMap(partialAt), Collections.unmodifiableMap(program.aliases),
-                Collections.unmodifiableMap(program.services));
+                Collections.unmodifiableMap(program.services), program.registeredIn);
     }
 
     /** A legacy registration: {@code Provider.put(key, className)} on a provider. */
@@ -191,6 +198,8 @@ public final class ProviderRegistrations {
         final Map<String, String> aliases = new TreeMap<>();
         /** Service key -> registered class names. */
         final Map<String, Set<String>> services = new TreeMap<>();
+        /** Registered class name -> the outermost method of each evaluation registering it. */
+        final Map<String, Set<String>> registeredIn = new TreeMap<>();
 
         Interpreted(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
             this.classes = classes;
@@ -278,6 +287,7 @@ public final class ProviderRegistrations {
                         for (String v : values) {
                             if (!v.contains(UNKNOWN)) {
                                 services.computeIfAbsent(k, x -> new TreeSet<>()).add(v);
+                                registeredIn.computeIfAbsent(v, x -> new TreeSet<>()).add(method);
                             }
                         }
                     }

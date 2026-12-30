@@ -16,7 +16,7 @@ class ServiceNamesTest {
             Set.of("MessageDigest.SHA-1", "Alg.Alias.MessageDigest.SHA", "Cipher.AES", "KeyGenerator.AES",
                     "KeyPairGenerator.DSA", "SecureRandom.DEFAULT", "SSLContext.Default"),
             Set.of(), Map.of(), Map.of("ALG.ALIAS.MESSAGEDIGEST.SHA", "SHA-1"),
-            Map.of("MessageDigest.SHA-1", Set.of("Sha1")))));
+            Map.of("MessageDigest.SHA-1", Set.of("Sha1")), Map.of())));
 
     /** A name registered for other types only isn't one of a type; one nobody registers may be. */
     @Test

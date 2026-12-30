@@ -362,6 +362,16 @@ public final class Program implements AutoCloseable {
     }
 
     /**
+     * Whether a JAR could be read.
+     *
+     * @param jar an artifact's JAR
+     * @return {@code true} if it has {@link #models(Path)}
+     */
+    public boolean isRead(Path jar) {
+        return indexes.containsKey(jar);
+    }
+
+    /**
      * The classes of an artifact's JAR for interpreting their methods, over what was recorded when
      * the program was read: no class file is read again before one of its methods is interpreted.
      *

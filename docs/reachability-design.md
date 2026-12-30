@@ -186,6 +186,8 @@ A call on an interface or a non-final class is taken to reach only the implement
 
 The caller can supply the instantiated classes as data too; a Quarkus build knows the exact set of beans.
 
+Since 2026-12-30, a service a method asks a security provider for and creates, `provider.getService(type, algorithm).newInstance(...)`, is instantiated as well, by the class registered for it: `Providers.creations` reads both sides from the bytecode, and the walk creates the class once the method asking and a method registering it are reached.
+
 Objects created by reflection elsewhere (`Class.forName(name).newInstance()`) aren't found. `Analyzer` already resolves constant strings; using that for class names is a later refinement.
 
 ### Call graph

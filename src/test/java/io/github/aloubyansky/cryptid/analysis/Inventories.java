@@ -40,7 +40,7 @@ public final class Inventories {
         }
         try (Program program = Program.read(List.of(), Set.of(), new Parallel(1))) {
             return ProgramReach.of(program, input.build(), AnalysisOptions.builder().reachability(false).build(),
-                    Specs.load().entryPoints());
+                    Specs.load().entryPoints(), List.of());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

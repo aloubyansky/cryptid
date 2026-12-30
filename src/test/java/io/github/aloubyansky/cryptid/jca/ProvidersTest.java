@@ -88,7 +88,7 @@ class ProvidersTest {
 
     private static ProviderRegistrations.Registrations registrations(String className) {
         return new ProviderRegistrations.Registrations(1, Set.of(), Set.of(), Map.of(), Map.of(),
-                Map.of("MessageDigest.X", Set.of(className)));
+                Map.of("MessageDigest.X", Set.of(className)), Map.of());
     }
 
     private static CodeLocation in(String method) {
@@ -98,7 +98,7 @@ class ProvidersTest {
     private static ProgramReach reach(boolean reachability) {
         return ProgramReach.of(program,
                 AnalysisInput.builder().entryPoint(EntryPoint.builder(in("start").method(), "custom").build()).build(),
-                AnalysisOptions.builder().reachability(reachability).build(), specs);
+                AnalysisOptions.builder().reachability(reachability).build(), specs, List.of());
     }
 
     private Served resolve(ProgramReach reach, ProviderInstall... installs) {

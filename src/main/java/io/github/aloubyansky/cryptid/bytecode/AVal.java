@@ -723,8 +723,12 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         return new AVal(values, Completeness.EXACT, 0, Set.of(), Set.of());
     }
 
-    /** Its constants if it's only those, else {@code null}. */
-    Set<Object> exactConsts() {
+    /**
+     * Its constants, where it's nothing else.
+     *
+     * @return the constants, or {@code null} if it may be something else, or none is known
+     */
+    public Set<Object> exactConsts() {
         return completeness == Completeness.EXACT && params == 0 && stored.isEmpty() && !consts.isEmpty() ? consts : null;
     }
 

@@ -57,10 +57,12 @@ public final class ProgramReach {
      * @param input what the caller knows of the application: entry points and instantiated classes
      * @param options whether to find what the entry points reach
      * @param specs the entry-point and instantiation specs
+     * @param services the classes methods create as services of providers
      * @return what can run
      * @throws NoEntryPointsException if there's no entry point, unless reachability is turned off
      */
-    public static ProgramReach of(Program program, AnalysisInput input, AnalysisOptions options, EntryPointSpecs specs) {
+    public static ProgramReach of(Program program, AnalysisInput input, AnalysisOptions options, EntryPointSpecs specs,
+            List<ServiceCreation> services) {
         if (!options.reachability()) {
             log.infof("Reachability turned off: entry points aren't searched for, and every finding is reported as unknown");
             return new ProgramReach(input.entryPoints(), false, l -> AssetOccurrence.Reach.UNKNOWN, Availability.of(program));
@@ -78,7 +80,7 @@ public final class ProgramReach {
         input.instantiatedClasses().forEach(c -> runtimeInstantiated.add(c.replace('.', '/')));
         final CallGraph calls = program.graph();
         final ReachabilityWalk walk = new ReachabilityWalk(calls, program.classes(), roots, detected.callbacks())
-                .skipping(availability);
+                .skipping(availability).creating(services);
         final ReachabilityWalk.Summary summary = walk.walk(runtimeInstantiated);
         log.infof("Reached %d of %d methods from %d entry points (%d roots, %d callbacks of instantiated classes),"
                 + " %d types instantiated, in %d ms",
