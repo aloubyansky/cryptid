@@ -84,6 +84,8 @@ public final class DemandCallIndex implements CallResolver {
     private final Function<Program.Artifact, Predicate<CallSite>> orderOf;
     /** Held by one evaluation of selected constants at a time, see {@link #evaluate}. */
     private final Object evaluations = new Object();
+    /** What callers' objects decide. */
+    private final GivenValues givenValues;
     private final AtomicLong nanos = new AtomicLong();
     private final LongAdder otherWays = new LongAdder();
     private final SiteIds siteIds = new SiteIds();
@@ -103,6 +105,7 @@ public final class DemandCallIndex implements CallResolver {
         this.hierarchy = program.classes();
         this.graph = program.graph();
         this.orderOf = orderOf;
+        this.givenValues = new GivenValues(this, program.calls(), analyzedClasses);
     }
 
     @Override
@@ -155,6 +158,19 @@ public final class DemandCallIndex implements CallResolver {
         }
         return Callers.select(program.calls(), this::sitesOf, method, selectors, consts, open,
                 (top, params, below) -> evaluate(top, params, below, artifact, method, call.index, arg), otherWays);
+    }
+
+    @Override
+    public AVal given(CallSite call, int arg) {
+        final String artifact = siteIds.artifactOf(call.id());
+        final Analyzer analyzer = analyzerOf(artifact);
+        if (analyzer == null) {
+            return call.args()[arg];
+        }
+        // its interpretations may go on in other artifacts, holding their locks
+        synchronized (evaluations) {
+            return givenValues.value(analyzer, call, arg);
+        }
     }
 
     /**
@@ -550,6 +566,7 @@ public final class DemandCallIndex implements CallResolver {
             a.siteIds(siteIds.of(artifact));
             a.recordOrderOf(orderOf.apply(src));
             a.externalReturns(new SiteReturns(artifact));
+            a.analyzedClasses(analyzedClasses);
             a.onExported(method -> publish(artifact, a, method));
             a.onExportedField(field -> publishField(artifact, a, field));
             nanos.addAndGet(System.nanoTime() - t0);
@@ -860,6 +877,33 @@ public final class DemandCallIndex implements CallResolver {
             synchronized (analyzer) {
                 return analyzer.specializedReturn(n.method(), bound);
             }
+        }
+
+        @Override
+        public AVal.Passed returnedGiven(String target, GivenClasses classes) {
+            final Node n = methodNode(artifact, target);
+            final Analyzer analyzer = n == null ? null : analyzerOf(n.artifact());
+            return analyzer == null ? null : analyzer.returnGiven(n.method(), classes);
+        }
+
+        @Override
+        public void need(String method) {
+            final Node n = methodNode(artifact, method);
+            if (n == null) {
+                interpreted(artifact, List.of(method));
+                return;
+            }
+            if (!published(n).made) {
+                // published by the round, also if the method was interpreted without being asked for from elsewhere
+                DemandCallIndex.this.request(n);
+                missing.computeIfAbsent(n.artifact(), k -> ConcurrentHashMap.newKeySet()).add(n.method());
+                open.get()[0] = true;
+            }
+        }
+
+        @Override
+        public boolean open() {
+            return DemandCallIndex.this.open();
         }
 
         @Override

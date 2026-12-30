@@ -114,6 +114,18 @@ public interface CallResolver {
             String artifact);
 
     /**
+     * The value of an argument of a call for the objects the callers of its method give, where
+     * their classes decide it, e.g. a getter of a parameter that's overridden.
+     *
+     * @param call the call
+     * @param arg the argument's index
+     * @return the value; as the call's method alone has it if callers tell no more
+     */
+    default AVal given(CallSite call, int arg) {
+        return call.args()[arg];
+    }
+
+    /**
      * Resolves a field read on the receiver of a method, {@code this.f}, from its callers: through
      * the objects each call's receiver is, in the caller's analysis, as far up as receivers are
      * passed on. A method nothing calls gives nothing. If the calls' objects give no value, e.g.

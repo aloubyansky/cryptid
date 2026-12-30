@@ -113,6 +113,44 @@ class PackagingTest {
                 suite("setType(new Type(TYPES.get(name)));", "final"), SUITE_USER);
     }
 
+    /** The library calls a getter on what it's given: which one runs is the application's to know. */
+    @Test
+    void getterOfAnObjectPassedToTheLibrary() throws Exception {
+        final Map<String, String> library = Map.of("org/lib/Digests.java", """
+                package org.lib;
+                import java.security.MessageDigest;
+                public class Digests {
+                    public static MessageDigest of(Named n) throws Exception {
+                        return MessageDigest.getInstance(n.alg());
+                    }
+                }
+                """, "org/lib/Named.java", """
+                package org.lib;
+                public abstract class Named {
+                    public abstract String alg();
+                }
+                """);
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import org.lib.Digests;
+                import org.lib.Named;
+                public class User {
+                    static class Sha extends Named {
+                        public String alg() { return "SHA-256"; }
+                    }
+                    static class Unused extends Named {
+                        public String alg() { return "MD5"; }
+                    }
+                    static Named unused() { return new Unused(); }
+                    static void digest() throws Exception { Digests.of(new Sha()); }
+                }
+                """);
+        final Path lib = TestJars.compile(tmp, "lib", library, null);
+        final ArtifactCoordinates scanned = coords("org.lib/lib/1.0");
+        assertEquals(List.of("SHA-256 @ org.lib/Digests.java:5"), digests(scanned,
+                Map.of(coords("org.app/app/1.0"), TestJars.compile(tmp, "app", user, lib), scanned, lib)));
+    }
+
     /** Called through a subclass of the user's own, set with the inherited setter or as {@code super.name()}. */
     @Test
     void methodsInheritedFromTheLibrary() throws Exception {
@@ -405,7 +443,6 @@ class PackagingTest {
         assertGetter("SHA-256 @ org.app/User.java:6", "Algorithm.of(\"SHA-256\")");
     }
 
-    /** The name a library's superclass keeps for this, passed to a helper. */
     /** Called on this, the only implementation there is runs, though it's in another JAR than the call. */
     @Test
     void nameTheApplicationImplementsForTheLibrary() throws Exception {
@@ -432,6 +469,7 @@ class PackagingTest {
                 Map.of(coords("org.app/app/1.0"), TestJars.compile(tmp, "app", user, lib), scanned, lib)));
     }
 
+    /** The name a library's superclass keeps for this, passed to a helper. */
     @Test
     void nameTheLibraryKeepsForThisPassedToAHelper() throws Exception {
         assertDigests(List.of("SHA-256 @ org.app/User.java:7"), Map.of("org/lib/Named.java", """

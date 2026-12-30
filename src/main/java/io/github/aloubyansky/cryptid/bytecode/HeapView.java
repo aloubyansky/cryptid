@@ -43,6 +43,8 @@ final class HeapView {
     private final Reads reads;
     /** Site -> what the interpretation found of it so far: added to while it runs. */
     private final Map<Integer, Origin> own;
+    /** The classes of the objects the method is called with, or {@code null}. */
+    private final GivenClasses given;
     /** The maps found so far of the lookups {@link #mapsOf} is finding them for, one within another. */
     private final Map<Integer, FoundMaps> findingMaps = new HashMap<>();
     /** The instructions reading a field of objects of unknown origin, or {@code null} if that's not counted. */
@@ -55,17 +57,23 @@ final class HeapView {
      * @param own what comes before that, by site
      */
     HeapView(Reads reads, Map<Integer, Origin> own) {
-        this(reads, own, new HashSet<>());
+        this(reads, own, null);
+    }
+
+    /** As {@link #HeapView(Reads, Map)}, the method being called with objects of some classes, or {@code null}. */
+    HeapView(Reads reads, Map<Integer, Origin> own, GivenClasses given) {
+        this(reads, own, given, new HashSet<>());
     }
 
     /** Creates the view of whoever asks about the objects from outside any method: what's published. */
     HeapView(Reads reads) {
-        this(reads, Map.of(), null);
+        this(reads, Map.of(), null, null);
     }
 
-    private HeapView(Reads reads, Map<Integer, Origin> own, Set<Integer> unknownOriginReads) {
+    private HeapView(Reads reads, Map<Integer, Origin> own, GivenClasses given, Set<Integer> unknownOriginReads) {
         this.reads = reads;
         this.own = own;
+        this.given = given;
         this.unknownOriginReads = unknownOriginReads;
     }
 
@@ -172,12 +180,16 @@ final class HeapView {
 
     /**
      * The classes a receiver's objects are, if all of them are known: objects of known allocation
-     * sites, as far as followed, and not the method's receiver or parameters.
+     * sites, as far as followed, and the method's receiver or parameters only if it's interpreted for
+     * their classes.
      *
      * @param receiver the receiver
      * @return the allocated classes, or {@code null} if any of its objects isn't known
      */
     Set<String> allocatedTypes(AVal receiver) {
+        if (given != null && (receiver.mayBeThis() || receiver.params() != 0)) {
+            return givenTypes(receiver);
+        }
         if (receiver.mayBeThis() || !receiver.hasCreated() || !onlyAllocations(receiver)) {
             return null;
         }
@@ -196,6 +208,39 @@ final class HeapView {
             types.add(t);
         }
         return types.isEmpty() ? null : types;
+    }
+
+    /** The classes of a value that may be the method's receiver or a parameter, or {@code null} if any isn't known. */
+    private Set<String> givenTypes(AVal value) {
+        final Set<String> types = new HashSet<>();
+        if (value.mayBeThis()) {
+            if (given.self() == null) {
+                return null;
+            }
+            types.addAll(given.self());
+        }
+        for (int p = 0; p < AVal.MAX_PARAMS && value.params() >>> p != 0; p++) {
+            if ((value.params() & 1L << p) != 0) {
+                if (given.param(p) == null) {
+                    return null;
+                }
+                types.addAll(given.param(p));
+            }
+        }
+        final Set<Ref> others = new HashSet<>(value.objects());
+        others.remove(AVal.RECEIVER);
+        final AVal rest = new AVal(value.consts(), value.completeness(), 0, value.stored(),
+                OrderedSet.copyOf(others, AVal.REF_ORDER), 0,
+                value.causes());
+        if (others.isEmpty()) {
+            return onlyAllocations(rest) ? types : null;
+        }
+        final Set<String> created = allocatedTypes(rest);
+        if (created == null) {
+            return null;
+        }
+        types.addAll(created);
+        return types;
     }
 
     /**

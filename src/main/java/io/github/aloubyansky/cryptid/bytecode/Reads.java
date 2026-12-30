@@ -123,6 +123,20 @@ interface Reads {
     /** As {@link #evaluated}, for a method of another artifact. */
     AVal externalEvaluated(String callee, long selectors, AVal[] args);
 
+    /**
+     * What a method of this artifact returns, called with objects of some classes, where these may
+     * tell more than its summary.
+     *
+     * @param target the method, {@code owner.name+descriptor}
+     * @param summary what it returns for any
+     * @param classes the classes
+     * @return what it returns, or {@code null} for the summary
+     */
+    AVal returnedGiven(String target, AVal summary, GivenClasses classes);
+
+    /** As {@link #returnedGiven}, for a method of another artifact. */
+    AVal externalReturnedGiven(String target, AVal summary, GivenClasses classes);
+
     // ---- objects
 
     /** What's published of a site, or {@code null}. Not noted as read, see {@link #originRead}. */

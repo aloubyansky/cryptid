@@ -135,6 +135,8 @@ public final class Analyzer {
 
     /** Specializations evaluated for one call at most. */
     static final int MAX_COMBINATIONS = 16;
+    /** The calls down from a method interpreted for objects' classes that are, too. */
+    private static final int MAX_CALLS_DOWN = 8;
 
     /** Interpretations of a method in one {@link #analyze}, at most. */
     private static final int MAX_INTERPRETATIONS = 20;
@@ -145,6 +147,8 @@ public final class Analyzer {
     private MethodInterpreter.Recorded recorded = MethodInterpreter.Recorded.NOTHING;
     /** What methods of other artifacts return. */
     private ExternalReturns externalReturns = ExternalReturns.NONE;
+    /** The classes of all artifacts, see {@link #analyzedClasses(Set)}. */
+    private Set<String> analyzedClasses = Set.of();
     /** Constant-bound specialization caches and enum/switch tables, created lazily on first use. */
     private Specializer specializer;
     /** allocation site -> the enum constant its object is, stored into its field by the enum's static initializer */
@@ -165,6 +169,8 @@ public final class Analyzer {
     /** What's found, for who asks once the fixpoint is reached, and the objects as they see them. */
     private final Reads settled = new SettledReads();
     private final HeapView objects = new HeapView(settled);
+    /** What's found, for a method interpreted for a question. */
+    private final Reads questionReads = new QuestionReads();
     /** What's found so far, for the method being interpreted, and the objects as they're published. */
     private final Reads reads = new FixpointReads();
     private final HeapView published = new HeapView(reads);
@@ -668,6 +674,16 @@ public final class Analyzer {
     }
 
     /**
+     * Sets the classes of the whole program, whose methods are interpreted for the objects a
+     * question is about.
+     *
+     * @param classes the classes, internal names
+     */
+    void analyzedClasses(Set<String> classes) {
+        analyzedClasses = classes;
+    }
+
+    /**
      * Has a listener told when a static field other artifacts read is written or all its writers
      * have been interpreted.
      *
@@ -754,7 +770,7 @@ public final class Analyzer {
             if (mm.code().isPresent()) {
                 try {
                     final MethodInterpreter.Interpretation in = MethodInterpreter.interpret(
-                            reads, method, source, mm, mm.code().get(), null, recorded);
+                            reads, method, source, mm, mm.code().get(), null, null, recorded);
                     calls.addAll(in.calls());
                     returned = in.returned();
                     if (in.unknownOriginReads() > 0) {
@@ -1050,6 +1066,43 @@ public final class Analyzer {
     }
 
     /**
+     * The classes of the objects a value of a method may be, the method itself being called with
+     * objects of some.
+     *
+     * @param value the value
+     * @param given the classes the method's own objects are of
+     * @return the classes, or {@code null} if not all are known
+     */
+    synchronized Set<String> classesOf(AVal value, GivenClasses given) {
+        return new HeapView(settled, Map.of(), given).allocatedTypes(value);
+    }
+
+    /**
+     * The call sites of a method interpreted for objects of some classes, as {@link
+     * #specializedCalls} does with constants.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param given the classes
+     * @return its call sites, or {@code null} if it can't be interpreted
+     */
+    synchronized List<CallSite> callsGiven(String method, GivenClasses given) {
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
+        return in == null ? null : in.calls();
+    }
+
+    /**
+     * What a method returns interpreted for objects of some classes.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param given the classes
+     * @return what it returns, or {@code null} if it can't be interpreted
+     */
+    synchronized AVal.Passed returnGiven(String method, GivenClasses given) {
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
+        return in == null ? null : new HeapView(settled, in.origins()).leaving(in.returned(), method, Set.of());
+    }
+
+    /**
      * What a method returns interpreted with constants for some of its parameters.
      *
      * @param method the method, {@code owner.name+descriptor}
@@ -1257,7 +1310,17 @@ public final class Analyzer {
 
         /** Interprets a method with a caller's constants over what the fixpoint found, once for the same ones. */
         MethodInterpreter.Interpretation interpret(String method, Constants given) {
-            final String key = method + given.key();
+            return interpret(method, given.key(), settled, given, null);
+        }
+
+        /** Interprets a method for objects of some classes over what the fixpoint found, once for the same ones. */
+        MethodInterpreter.Interpretation interpret(String method, GivenClasses given) {
+            return interpret(method, given.key(), questionReads, null, given);
+        }
+
+        private MethodInterpreter.Interpretation interpret(String method, String input, Reads reads, Constants given,
+                GivenClasses classes) {
+            final String key = method + input;
             if (cache.containsKey(key)) {
                 return cache.get(key);
             }
@@ -1273,14 +1336,17 @@ public final class Analyzer {
             final MethodModel mm = models.findMethod(owner, member);
             if (cm != null && mm != null && mm.code().isPresent()) {
                 try {
-                    in = MethodInterpreter.interpret(settled, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(),
-                            given, recorded);
+                    in = MethodInterpreter.interpret(reads, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(),
+                            given, classes, recorded);
                 } catch (RuntimeException e) {
                     in = null;
                 }
             }
             inProgress.remove(key);
-            cache.put(key, in);
+            // found without a method that isn't interpreted yet: it's asked again
+            if (classes == null || !externalReturns.open()) {
+                cache.put(key, in);
+            }
             return in;
         }
     }
@@ -1379,6 +1445,29 @@ public final class Analyzer {
         }
 
         @Override
+        public AVal returnedGiven(String target, AVal summary, GivenClasses classes) {
+            if (!mayTellMore(summary, classes)) {
+                return null;
+            }
+            final MethodInterpreter.Interpretation in = specializer().interpret(target, classes);
+            return in == null ? null : in.returned();
+        }
+
+        @Override
+        public AVal externalReturnedGiven(String target, AVal summary, GivenClasses classes) {
+            if (!mayTellMore(summary, classes)) {
+                return null;
+            }
+            final AVal.Passed p = externalReturns.returnedGiven(target, classes);
+            return p == null ? null : AVal.of(p);
+        }
+
+        private boolean mayTellMore(AVal summary, GivenClasses classes) {
+            return classes != GivenClasses.NONE && specializer().inProgress.size() < MAX_CALLS_DOWN
+                    && GivenValues.mayTellMore(summary, analyzedClasses);
+        }
+
+        @Override
         public AVal externalEvaluated(String callee, long selectors, AVal[] args) {
             return forEach(combinations(args, selectors), bound -> {
                 final AVal.Passed p = externalReturns.evaluated(callee, bound);
@@ -1435,6 +1524,41 @@ public final class Analyzer {
         @Override
         public AVal anyKey(int map) {
             return heap.anyKey(map);
+        }
+    }
+
+    /**
+     * What's found, for interpreting a method for a question: it may call what the fixpoint had no
+     * reason to interpret, which is asked for.
+     */
+    private final class QuestionReads extends SettledReads {
+
+        @Override
+        public AVal returned(String method) {
+            final AVal returned = super.returned(method);
+            if (returned == null && !results.containsKey(method)
+                    && (models.isExact(method) || models.isDispatchable(method))) {
+                externalReturns.need(method);
+            }
+            return returned;
+        }
+
+        @Override
+        public ExternalReturns.Summary externalReturned(String callee) {
+            return needed(externalReturns.returned(callee), callee);
+        }
+
+        @Override
+        public ExternalReturns.Summary externalDispatched(String target) {
+            return needed(externalReturns.dispatched(target), target);
+        }
+
+        private ExternalReturns.Summary needed(ExternalReturns.Summary summary, String method) {
+            if (summary != ExternalReturns.PENDING_SUMMARY) {
+                return summary;
+            }
+            externalReturns.need(method);
+            return null;
         }
     }
 

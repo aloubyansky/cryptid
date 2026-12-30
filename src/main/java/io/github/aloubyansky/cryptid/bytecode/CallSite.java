@@ -41,6 +41,8 @@ public final class CallSite implements CalledMethod {
     int created = -1;
     /** The call's element index in its method's code, the same in every interpretation of it; -1 for a method reference. */
     int index = -1;
+    /** Whether it runs the method named whatever the object's class: a constructor, or {@code super.m()}. */
+    boolean special;
     /** Ids of the calls with the same signature in the same method that may run after this one. */
     Set<Integer> followedBy = Set.of();
     /** Ids of the {@code String.equals} tests this call is reached through with one result only -> that result. */

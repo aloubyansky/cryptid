@@ -465,7 +465,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    | What a call runs | Reachability | Values and objects | Settled |
    | --- | --- | --- | --- |
-   | A method that could be overridden, receiver not known (P16) | all instantiated subclasses' | on `this`, the only implementation in the program; else `unknown`, but for getters of the JAR that read no field and call nothing | on `this`; else open |
+   | A method that could be overridden, receiver not known (P16) | all instantiated subclasses' | on `this`, the only implementation in the program; on `this` and parameters, also by the class of the object callers pass; else `unknown`, but for getters of the JAR that read no field and call nothing | where a caller knows the object, or on `this`; else open |
 
    Settled: where the receiver's class is known, values and objects follow the method that class runs (D22, built 2026-12-29): a default method, the most specific one, and for a call through an interface only the implementation run, `CallSite.receiverTypes`. Not followed: a default method of the JAR for a class whose superclass is in another. In the CBOMs no reached use changes: keys of Bouncy Castle's key stores are no longer reported a second time where a helper creates them (12 occurrences on each application), and three HMAC keys derived from passwords are new on Keycloak and WildFly.
 
@@ -589,7 +589,7 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 
 **Not known**: the time either way takes; whether 2 and 3 are all that's needed in WildFly; how often a method has to be interpreted again, which decides what filling in saves.
 
-##### Sketch: a method interpreted for what it's given (2026-12-30, open)
+##### Sketch: a method interpreted for what it's given (2026-12-30, first part built)
 
 Written before [scopes](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30), which hold the rule. What follows is where inputs come from, what's part of them, and the limits.
 
@@ -613,6 +613,13 @@ It exists for constants: `DemandCallIndex.evaluate` interprets the methods on a 
 - **An object never seen created**, e.g. made by a framework, has no class to pass, only the declared type. There a call runs the one implementation the program has, if it's the only one; that tells the method, not the object's state, so a getter of a constant gets its name and one of a field may not.
 - **Lifecycle**: an input and its result live for the question; results are kept by method and input for the run.
 - **Order**: after step 4, as interpreting changes shared state until then.
+
+**Built** (2026-12-30): the classes of the objects given, from callers, source (1). `GivenValues` is asked where a value following an argument isn't known, or has several constants, because of a call into the program's code on `this` or a parameter:
+
+- It takes the classes each caller passes, following the caller's own `this` and parameters up to 3 calls up, and interprets the method for each (`GivenClasses`). Beyond 16 inputs their classes are merged into one.
+- The method starts from nothing for its calls, not from what's known for all callers, and what it calls is interpreted for the classes it passes on, up to 8 calls down, in any JAR.
+- A caller that doesn't know its object adds what's known for all callers.
+- What's stored isn't applied (P36). The objects' state isn't part of the input yet, and source (2) isn't built.
 
 **Measured**, throwaway: for each call of a specified API, the distinct inputs of its method as far as its name or size depends on them, by how many calls up are followed, with a limit of 16 inputs per method. Two calls up on Keycloak, three on the others.
 

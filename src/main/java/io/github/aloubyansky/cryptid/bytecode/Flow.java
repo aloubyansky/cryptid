@@ -161,7 +161,7 @@ public interface Flow {
     static Flow of(CallResolver callers, List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String prefix) {
         final ObjectCalls objects = new ObjectCalls(methods, callers, artifact, prefix);
         return (site, index) -> {
-            final AVal value = site.args()[index];
+            final AVal value = callers == null ? site.args()[index] : callers.given(site, index);
             final Gaps gaps = new Gaps();
             if (value.consts().isEmpty() && value.params() == 0 && value.stored().isEmpty() && !value.anyConst()) {
                 // nothing known here, and nothing to ask callers

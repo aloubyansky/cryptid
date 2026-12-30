@@ -247,10 +247,10 @@ class CommonCodeTest {
                 """);
     }
 
-    /** Overridden, it isn't known which runs. */
+    /** The object says which runs. */
     @Test
     void nameFromAGetterOfThisThatIsOverridden() throws Exception {
-        assertAssets(List.of("unknown in digest, open"), """
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
                 static class Algorithm {
                     private String alg = "MD5";
                     String getAlg() { return alg; }
@@ -627,7 +627,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("docs/design-modelling.md, what a call runs: a method that could be overridden")
     void nameFromAGetterThatCouldBeOverridden() throws Exception {
         assertAssets(List.of("SHA-256 in make"), """
                 static class Conf {
@@ -652,6 +651,201 @@ class CommonCodeTest {
                     MessageDigest.getInstance(n.alg());
                 }
                 """);
+    }
+
+    /** Only what's passed: no caller gives an object of the subclass. */
+    @Test
+    void nameFromAnObjectPassedOn() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(nameOf(n)); }
+                static String nameOf(Named n) { return n.alg(); }
+                static void between(Named n) throws Exception { digest(n); }
+                static void make() throws Exception { between(new Sha()); }
+                static void label() { System.out.println(new Md().alg()); }
+                """);
+    }
+
+    /** Of each object passed, and no other of the type. */
+    @Test
+    void namesFromTheObjectsPassed() throws Exception {
+        assertAssets(List.of("AES-CTR in cipher", "AES-GCM in cipher"), """
+                interface Mode { String name(); }
+                static class Gcm implements Mode { public String name() { return "AES/GCM/NoPadding"; } }
+                static class Ctr implements Mode { public String name() { return "AES/CTR/NoPadding"; } }
+                static class Ecb implements Mode { public String name() { return "AES/ECB/NoPadding"; } }
+                static void cipher(Mode m) throws Exception { Cipher.getInstance(m.name()); }
+                static void both() throws Exception { cipher(new Gcm()); cipher(new Ctr()); }
+                """);
+    }
+
+    /** It may be of any class there. */
+    @Test
+    void nameFromAnObjectOneCallerDoesNotKnow() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void make() throws Exception { digest(new Sha()); }
+                public static void from(Named n) throws Exception { digest(n); }
+                """);
+    }
+
+    @Test
+    @Disabled("P36 in docs/roadmap.md: what's stored for one object's class isn't applied")
+    void nameKeptFromAGetterThatIsOverridden() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static abstract class Algorithm {
+                    private String kept;
+                    abstract String alg();
+                    void init() { kept = alg(); }
+                    void digest() throws Exception { MessageDigest.getInstance(kept); }
+                }
+                static class Sha extends Algorithm { String alg() { return "SHA-256"; } }
+                static class Md extends Algorithm { String alg() { return "MD5"; } }
+                static void make() throws Exception { Algorithm a = new Sha(); a.init(); a.digest(); }
+                """);
+    }
+
+    /** Today only the class's name is given, as if it were known. */
+    @Test
+    @Disabled("P37 in docs/roadmap.md: a lambda isn't among the implementations")
+    void nameFromALambda() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Named { String alg(); }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void make() throws Exception { digest(() -> "SHA-256"); }
+                """);
+    }
+
+    @Test
+    @Disabled("P38 in docs/roadmap.md: an object taken from a field")
+    void nameFromAnObjectKeptInAField() throws Exception {
+        assertAssets(List.of("SHA-256 in use"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static class User {
+                    private final Named n;
+                    User(Named n) { this.n = n; }
+                    void use() throws Exception { MessageDigest.getInstance(n.alg()); }
+                }
+                static void make() throws Exception { new User(new Sha()).use(); }
+                """);
+    }
+
+    @Test
+    @Disabled("P38 in docs/roadmap.md: an object taken from a list")
+    void nameFromAnObjectInAList() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void make() throws Exception {
+                    java.util.List<Named> l = new java.util.ArrayList<>();
+                    l.add(new Sha());
+                    for (Named n : l) digest(n);
+                }
+                """);
+    }
+
+    @Test
+    @Disabled("P38 in docs/roadmap.md: an object taken from an array")
+    void nameFromAnObjectInAnArray() throws Exception {
+        assertAssets(List.of("SHA-256 in all"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void all(Named[] n) throws Exception { MessageDigest.getInstance(n[0].alg()); }
+                static void make() throws Exception { all(new Named[] { new Sha() }); }
+                """);
+    }
+
+    @Test
+    @Disabled("P16 in docs/roadmap.md: the arguments of a call in a caller")
+    void nameACallerAsksItsObjectFor() throws Exception {
+        assertAssets(List.of("SHA-256 in use"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void md(String a) throws Exception { MessageDigest.getInstance(a); }
+                static void use(Named n) throws Exception { md(n.alg()); }
+                static void make() throws Exception { use(new Sha()); }
+                """);
+    }
+
+    @Test
+    @Disabled("P39 in docs/roadmap.md: a class doesn't decide branches")
+    void nameChosenByClass() throws Exception {
+        assertAssets(List.of("SHA-256 in pick"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void pick(Named n) throws Exception { MessageDigest.getInstance(n instanceof Sha ? "SHA-256" : "MD5"); }
+                static void make() throws Exception { pick(new Sha()); }
+                """);
+    }
+
+    @Test
+    @Disabled("P40 in docs/roadmap.md: the limit on calls up")
+    void nameFromAnObjectPassedOnFourTimes() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void d2(Named n) throws Exception { digest(n); }
+                static void d3(Named n) throws Exception { d2(n); }
+                static void d4(Named n) throws Exception { d3(n); }
+                static void make() throws Exception { d4(new Sha()); }
+                """);
+    }
+
+    @Test
+    @Disabled("P35 in docs/roadmap.md: the state of a subclass overriding the getter")
+    void nameOfASubclassOverridingTheGetter() throws Exception {
+        assertAssets(List.of("SHA-256 in make"), """
+                static class Conf {
+                    private final String alg;
+                    Conf(String alg) { this.alg = alg; }
+                    String alg() { return alg; }
+                }
+                static class Old extends Conf { Old() { super("x"); } String alg() { return "MD5"; } }
+                static Conf other() { return new Old(); }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }
+                static void make() throws Exception { digest(new Conf("SHA-256")); }
+                """);
+    }
+
+    @Test
+    @Disabled("P1 in docs/roadmap.md: a name and a size of the same object aren't paired")
+    void sizesOfTheObjectsNamingTheAlgorithms() throws Exception {
+        assertAssets(List.of("AES-256 in gen", "Blowfish-128 in gen", "secret-key@AES-256 in gen",
+                "secret-key@Blowfish-128 in gen"),
+                """
+                        interface Spec { String alg(); int size(); }
+                        static class A implements Spec { public String alg() { return "AES"; } public int size() { return 256; } }
+                        static class B implements Spec { public String alg() { return "Blowfish"; } public int size() { return 128; } }
+                        static void gen(Spec s) throws Exception {
+                            KeyGenerator g = KeyGenerator.getInstance(s.alg());
+                            g.init(s.size());
+                            g.generateKey();
+                        }
+                        static void make() throws Exception { gen(new A()); }
+                        static void make2() throws Exception { gen(new B()); }
+                        """);
     }
 
     /** Settings nested three levels deep, each with a name of its own. */

@@ -138,6 +138,36 @@ public interface ExternalReturns {
     }
 
     /**
+     * What a method returns called with objects of some classes, interpreted for them in its
+     * artifact ({@link Analyzer#returnGiven}).
+     *
+     * @param target the method, {@code owner.name+descriptor} as referenced
+     * @param classes the classes
+     * @return what it returns, or {@code null} if it can't be interpreted
+     */
+    default AVal.Passed returnedGiven(String target, GivenClasses classes) {
+        return null;
+    }
+
+    /**
+     * Has a method interpreted that a question needs, of this artifact or another: the question has
+     * no answer until it is.
+     *
+     * @param method the method, {@code owner.name+descriptor} as referenced
+     */
+    default void need(String method) {
+    }
+
+    /**
+     * Whether the question being answered needs a method that isn't interpreted yet.
+     *
+     * @return {@code true} if what's found for it isn't to be kept
+     */
+    default boolean open() {
+        return false;
+    }
+
+    /**
      * Whether a class is in another analyzed artifact, as the interpreted artifact sees the
      * classes: its static fields are the analysis's, not a library's whose names say what they are.
      *

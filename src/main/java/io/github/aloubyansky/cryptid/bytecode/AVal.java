@@ -638,7 +638,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     };
 
     private static final Comparator<StoredParam> STORED_ORDER = Comparator.naturalOrder();
-    private static final Comparator<Ref> REF_ORDER = Comparator.naturalOrder();
+    static final Comparator<Ref> REF_ORDER = Comparator.naturalOrder();
     private static final Comparator<Unknown> CAUSE_ORDER = Comparator.naturalOrder();
 
     /**

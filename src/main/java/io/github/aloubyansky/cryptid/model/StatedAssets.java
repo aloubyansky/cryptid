@@ -465,6 +465,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             // what several calls give as one argument are alternatives: a setParameter replaces another's,
             // e.g. one in each branch
             final Map<Arg, List<Candidate>> given = new LinkedHashMap<>(4);
+            final Set<Arg> ofPss = new HashSet<>(2);
             for (Link l : o.links()) {
                 if (l.kind() != LinkKind.PART && l.kind() != LinkKind.DESCRIBED_BY) {
                     continue;
@@ -476,11 +477,24 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                 final List<Candidate> parts = given.computeIfAbsent(argument, k -> new ArrayList<>(l.to().size()));
                 for (ObjectId id : l.to()) {
                     final CryptoObject part = finding.objects().get(id);
+                    if (describesPss(part)) {
+                        ofPss.add(argument);
+                    }
                     parts.addAll(candidates(part, names(part), within));
                 }
             }
             for (Map.Entry<Arg, List<Candidate>> e : given.entrySet()) {
-                result = withPart(result, e.getKey(), e.getValue());
+                if (!ofPss.contains(e.getKey())) {
+                    result = withPart(result, e.getKey(), e.getValue());
+                    continue;
+                }
+                final List<Candidate> described = new ArrayList<>(result.size());
+                for (Candidate c : result) {
+                    described.addAll(mayBePss(catalog.describe(c.query()).algorithm())
+                            ? withPart(List.of(c), e.getKey(), e.getValue())
+                            : List.of(c));
+                }
+                result = described;
             }
             if (o.kind() == ObjectKind.PARAMETERS) {
                 for (CryptoEvent e : o.events()) {
@@ -489,6 +503,24 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             }
             within.remove(o.id());
             return result;
+        }
+
+        /** Whether an object is parameters of a PSS signature, which any other rejects. */
+        private static boolean describesPss(CryptoObject o) {
+            for (CryptoEvent e : o.events()) {
+                if (e.spec().creates() == ObjectKind.PARAMETERS && e.spec().context() != null
+                        && "PSS".equals(e.spec().context().kind())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Whether an algorithm may take the parameters of a PSS signature, by its name if that's known. */
+        private static boolean mayBePss(AssetContent algorithm) {
+            // also called after its mask generation function, e.g. SHA256withRSAandMGF1
+            final String name = algorithm.name();
+            return name.contains("PSS") || name.contains("MGF1") || name.equals("unknown");
         }
 
         /**
@@ -997,9 +1029,16 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         /** The salts and passwords given with an object, of which only the length is known. */
         private void given(CryptoObject o, List<Asset> of) {
             final Facts f = facts(o);
+            boolean ofPss = false;
+            for (Link l : o.links()) {
+                ofPss |= l.kind() == LinkKind.DESCRIBED_BY
+                        && l.to().stream().anyMatch(id -> describesPss(finding.objects().get(id)));
+            }
             for (Asset algorithm : of) {
-                f.salts.forEach((size, places) -> places
-                        .forEach(p -> algorithm.dependsOn.add(material(MaterialType.SALT, size, algorithm, p))));
+                if (!ofPss || mayBePss(algorithm.content())) {
+                    f.salts.forEach((size, places) -> places
+                            .forEach(p -> algorithm.dependsOn.add(material(MaterialType.SALT, size, algorithm, p))));
+                }
                 f.passwords.forEach((size, places) -> places
                         .forEach(p -> algorithm.dependsOn.add(material(MaterialType.PASSWORD, size, algorithm, p))));
             }

@@ -103,6 +103,8 @@ final class MethodInterpreter {
     private final JarModels models;
     /** The constants it's interpreted with, or {@code null}. */
     private final Constants given;
+    /** The classes of the objects it's interpreted for, or {@code null}. */
+    private final GivenClasses classes;
     /** The method, {@code owner.name+descriptor}, and its class's source file. */
     private final String method;
     private final String source;
@@ -135,9 +137,11 @@ final class MethodInterpreter {
     private boolean returnsPending;
     private boolean returnsValue;
 
-    private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, Constants given) {
+    private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, Constants given,
+            GivenClasses classes) {
         this.reads = reads;
-        this.heap = new HeapView(reads, origins);
+        this.classes = classes;
+        this.heap = new HeapView(reads, origins, classes);
         this.models = reads.models();
         this.given = given;
         this.method = method;
@@ -175,12 +179,13 @@ final class MethodInterpreter {
      * @param mm the method model
      * @param code the method's code model
      * @param given the constants a caller gives it, or {@code null} for what holds for all callers
+     * @param classes the classes of the objects a caller gives it, or {@code null}, too
      * @param recorded what's recorded of its calls
      * @return what the method does, in its own terms
      */
     static Interpretation interpret(Reads reads, String method, String source, MethodModel mm, CodeModel code,
-            Constants given, Recorded recorded) {
-        final MethodInterpreter in = new MethodInterpreter(reads, method, source, mm, code, given);
+            Constants given, GivenClasses classes, Recorded recorded) {
+        final MethodInterpreter in = new MethodInterpreter(reads, method, source, mm, code, given, classes);
         final Frame entry = in.entry(mm);
         in.pass(entry);
         // once it's known where the sides of branches on parameters meet, a pass that merged before
@@ -579,6 +584,7 @@ final class MethodInterpreter {
         final CallSite cs = calls.computeIfAbsent(index, k -> {
             final CallSite c = new CallSite(id, method, source, owner, name, desc, isStatic, line, args.length);
             c.index = index;
+            c.special = ii.opcode() == Opcode.INVOKESPECIAL;
             Arrays.fill(c.args, AVal.NONE);
             if (!isStatic) {
                 c.receiver = AVal.NONE;
@@ -625,7 +631,8 @@ final class MethodInterpreter {
                     lookup ? new Origin.Lookup(cs.receiver, cs.args[contract.key()]) : null,
                     summarized && !external.returnedTypes().isEmpty() ? external.returnedTypes() : null,
                     summarized ? external.value().objects() : null);
-            origins.put(id, call.after(heap.origin(id), summarized));
+            // for some classes, not what the call gives for any
+            origins.put(id, call.after(classes == null ? heap.origin(id) : origins.get(id), summarized));
             if (!lookup && contract != null && contract.value() != null && contract.value() < args.length) {
                 stores.put(index, new Store.ToMap(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]));
             }
@@ -647,7 +654,8 @@ final class MethodInterpreter {
                 } else {
                     final AVal evaluated = given != null && summary != null && summary.selectors() != 0
                             ? reads.evaluated(target, summary.selectors(), args, given)
-                            : null;
+                            : classes != null && summary != null ? reads.returnedGiven(target, summary, given(receiver, args))
+                                    : null;
                     result = (evaluated == null ? returnedBy(target, args, receiver, index)
                             : heap.onCall(evaluated, receiver, args, target, method, index).inCaller(args))
                             .withObject(new AVal.Result(id));
@@ -662,7 +670,9 @@ final class MethodInterpreter {
                 final AVal.Passed extVal = external.value();
                 final AVal evaluated = given != null && extVal.selectors() != 0
                         ? reads.externalEvaluated(runs.elsewhere(), extVal.selectors(), args)
-                        : null;
+                        : classes != null
+                                ? reads.externalReturnedGiven(runs.elsewhere(), AVal.of(extVal), given(receiver, args))
+                                : null;
                 // before the arguments go in: only what's lost in the other artifact is reported here
                 final AVal returned = (evaluated == null ? AVal.of(extVal) : evaluated)
                         .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line);
@@ -786,6 +796,16 @@ final class MethodInterpreter {
             }
         }
         return cs.owner.equals("java/lang/String") ? Operations.stringTest(cs.name, receiver, args) : null;
+    }
+
+    /** The classes of the objects a call gives the method it runs. */
+    private GivenClasses given(AVal receiver, AVal[] args) {
+        @SuppressWarnings("unchecked")
+        final Set<String>[] params = new Set[args.length];
+        for (int p = 0; p < params.length; p++) {
+            params[p] = heap.allocatedTypes(args[p]);
+        }
+        return GivenClasses.of(heap.allocatedTypes(receiver), params);
     }
 
     private static long argumentDependence(AVal receiver, AVal[] args) {

@@ -300,6 +300,20 @@ class StatedAssetsTest {
                 """));
     }
 
+    /** PSS parameters say nothing of another signature the same code may make: its name has its digest. */
+    @Test
+    void pssParametersAreOfPssSignaturesOnly() throws Exception {
+        final String code = """
+                Signature s = Signature.getInstance(System.nanoTime() > 0 ? "SHA384withECDSA" : "%s");
+                s.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
+                """;
+        final String ecdsa = first(code.formatted("RSASSA-PSS"));
+        assertTrue(ecdsa.contains("ECDSA-SHA-384 @4") && !ecdsa.contains("ECDSA-SHA-256") && !ecdsa.contains("for ECDSA"),
+                ecdsa);
+        final String pss = first(code.formatted("SHA256withRSAandMGF1"));
+        assertTrue(pss.contains("salt 256 for SHA256withRSAandMGF1"), pss);
+    }
+
     /** Each call replaces what another set: they are alternatives, each with its own digest. */
     @Test
     void parametersSetInBranches() throws Exception {
