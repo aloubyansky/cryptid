@@ -31,8 +31,8 @@ import io.github.aloubyansky.cryptid.program.Types;
  * <li>its virtual and interface calls reach the method each instantiated subtype of the declared
  * type runs, including types instantiated later;
  * <li>its method handles reach their targets when it creates them;
- * <li>the types it instantiates are instantiated, and a reached method's type's static
- * initializer is reached;
+ * <li>the types it instantiates are instantiated, and the static initializers of its own type
+ * and of those whose static fields it reads or writes are reached;
  * <li>an instantiated type's methods that override a method of a JDK supertype are reached,
  * since the JDK calls them, e.g. {@code Runnable.run};
  * <li>an instantiated type's callbacks, its own and those it inherits, e.g. a JAX-RS
@@ -186,15 +186,9 @@ public final class ReachabilityWalk {
 
     private void process(int m) {
         final int from = origin[m];
-        final int type = graph.typeOfMethod(m);
-        if (!initialized.get(type)) {
-            initialized.set(type);
-            reach(graph.staticInitializer(type), from, m);
-        } else {
-            final int clinit = graph.staticInitializer(type);
-            if (clinit >= 0 && clinit != m) {
-                successors.computeIfAbsent(m, k -> new LinkedHashSet<>()).add(clinit);
-            }
+        initialize(graph.typeOfMethod(m), from, m);
+        for (int type : graph.initialized(m)) {
+            initialize(type, from, m);
         }
         for (int callee : graph.exactCallees(m)) {
             reach(callee, from, m);
@@ -208,6 +202,17 @@ public final class ReachabilityWalk {
         }
         for (int t : graph.instantiated(m)) {
             instantiate(t, from, m);
+        }
+    }
+
+    /** Reaches a type's static initializer from a method using the type. */
+    private void initialize(int type, int from, int pred) {
+        final int clinit = graph.staticInitializer(type);
+        if (!initialized.get(type)) {
+            initialized.set(type);
+            reach(clinit, from, pred);
+        } else if (clinit >= 0 && clinit != pred) {
+            successors.computeIfAbsent(pred, k -> new LinkedHashSet<>()).add(clinit);
         }
     }
 

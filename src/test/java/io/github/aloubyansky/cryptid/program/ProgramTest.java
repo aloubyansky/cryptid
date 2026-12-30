@@ -106,4 +106,28 @@ class ProgramTest {
             assertEquals(List.of(c("a"), war), program.artifacts().stream().map(Program.Artifact::coordinates).toList());
         }
     }
+
+    /** Of artifacts with one path, the last can't be read: the others' uses of static fields are known all the same. */
+    @Test
+    void readsStaticFieldsOfAnArtifactSharingItsPathWithAnUnreadableOne(@TempDir Path dir) throws Exception {
+        final Path jar = TestJars.compile(dir, "a", Map.of("org/acme/A.java", """
+                package org.acme;
+                class A {
+                    static Object get() {
+                        return Holder.VALUE;
+                    }
+                }
+                class Holder {
+                    static final Object VALUE = new Object();
+                }
+                """), null);
+        final Path broken = Files.writeString(dir.resolve("broken.war"), "not a JAR");
+        final ArtifactCoordinates war = new ArtifactCoordinates("org.acme", "a", null, "war", "1.0");
+        try (Program program = Program.read(List.of(InputArtifact.builder(c("a"), jar).build(),
+                InputArtifact.builder(war, broken).build()), Set.of(), new Parallel(1))) {
+            final CallGraph graph = program.graph();
+            final int[] initialized = graph.initialized(graph.method(c("a").path(), "org/acme/A.get()Ljava/lang/Object;"));
+            assertEquals(List.of("org/acme/Holder"), Arrays.stream(initialized).mapToObj(graph::typeName).toList());
+        }
+    }
 }

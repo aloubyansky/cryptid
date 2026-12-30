@@ -11,8 +11,11 @@ import java.util.List;
  *        the order they first occur
  * @param instantiated internal names of the classes it creates instances of, with {@code new} or
  *        through a constructor reference; distinct
+ * @param staticFields the static fields it reads or writes, by their number in the program's
+ *        {@link Names}, as its code names them, which may be by a class only inheriting the field;
+ *        distinct
  */
-public record MethodFacts(String method, List<Call> calls, List<String> instantiated) {
+public record MethodFacts(String method, List<Call> calls, List<String> instantiated, int[] staticFields) {
 
     /** How a call selects the method to run. */
     public enum Kind {

@@ -18,8 +18,8 @@ import io.github.aloubyansky.cryptid.program.MethodFacts.Kind;
 
 /**
  * The calls between the methods of the analyzed classes of all artifacts: for every method, the
- * methods it calls, the methods its method handles (lambdas, method references) refer to, and the
- * classes it creates instances of.
+ * methods it calls, the methods its method handles (lambdas, method references) refer to, the
+ * classes it creates instances of, and those whose static fields it reads or writes.
  *
  * <p>
  * A class in several artifacts, e.g. shaded into another, has a type for each copy, and each
@@ -44,8 +44,22 @@ public final class CallGraph {
 
     private static final int[] NONE = {};
 
-    /** A method's facts while filling: symbol ids shifted left by one, the low bit set for a method handle's target. */
-    private record Raw(int[] exact, int[] virtual, int[] instantiated) {
+    /** Tells which class declares a static field, as the artifact reading or writing it sees the classes. */
+    interface FieldClasses {
+
+        /**
+         * @param artifact the path of the artifact whose code uses the field
+         * @param field the field, by its number in {@link MethodFacts#staticFields}
+         * @return the internal name of the class declaring it, or {@code null} if it isn't known
+         */
+        String declaring(String artifact, int field);
+    }
+
+    /**
+     * A method's facts while filling: symbol ids shifted left by one, the low bit set for a method handle's target; the
+     * static fields as {@link MethodFacts} has them.
+     */
+    private record Raw(int[] exact, int[] virtual, int[] instantiated, int[] staticFields) {
     }
 
     /** A method of one artifact's copy of a class, while filling. */
@@ -78,6 +92,7 @@ public final class CallGraph {
     private int[][] exact;
     private int[][] virtual;
     private int[][] instantiated;
+    private int[][] initialized;
     private int[][] callers;
     private final Map<Long, Integer> dispatchCache = new ConcurrentHashMap<>();
 
@@ -135,7 +150,7 @@ public final class CallGraph {
                     in.add(symbol(type));
                 }
             }
-            raw.putIfAbsent(key, new Raw(ints(ex), ints(vi), ints(in)));
+            raw.putIfAbsent(key, new Raw(ints(ex), ints(vi), ints(in), m.staticFields()));
         }
     }
 
@@ -156,10 +171,11 @@ public final class CallGraph {
 
     /**
      * Resolves the recorded calls and assigns the ids, each artifact seeing its own copy of a
-     * class first, else the class table's first.
+     * class first, else the class table's first. Which classes declare static fields isn't known, so
+     * using one initializes none.
      */
     public void finish() {
-        finish(artifact -> hierarchy.view(List.of(artifact)));
+        finish(artifact -> hierarchy.view(List.of(artifact)), (artifact, field) -> null);
     }
 
     /**
@@ -167,8 +183,9 @@ public final class CallGraph {
      *
      * @param views how each artifact, by path, sees the classes: which copy of a class in several
      *        artifacts its calls reach
+     * @param fieldClasses the classes declaring static fields
      */
-    public void finish(Function<String, Hierarchy.View> views) {
+    void finish(Function<String, Hierarchy.View> views, FieldClasses fieldClasses) {
         // types, one per copy of a class, by class name and then the class table's order
         final String[] classNames = hierarchy.classNames().toArray(String[]::new);
         Arrays.sort(classNames);
@@ -235,10 +252,11 @@ public final class CallGraph {
         // calls, resolved as the calling artifact sees the classes
         final String[] symbolKeys = new String[nextSymbol.get()];
         symbols.forEach((key, symbol) -> symbolKeys[symbol] = key);
-        final Resolver resolver = new Resolver(symbolKeys, artifactViews);
+        final Resolver resolver = new Resolver(symbolKeys, artifactViews, fieldClasses);
         exact = new int[methodType.length][];
         virtual = new int[methodType.length][];
         instantiated = new int[methodType.length][];
+        initialized = new int[methodType.length][];
         final List<List<Integer>> callerLists = new ArrayList<>(methodType.length);
         for (int m = 0; m < methodType.length; m++) {
             callerLists.add(null);
@@ -250,6 +268,7 @@ public final class CallGraph {
                 exact[m] = NONE;
                 virtual[m] = NONE;
                 instantiated[m] = NONE;
+                initialized[m] = NONE;
                 continue;
             }
             exact[m] = targets(r.exact(), artifact, resolver);
@@ -257,6 +276,7 @@ public final class CallGraph {
             final int[] in = Arrays.stream(r.instantiated()).map(s -> resolver.type(artifact, s)).filter(t -> t >= 0)
                     .sorted().distinct().toArray();
             instantiated[m] = in.length == 0 ? NONE : in;
+            initialized[m] = initialized(m, r.staticFields(), artifact, resolver);
             edges += exact[m].length + virtual[m].length;
             instantiations += in.length;
             addCallers(m, r, artifact, resolver, callerLists);
@@ -271,6 +291,25 @@ public final class CallGraph {
     }
 
     /**
+     * The types whose static initializers a method's static fields run: the class declaring each
+     * (JVMS 5.5), without those that have none and the method's own class, already initialized.
+     */
+    private int[] initialized(int method, int[] staticFields, int artifact, Resolver resolver) {
+        if (staticFields.length == 0) {
+            return NONE;
+        }
+        final int[] types = new int[staticFields.length];
+        int n = 0;
+        for (int field : staticFields) {
+            final int type = resolver.fieldType(artifact, field);
+            if (type >= 0 && type != methodType[method] && staticInitializer(type) >= 0) {
+                types[n++] = type;
+            }
+        }
+        return n == 0 ? NONE : Arrays.stream(types, 0, n).sorted().distinct().toArray();
+    }
+
+    /**
      * Resolves symbols to method and type ids as an artifact sees the classes. A symbol of no
      * class in several artifacts resolves the same for every artifact, once.
      */
@@ -278,15 +317,27 @@ public final class CallGraph {
 
         private final String[] symbolKeys;
         private final Hierarchy.View[] views;
+        private final FieldClasses fieldClasses;
+        /** artifact and static field -> the type declaring it, or -1 */
+        private final Map<Long, Integer> fieldTypes = new HashMap<>();
         /** symbol -> its id for every artifact, or -2 if it depends on the artifact */
         private final int[] shared;
         private final Map<Long, Integer> perArtifact = new HashMap<>();
 
-        Resolver(String[] symbolKeys, Hierarchy.View[] views) {
+        Resolver(String[] symbolKeys, Hierarchy.View[] views, FieldClasses fieldClasses) {
             this.symbolKeys = symbolKeys;
             this.views = views;
+            this.fieldClasses = fieldClasses;
             this.shared = new int[symbolKeys.length];
             Arrays.fill(shared, Integer.MIN_VALUE);
+        }
+
+        /** The type declaring a static field, as an artifact using it sees the classes, or -1. */
+        int fieldType(int artifact, int field) {
+            return fieldTypes.computeIfAbsent((long) artifact << 32 | field, k -> {
+                final String declaring = fieldClasses.declaring(artifactNames[artifact], field);
+                return declaring == null ? -1 : typeOf(views[artifact], declaring);
+            });
         }
 
         /** The method a call symbol resolves to, as an artifact sees the classes, or -1. */
@@ -584,6 +635,18 @@ public final class CallGraph {
      */
     public int[] instantiated(int method) {
         return instantiated[method];
+    }
+
+    /**
+     * The analyzed types whose static initializers a method runs by reading or writing their static
+     * fields: those declaring the fields, which the code may name by a class inheriting them. Types
+     * initialized by calling or instantiating them aren't included, nor is the method's own.
+     *
+     * @param method the method's id
+     * @return type ids, ascending and distinct; not to be modified
+     */
+    public int[] initialized(int method) {
+        return initialized[method];
     }
 
     /**

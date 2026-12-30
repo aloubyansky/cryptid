@@ -17,8 +17,12 @@ import io.smallrye.classfile.instruction.NewObjectInstruction;
 /** Collects a method's {@link MethodFacts} from its instructions, as whoever walks them passes them on. */
 final class GraphFacts {
 
+    private static final int[] NONE = {};
+
     private final Set<Call> calls = new LinkedHashSet<>();
     private final Set<String> instantiated = new LinkedHashSet<>();
+    /** Created with the first one, as most methods use none. */
+    private IntList staticFields;
 
     /** Takes the next instruction, or other element, of the method's code. */
     void accept(CodeElement el) {
@@ -41,6 +45,14 @@ final class GraphFacts {
         }
     }
 
+    /** Takes a static field the method reads or writes, by the number of the name its code gives it. */
+    void staticField(int field) {
+        if (staticFields == null) {
+            staticFields = new IntList();
+        }
+        staticFields.addDistinct(field);
+    }
+
     /**
      * The facts of the instructions taken.
      *
@@ -48,7 +60,8 @@ final class GraphFacts {
      * @return its facts; empty lists for a method without code
      */
     MethodFacts facts(String method) {
-        return new MethodFacts(method, List.copyOf(calls), List.copyOf(instantiated));
+        return new MethodFacts(method, List.copyOf(calls), List.copyOf(instantiated),
+                staticFields == null ? NONE : staticFields.toArray());
     }
 
     /** Adds the method a handle refers to; handles of fields refer to none. */

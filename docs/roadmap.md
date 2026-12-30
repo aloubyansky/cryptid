@@ -123,6 +123,7 @@ From the [design modelling](design-modelling.md), where the decisions are.
 ## Open questions
 
 - Reachability: only instantiated classes are dispatched to, overrides of JDK methods and method handles are taken as reached, entry points are searched for in top-level artifacts only. The quality plan checks what these give.
+- Reachability: initializing a class also initializes its superclass, which isn't followed where only static members of the subclass are used; creating an object covers it, through the constructors. Measured 2026-12-30, following it reaches 8 more methods on Jenkins, 4 on Keycloak and 13 on WildFly, and no more uses of cryptography, so it's left until a program needs it.
 - Endpoints (C5): a service per method or per class, the exposure of messaging, and which authentication annotations to read.
 - Whether shaded code belongs to the component shading it or to the original library.
 - The tests running sonar-cryptography's rules, once it's replaced: kept, or a frozen baseline.

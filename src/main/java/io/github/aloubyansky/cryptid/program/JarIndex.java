@@ -602,7 +602,10 @@ final class JarIndex {
                         graph.accept(el);
                     }
                     if (el instanceof FieldInstruction fi) {
-                        field(fi);
+                        final int field = field(fi);
+                        if (graph != null && (fi.opcode() == Opcode.GETSTATIC || fi.opcode() == Opcode.PUTSTATIC)) {
+                            graph.staticField(field);
+                        }
                     } else if (el instanceof InvokeInstruction ii) {
                         putsEntry |= call(ii, constructor, className, superclass);
                     } else if (el instanceof InvokeDynamicInstruction dyn) {
@@ -640,7 +643,8 @@ final class JarIndex {
             }
         }
 
-        private void field(FieldInstruction fi) {
+        /** Records a field read or written; the number of its name. */
+        private int field(FieldInstruction fi) {
             final int index = fi.field().index();
             if (memberIds[index] == 0) {
                 memberIds[index] = names.id(fi.owner().asInternalName() + "." + fi.name().stringValue()) + 1;
@@ -658,6 +662,7 @@ final class JarIndex {
                 }
                 default -> written.addDistinct(field);
             }
+            return field;
         }
 
         /** Records a call; whether it puts an entry into a map. */

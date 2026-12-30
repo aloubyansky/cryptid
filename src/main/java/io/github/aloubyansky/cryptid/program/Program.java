@@ -218,7 +218,12 @@ public final class Program implements AutoCloseable {
                     (jar, ix) -> ix.withFieldsDeclared(declaredFields::get, new Fields(a.view()::get, isDeclared)));
         }
         // each artifact's calls reach the copies of classes it sees, as spec matching does
-        calls.finish(path -> byPath.get(path).view());
+        calls.finish(path -> byPath.get(path).view(), (path, field) -> {
+            // none if the last artifact with this path can't be read, while another could: named as in the code then
+            final JarIndex index = indexes.get(byPath.get(path).jar());
+            final String name = names.name(index == null ? field : index.declaredField(field));
+            return name.substring(0, name.indexOf('.'));
+        });
         log.infof("Read %d classes in %d ms, %d of them in several artifacts with different contents; call graph: %d methods,"
                 + " %d calls (%d through method handles), %d instantiations",
                 classNames.size(), System.currentTimeMillis() - t0, classes.ambiguousClasses(), calls.methodCount(),
