@@ -175,7 +175,8 @@ flowchart TB
   end
   subgraph values["Values (interpretation)"]
     Analyzer --> MethodInterpreter & Heap & Worklist
-    MethodInterpreter --> AVal
+    MethodInterpreter --> Frame & MeetingPoints & Operations
+    Operations --> AVal
   end
   subgraph cross["Across artifacts"]
     DemandCallIndex --> Workers & Callers & Analyzer
@@ -212,7 +213,7 @@ flowchart TB
 
 ### 3.2 Values in one artifact: `Analyzer`, `MethodInterpreter`, `MethodEnv`, `Heap`, `AVal`, `Worklist`, `DependencyOrder`
 
-**As is.** `MethodInterpreter` (1,385) interprets one method over `AVal`s against a `MethodEnv`. `Analyzer` (1,770) runs the fixpoint over an artifact's methods and has these roles:
+**As is.** `MethodInterpreter` (837) interprets one method over `AVal`s against a `MethodEnv`; what operations give for values is in `Operations`. `Analyzer` (1,770) runs the fixpoint over an artifact's methods and has these roles:
 
 1. the fixpoint: units, reads, `changed`, the cap, `PENDING` handling (`Fixpoint`, `interpret`, `run`);
 2. the cross-artifact protocol: question bits (`ask`, `spread`, `questionsOf`, `questionsOfField`, `workers`);
@@ -497,8 +498,8 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    In parts, each with the same CBOMs:
 
-   1. **`Operations` apart**: constants, arithmetic, conversions, `String` methods and concatenation, over values only. Code moves, nothing else.
-   2. **The interpreter's own parts apart**: the frame (`State`), where branches meet (`Selection`) and the queue become classes of their own, and what one interpretation keeps becomes the fields of an object made for it, in place of up to nine parameters passed along. Code moves, nothing else.
+   1. **`Operations` apart** (built 2026-12-30): constants, arithmetic, conversions, comparisons, `String` methods and concatenation, over values only.
+   2. **The interpreter's own parts apart** (built 2026-12-30): `Frame`, `MeetingPoints` (where the sides of branches meet) and `ElementQueue` are classes of their own. A `MethodInterpreter` is made for each interpretation and keeps what it needs as fields, in place of up to nine parameters passed along; its loop is `pass`, one instruction `step`.
    3. **Stores in the result**: `Interpretation.stores`, for fields, arrays and maps, applied by the analyzer.
    4. **Calls in the result**: what each call gives is one immutable record, `CallResult`. The interpretation keeps its own and `Heap` is asked through them, its own first, then the program's. The analyzer compares them with the previous interpretation's, in place of `Heap.recorded` and `commit`. The most delicate part.
 

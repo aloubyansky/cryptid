@@ -4,7 +4,6 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -51,13 +50,15 @@ import io.smallrye.classfile.instruction.ThrowInstruction;
 import io.smallrye.classfile.instruction.TypeCheckInstruction;
 
 /**
- * Intraprocedural abstract bytecode interpreter over {@link AVal}s.
+ * Intraprocedural abstract bytecode interpreter over {@link AVal}frame.
  *
  * <p>
- * Stateless: each {@link #interpret} call runs a single method's worklist fixpoint against the
- * supplied {@link MethodEnv}, producing its {@link CallSite}s and returned {@link AVal}. Both
+ * Each {@link #interpret} call makes one for a single method and runs its worklist fixpoint against
+ * the supplied {@link MethodEnv}, producing its {@link CallSite}s and returned {@link AVal}. Both
  * normal fixpoint rounds and constant-bound specializations run through this class, differing only
- * in their {@link MethodEnv} and optional {@code bound} parameter constants.
+ * in their {@link MethodEnv} and optional {@code bound} parameter constants. What the code does to
+ * values is in {@link Operations}, the locals and the stack in {@link Frame}, and which parameters
+ * select what meets after branches in {@link MeetingPoints}.
  */
 final class MethodInterpreter {
 
@@ -74,7 +75,66 @@ final class MethodInterpreter {
     private record SwitchMap(String owner, String name) {
     }
 
-    private MethodInterpreter() {
+    private final MethodEnv env;
+    private final Heap heap;
+    private final JarModels models;
+    private final boolean specializing;
+    /** The method, {@code owner.name+descriptor}, and its class's source file. */
+    private final String method;
+    private final String source;
+    /** The enum whose initializer this is: it creates its constants, objects that are all they are; or {@code null}. */
+    private final String enumClass;
+
+    private final List<CodeElement> elements;
+    private final Map<Label, Integer> labels = new HashMap<>();
+    /** Per exception handler, the start and end of what it covers, and where it is. */
+    private final List<int[]> handlers = new ArrayList<>();
+    /** Per element, its source line. */
+    private final int[] lines;
+
+    private final MeetingPoints meeting;
+    private final ElementQueue queue;
+
+    /** What a pass over the code finds; made anew for each. */
+    private Frame[] frames;
+    private Map<Integer, CallSite> calls;
+    /** The sites of the objects it created. */
+    private Set<Integer> newSites;
+    /** Merged into by every return, from nothing yet. */
+    private AVal returned;
+    /** Whether some return gives nothing yet, and whether some gives a value. */
+    private boolean returnsPending;
+    private boolean returnsValue;
+
+    private MethodInterpreter(MethodEnv env, String method, String source, MethodModel mm, CodeModel code) {
+        this.env = env;
+        this.heap = env.heap();
+        this.models = env.models();
+        this.specializing = env.isSpecializing();
+        this.method = method;
+        this.source = source;
+        final int dot = method.indexOf('.');
+        this.enumClass = method.startsWith("<clinit>", dot + 1)
+                && mm.parent().map(c -> c.flags().has(AccessFlag.ENUM)).orElse(false) ? method.substring(0, dot) : null;
+        this.elements = code.elementList();
+        this.lines = new int[elements.size()];
+        int line = 0;
+        for (int i = 0; i < lines.length; i++) {
+            final CodeElement el = elements.get(i);
+            if (el instanceof LabelTarget lt) {
+                labels.put(lt.label(), i);
+            } else if (el instanceof LineNumber ln) {
+                line = ln.line();
+            }
+            lines[i] = line;
+        }
+        for (CodeElement el : elements) {
+            if (el instanceof ExceptionCatch ec) {
+                handlers.add(new int[] { labels.get(ec.tryStart()), labels.get(ec.tryEnd()), labels.get(ec.handler()) });
+            }
+        }
+        this.meeting = new MeetingPoints(elements, labels);
+        this.queue = new ElementQueue(Math.max(1, elements.size()));
     }
 
     /**
@@ -90,205 +150,61 @@ final class MethodInterpreter {
      */
     static Interpretation interpret(MethodEnv env, String method, String source, MethodModel mm, CodeModel code,
             Object[] bound) {
-        final List<CodeElement> elements = code.elementList();
-        final int elementCount = elements.size();
-        // an enum's initializer creates its constants: objects that are all they are
-        final int dot = method.indexOf('.');
-        final String enumClass = method.startsWith("<clinit>", dot + 1)
-                && mm.parent().map(c -> c.flags().has(AccessFlag.ENUM)).orElse(false) ? method.substring(0, dot) : null;
-        final Map<Label, Integer> labels = new HashMap<>();
-        final List<int[]> handlers = new ArrayList<>();
-        final int[] lines = new int[elementCount];
-        int line = 0;
-        for (int i = 0; i < elementCount; i++) {
-            final CodeElement el = elements.get(i);
-            if (el instanceof LabelTarget lt) {
-                labels.put(lt.label(), i);
-            } else if (el instanceof LineNumber ln) {
-                line = ln.line();
-            }
-            lines[i] = line;
+        final MethodInterpreter in = new MethodInterpreter(env, method, source, mm, code);
+        final Frame entry = in.entry(mm, bound);
+        in.pass(entry);
+        // once it's known where the sides of branches on parameters meet, a pass that merged before
+        // is repeated, at most twice
+        for (int again = 0; again < 2 && in.meeting.needsAnotherPass(); again++) {
+            in.pass(entry);
         }
-        for (int i = 0; i < elementCount; i++) {
-            if (elements.get(i) instanceof ExceptionCatch ec) {
-                handlers.add(new int[] { labels.get(ec.tryStart()), labels.get(ec.tryEnd()), labels.get(ec.handler()) });
-            }
-        }
+        return in.result();
+    }
 
-        final State entry = new State(8);
+    /** The frame a call starts with: the receiver and the parameters. */
+    private Frame entry(MethodModel mm, Object[] bound) {
+        final Frame entry = new Frame(8);
         final MethodTypeDesc type = mm.methodTypeSymbol();
         int slot = mm.flags().has(AccessFlag.STATIC) ? 0 : 1;
         if (slot == 1) {
             entry.store(0, AVal.SELF);
         }
         for (int p = 0; p < type.parameterCount(); p++) {
-            final int size = TypeKind.from(type.parameterType(p)).slotSize();
-            entry.store(slot,
-                    bound != null && p < bound.length && bound[p] != null ? boundValue(env, bound[p]) : AVal.param(p));
-            slot += size;
+            entry.store(slot, bound != null && p < bound.length && bound[p] != null ? boundValue(bound[p]) : AVal.param(p));
+            slot += TypeKind.from(type.parameterType(p)).slotSize();
         }
+        return entry;
+    }
 
-        final Heap heap = env.heap();
-        final boolean specializing = env.isSpecializing();
-        // where the sides of branches on parameters meet; once they're known, a pass that merged
-        // before is repeated, at most twice
-        final Selection sel = new Selection(elements, labels);
-        final Worklist work = new Worklist(Math.max(1, elementCount));
-        Map<Integer, CallSite> calls;
-        AVal returned;
-        // whether some return gives nothing yet, and some gives a value
-        boolean returnsPending;
-        boolean returnsValue;
-        for (int pass = 0;; pass++) {
-            final State[] states = new State[elementCount];
-            states[0] = entry;
-            sel.start(states);
-            work.reset();
-            work.add(0);
-            calls = new LinkedHashMap<>();
-            // merged into by every return, from nothing yet
-            returned = AVal.NONE;
-            returnsPending = false;
-            returnsValue = false;
-            final Map<Integer, Integer> newSites = new HashMap<>();
-
-            while (!work.isEmpty()) {
-                final int start = work.poll();
-                final State s = states[start].copy();
-                for (int i = start; i < elementCount; i++) {
-                    final CodeElement el = elements.get(i);
-                    if (i != start && el instanceof LabelTarget) {
-                        flow(sel, states, work, i, s);
-                        break;
-                    }
-                    for (int hIdx = 0; hIdx < handlers.size(); hIdx++) {
-                        final int[] h = handlers.get(hIdx);
-                        if (i >= h[0] && i < h[1]) {
-                            final State hs = new State(s.locals.clone(), s.left);
-                            hs.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "exception", method, lines[i])));
-                            flow(sel, states, work, h[2], hs);
-                        }
-                    }
-                    if (el instanceof LoadInstruction li) {
-                        s.push(s.load(li.slot()), li.typeKind().slotSize());
-                    } else if (el instanceof StoreInstruction si) {
-                        s.store(si.slot(), s.pop());
-                    } else if (el instanceof ConstantInstruction ci) {
-                        final AVal c = Operations.constant(ci.constantValue());
-                        s.push(c == null ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
-                                ci.opcode() == Opcode.ACONST_NULL ? "null literal" : "constant", method, lines[i])) : c,
-                                ci.typeKind().slotSize());
-                    } else if (el instanceof OperatorInstruction oi) {
-                        operator(s, oi, method, lines[i]);
-                    } else if (el instanceof ConvertInstruction ci) {
-                        s.push(Operations.conversion(s.pop(), method, lines[i]), ci.toType().slotSize());
-                    } else if (el instanceof StackInstruction si) {
-                        stack(s, si.opcode());
-                    } else if (el instanceof FieldInstruction fi) {
-                        field(env, s, fi, method, i, lines[i]);
-                    } else if (el instanceof InvokeInstruction ii) {
-                        invoke(env, s, ii, method, source, i, lines[i], calls, newSites);
-                        final String name = className(previousInstruction(elements, i), ii);
-                        if (name != null) {
-                            s.pop();
-                            s.push(AVal.constant(name));
-                        }
-                    } else if (el instanceof InvokeDynamicInstruction id) {
-                        invokeDynamic(env, s, id, method, source, i, lines[i], calls);
-                    } else if (el instanceof NewObjectInstruction n) {
-                        final int id = env.siteId(method, i);
-                        newSites.put(id, i);
-                        final String allocType = n.className().asInternalName();
-                        heap.allocation(id, allocType);
-                        s.push(AVal.allocated(id, allocType.equals(enumClass) ? null
-                                : AVal.Unknown.of(AVal.Cause.OBJECT, "new " + allocType, method, lines[i])));
-                    } else if (el instanceof NewPrimitiveArrayInstruction n) {
-                        s.pop();
-                        s.push(newArray(env, method, i, lines[i], "[" + n.typeKind().upperBound().descriptorString(), 1));
-                    } else if (el instanceof NewReferenceArrayInstruction n) {
-                        s.pop();
-                        s.push(newArray(env, method, i, lines[i], "[" + n.componentType().asSymbol().descriptorString(), 1));
-                    } else if (el instanceof NewMultiArrayInstruction n) {
-                        for (int d = 0; d < n.dimensions(); d++) {
-                            s.pop();
-                        }
-                        s.push(newArray(env, method, i, lines[i], n.arrayType().asSymbol().descriptorString(),
-                                n.dimensions()));
-                    } else if (el instanceof ArrayLoadInstruction al) {
-                        final AVal switched = specializing ? switchCase(env, s) : null;
-                        if (switched != null) {
-                            s.pop();
-                            s.pop();
-                            s.push(switched);
-                            continue;
-                        }
-                        final long index = s.pop().dependsOn();
-                        // what the array's elements were given, any index, e.g. the algorithm in
-                        // for (String alg : new String[] {"RSA", "EC"}); an index computed from
-                        // parameters selects the element
-                        s.push(heap.element(s.pop(), method, s.left,
-                                AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, lines[i])).selectedBy(index),
-                                al.typeKind().slotSize());
-                    } else if (el instanceof ArrayStoreInstruction as) {
-                        final AVal value = s.pop();
-                        s.pop();
-                        heap.arrayStore(s.pop(), asStored(value, method), method);
-                        s.left = heap.leave(value, false, s.left);
-                    } else if (el instanceof TypeCheckInstruction tc) {
-                        final AVal v = s.pop();
-                        s.push(tc.opcode() == Opcode.CHECKCAST ? v : Operations.instanceOf(v, method, lines[i]));
-                    } else if (el instanceof MonitorInstruction m) {
-                        s.pop();
-                    } else if (el instanceof BranchInstruction bi) {
-                        // specialized on constants, a condition on them decides the side taken
-                        final Boolean taken = specializing ? Operations.taken(bi.opcode(), s.peek(1), s.peek(0)) : null;
-                        switch (bi.opcode()) {
-                            case GOTO, GOTO_W -> {
-                            }
-                            case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE, IF_ACMPEQ, IF_ACMPNE ->
-                                sel.branch(i, s.pop().dependsOn() | s.pop().dependsOn());
-                            default -> sel.branch(i, s.pop().dependsOn());
-                        }
-                        if (taken == null || taken) {
-                            flow(sel, states, work, labels.get(bi.target()), s);
-                        }
-                        if (bi.opcode() == Opcode.GOTO || bi.opcode() == Opcode.GOTO_W || Boolean.TRUE.equals(taken)) {
-                            i = elementCount;
-                        }
-                    } else if (el instanceof LookupSwitchInstruction ls) {
-                        switchOn(specializing, s, i, ls.defaultTarget(), ls.cases(), sel, states, work, labels);
-                        i = elementCount;
-                    } else if (el instanceof TableSwitchInstruction ts) {
-                        switchOn(specializing, s, i, ts.defaultTarget(), ts.cases(), sel, states, work, labels);
-                        i = elementCount;
-                    } else if (el instanceof ReturnInstruction r) {
-                        final AVal top = s.sp == 0 ? AVal.UNKNOWN : s.stack[s.sp - 1];
-                        if (r.opcode() != Opcode.RETURN) {
-                            if (top == AVal.PENDING) {
-                                returnsPending = true;
-                            } else {
-                                returnsValue = true;
-                            }
-                        }
-                        if (r.opcode() == Opcode.ARETURN && s.sp > 0) {
-                            // returns on the sides of a branch on parameters meet at the exit
-                            returned = sel.returned(returned, top);
-                            heap.leave(top, false, s.left);
-                        } else if (r.opcode() != Opcode.RETURN) {
-                            // a primitive's value isn't summarized, the parameters it's computed from are
-                            returned = returned.merge(AVal.computed(List.of(top),
-                                    AVal.Unknown.of(AVal.Cause.LIMIT, "primitive", method, lines[i])));
-                        }
-                        i = elementCount;
-                    } else if (el instanceof ThrowInstruction || el instanceof DiscontinuedInstruction) {
-                        i = elementCount;
-                    }
+    /** Runs the code from its entry until no frame changes. */
+    private void pass(Frame entry) {
+        frames = new Frame[elements.size()];
+        frames[0] = entry;
+        calls = new LinkedHashMap<>();
+        newSites = new HashSet<>();
+        returned = AVal.NONE;
+        returnsPending = false;
+        returnsValue = false;
+        meeting.start(frames);
+        queue.reset();
+        queue.add(0);
+        while (!queue.isEmpty()) {
+            final int start = queue.poll();
+            final Frame frame = frames[start].copy();
+            for (int i = start; i < elements.size(); i++) {
+                if (i != start && elements.get(i) instanceof LabelTarget) {
+                    flow(i, frame);
+                    break;
+                }
+                flowToHandlers(i, frame);
+                if (!step(frame, i)) {
+                    break;
                 }
             }
-            if (!sel.takeGrewLate() || pass == 2) {
-                break;
-            }
         }
+    }
+
+    private Interpretation result() {
         if (env.orderOf() != null) {
             MethodCfg.followedBy(elements, labels, handlers, calls, env.orderOf());
         }
@@ -299,302 +215,169 @@ final class MethodInterpreter {
         return new Interpretation(new ArrayList<>(calls.values()), returnsPending && !returnsValue ? AVal.PENDING : returned);
     }
 
-    /**
-     * A primitive FIFO worklist of element indices in {@code [0, capacity)}, deduplicating queued
-     * entries via a {@link BitSet} to avoid boxing and redundant re-queueing.
-     */
-    private static final class Worklist {
-        private final int[] ring;
-        private final BitSet queued;
-        private int head;
-        private int tail;
-        private int size;
-
-        Worklist(int capacity) {
-            this.ring = new int[capacity];
-            this.queued = new BitSet(capacity);
-        }
-
-        void reset() {
-            head = 0;
-            tail = 0;
-            size = 0;
-            queued.clear();
-        }
-
-        boolean isEmpty() {
-            return size == 0;
-        }
-
-        void add(int index) {
-            if (!queued.get(index)) {
-                queued.set(index);
-                ring[tail] = index;
-                tail++;
-                if (tail == ring.length) {
-                    tail = 0;
-                }
-                size++;
-            }
-        }
-
-        int poll() {
-            final int v = ring[head];
-            head++;
-            if (head == ring.length) {
-                head = 0;
-            }
-            size--;
-            queued.clear(v);
-            return v;
-        }
-    }
-
-    /**
-     * The interpreter's frame: local variable slots and a primitive-backed operand stack keeping
-     * per-slot width ({@code long}/{@code double}) without boxing.
-     */
-    private static final class State {
-        private static final int INITIAL_STACK = 8;
-
-        AVal[] locals;
-        AVal[] stack;
-        boolean[] wide;
-        int sp;
-        /** Arrays created by the method that left it on the paths here, see {@link Heap#leave}; shared, replaced on change. */
-        Set<Integer> left = Set.of();
-
-        State(int localCount) {
-            locals = new AVal[localCount];
-            Arrays.fill(locals, AVal.UNKNOWN);
-            stack = new AVal[INITIAL_STACK];
-            wide = new boolean[INITIAL_STACK];
-        }
-
-        State(AVal[] locals, Set<Integer> left) {
-            this.locals = locals;
-            this.left = left;
-            this.stack = new AVal[4];
-            this.wide = new boolean[4];
-        }
-
-        private State(AVal[] locals, AVal[] stack, boolean[] wide, int sp, Set<Integer> left) {
-            this.locals = locals;
-            this.stack = stack;
-            this.wide = wide;
-            this.sp = sp;
-            this.left = left;
-        }
-
-        State copy() {
-            final int cap = Math.max(INITIAL_STACK, sp);
-            return new State(locals.clone(), Arrays.copyOf(stack, cap), Arrays.copyOf(wide, cap), sp, left);
-        }
-
-        /**
-         * Merges an arriving state into this one at {@code at}.
-         *
-         * @return {@code true} if any local, stack slot, width or leaked-array set changed
-         */
-        boolean merge(State o, Selection sel, int at) {
-            boolean changed = false;
-            if (o.locals.length > locals.length) {
-                final int old = locals.length;
-                locals = Arrays.copyOf(locals, o.locals.length);
-                Arrays.fill(locals, old, locals.length, AVal.UNKNOWN);
-                changed = true;
-            }
-            for (int i = 0; i < o.locals.length; i++) {
-                final AVal m = sel.meet(locals[i], o.locals[i], at);
-                changed |= m != locals[i];
-                locals[i] = m;
-            }
-            final int common = Math.min(sp, o.sp);
-            for (int i = 0; i < common; i++) {
-                final AVal m = sel.meet(stack[i], o.stack[i], at);
-                changed |= m != stack[i];
-                stack[i] = m;
-                if (o.wide[i] && !wide[i]) {
-                    wide[i] = true;
-                    changed = true;
-                }
-            }
-            if (!left.containsAll(o.left)) {
-                final Set<Integer> union = new HashSet<>(left);
-                union.addAll(o.left);
-                left = union;
-                changed = true;
-            }
-            return changed;
-        }
-
-        /** Pushes a value taking one slot. */
-        void push(AVal v) {
-            push(v, false);
-        }
-
-        /** Pushes a value taking {@code size} slots. */
-        void push(AVal v, int size) {
-            push(v, size == 2);
-        }
-
-        void push(AVal v, boolean twoSlots) {
-            if (sp == stack.length) {
-                final int next = stack.length * 2;
-                stack = Arrays.copyOf(stack, next);
-                wide = Arrays.copyOf(wide, next);
-            }
-            stack[sp] = v;
-            wide[sp] = twoSlots;
-            sp++;
-        }
-
-        AVal pop() {
-            if (sp == 0) {
-                return AVal.UNKNOWN;
-            }
-            final AVal v = stack[--sp];
-            stack[sp] = null;
-            return v;
-        }
-
-        /** The entry some entries below the top, {@link AVal#UNKNOWN} if there's none. */
-        AVal peek(int below) {
-            return sp > below ? stack[sp - 1 - below] : AVal.UNKNOWN;
-        }
-
-        /** Whether the top entry takes two slots. */
-        boolean topWide() {
-            return sp > 0 && wide[sp - 1];
-        }
-
-        AVal load(int slot) {
-            return slot < locals.length ? locals[slot] : AVal.UNKNOWN;
-        }
-
-        void store(int slot, AVal v) {
-            if (slot >= locals.length) {
-                final int old = locals.length;
-                locals = Arrays.copyOf(locals, slot + 1);
-                Arrays.fill(locals, old, locals.length, AVal.UNKNOWN);
-            }
-            locals[slot] = v;
-        }
-    }
-
-    private static void flow(Selection sel, State[] states, Worklist work, Integer target, State s) {
+    /** Merges a frame into the one at a target, which is run again if that changes it. */
+    private void flow(Integer target, Frame frame) {
         if (target == null) {
             return;
         }
         final int t = target;
-        if (states[t] == null) {
-            states[t] = s.copy();
-            work.add(t);
-        } else if (states[t].merge(s, sel, t)) {
-            work.add(t);
+        if (frames[t] == null) {
+            frames[t] = frame.copy();
+            queue.add(t);
+        } else if (frames[t].merge(frame, meeting, t)) {
+            queue.add(t);
+        }
+    }
+
+    private void flowToHandlers(int i, Frame frame) {
+        for (int h = 0; h < handlers.size(); h++) {
+            final int[] handler = handlers.get(h);
+            if (i >= handler[0] && i < handler[1]) {
+                flow(handler[2],
+                        frame.atHandler(AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "exception", method, lines[i]))));
+            }
         }
     }
 
     /**
-     * Where the sides of a method's branches on parameters meet, and which parameters the branches
-     * meeting at each point depend on: constants that differ between the sides are selected by
-     * those parameters there, e.g. {@code switch (jws) { case "RS256": return "SHA256withRSA"; ...
-     * }}, while a check deciding only whether code runs selects nothing.
+     * Runs one element on a frame.
+     *
+     * @param frame the frame, changed
+     * @param i the element's index
+     * @return whether the next element runs after it
      */
-    private static final class Selection {
-        private final List<CodeElement> elements;
-        private final Map<Label, Integer> labels;
-        /** Branch -> the parameters its condition depends on, as interpreted so far. */
-        private Map<Integer, Long> branches;
-        /**
-         * Computed when values with different constants first meet, which is rare: until then, no
-         * meeting point matters.
-         */
-        private int[] ipdom;
-        /** Meeting point, {@code elements.size()} for the exit -> the parameters of its branches. */
-        private Map<Integer, Long> meeting;
-        private State[] states;
-        private boolean returnsSeen;
-        private boolean grewLate;
-        /** Whether different constants met before any branch on parameters was seen, e.g. in a loop. */
-        private boolean metBeforeBranches;
-
-        Selection(List<CodeElement> elements, Map<Label, Integer> labels) {
-            this.elements = elements;
-            this.labels = labels;
+    private boolean step(Frame frame, int i) {
+        final CodeElement el = elements.get(i);
+        if (el instanceof LoadInstruction li) {
+            frame.push(frame.load(li.slot()), li.typeKind().slotSize());
+        } else if (el instanceof StoreInstruction si) {
+            frame.store(si.slot(), frame.pop());
+        } else if (el instanceof ConstantInstruction ci) {
+            final AVal c = Operations.constant(ci.constantValue());
+            frame.push(c == null ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
+                    ci.opcode() == Opcode.ACONST_NULL ? "null literal" : "constant", method, lines[i])) : c,
+                    ci.typeKind().slotSize());
+        } else if (el instanceof OperatorInstruction oi) {
+            operator(frame, oi, i);
+        } else if (el instanceof ConvertInstruction ci) {
+            frame.push(Operations.conversion(frame.pop(), method, lines[i]), ci.toType().slotSize());
+        } else if (el instanceof StackInstruction si) {
+            frame.moveSlots(si.opcode());
+        } else if (el instanceof FieldInstruction fi) {
+            field(frame, fi, i);
+        } else if (el instanceof InvokeInstruction ii) {
+            invoke(frame, ii, i);
+            final String name = className(previousInstruction(elements, i), ii);
+            if (name != null) {
+                frame.pop();
+                frame.push(AVal.constant(name));
+            }
+        } else if (el instanceof InvokeDynamicInstruction id) {
+            invokeDynamic(frame, id, i);
+        } else if (el instanceof NewObjectInstruction n) {
+            newObject(frame, n, i);
+        } else if (el instanceof NewPrimitiveArrayInstruction n) {
+            frame.pop();
+            frame.push(newArray(i, "[" + n.typeKind().upperBound().descriptorString(), 1));
+        } else if (el instanceof NewReferenceArrayInstruction n) {
+            frame.pop();
+            frame.push(newArray(i, "[" + n.componentType().asSymbol().descriptorString(), 1));
+        } else if (el instanceof NewMultiArrayInstruction n) {
+            for (int d = 0; d < n.dimensions(); d++) {
+                frame.pop();
+            }
+            frame.push(newArray(i, n.arrayType().asSymbol().descriptorString(), n.dimensions()));
+        } else if (el instanceof ArrayLoadInstruction al) {
+            arrayLoad(frame, al, i);
+        } else if (el instanceof ArrayStoreInstruction) {
+            final AVal value = frame.pop();
+            frame.pop();
+            heap.arrayStore(frame.pop(), asStored(value, method), method);
+            frame.leftArrays = heap.leave(value, false, frame.leftArrays);
+        } else if (el instanceof TypeCheckInstruction tc) {
+            final AVal v = frame.pop();
+            frame.push(tc.opcode() == Opcode.CHECKCAST ? v : Operations.instanceOf(v, method, lines[i]));
+        } else if (el instanceof MonitorInstruction) {
+            frame.pop();
+        } else if (el instanceof BranchInstruction bi) {
+            return branch(frame, bi, i);
+        } else if (el instanceof LookupSwitchInstruction ls) {
+            switchOn(frame, ls.defaultTarget(), ls.cases(), i);
+            return false;
+        } else if (el instanceof TableSwitchInstruction ts) {
+            switchOn(frame, ts.defaultTarget(), ts.cases(), i);
+            return false;
+        } else if (el instanceof ReturnInstruction r) {
+            returns(frame, r, i);
+            return false;
+        } else if (el instanceof ThrowInstruction || el instanceof DiscontinuedInstruction) {
+            return false;
         }
+        return true;
+    }
 
-        void start(State[] states) {
-            this.states = states;
-            returnsSeen = false;
+    private void newObject(Frame frame, NewObjectInstruction n, int i) {
+        final int id = env.siteId(method, i);
+        newSites.add(id);
+        final String type = n.className().asInternalName();
+        heap.allocation(id, type);
+        frame.push(AVal.allocated(id, type.equals(enumClass) ? null
+                : AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, lines[i])));
+    }
+
+    private void arrayLoad(Frame frame, ArrayLoadInstruction al, int i) {
+        final AVal switched = specializing ? switchCase(frame) : null;
+        if (switched != null) {
+            frame.pop();
+            frame.pop();
+            frame.push(switched);
+            return;
         }
+        final long index = frame.pop().dependsOn();
+        // what the array's elements were given, any index, e.g. the algorithm in
+        // for (String alg : new String[] {"RSA", "EC"}); an index computed from
+        // parameters selects the element
+        frame.push(heap
+                .element(frame.pop(), method, frame.leftArrays, AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, lines[i]))
+                .selectedBy(index), al.typeKind().slotSize());
+    }
 
-        void branch(int index, long dependsOn) {
-            if (dependsOn == 0) {
-                return;
+    /** Follows a branch's sides; whether the next element is one of them. */
+    private boolean branch(Frame frame, BranchInstruction bi, int i) {
+        final Opcode op = bi.opcode();
+        // specialized on constants, a condition on them decides the side taken
+        final Boolean taken = specializing ? Operations.taken(op, frame.peek(1), frame.peek(0)) : null;
+        switch (op) {
+            case GOTO, GOTO_W -> {
             }
-            if (branches == null) {
-                branches = new HashMap<>();
-            }
-            final long prev = branches.getOrDefault(index, 0L);
-            if ((prev | dependsOn) != prev) {
-                branches.put(index, prev | dependsOn);
-                if (ipdom != null) {
-                    meetAt(index, dependsOn);
-                }
-            }
+            case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE, IF_ACMPEQ, IF_ACMPNE ->
+                meeting.branchOn(i, frame.pop().dependsOn() | frame.pop().dependsOn());
+            default -> meeting.branchOn(i, frame.pop().dependsOn());
         }
-
-        private void meetAt(int branch, long dependsOn) {
-            final int join = ipdom[branch];
-            if (join == PostDominators.NONE) {
-                return;
-            }
-            final long prev = meeting.getOrDefault(join, 0L);
-            if ((prev | dependsOn) != prev) {
-                meeting.put(join, prev | dependsOn);
-                grewLate |= join == elements.size() ? returnsSeen : states[join] != null;
-            }
+        if (taken == null || taken) {
+            flow(labels.get(bi.target()), frame);
         }
+        return op != Opcode.GOTO && op != Opcode.GOTO_W && !Boolean.TRUE.equals(taken);
+    }
 
-        long at(int index) {
-            if (branches == null) {
-                return 0;
-            }
-            if (ipdom == null) {
-                ipdom = PostDominators.immediate(elements, labels);
-                meeting = new HashMap<>();
-                branches.forEach(this::meetAt);
-                grewLate = metBeforeBranches && grewLate;
-            }
-            return meeting.getOrDefault(index, 0L);
+    private void returns(Frame frame, ReturnInstruction r, int i) {
+        if (r.opcode() == Opcode.RETURN) {
+            return;
         }
-
-        boolean takeGrewLate() {
-            final boolean g = grewLate;
-            grewLate = false;
-            return g;
+        final AVal top = frame.peek(0);
+        if (top == AVal.PENDING) {
+            returnsPending = true;
+        } else {
+            returnsValue = true;
         }
-
-        AVal meet(AVal met, AVal arriving, int at) {
-            final AVal merged = met.merge(arriving);
-            if (met.consts().isEmpty() || arriving.consts().isEmpty() || met.consts().equals(arriving.consts())) {
-                return merged;
-            }
-            if (branches == null) {
-                metBeforeBranches = true;
-                return merged;
-            }
-            if (at == elements.size()) {
-                returnsSeen = true;
-            }
-            return merged.selectedBy(at(at));
-        }
-
-        AVal returned(AVal met, AVal arriving) {
-            final AVal merged = meet(met, arriving, elements.size());
-            returnsSeen = true;
-            return merged;
+        if (r.opcode() == Opcode.ARETURN) {
+            // returns on the sides of a branch on parameters meet at the exit
+            returned = meeting.meetAtExit(returned, top);
+            heap.leave(top, false, frame.leftArrays);
+        } else {
+            // a primitive's value isn't summarized, the parameters it's computed from are
+            returned = returned.merge(AVal.computed(List.of(top),
+                    AVal.Unknown.of(AVal.Cause.LIMIT, "primitive", method, lines[i])));
         }
     }
 
@@ -617,22 +400,22 @@ final class MethodInterpreter {
         return Operations.className(cd.descriptorString(), ii.name().stringValue());
     }
 
-    private static void operator(State s, OperatorInstruction oi, String method, int line) {
-        final AVal first = s.pop();
+    private void operator(Frame frame, OperatorInstruction oi, int index) {
+        final AVal first = frame.pop();
         final List<AVal> operands = switch (oi.opcode()) {
             case INEG, LNEG, FNEG, DNEG, ARRAYLENGTH -> List.of(first);
-            default -> List.of(first, s.pop());
+            default -> List.of(first, frame.pop());
         };
-        final AVal result = Operations.arithmetic(oi.opcode(), operands, method, line);
+        final AVal result = Operations.arithmetic(oi.opcode(), operands, method, lines[index]);
         switch (oi.opcode()) {
-            case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> s.push(result);
-            default -> s.push(result, oi.typeKind().slotSize());
+            case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> frame.push(result);
+            default -> frame.push(result, oi.typeKind().slotSize());
         }
     }
 
-    private static boolean namedByField(MethodEnv env, FieldInstruction fi) {
+    private boolean namedByField(FieldInstruction fi) {
         final String owner = fi.owner().asInternalName();
-        if (env.models().hasClass(owner)) {
+        if (models.hasClass(owner)) {
             return false;
         }
         final ClassDesc type = fi.typeSymbol();
@@ -641,7 +424,7 @@ final class MethodInterpreter {
     }
 
     /** A static field the value is named by, with the object it holds if another analyzed artifact creates it. */
-    private static AVal namedField(MethodEnv env, StaticField field, String key) {
+    private AVal namedField(StaticField field, String key) {
         final AVal.Passed held = env.externalReturns().inOtherArtifact(field.owner()) ? env.externalField(key) : null;
         if (held == ExternalReturns.PENDING) {
             return AVal.PENDING;
@@ -650,53 +433,52 @@ final class MethodInterpreter {
                 : new AVal(Set.of(field), AVal.Completeness.EXACT, 0, Set.of(), AVal.of(held).objects(), 0);
     }
 
-    private static void field(MethodEnv env, State s, FieldInstruction fi, String method, int index, int line) {
+    private void field(Frame frame, FieldInstruction fi, int index) {
+        final int line = lines[index];
         final String owner = fi.owner().asInternalName();
         final String fieldName = fi.name().stringValue();
         final String key = owner + "." + fieldName;
         final int size = TypeKind.from(fi.typeSymbol()).slotSize();
-        final JarModels models = env.models();
-        final Heap heap = env.heap();
         switch (fi.opcode()) {
             case GETSTATIC -> {
                 final AVal v = env.fieldValue(key);
-                if (env.isSpecializing() && fieldName.startsWith("$SwitchMap$")
+                if (specializing && fieldName.startsWith("$SwitchMap$")
                         && fi.typeSymbol().descriptorString().equals("[I")) {
-                    s.push(AVal.constant(new SwitchMap(owner, fieldName)));
-                } else if (env.isSpecializing() && models.isEnumConstantField(key)) {
-                    s.push(enumConstant(env, new StaticField(owner, fieldName)), size);
+                    frame.push(AVal.constant(new SwitchMap(owner, fieldName)));
+                } else if (specializing && models.isEnumConstantField(key)) {
+                    frame.push(enumConstant(new StaticField(owner, fieldName)), size);
                 } else if (v != null) {
-                    s.push(v, size);
-                } else if (namedByField(env, fi)) {
-                    s.push(namedField(env, new StaticField(owner, fieldName), key), size);
+                    frame.push(v, size);
+                } else if (namedByField(fi)) {
+                    frame.push(namedField(new StaticField(owner, fieldName), key), size);
                 } else {
                     final AVal.Passed ext = !models.hasClass(owner) ? env.externalField(key) : null;
                     if (ext == ExternalReturns.PENDING) {
-                        s.push(AVal.PENDING, size);
+                        frame.push(AVal.PENDING, size);
                     } else if (ext != null) {
-                        s.push(AVal.of(ext).reportedAt(AVal.Cause.FIELD, key, method, line), size);
+                        frame.push(AVal.of(ext).reportedAt(AVal.Cause.FIELD, key, method, line), size);
                     } else {
-                        s.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
+                        frame.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
                     }
                 }
             }
             case GETFIELD -> {
-                final AVal receiver = s.pop();
+                final AVal receiver = frame.pop();
                 final AVal field = env.fieldValue(key);
                 final AVal unknown = AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line));
                 final AVal read = heap.read(field == null ? unknown : field, receiver, method, method + "#" + index, unknown);
-                s.push(env.bindStored(read), size);
+                frame.push(env.bindStored(read), size);
             }
             case PUTSTATIC -> {
-                final AVal v = s.pop();
-                s.left = heap.leave(v, models.isPrivateArrayField(key), s.left);
+                final AVal v = frame.pop();
+                frame.leftArrays = heap.leave(v, models.isPrivateArrayField(key), frame.leftArrays);
                 env.putStatic(key, v, method);
             }
             default -> {
-                final AVal v = s.pop();
-                s.left = heap.leave(v, models.isPrivateArrayField(key), s.left);
+                final AVal v = frame.pop();
+                frame.leftArrays = heap.leave(v, models.isPrivateArrayField(key), frame.leftArrays);
                 env.putField(key, v, method);
-                s.pop();
+                frame.pop();
             }
         }
     }
@@ -710,13 +492,13 @@ final class MethodInterpreter {
         return true;
     }
 
-    private static AVal newArray(MethodEnv env, String method, int index, int line, String type, int dimensions) {
+    private AVal newArray(int index, String type, int dimensions) {
         final int id = env.siteId(method, index);
-        env.heap().arrayAllocation(id, type, dimensions, method);
-        return AVal.allocated(id, AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, line));
+        heap.arrayAllocation(id, type, dimensions, method);
+        return AVal.allocated(id, AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, lines[index]));
     }
 
-    private static AVal passedArray(Heap heap, AVal arg, String method, int line, Set<Integer> left) {
+    private AVal passedArray(AVal arg, int line, Set<Integer> left) {
         final AVal.Unknown element = AVal.Unknown.of(AVal.Cause.ARRAY, "element", method, line);
         AVal v = arg.hasCreated() ? heap.element(arg.createdObjects(), method, left, element) : AVal.NONE;
         if (arg.params() != 0 || !arg.stored().isEmpty() || !arg.consts().isEmpty()) {
@@ -755,28 +537,26 @@ final class MethodInterpreter {
                 dropped ? AVal.causes(stored.causes(), Set.of(AVal.TOO_MANY_STORED)) : stored.causes());
     }
 
-    private static AVal returnedBy(MethodEnv env, String key, AVal[] args, AVal receiver, String method, String at, int line) {
+    private AVal returnedBy(String key, AVal[] args, AVal receiver, int index) {
         final AVal returned = env.returnOf(key);
         if (returned == null) {
-            return AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "summary " + key, method, line));
+            return AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "summary " + key, method, lines[index]));
         }
-        return env.heap().onCall(returned, receiver, args, key, method, at).inCaller(args);
+        return heap.onCall(returned, receiver, args, key, method, method + "#" + index).inCaller(args);
     }
 
-    private static void invoke(MethodEnv env, State s, InvokeInstruction ii, String method, String source, int index, int line,
-            Map<Integer, CallSite> calls, Map<Integer, Integer> newSites) {
+    private void invoke(Frame frame, InvokeInstruction ii, int index) {
+        final int line = lines[index];
         final MethodTypeDesc t = ii.typeSymbol();
         final AVal[] args = new AVal[t.parameterCount()];
         for (int p = args.length - 1; p >= 0; p--) {
-            args[p] = s.pop();
+            args[p] = frame.pop();
         }
         final boolean isStatic = ii.opcode() == Opcode.INVOKESTATIC;
-        final AVal receiver = isStatic ? AVal.UNKNOWN : s.pop();
+        final AVal receiver = isStatic ? AVal.UNKNOWN : frame.pop();
         final String owner = ii.owner().asInternalName();
         final String name = ii.name().stringValue();
         final String desc = ii.type().stringValue();
-        final Heap heap = env.heap();
-        final JarModels models = env.models();
 
         final int id = env.siteId(method, index);
         final CallSite cs = calls.computeIfAbsent(index, k -> {
@@ -791,10 +571,10 @@ final class MethodInterpreter {
         cs.receiver = cs.receiver.merge(receiver);
         for (int p = 0; p < args.length; p++) {
             cs.args[p] = cs.args[p]
-                    .merge(t.parameterType(p).isArray() ? passedArray(heap, args[p], method, line, s.left) : args[p]);
+                    .merge(t.parameterType(p).isArray() ? passedArray(args[p], line, frame.leftArrays) : args[p]);
         }
         for (AVal arg : args) {
-            s.left = heap.leave(arg, false, s.left);
+            frame.leftArrays = heap.leave(arg, false, frame.leftArrays);
         }
         if (Callee.isVirtual(ii)) {
             // of all paths reaching the call, as its receiver is
@@ -805,7 +585,7 @@ final class MethodInterpreter {
         AVal result = AVal.NONE;
         if (name.equals("<init>")) {
             for (AVal.Ref o : receiver.objects()) {
-                if (o instanceof AVal.Alloc a && newSites.containsKey(a.site())) {
+                if (o instanceof AVal.Alloc a && newSites.contains(a.site())) {
                     cs.created = a.site();
                 }
             }
@@ -835,15 +615,15 @@ final class MethodInterpreter {
                 heap.put(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]);
             }
             AVal folded = owner.equals("java/lang/String") ? Operations.stringMethod(name, receiver, args) : null;
-            if (folded == null && env.isSpecializing()) {
-                folded = constantTest(env, cs, receiver, args);
+            if (folded == null && specializing) {
+                folded = constantTest(cs, receiver, args);
             }
             final JarModels.Overrides union = folded == null && target == null && external == null
                     ? runs.overrides(env, ii, callee)
                     : null;
             if (folded != null) {
                 result = target == null ? folded
-                        : folded.merge(returnedBy(env, target, args, receiver, method, method + "#" + index, line));
+                        : folded.merge(returnedBy(target, args, receiver, index));
             } else if (target != null) {
                 final AVal summary = env.returnOf(target);
                 if (summary == AVal.PENDING) {
@@ -853,7 +633,7 @@ final class MethodInterpreter {
                     final AVal evaluated = summary != null && summary.selectors() != 0
                             ? env.evaluatedReturn(target, summary.selectors(), args)
                             : null;
-                    result = (evaluated == null ? returnedBy(env, target, args, receiver, method, method + "#" + index, line)
+                    result = (evaluated == null ? returnedBy(target, args, receiver, index)
                             : heap.onCall(evaluated, receiver, args, target, method, method + "#" + index).inCaller(args))
                             .withObject(new AVal.Result(id));
                     if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
@@ -885,7 +665,7 @@ final class MethodInterpreter {
                     final AVal summary = env.returnOf(m);
                     pending |= summary == AVal.PENDING;
                     exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
-                    merged = merged.merge(returnedBy(env, m, args, receiver, method, method + "#" + index, line));
+                    merged = merged.merge(returnedBy(m, args, receiver, index));
                 }
                 // a target's summary not made yet: its caller is interpreted again once it is
                 result = pending ? AVal.PENDING : merged.withObject(new AVal.Result(id));
@@ -893,20 +673,20 @@ final class MethodInterpreter {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else {
-                final Set<AVal.Unknown> causes = opaqueCause(ii, contract, receiver, args, method, line);
+                final Set<AVal.Unknown> causes = opaqueCause(ii, contract, receiver, args, line);
                 // computed from no value yet: its caller is interpreted again once that's made
                 result = causes == null ? AVal.PENDING
                         : AVal.result(id, causes).selectedBy(argumentDependence(receiver, args));
             }
         }
         if (!isVoid) {
-            s.push(env.bindStored(result), TypeKind.from(t.returnType()).slotSize());
+            frame.push(env.bindStored(result), TypeKind.from(t.returnType()).slotSize());
         }
     }
 
     /** Why a call's result isn't known, or {@code null} if it's computed from no value yet ({@link AVal#PENDING}). */
-    private static Set<AVal.Unknown> opaqueCause(InvokeInstruction ii, MapContracts.Method contract, AVal receiver, AVal[] args,
-            String method, int line) {
+    private Set<AVal.Unknown> opaqueCause(InvokeInstruction ii, MapContracts.Method contract, AVal receiver, AVal[] args,
+            int line) {
         if (ii.opcode() != Opcode.INVOKESTATIC && receiver == AVal.PENDING) {
             // Must be here, before any cause is made for the call: a receiver with no value yet is
             // made later (dispatchedCallResolvedAcrossArtifacts), and a cause made now would stay
@@ -929,23 +709,19 @@ final class MethodInterpreter {
         return Set.of(AVal.Unknown.of(AVal.Cause.CALL, detail, method, line));
     }
 
-    private static AVal boundValue(MethodEnv env, Object constant) {
-        return constant instanceof StaticField f ? enumConstant(env, f) : AVal.constant(constant);
+    private AVal boundValue(Object constant) {
+        return constant instanceof StaticField f ? enumConstant(f) : AVal.constant(constant);
     }
 
-    private static AVal enumConstant(MethodEnv env, StaticField f) {
+    private AVal enumConstant(StaticField f) {
         final String key = f.owner() + "." + f.name();
-        final AVal v = env.models().isEnumConstantField(key) ? env.fieldValue(key) : null;
+        final AVal v = models.isEnumConstantField(key) ? env.fieldValue(key) : null;
         return new AVal(Set.of(f), AVal.Completeness.EXACT, 0, Set.of(), v == null ? Set.of() : v.objects(), 0);
     }
 
-    private static AVal switchCase(MethodEnv env, State s) {
-        final int n = s.sp;
-        if (n < 2) {
-            return null;
-        }
-        final Set<Object> array = s.stack[n - 2].exactConsts();
-        final Integer ordinal = Operations.exactInt(s.stack[n - 1]);
+    private AVal switchCase(Frame frame) {
+        final Set<Object> array = frame.peek(1).exactConsts();
+        final Integer ordinal = Operations.exactInt(frame.peek(0));
         if (array == null || array.size() != 1 || !(array.iterator().next() instanceof SwitchMap map) || ordinal == null) {
             return null;
         }
@@ -954,10 +730,9 @@ final class MethodInterpreter {
         return AVal.constant(c == null ? 0 : c);
     }
 
-    private static void switchOn(boolean specializing, State s, int i, Label defaultTarget, List<SwitchCase> cases,
-            Selection sel, State[] states, Worklist work, Map<Label, Integer> labels) {
-        final Integer key = specializing && s.sp > 0 ? Operations.exactInt(s.stack[s.sp - 1]) : null;
-        sel.branch(i, s.pop().dependsOn());
+    private void switchOn(Frame frame, Label defaultTarget, List<SwitchCase> cases, int i) {
+        final Integer key = specializing ? Operations.exactInt(frame.peek(0)) : null;
+        meeting.branchOn(i, frame.pop().dependsOn());
         if (key != null) {
             final int k = key;
             Label target = defaultTarget;
@@ -967,16 +742,16 @@ final class MethodInterpreter {
                     break;
                 }
             }
-            flow(sel, states, work, labels.get(target), s);
+            flow(labels.get(target), frame);
             return;
         }
-        flow(sel, states, work, labels.get(defaultTarget), s);
+        flow(labels.get(defaultTarget), frame);
         for (SwitchCase c : cases) {
-            flow(sel, states, work, labels.get(c.target()), s);
+            flow(labels.get(c.target()), frame);
         }
     }
 
-    private static AVal constantTest(MethodEnv env, CallSite cs, AVal receiver, AVal[] args) {
+    private AVal constantTest(CallSite cs, AVal receiver, AVal[] args) {
         if (!cs.isStatic && receiver != null) {
             final Set<Object> e = receiver.exactConsts();
             if (e != null && e.size() == 1 && e.iterator().next() instanceof StaticField f && args.length == 0) {
@@ -985,7 +760,7 @@ final class MethodInterpreter {
                     return ordinal == null ? null : AVal.constant(ordinal);
                 }
                 if (cs.name.equals("name") && cs.descriptor.equals("()Ljava/lang/String;")
-                        && env.models().isEnumConstantField(f.owner() + "." + f.name())) {
+                        && models.isEnumConstantField(f.owner() + "." + f.name())) {
                     return AVal.constant(f.name());
                 }
             }
@@ -1005,13 +780,12 @@ final class MethodInterpreter {
      * A call site for a method reference, or {@code null} for lambdas and other dynamic calls.
      *
      * @param id the invokedynamic instruction
-     * @param method the enclosing method
-     * @param source its source file
-     * @param site the id the call site gets
-     * @param line the instruction's line
+     * @param index its index
      * @return the call site, with unknown receiver and arguments, or {@code null}
      */
-    private static CallSite methodReference(InvokeDynamicInstruction id, String method, String source, int site, int line) {
+    private CallSite methodReference(InvokeDynamicInstruction id, int index) {
+        final int line = lines[index];
+        final int site = env.siteId(method, index);
         final CalledMethod called = JarModels.referencedMethod(id, method);
         if (called == null) {
             return null;
@@ -1032,18 +806,17 @@ final class MethodInterpreter {
         return cs;
     }
 
-    private static void invokeDynamic(MethodEnv env, State s, InvokeDynamicInstruction id, String method, String source,
-            int index, int line, Map<Integer, CallSite> calls) {
-        final CallSite ref = methodReference(id, method, source, env.siteId(method, index), line);
+    private void invokeDynamic(Frame frame, InvokeDynamicInstruction id, int index) {
+        final int line = lines[index];
+        final CallSite ref = methodReference(id, index);
         if (ref != null) {
             calls.putIfAbsent(index, ref);
         }
         final MethodTypeDesc t = id.typeSymbol();
         final AVal[] args = new AVal[t.parameterCount()];
-        final Heap heap = env.heap();
         for (int p = args.length - 1; p >= 0; p--) {
-            args[p] = s.pop();
-            s.left = heap.leave(args[p], false, s.left);
+            args[p] = frame.pop();
+            frame.leftArrays = heap.leave(args[p], false, frame.leftArrays);
         }
         if (t.returnType().descriptorString().equals("V")) {
             return;
@@ -1056,140 +829,7 @@ final class MethodInterpreter {
             result = Operations.concatenation(recipe, id.bootstrapArgs().subList(1, id.bootstrapArgs().size()), args, method,
                     line);
         }
-        s.push(result, TypeKind.from(t.returnType()).slotSize());
+        frame.push(result, TypeKind.from(t.returnType()).slotSize());
     }
 
-    /** The instructions moving stack slots, by the JVM's rules for values taking one or two slots, without allocation. */
-    private static void stack(State s, Opcode op) {
-        switch (op) {
-            case POP -> s.pop();
-            case POP2 -> {
-                final boolean w1 = s.topWide();
-                s.pop();
-                if (!w1) {
-                    s.pop();
-                }
-            }
-            case DUP -> {
-                final boolean w = s.topWide();
-                final AVal v = s.pop();
-                s.push(v, w);
-                s.push(v, w);
-            }
-            case DUP_X1 -> {
-                final boolean w1 = s.topWide();
-                final AVal v1 = s.pop();
-                final boolean w2 = s.topWide();
-                final AVal v2 = s.pop();
-                s.push(v1, w1);
-                s.push(v2, w2);
-                s.push(v1, w1);
-            }
-            case DUP_X2 -> {
-                final boolean w1 = s.topWide();
-                final AVal v1 = s.pop();
-                final boolean w2 = s.topWide();
-                final AVal v2 = s.pop();
-                if (w2) {
-                    s.push(v1, w1);
-                    s.push(v2, true);
-                    s.push(v1, w1);
-                } else {
-                    final boolean w3 = s.topWide();
-                    final AVal v3 = s.pop();
-                    s.push(v1, w1);
-                    s.push(v3, w3);
-                    s.push(v2, false);
-                    s.push(v1, w1);
-                }
-            }
-            case DUP2 -> {
-                final boolean w1 = s.topWide();
-                final AVal v1 = s.pop();
-                if (w1) {
-                    s.push(v1, true);
-                    s.push(v1, true);
-                } else {
-                    final boolean w2 = s.topWide();
-                    final AVal v2 = s.pop();
-                    s.push(v2, w2);
-                    s.push(v1, false);
-                    s.push(v2, w2);
-                    s.push(v1, false);
-                }
-            }
-            case DUP2_X1 -> {
-                final boolean w1 = s.topWide();
-                final AVal v1 = s.pop();
-                if (w1) {
-                    final boolean w2 = s.topWide();
-                    final AVal v2 = s.pop();
-                    s.push(v1, true);
-                    s.push(v2, w2);
-                    s.push(v1, true);
-                } else {
-                    final boolean w2 = s.topWide();
-                    final AVal v2 = s.pop();
-                    final boolean w3 = s.topWide();
-                    final AVal v3 = s.pop();
-                    s.push(v2, w2);
-                    s.push(v1, false);
-                    s.push(v3, w3);
-                    s.push(v2, w2);
-                    s.push(v1, false);
-                }
-            }
-            case DUP2_X2 -> {
-                final boolean w1 = s.topWide();
-                final AVal v1 = s.pop();
-                if (w1) {
-                    final boolean w2 = s.topWide();
-                    final AVal v2 = s.pop();
-                    if (w2) {
-                        s.push(v1, true);
-                        s.push(v2, true);
-                        s.push(v1, true);
-                    } else {
-                        final boolean w3 = s.topWide();
-                        final AVal v3 = s.pop();
-                        s.push(v1, true);
-                        s.push(v3, w3);
-                        s.push(v2, false);
-                        s.push(v1, true);
-                    }
-                } else {
-                    final boolean w2 = s.topWide();
-                    final AVal v2 = s.pop();
-                    final boolean w3 = s.topWide();
-                    final AVal v3 = s.pop();
-                    if (w3) {
-                        s.push(v2, w2);
-                        s.push(v1, false);
-                        s.push(v3, true);
-                        s.push(v2, w2);
-                        s.push(v1, false);
-                    } else {
-                        final boolean w4 = s.topWide();
-                        final AVal v4 = s.pop();
-                        s.push(v2, w2);
-                        s.push(v1, false);
-                        s.push(v4, w4);
-                        s.push(v3, false);
-                        s.push(v2, w2);
-                        s.push(v1, false);
-                    }
-                }
-            }
-            case SWAP -> {
-                final boolean w1 = s.topWide();
-                final AVal v1 = s.pop();
-                final boolean w2 = s.topWide();
-                final AVal v2 = s.pop();
-                s.push(v1, w1);
-                s.push(v2, w2);
-            }
-            default -> {
-            }
-        }
-    }
 }
