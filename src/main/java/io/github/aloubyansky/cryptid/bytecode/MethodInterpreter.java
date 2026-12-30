@@ -433,8 +433,7 @@ final class MethodInterpreter {
         }
     }
 
-    private boolean namedByField(FieldInstruction fi) {
-        final String owner = fi.owner().asInternalName();
+    private boolean namedByField(FieldInstruction fi, String owner) {
         if (models.hasClass(owner)) {
             return false;
         }
@@ -455,9 +454,9 @@ final class MethodInterpreter {
 
     private void field(Frame frame, FieldInstruction fi, int index) {
         final int line = lines[index];
-        final String owner = fi.owner().asInternalName();
         final String fieldName = fi.name().stringValue();
-        final String key = owner + "." + fieldName;
+        final String key = models.declaredField(fi.owner().asInternalName() + "." + fieldName);
+        final String owner = key.substring(0, key.length() - fieldName.length() - 1);
         final int size = TypeKind.from(fi.typeSymbol()).slotSize();
         switch (fi.opcode()) {
             case GETSTATIC -> {
@@ -469,7 +468,7 @@ final class MethodInterpreter {
                     frame.push(enumConstant(new StaticField(owner, fieldName)), size);
                 } else if (v != null) {
                     frame.push(v, size);
-                } else if (namedByField(fi)) {
+                } else if (namedByField(fi, owner)) {
                     frame.push(namedField(new StaticField(owner, fieldName), key), size);
                 } else {
                     final AVal.Passed ext = !models.hasClass(owner) ? env.externalField(key) : null;

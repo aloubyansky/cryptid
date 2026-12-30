@@ -1,11 +1,13 @@
 package io.github.aloubyansky.cryptid.program;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
 
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
@@ -62,6 +64,39 @@ final class JarIndex {
         int[] of(int key) {
             final int i = key < 0 ? -1 : Arrays.binarySearch(keys, key);
             return i < 0 ? NONE : Arrays.copyOfRange(rows.values, rows.start[i], rows.start[i + 1]);
+        }
+
+        /**
+         * The lists by other names, those of names becoming one put together.
+         *
+         * @param renamed name -> its new name, for those having one
+         * @param methodAt the positions of the methods listed: the order of a list, as numbers have
+         *        none that's the same in each run
+         * @param methods the methods by position
+         */
+        Groups renamed(Map<Integer, Integer> renamed, Positions methodAt, int[] methods) {
+            boolean any = false;
+            for (int i = 0; !any && i < keys.length; i++) {
+                any = renamed.containsKey(keys[i]);
+            }
+            if (!any) {
+                return this;
+            }
+            final long[] pairs = new long[rows.values.length];
+            for (int i = 0; i < keys.length; i++) {
+                final long key = (long) renamed.getOrDefault(keys[i], keys[i]) << 32;
+                for (int v = rows.start[i]; v < rows.start[i + 1]; v++) {
+                    pairs[v] = key | methodAt.find(rows.values[v]);
+                }
+            }
+            Arrays.sort(pairs);
+            final Builder.GroupsBuilder result = new Builder.GroupsBuilder();
+            for (int i = 0; i < pairs.length; i++) {
+                if (i == 0 || pairs[i] != pairs[i - 1]) {
+                    result.add((int) (pairs[i] >> 32), methods[(int) pairs[i]]);
+                }
+            }
+            return result.build();
         }
     }
 
@@ -123,6 +158,10 @@ final class JarIndex {
     private final Groups delegating;
     private final int[] enumConstantFields;
     private final int[] privateArrayFields;
+    /** The fields its classes declare. */
+    private final int[] declaredFields;
+    /** Field as its code names it -> as the class declaring it does, where that's another; see {@link Fields}. */
+    private final Map<Integer, Integer> declaredAs;
 
     private JarIndex(Builder b) {
         names = b.names;
@@ -148,6 +187,86 @@ final class JarIndex {
         delegating = b.delegating.build();
         enumConstantFields = sorted(b.enumConstantFields);
         privateArrayFields = sorted(b.privateArrayFields);
+        declaredFields = sorted(b.declaredFields);
+        declaredAs = Map.of();
+    }
+
+    /** The index with its fields renamed. */
+    private JarIndex(JarIndex ix, Map<Integer, Integer> declaredAs) {
+        names = ix.names;
+        classes = ix.classes;
+        classFlags = ix.classFlags;
+        superclasses = ix.superclasses;
+        interfaces = ix.interfaces;
+        methodsStart = ix.methodsStart;
+        classAt = ix.classAt;
+        entries = ix.entries;
+        methods = ix.methods;
+        methodFlags = ix.methodFlags;
+        methodAt = ix.methodAt;
+        final int[] read = ix.fieldsRead.values.clone();
+        for (int i = 0; i < read.length; i++) {
+            read[i] = declaredAs.getOrDefault(read[i], read[i]);
+        }
+        fieldsRead = new Rows(ix.fieldsRead.start, read);
+        called = ix.called;
+        referenced = ix.referenced;
+        fieldWriters = ix.fieldWriters.renamed(declaredAs, methodAt, methods);
+        arrayFieldReaders = ix.arrayFieldReaders.renamed(declaredAs, methodAt, methods);
+        mapPutters = ix.mapPutters.renamed(declaredAs, methodAt, methods);
+        delegating = ix.delegating;
+        enumConstantFields = ix.enumConstantFields;
+        privateArrayFields = ix.privateArrayFields;
+        declaredFields = ix.declaredFields;
+        this.declaredAs = declaredAs;
+    }
+
+    /**
+     * The index with each field its code reads or stores into named by the class declaring it.
+     * Known only once all classes it may inherit from are read.
+     *
+     * @param declared whether a field, by number, is declared by the class it names
+     * @param fields finds the class declaring a field
+     */
+    JarIndex withFieldsDeclared(IntPredicate declared, Fields fields) {
+        final Map<Integer, Integer> renamed = new HashMap<>();
+        final Set<Integer> known = new HashSet<>();
+        for (int[] named : List.of(fieldsRead.values, fieldWriters.keys)) {
+            for (int field : named) {
+                if (!declared.test(field) && known.add(field)) {
+                    final String name = names.name(field);
+                    final String as = fields.declaring(name);
+                    if (!as.equals(name)) {
+                        renamed.put(field, names.id(as));
+                    }
+                }
+            }
+        }
+        return renamed.isEmpty() ? this : new JarIndex(this, Map.copyOf(renamed));
+    }
+
+    /** As {@link #withFieldsDeclared(IntPredicate, Fields)}, by the JAR's own classes only. */
+    JarIndex withOwnFieldsDeclared() {
+        return withFieldsDeclared(this::declaresField, new Fields(c -> {
+            final int at = classAt(c);
+            return at < 0 ? null : new ClassInfo(superclass(at), interfaces(at), Set.of());
+        }, f -> declaresField(names.find(f))));
+    }
+
+    private boolean declaresField(int field) {
+        return Arrays.binarySearch(declaredFields, field) >= 0;
+    }
+
+    /** Adds the fields its classes declare, by number. */
+    void declaredFields(BitSet to) {
+        for (int f : declaredFields) {
+            to.set(f);
+        }
+    }
+
+    /** A field as the class declaring it names it, given as the JAR's code does; -1 stays. */
+    int declaredField(int named) {
+        return declaredAs.isEmpty() ? named : declaredAs.getOrDefault(named, named);
     }
 
     private static int[] sorted(IntList list) {
@@ -372,6 +491,7 @@ final class JarIndex {
         private final GroupsBuilder delegating = new GroupsBuilder();
         private final IntList enumConstantFields = new IntList();
         private final IntList privateArrayFields = new IntList();
+        private final IntList declaredFields = new IntList();
 
         // of the class being added: what its constant pool's members are, by index
         /** The member's number plus one, 0 if not met yet. */
@@ -430,17 +550,13 @@ final class JarIndex {
                 entries.put(classId, entry);
             }
             for (FieldModel fm : cm.fields()) {
-                final boolean isEnum = fm.flags().has(AccessFlag.ENUM);
-                final boolean isPrivateArray = fm.flags().has(AccessFlag.PRIVATE)
-                        && fm.fieldType().stringValue().startsWith("[");
-                if (isEnum || isPrivateArray) {
-                    final int field = names.id(className + "." + fm.fieldName().stringValue());
-                    if (isEnum) {
-                        enumConstantFields.add(field);
-                    }
-                    if (isPrivateArray) {
-                        privateArrayFields.add(field);
-                    }
+                final int field = names.id(className + "." + fm.fieldName().stringValue());
+                declaredFields.add(field);
+                if (fm.flags().has(AccessFlag.ENUM)) {
+                    enumConstantFields.add(field);
+                }
+                if (fm.flags().has(AccessFlag.PRIVATE) && fm.fieldType().stringValue().startsWith("[")) {
+                    privateArrayFields.add(field);
                 }
             }
             final int members = cm.constantPool().size();

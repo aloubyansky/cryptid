@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -201,6 +202,20 @@ public final class Program implements AutoCloseable {
             final Artifact a = new Artifact(input, classes.view(preference(input, byCoordinates)), declared.get(i));
             artifacts.add(a);
             byPath.put(a.path(), a);
+        }
+        final BitSet declaredFields = new BitSet();
+        indexes.values().forEach(ix -> ix.declaredFields(declaredFields));
+        final Predicate<String> isDeclared = f -> {
+            final int id = names.find(f);
+            return id >= 0 && declaredFields.get(id);
+        };
+        final Set<Path> named = new HashSet<>();
+        for (Artifact a : artifacts) {
+            if (!named.add(a.jar())) {
+                continue; // artifacts differing in their type only have one JAR
+            }
+            indexes.computeIfPresent(a.jar(),
+                    (jar, ix) -> ix.withFieldsDeclared(declaredFields::get, new Fields(a.view()::get, isDeclared)));
         }
         // each artifact's calls reach the copies of classes it sees, as spec matching does
         calls.finish(path -> byPath.get(path).view());

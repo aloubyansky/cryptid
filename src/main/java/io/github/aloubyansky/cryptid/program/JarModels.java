@@ -156,7 +156,7 @@ public final class JarModels {
 
     private JarIndex index() {
         if (index == null) {
-            index = builder.build();
+            index = builder.build().withOwnFieldsDeclared();
         }
         return index;
     }
@@ -310,6 +310,18 @@ public final class JarModels {
     /** Methods reading {@code fieldKey} ({@code owner.name}) that put entries into maps. */
     public List<String> mapPutters(String fieldKey) {
         return names(index().mapPutters(names.find(fieldKey)));
+    }
+
+    /**
+     * Names a field by the class declaring it, where the JAR's code names one that inherits it.
+     *
+     * @param named the field as code of the JAR names it, {@code owner.name}
+     * @return the field, {@code owner.name}, with the class declaring it, if that's analyzed
+     */
+    public String declaredField(String named) {
+        final int id = names.find(named);
+        final int declared = index().declaredField(id);
+        return declared == id ? named : names.name(declared);
     }
 
     /** Methods storing into {@code fieldKey} ({@code owner.name}). */

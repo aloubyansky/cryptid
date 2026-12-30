@@ -40,6 +40,10 @@ class CommonCodeTest {
                     public Spec(String alg) { this.alg = alg; }
                     public String alg() { return alg; }
                 }
+                public abstract static class Base {
+                    protected String alg;
+                    public final String alg() { return alg; }
+                }
                 public abstract static class Fluent {
                     public final Fluent fluent() { return this; }
                     public abstract String alg();
@@ -92,7 +96,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P30 in docs/roadmap.md: a field named by the class it's accessed through")
     void nameStoredIntoAnInheritedField() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static abstract class Base {
@@ -100,6 +103,88 @@ class CommonCodeTest {
                     final String alg() { return alg; }
                 }
                 static class Strong extends Base { Strong() { alg = "SHA-256"; } }
+                static void digest() throws Exception { MessageDigest.getInstance(new Strong().alg()); }
+                """);
+    }
+
+    @Test
+    void nameInAnInheritedStaticField() throws Exception {
+        // of a class of another JAR, and of an interface
+        assertAssets(List.of("SHA-256 in ofAnInterface", "SHA-384 in ofAClass"), """
+                interface Algorithms { String STRONG = String.valueOf("SHA-256"); }
+                static class Own implements Algorithms { }
+                static class Named extends Names { }
+                static void ofAClass() throws Exception { MessageDigest.getInstance(Named.hash); }
+                static void ofAnInterface() throws Exception { MessageDigest.getInstance(Own.STRONG); }
+                """);
+    }
+
+    @Test
+    void namesSiblingsPassTheirSuperclass() throws Exception {
+        assertAssets(List.of("SHA-256 in <init>"), """
+                static abstract class Named {
+                    protected final String alg;
+                    Named(String alg) { this.alg = alg; }
+                }
+                static class Digest extends Named {
+                    Digest() { super("SHA-256"); }
+                    void digest() throws Exception { MessageDigest.getInstance(alg); }
+                }
+                static class Label extends Named {
+                    Label() { super("MD5"); }
+                    void print() { System.out.println(alg); }
+                }
+                static void use() throws Exception { new Digest().digest(); new Label().print(); }
+                """);
+    }
+
+    @Test
+    @Disabled("P33 in docs/roadmap.md: a field read on this and passed to a helper is any object's")
+    void namesSiblingsPassTheirSuperclassUsedInAHelper() throws Exception {
+        assertAssets(List.of("SHA-256 in <init>"), """
+                static abstract class Named {
+                    protected final int alg;
+                    Named(int alg) { this.alg = alg; }
+                    abstract void use() throws Exception;
+                }
+                static String name(int alg) { return alg == 1 ? "SHA-256" : "MD5"; }
+                static void make(int alg) throws Exception { MessageDigest.getInstance(name(alg)); }
+                static class Digest extends Named {
+                    Digest() { super(1); }
+                    void use() throws Exception { make(alg); }
+                }
+                static class Label extends Named {
+                    Label() { super(2); }
+                    void use() { System.out.println(alg); }
+                }
+                static void digest() throws Exception { new Digest().use(); new Label().use(); }
+                """);
+    }
+
+    @Test
+    @Disabled("P34 in docs/roadmap.md: an object made in a helper is one object for all its callers")
+    void nameOfAnObjectMadeInAHelper() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static final class Conf {
+                    private String alg;
+                    void set(String alg) { this.alg = alg; }
+                    String alg() { return alg; }
+                }
+                static Conf create() { return new Conf(); }
+                static void digest() throws Exception {
+                    Conf c = create();
+                    c.set("SHA-256");
+                    MessageDigest.getInstance(c.alg());
+                }
+                static void label() { Conf c = create(); c.set("MD5"); System.out.println(c.alg()); }
+                """);
+    }
+
+    @Test
+    @Disabled("P32 in docs/roadmap.md: a field's stores in another JAR")
+    void nameStoredIntoAFieldOfALibrary() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Strong extends Names.Base { Strong() { alg = "SHA-256"; } }
                 static void digest() throws Exception { MessageDigest.getInstance(new Strong().alg()); }
                 """);
     }

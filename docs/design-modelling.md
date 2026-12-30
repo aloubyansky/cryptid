@@ -501,7 +501,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
    1. **`Operations` apart** (built 2026-12-30): constants, arithmetic, conversions, comparisons, `String` methods and concatenation, over values only.
    2. **The interpreter's own parts apart** (built 2026-12-30): `Frame`, `MeetingPoints` (where the sides of branches meet) and `ElementQueue` are classes of their own. A `MethodInterpreter` is made for each interpretation and keeps what it needs as fields, in place of up to nine parameters passed along; its loop is `pass`, one instruction `step`.
    3. **Stores in the result** (built 2026-12-30): `Interpretation.stores`, for fields, arrays and maps, in the method's own terms, and `leaving`, the arrays leaving it. The analyzer applies them (`Analyzer.apply`) before the commit, and a method that read what it then changed is interpreted again. Of an instruction run several times, what it stored last counts, when its frame has all that reaches it. The CBOMs are identical and runs take as long as before. A field's store says which object it's into, for scopes; it isn't used yet when applied. 3 to 4% more interpretations, all repeats. Sites creating objects and arrays are still recorded meanwhile, with the calls.
-      Before part 4, fields a class inherits get one name (P30 of the [roadmap](roadmap.md)), or scopes would be built on two.
+      A field a class inherits had two names, that of the class it's accessed through and that of the class declaring it. It has the latter's since (2026-12-30), found once the program is read (`Fields`, `JarIndex.withFieldsDeclared`). 5 to 7% more run time on Keycloak and WildFly, as 11 to 12% more methods are interpreted: stores that weren't found now are. No reached use changed.
    4. **Calls in the result**: what each call gives is one immutable record, `CallResult`. The interpretation keeps its own and `Heap` is asked through them, its own first, then the program's. The analyzer compares them with the previous interpretation's, in place of `Heap.recorded` and `commit`. The most delicate part.
 
       Where a record is kept and what others see of it follows from its scope: [below](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30).
@@ -546,6 +546,8 @@ A lookup goes from the method's own scope to what its caller passed, then to the
 - Global means merged: what callers put into one registry can't be told apart when read from it. The objects the program creates of the classes that have the method are then the inputs, as alternatives of one finding.
 - Too many inputs, or a recursion: one merged result, and the cause says so.
 - An object never seen created has no state to give.
+
+**The gaps** it closes are on the [roadmap](roadmap.md), each with a disabled test: `this` without an owner (P33), constants stored into any object's field (P31), one object for all callers of a helper (P34), and names computed from what's passed (P27).
 
 **Worked example: jose4j.** The factory creates each algorithm and puts it into a map; a name in a token picks one. All algorithms share one field, setter and getter for their name:
 
