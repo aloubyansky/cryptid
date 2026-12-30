@@ -503,20 +503,88 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
    3. **Stores in the result**: `Interpretation.stores`, for fields, arrays and maps, applied by the analyzer.
    4. **Calls in the result**: what each call gives is one immutable record, `CallResult`. The interpretation keeps its own and `Heap` is asked through them, its own first, then the program's. The analyzer compares them with the previous interpretation's, in place of `Heap.recorded` and `commit`. The most delicate part.
 
-      **Scopes** (proposed 2026-12-30, to be reviewed before this part): what's known is local to a call or global, as a stack frame and the heap are at run time, and two questions decide which:
-      - *Does what the invoked method gives depend on what it's given?* If not, it's worked out once and global; if so, it's local to the call passing the input.
-      - *Does the object leave the method?* If not, what's known of it stays local. Returned, it's in the caller's scope; stored, in the scope of what holds it, global for a static field; passed to code that isn't seen, global.
-
-      A lookup goes from the method's own scope to what its caller passed, then to the global one. Only what others can see is published, so fewer facts change. Global means merged: what callers put into one registry can't be told apart when read from it. To be measured first: how many calls' results stay local. Whether an object leaves is tracked for arrays only today (`Heap.leave`).
+      Where a record is kept and what others see of it follows from its scope: [below](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30).
    5. **`Reads` in place of `MethodEnv`**: only reads are left in it. Interpreting with a caller's constants is the same function with its stores and calls not applied, so interpreting no longer needs `Heap.frozen`.
 
-   **Order**: parts 1 and 2 first, which change no behaviour. Then what P27 would fix is counted, which needs part 1 only, and interpreting for the objects given is tried on jose4j in a scratch copy, which needs all five. Parts 3 to 5 are done if that justifies them, or when step 5 starts, which needs them too.
+   **Order**: parts 1 and 2 first, which change no behaviour. Then what P27 would fix was counted, about 3 reached `unknown`s in the three applications, perhaps 5, and jose4j tried in a scratch copy: its names get mixed for want of scopes. So parts 3 to 5 come next, as the foundation for scopes (2026-12-30), not only when step 5 starts.
 5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.
 6. **Following**: one `Path`, then `Origins` and `Uses`.
 
 Not taken: a new analysis beside the old one until they agree, which is two to maintain, with nothing gained before the end. Steps 1 and 2 are backed by the trial. 5 is the largest and least known, and comes when 1 to 4 have made what it replaces smaller.
 
+##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
+
+**The rule**: what a call gives is what the method gives for the input of that call: its receiver and its arguments, each object with its class and state. Two calls with different inputs don't see each other's.
+
+That's how it is at run time, where each call has a frame of its own and the heap is shared. Interpreting a method again for each input gives it directly, and costs too much to do always. So it's the definition, and what's built computes the same for less:
+
+1. **Interpret once, fill in per call.** The result is said in the method's own terms, "parameter 0", "the name of my `this`", and each call puts in what it passes.
+2. **Interpret again with the input** where the input decides something, so that filling in isn't enough.
+3. **Check one with the other**: tests interpret small programs for each input, always, and expect the same answers, as `CallIndex`, which interprets everything, is the reference for `DemandCallIndex`.
+
+| What the method does with its input | Example | Filled in |
+| --- | --- | --- |
+| Passes it on, stores it, returns it, makes an object with it | `new SimpleAeadCipher(alg, 16)` | enough |
+| Calls a method on it, and its class decides which runs | `conf.getAlgorithm()` | interpreted again |
+| Branches on it | `strong ? "SHA-512" : "MD5"` | interpreted again, or both names come out |
+| Computes with it | `"SHA-" + bits` | interpreted again, or the operation is kept, to finish at the call (P27) |
+
+A case missed gives more alternatives than there are, or an `unknown`. That isn't harmless: a name that belongs to another object is a wrong entry in the CBOM. So where it isn't sure that filling in is enough, the method is interpreted again, and filling in is extended where the check shows the same answers.
+
+**A reference says whose it is.** A parameter carries its method today, `StoredParam(method, index)`. `this` doesn't: `AVal.RECEIVER` is the `this` of whichever method is being read. Taken out of its method, it can be any object. It has to be the `this` *of a method*, as a parameter is, and be filled in or resolved wherever a value goes into another method or another object.
+
+**Local or global.** Two questions decide where what's known is kept:
+
+- *Does what the invoked method gives depend on what it's given?* If not, it's worked out once, for all: global. If so, it belongs to the call passing the input.
+- *Does the object leave the method?* If not, it's local. Returned, it's in the caller's scope. Stored, it's in the scope of what holds it: local with a local holder, global in a static field. Passed to code that isn't seen, it's global.
+
+A lookup goes from the method's own scope to what its caller passed, then to the global one. Only what others can see is published.
+
+**Where it ends**, for both ways of computing it:
+
+- Global means merged: what callers put into one registry can't be told apart when read from it. The objects the program creates of the classes that have the method are then the inputs, as alternatives of one finding.
+- Too many inputs, or a recursion: one merged result, and the cause says so.
+- An object never seen created has no state to give.
+
+**Worked example: jose4j.** The factory creates each algorithm and puts it into a map; a name in a token picks one. All algorithms share one field, setter and getter for their name:
+
+```java
+class HmacSha256 extends HmacUsingShaAlgorithm { HmacSha256() { super("HS256", "HmacSHA256", 256); } }
+
+Mac getMacInstance(Key key, ...) { return MacUtil.getInitializedMac(getJavaAlgorithm(), key, ...); }   // 1
+
+AesGcmKeyEncryptionAlgorithm(...) { cipher = new SimpleAeadCipher(getJavaAlgorithm(), 16); }           // 2
+
+static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }                         // 3
+```
+
+1. **On `this`, from a registry.** No caller knows which algorithm it is, so the inputs are the objects created of the classes that have `getMacInstance`: `HmacSHA256`, `HmacSHA384` and `HmacSHA512`, not `AESWrap`.
+2. **`this` going into another object.** The name read in `SimpleAeadCipher` is that of the `this` of the constructor of `AesGcmKeyEncryptionAlgorithm`. As a bare `this` it became any object, and `Cipher` got the name of every algorithm.
+3. **An object made in a helper.** The `Cipher` is made in one place for all callers. Which name it has, and so which algorithm an initialization vector is for, is known only for each call of `getCipher`.
+
+**Tried** (2026-12-30), throwaway, on calls on `this` whose method has one implementation in its JAR:
+
+- 13 of jose4j's 24 reached `unknown`s on WildFly get names.
+- jose4j alone: with 1 and 2 done, each algorithm keeps its own names only. 3 wasn't done, and initialization vectors are still given to `RSA`.
+- In WildFly names still get mixed for `KeyAgreement`, not for `Cipher`; not traced. Two reached `JKS` key stores were lost and 40 SHA entries of Elytron added; neither was looked into.
+- Not limited to `this`, following the one implementation doubles the reached entries on Keycloak and WildFly, mostly by names of other objects: knowing the method without the object isn't enough.
+
+**How much is local**, measured: calls to methods that are followed and return an object, strings apart.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Calls | 7,202 | 17,002 | 24,814 |
+| The result doesn't depend on the input: global | 29% | 27% | 25% |
+| It does, and is stored in a field or an array | 28% | 17% | 17% |
+| It does, and isn't stored by the method: at most these are local | 43% | 55% | 58% |
+
+`this` counts as input. The last row is an upper bound, as a method the object is passed to may store it. The second may be too high, as an object stored in a local holder is local.
+
+**Not known**: the time either way takes; whether 2 and 3 are all that's needed in WildFly; how often a method has to be interpreted again, which decides what filling in saves.
+
 ##### Sketch: a method interpreted for what it's given (2026-12-30, open)
+
+Written before [scopes](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30), which hold the rule. What follows is where inputs come from, what's part of them, and the limits.
 
 Case 4 of step 3 asks which method `conf.getAlgorithm()` runs where `conf` is a parameter. A method is interpreted once for all its callers, so its parameters have neither class nor state there. At run time nothing is asked: the object given has both. So, as close to that as is affordable:
 
@@ -554,11 +622,11 @@ It exists for constants: `DemandCallIndex.evaluate` interprets the methods on a 
 | of these, with an input known in full | 0 | 7 | 5 |
 
 - **Affordable if it stops early.** Without a limit on the calls up, 61,000 more methods are interpreted on Jenkins and 198,000 on WildFly.
-- **Inputs from callers alone give little here**: 12 reached calls at most, five of them sizes in Bouncy Castle, and some have names already. Of the 34 reached `unknown`s case 4 could solve, 31 are in jose4j (24), SSHD (6) and WebAuthn (1), whose algorithms are objects in a registry or table, picked by a name in a token, a connection or a credential. No caller knows which. That's source (2), and it isn't measured: jose4j's factory creates about 40 algorithms, but few per class asking.
+- **Inputs from callers alone give little here**: 12 reached calls at most, five of them sizes in Bouncy Castle, and some have names already. Of the 34 reached `unknown`s case 4 could solve, 31 are in jose4j (24), SSHD (6) and WebAuthn (1), whose algorithms are objects in a registry or table, picked by a name in a token, a connection or a credential. No caller knows which. That's source (2), tried on jose4j since, see scopes.
 - Other programs may gain more from callers: it's ordinary code, and `CommonCodeTest` has the examples of P27.
 - Keycloak wasn't counted beyond two calls up: interpreting more of its methods overflowed the stack, on maps looked up in themselves, fixed since.
 
-**Not known**: whether objects in a registry keep their state apart, so that HMAC code gets HMAC names only; the time of interpreting for each input; what `this` is where a method is called through a framework.
+**Not known**: the time of interpreting for each input; what `this` is where a method is called through a framework.
 
 #### What a value says about its possibilities (reviewed 2026-12-28)
 
@@ -964,6 +1032,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D18 | Sizes of an object with several names | 3.6 | decided 2026-12-28: left out where there are several names, even of a single size since D17, as is what a generator initialized again makes; pairing them is P1 of [the roadmap's accuracy list](roadmap.md#accuracy) |
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
 | D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29: the program read once, methods instead of JARs as units, facts asked for in rounds; rounds and the single read measured, for it; the way there decided: in place, in six steps |
+| D25 | What a call gives, and where it's kept | 3.2 | agreed 2026-12-30: a call gives what the method gives for its input; interpreted once and filled in per call, again where the input decides, each checked against the other |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 
