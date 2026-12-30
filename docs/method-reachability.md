@@ -16,7 +16,7 @@ A scratch copy asked the walk, once it was done, about methods given by class an
 | [CVE-2026-119276](https://osv.dev/vulnerability/GHSA-h599-m3w5-9m7x), live | MariaDB's `OkPacket.parse` | Keycloak | reached, from no entry point | It runs only with MariaDB as the database. The driver's CVE-2026-119210 and CVE-2026-119280 are the same |
 | [CVE-2026-102554](https://osv.dev/vulnerability/GHSA-xxph-c9ww-hj94), live | Guava's `CompactHashMap.readObject` | Keycloak | no path | Has to be `unknown`: the JDK calls it when deserializing |
 | [CVE-2026-3260](https://osv.dev/vulnerability/GHSA-3x3v-w654-m28m), live | Undertow's `MultiPartUploadHandler.parseBlocking` | WildFly | reached | The path is unlikely: from a JMX client to mod_cluster's handler |
-| CVE-2026-77310, older | Jackson's `FromStringDeserializer.Std._deserialize` | both | no path; reached with R7 | [Static initializers](#static-initializers) |
+| CVE-2026-77310, older | Jackson's `FromStringDeserializer.Std._deserialize` | both | no path; reached since static initializers are followed | [Static initializers](#static-initializers) |
 | CVE-2026-33871, older | Netty's `DefaultHttp2FrameReader.readContinuationFrame` | Keycloak | reached | A plain positive |
 | CVE-2026-55831, older | Netty's `SpdyFrameDecoder.decode` | both | no path | Nothing creates the codec |
 | CVE-2025-58057, older | Netty's `BrotliDecoder.decode` | Keycloak | can't run | brotli4j isn't shipped |
@@ -37,7 +37,7 @@ With both instructions recorded as calls of the field's owner's `<clinit>`:
 | Assets reached | 311, 319 | 118, 299 |
 | The walk, one run each | 3.7, 5.3 s | 2.4, 4.2 s |
 
-The assets found are as many as before: 925 and 1,128. Which occurrences are newly reached, and whether rightly, isn't reviewed; the references weren't scored, and Jenkins wasn't run. This is R7.
+The assets found are as many as before: 925 and 1,128. Done 2026-12-30, with the same numbers, and 133 occurrences reached on Jenkins instead of 91. The references score as before. The newly reached occurrences were grouped by file and a few of their paths followed, all plausible, but not each was reviewed: 541 of WildFly's are in xmlsec, many from tables an initializer fills, so their code runs without each algorithm being used.
 
 ## Findings
 
