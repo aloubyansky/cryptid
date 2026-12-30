@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.JarModels;
@@ -54,12 +55,12 @@ import io.smallrye.classfile.instruction.TypeCheckInstruction;
  * Intraprocedural abstract bytecode interpreter over {@link AVal}s.
  *
  * <p>
- * Each {@link #interpret} call makes one for a single method and runs its worklist fixpoint against
- * the supplied {@link MethodEnv}, producing its {@link CallSite}s, returned {@link AVal} and {@link Store}s. Both
- * normal fixpoint rounds and constant-bound specializations run through this class, differing only
- * in their {@link MethodEnv} and optional {@code bound} parameter constants. What the code does to
- * values is in {@link Operations}, the locals and the stack in {@link Frame}, and which parameters
- * select what meets after branches in {@link MeetingPoints}.
+ * Each {@link #interpret} call makes one for a single method and runs its code over what's known
+ * so far, {@link Reads}, until no frame changes. What the method does is its result, {@link
+ * Interpretation}: it changes nothing else. With a caller's {@link Constants} the same is done, and
+ * conditions on them decide which side runs. What the code does to values is in {@link Operations},
+ * the locals and the stack in {@link Frame}, and which parameters select what meets after branches in
+ * {@link MeetingPoints}.
  */
 final class MethodInterpreter {
 
@@ -75,19 +76,33 @@ final class MethodInterpreter {
      * @param leaving the arrays leaving it to where code outside the analysis may write them, by
      *        allocation site: passed to a call, returned, or stored other than into a private field,
      *        whose readers, all in the same analysis, decide whether they leave
+     * @param unknownOriginReads how many instructions read a field of objects of unknown origin
      */
     record Interpretation(List<CallSite> calls, AVal returned, Collection<Store> stores,
-            Map<Integer, Origin> origins, Set<Integer> leaving) {
+            Map<Integer, Origin> origins, Set<Integer> leaving, int unknownOriginReads) {
     }
 
-    /** A synthetic {@code $SwitchMap$} array an enum's {@code switch} looks its case up in, read only in specializations. */
+    /**
+     * What's recorded of a method's calls besides what they're given, each a walk over its control flow.
+     *
+     * @param orderOf the calls whose order {@link CallSite#ordered} answers, or {@code null} for none
+     * @param guards whether the guards of calls are, {@link CallSite#guards}
+     */
+    record Recorded(Predicate<CallSite> orderOf, boolean guards) {
+        static final Recorded NOTHING = new Recorded(null, false);
+    }
+
+    /**
+     * A synthetic {@code $SwitchMap$} array an enum's {@code switch} looks its case up in, read only with a caller's constants.
+     */
     private record SwitchMap(String owner, String name) {
     }
 
-    private final MethodEnv env;
+    private final Reads reads;
     private final HeapView heap;
     private final JarModels models;
-    private final boolean specializing;
+    /** The constants it's interpreted with, or {@code null}. */
+    private final Constants given;
     /** The method, {@code owner.name+descriptor}, and its class's source file. */
     private final String method;
     private final String source;
@@ -120,11 +135,11 @@ final class MethodInterpreter {
     private boolean returnsPending;
     private boolean returnsValue;
 
-    private MethodInterpreter(MethodEnv env, String method, String source, MethodModel mm, CodeModel code) {
-        this.env = env;
-        this.heap = env.heap(origins);
-        this.models = env.models();
-        this.specializing = env.isSpecializing();
+    private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, Constants given) {
+        this.reads = reads;
+        this.heap = new HeapView(reads, origins);
+        this.models = reads.models();
+        this.given = given;
         this.method = method;
         this.source = source;
         final int dot = method.indexOf('.');
@@ -152,31 +167,32 @@ final class MethodInterpreter {
     }
 
     /**
-     * Interprets a method against {@code env}, binding parameters to {@code bound} where non-null.
+     * Interprets a method.
      *
-     * @param env the interprocedural environment (fixpoint or read-only specializing)
+     * @param reads what's known so far
      * @param method the method key, {@code owner.name+descriptor}
      * @param source the class's source file, with its package path
      * @param mm the method model
      * @param code the method's code model
-     * @param bound optional constant bindings by parameter index, or {@code null}
-     * @return the method's call sites and returned value
+     * @param given the constants a caller gives it, or {@code null} for what holds for all callers
+     * @param recorded what's recorded of its calls
+     * @return what the method does, in its own terms
      */
-    static Interpretation interpret(MethodEnv env, String method, String source, MethodModel mm, CodeModel code,
-            Object[] bound) {
-        final MethodInterpreter in = new MethodInterpreter(env, method, source, mm, code);
-        final Frame entry = in.entry(mm, bound);
+    static Interpretation interpret(Reads reads, String method, String source, MethodModel mm, CodeModel code,
+            Constants given, Recorded recorded) {
+        final MethodInterpreter in = new MethodInterpreter(reads, method, source, mm, code, given);
+        final Frame entry = in.entry(mm);
         in.pass(entry);
         // once it's known where the sides of branches on parameters meet, a pass that merged before
         // is repeated, at most twice
         for (int again = 0; again < 2 && in.meeting.needsAnotherPass(); again++) {
             in.pass(entry);
         }
-        return in.result();
+        return in.result(recorded);
     }
 
     /** The frame a call starts with: the receiver and the parameters. */
-    private Frame entry(MethodModel mm, Object[] bound) {
+    private Frame entry(MethodModel mm) {
         final Frame entry = new Frame(8);
         final MethodTypeDesc type = mm.methodTypeSymbol();
         int slot = mm.flags().has(AccessFlag.STATIC) ? 0 : 1;
@@ -184,7 +200,8 @@ final class MethodInterpreter {
             entry.store(0, AVal.SELF);
         }
         for (int p = 0; p < type.parameterCount(); p++) {
-            entry.store(slot, bound != null && p < bound.length && bound[p] != null ? boundValue(bound[p]) : AVal.param(p));
+            final Object constant = given == null ? null : given.param(p);
+            entry.store(slot, constant == null ? AVal.param(p) : boundValue(constant));
             slot += TypeKind.from(type.parameterType(p)).slotSize();
         }
         return entry;
@@ -220,16 +237,16 @@ final class MethodInterpreter {
         }
     }
 
-    private Interpretation result() {
-        if (env.orderOf() != null) {
-            MethodCfg.followedBy(elements, labels, handlers, calls, env.orderOf());
+    private Interpretation result(Recorded recorded) {
+        if (recorded.orderOf() != null) {
+            MethodCfg.followedBy(elements, labels, handlers, calls, recorded.orderOf());
         }
-        if (env.recordGuards()) {
+        if (recorded.guards()) {
             MethodCfg.guards(elements, labels, handlers, calls);
         }
         // only nothing yet returned: nothing yet, not a value that's none, e.g. of a method that always throws
         return new Interpretation(new ArrayList<>(calls.values()), returnsPending && !returnsValue ? AVal.PENDING : returned,
-                stores.values(), origins, leaving);
+                stores.values(), origins, leaving, heap.unknownOriginReads());
     }
 
     /** Notes the arrays a value may be as leaving the method. */
@@ -341,7 +358,7 @@ final class MethodInterpreter {
     }
 
     private void newObject(Frame frame, NewObjectInstruction n, int i) {
-        final int id = env.siteId(method, i);
+        final int id = reads.siteId(method, i);
         newSites.add(id);
         final String type = n.className().asInternalName();
         origins.put(id, new Origin.New(type));
@@ -350,7 +367,7 @@ final class MethodInterpreter {
     }
 
     private void arrayLoad(Frame frame, ArrayLoadInstruction al, int i) {
-        final AVal switched = specializing ? switchCase(frame) : null;
+        final AVal switched = given != null ? switchCase(frame) : null;
         if (switched != null) {
             frame.pop();
             frame.pop();
@@ -370,8 +387,8 @@ final class MethodInterpreter {
     /** Follows a branch's sides; whether the next element is one of them. */
     private boolean branch(Frame frame, BranchInstruction bi, int i) {
         final Opcode op = bi.opcode();
-        // specialized on constants, a condition on them decides the side taken
-        final Boolean taken = specializing ? Operations.taken(op, frame.peek(1), frame.peek(0)) : null;
+        // interpreted with constants, a condition on them decides the side taken
+        final Boolean taken = given != null ? Operations.taken(op, frame.peek(1), frame.peek(0)) : null;
         switch (op) {
             case GOTO, GOTO_W -> {
             }
@@ -444,12 +461,12 @@ final class MethodInterpreter {
         }
         final ClassDesc type = fi.typeSymbol();
         final boolean text = type.isPrimitive() || type.descriptorString().equals("Ljava/lang/String;");
-        return !text || !env.externalReturns().inOtherArtifact(owner);
+        return !text || !reads.externalReturns().inOtherArtifact(owner);
     }
 
     /** A static field the value is named by, with the object it holds if another analyzed artifact creates it. */
     private AVal namedField(StaticField field, String key) {
-        final AVal.Passed held = env.externalReturns().inOtherArtifact(field.owner()) ? env.externalField(key) : null;
+        final AVal.Passed held = reads.externalReturns().inOtherArtifact(field.owner()) ? reads.externalField(key) : null;
         if (held == ExternalReturns.PENDING) {
             return AVal.PENDING;
         }
@@ -465,18 +482,18 @@ final class MethodInterpreter {
         final int size = TypeKind.from(fi.typeSymbol()).slotSize();
         switch (fi.opcode()) {
             case GETSTATIC -> {
-                final AVal v = env.fieldValue(key);
-                if (specializing && fieldName.startsWith("$SwitchMap$")
+                final AVal v = reads.field(key);
+                if (given != null && fieldName.startsWith("$SwitchMap$")
                         && fi.typeSymbol().descriptorString().equals("[I")) {
                     frame.push(AVal.constant(new SwitchMap(owner, fieldName)));
-                } else if (specializing && models.isEnumConstantField(key)) {
+                } else if (given != null && models.isEnumConstantField(key)) {
                     frame.push(enumConstant(new StaticField(owner, fieldName)), size);
                 } else if (v != null) {
                     frame.push(v, size);
                 } else if (namedByField(fi, owner)) {
                     frame.push(namedField(new StaticField(owner, fieldName), key), size);
                 } else {
-                    final AVal.Passed ext = !models.hasClass(owner) ? env.externalField(key) : null;
+                    final AVal.Passed ext = !models.hasClass(owner) ? reads.externalField(key) : null;
                     if (ext == ExternalReturns.PENDING) {
                         frame.push(AVal.PENDING, size);
                     } else if (ext != null) {
@@ -488,10 +505,10 @@ final class MethodInterpreter {
             }
             case GETFIELD -> {
                 final AVal receiver = frame.pop();
-                final AVal field = env.fieldValue(key);
+                final AVal field = reads.field(key);
                 final AVal unknown = AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line));
-                final AVal read = heap.read(field == null ? unknown : field, receiver, method, method + "#" + index, unknown);
-                frame.push(env.bindStored(read), size);
+                final AVal read = heap.read(field == null ? unknown : field, receiver, method, index, unknown);
+                frame.push(bound(read), size);
             }
             case PUTSTATIC -> stores.put(index, new Store.ToStatic(key, stored(frame, key)));
             default -> {
@@ -513,7 +530,7 @@ final class MethodInterpreter {
     }
 
     private AVal newArray(int index, String type, int dimensions) {
-        final int id = env.siteId(method, index);
+        final int id = reads.siteId(method, index);
         origins.put(id, new Origin.New(type));
         final AVal array = AVal.allocated(id, AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, lines[index]));
         if (dimensions > 1) {
@@ -538,11 +555,11 @@ final class MethodInterpreter {
     }
 
     private AVal returnedBy(String key, AVal[] args, AVal receiver, int index) {
-        final AVal returned = env.returnOf(key);
+        final AVal returned = reads.returned(key);
         if (returned == null) {
             return AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "summary " + key, method, lines[index]));
         }
-        return heap.onCall(returned, receiver, args, key, method, method + "#" + index).inCaller(args);
+        return heap.onCall(returned, receiver, args, key, method, index).inCaller(args);
     }
 
     private void invoke(Frame frame, InvokeInstruction ii, int index) {
@@ -558,7 +575,7 @@ final class MethodInterpreter {
         final String name = ii.name().stringValue();
         final String desc = ii.type().stringValue();
 
-        final int id = env.siteId(method, index);
+        final int id = reads.siteId(method, index);
         final CallSite cs = calls.computeIfAbsent(index, k -> {
             final CallSite c = new CallSite(id, method, source, owner, name, desc, isStatic, line, args.length);
             c.index = index;
@@ -593,13 +610,13 @@ final class MethodInterpreter {
             cs.created = id;
             final String callee = owner + "." + name + desc;
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
-            final Callee runs = Callee.of(env, heap, method, ii, callee, receiver);
+            final Callee runs = Callee.of(reads, heap, method, ii, callee, receiver);
             final String target = runs.here();
-            final ExternalReturns.Summary external = runs.summary(env);
+            final ExternalReturns.Summary external = runs.summary(reads);
             final String implemented = target != null ? target
                     : isStatic ? null : models.implementation(owner, name + desc);
             final boolean summarized = external != null && external != ExternalReturns.PENDING_SUMMARY;
-            final boolean returnsReceiver = implemented != null && env.returnsReceiver(implemented)
+            final boolean returnsReceiver = implemented != null && reads.returnsReceiver(implemented)
                     || !isStatic && summarized && external.returnsReceiver();
             final boolean lookup = contract != null && contract.kind() == MapContracts.Kind.get
                     && contract.key() < args.length;
@@ -613,26 +630,26 @@ final class MethodInterpreter {
                 stores.put(index, new Store.ToMap(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]));
             }
             AVal folded = owner.equals("java/lang/String") ? Operations.stringMethod(name, receiver, args) : null;
-            if (folded == null && specializing) {
+            if (folded == null && given != null) {
                 folded = constantTest(cs, receiver, args);
             }
             final JarModels.Overrides union = folded == null && target == null && external == null
-                    ? runs.overrides(env, ii, callee)
+                    ? runs.overrides(reads, ii, callee)
                     : null;
             if (folded != null) {
                 result = target == null ? folded
                         : folded.merge(returnedBy(target, args, receiver, index));
             } else if (target != null) {
-                final AVal summary = env.returnOf(target);
+                final AVal summary = reads.returned(target);
                 if (summary == AVal.PENDING) {
                     // its caller is interpreted again once its summary is made
                     result = AVal.PENDING;
                 } else {
-                    final AVal evaluated = summary != null && summary.selectors() != 0
-                            ? env.evaluatedReturn(target, summary.selectors(), args)
+                    final AVal evaluated = given != null && summary != null && summary.selectors() != 0
+                            ? reads.evaluated(target, summary.selectors(), args, given)
                             : null;
                     result = (evaluated == null ? returnedBy(target, args, receiver, index)
-                            : heap.onCall(evaluated, receiver, args, target, method, method + "#" + index).inCaller(args))
+                            : heap.onCall(evaluated, receiver, args, target, method, index).inCaller(args))
                             .withObject(new AVal.Result(id));
                     if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
                         result = result.selectedBy(argumentDependence(receiver, args));
@@ -643,13 +660,13 @@ final class MethodInterpreter {
                 result = AVal.PENDING;
             } else if (external != null) {
                 final AVal.Passed extVal = external.value();
-                final AVal evaluated = extVal.selectors() != 0
-                        ? env.evaluatedExternalReturn(runs.elsewhere(), extVal.selectors(), args)
+                final AVal evaluated = given != null && extVal.selectors() != 0
+                        ? reads.externalEvaluated(runs.elsewhere(), extVal.selectors(), args)
                         : null;
                 // before the arguments go in: only what's lost in the other artifact is reported here
                 final AVal returned = (evaluated == null ? AVal.of(extVal) : evaluated)
                         .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line);
-                result = heap.onCall(returned, receiver, args, runs.elsewhere(), method, method + "#" + index).inCaller(args)
+                result = heap.onCall(returned, receiver, args, runs.elsewhere(), method, index).inCaller(args)
                         .withObject(new AVal.Result(id));
                 if (extVal.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));
@@ -660,7 +677,7 @@ final class MethodInterpreter {
                 boolean exact = union.complete();
                 boolean pending = false;
                 for (String m : union.methods()) {
-                    final AVal summary = env.returnOf(m);
+                    final AVal summary = reads.returned(m);
                     pending |= summary == AVal.PENDING;
                     exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
                     merged = merged.merge(returnedBy(m, args, receiver, index));
@@ -678,7 +695,7 @@ final class MethodInterpreter {
             }
         }
         if (!isVoid) {
-            frame.push(env.bindStored(result), TypeKind.from(t.returnType()).slotSize());
+            frame.push(bound(result), TypeKind.from(t.returnType()).slotSize());
         }
     }
 
@@ -707,13 +724,18 @@ final class MethodInterpreter {
         return Set.of(AVal.Unknown.of(AVal.Cause.CALL, detail, method, line));
     }
 
+    /** A value read with the constants given in place of what fields hold. */
+    private AVal bound(AVal value) {
+        return given == null ? value : given.bind(value);
+    }
+
     private AVal boundValue(Object constant) {
         return constant instanceof StaticField f ? enumConstant(f) : AVal.constant(constant);
     }
 
     private AVal enumConstant(StaticField f) {
         final String key = f.owner() + "." + f.name();
-        final AVal v = models.isEnumConstantField(key) ? env.fieldValue(key) : null;
+        final AVal v = models.isEnumConstantField(key) ? reads.field(key) : null;
         return new AVal(Set.of(f), AVal.Completeness.EXACT, 0, Set.of(), v == null ? Set.of() : v.objects(), 0);
     }
 
@@ -723,13 +745,13 @@ final class MethodInterpreter {
         if (array == null || array.size() != 1 || !(array.iterator().next() instanceof SwitchMap map) || ordinal == null) {
             return null;
         }
-        final Integer c = env.switchMapCase(map.owner(), map.name(), ordinal);
+        final Integer c = reads.switchMapCase(map.owner(), map.name(), ordinal);
         // an ordinal the map doesn't list is the switch's default, 0
         return AVal.constant(c == null ? 0 : c);
     }
 
     private void switchOn(Frame frame, Label defaultTarget, List<SwitchCase> cases, int i) {
-        final Integer key = specializing ? Operations.exactInt(frame.peek(0)) : null;
+        final Integer key = given != null ? Operations.exactInt(frame.peek(0)) : null;
         meeting.branchOn(i, frame.pop().dependsOn());
         if (key != null) {
             final int k = key;
@@ -754,7 +776,7 @@ final class MethodInterpreter {
             final Set<Object> e = receiver.exactConsts();
             if (e != null && e.size() == 1 && e.iterator().next() instanceof StaticField f && args.length == 0) {
                 if (cs.name.equals("ordinal") && cs.descriptor.equals("()I")) {
-                    final Integer ordinal = env.enumOrdinals(f.owner()).get(f.name());
+                    final Integer ordinal = reads.enumOrdinals(f.owner()).get(f.name());
                     return ordinal == null ? null : AVal.constant(ordinal);
                 }
                 if (cs.name.equals("name") && cs.descriptor.equals("()Ljava/lang/String;")
@@ -783,7 +805,7 @@ final class MethodInterpreter {
      */
     private CallSite methodReference(InvokeDynamicInstruction id, int index) {
         final int line = lines[index];
-        final int site = env.siteId(method, index);
+        final int site = reads.siteId(method, index);
         final CalledMethod called = JarModels.referencedMethod(id, method);
         if (called == null) {
             return null;

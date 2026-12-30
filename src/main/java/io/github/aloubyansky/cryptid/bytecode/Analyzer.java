@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
@@ -33,7 +34,7 @@ import io.smallrye.classfile.instruction.NewObjectInstruction;
 
 /**
  * Coordinates fixpoint bytecode analysis of a set of classes over {@link AVal}s, delegating
- * intraprocedural interpretation to {@link MethodInterpreter} through {@link MethodEnv} and
+ * intraprocedural interpretation to {@link MethodInterpreter} through {@link Reads} and
  * classfile storage/indexing to {@link JarModels}.
  *
  * <p>
@@ -121,9 +122,14 @@ public final class Analyzer {
 
         /** Records that the interpretation under way read a dependency key. */
         void read(long key) {
-            if (reading != null && !reading.containsKey(key)) {
+            if (!reading.containsKey(key)) {
                 reading.put(key, changedAt.getOrDefault(key, 0L));
             }
+        }
+
+        /** Records that the interpretation under way read something named. */
+        void read(int kind, String name) {
+            read(key(kind, name));
         }
     }
 
@@ -135,10 +141,8 @@ public final class Analyzer {
 
     private final JarModels models;
     private final Map<String, AVal> fields = new HashMap<>();
-    /** The calls whose order {@link CallSite#ordered} answers, or {@code null} for none. */
-    private Predicate<CallSite> orderOf;
-    /** Whether the guards of calls are recorded, {@link CallSite#guards}. */
-    private boolean guards;
+    /** What's recorded of calls besides what they're given. */
+    private MethodInterpreter.Recorded recorded = MethodInterpreter.Recorded.NOTHING;
     /** What methods of other artifacts return. */
     private ExternalReturns externalReturns = ExternalReturns.NONE;
     /** Constant-bound specialization caches and enum/switch tables, created lazily on first use. */
@@ -147,36 +151,23 @@ public final class Analyzer {
     private final Map<Integer, StaticField> enumObjects = new HashMap<>();
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
-    // a lambda, not this.returns::get: a method reference would read the field now, before it's assigned below
-    private final Heap heap = new Heap(m -> returnOf(m), new Heap.Tracker() {
-        @Override
-        public void read(int kind, int id) {
-            if (fixpoint != null) {
-                fixpoint.read(key(kind, id));
-            }
-        }
-
-        @Override
-        public void read(int kind, String name) {
-            if (fixpoint != null) {
-                fixpoint.read(fixpoint.key(kind, name));
-            }
-        }
-
+    private final Heap heap = new Heap(new Heap.Changes() {
         @Override
         public void changed(int kind, int id) {
-            if (fixpoint != null) {
-                fixpoint.changed(key(kind, id));
-            }
+            fixpoint.changed(key(kind, id));
         }
 
         @Override
         public void changed(int kind, String name) {
-            if (fixpoint != null) {
-                fixpoint.changed(fixpoint.key(kind, name));
-            }
+            fixpoint.changed(fixpoint.key(kind, name));
         }
-    }, site -> this.numbering.owns(site), site -> this.numbering.methodOf(site));
+    }, site -> this.numbering.methodOf(site));
+    /** What's found, for who asks once the fixpoint is reached, and the objects as they see them. */
+    private final Reads settled = new SettledReads();
+    private final HeapView objects = new HeapView(settled);
+    /** What's found so far, for the method being interpreted, and the objects as they're published. */
+    private final Reads reads = new FixpointReads();
+    private final HeapView published = new HeapView(reads);
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
     /** method -> the objects it returns, for callers in other artifacts, see {@link AVal.Passed#objects} */
@@ -214,8 +205,8 @@ public final class Analyzer {
     /** Interpretations again by the last {@link #analyze}, and whether it reached its fixpoint. */
     private int rounds;
     private int cappedCount;
-    /** Reusable environment for fixpoint rounds (avoids per-method allocation). */
-    private final MethodEnv fixpointEnv = new FixpointEnv();
+    /** Method -> how many of its instructions read a field of objects of unknown origin, if any do. */
+    private final Map<String, Integer> unknownOriginReads = new HashMap<>();
 
     /** The methods whose bytecode couldn't be interpreted, as their latest interpretation finds. */
     private final Set<String> failed = new HashSet<>();
@@ -273,7 +264,7 @@ public final class Analyzer {
      * @param calls the calls of interest, e.g. those of specified APIs
      */
     public void recordOrderOf(Predicate<CallSite> calls) {
-        this.orderOf = calls;
+        recorded = new MethodInterpreter.Recorded(calls, recorded.guards());
     }
 
     /**
@@ -283,7 +274,7 @@ public final class Analyzer {
      * with such tests once per test.
      */
     public void recordGuards() {
-        this.guards = true;
+        recorded = new MethodInterpreter.Recorded(recorded.orderOf(), true);
     }
 
     /**
@@ -307,7 +298,7 @@ public final class Analyzer {
     AVal.Passed returnSummary(String method) {
         final AVal returned = models.isExact(method) ? returns.get(method) : null;
         return returned == null ? null
-                : heap.published().leaving(returned, method, returnedObjects.getOrDefault(method, Set.of()));
+                : objects.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of()));
     }
 
     /**
@@ -326,10 +317,10 @@ public final class Analyzer {
         }
         final boolean recv = returnsReceiver.contains(method);
         final Set<String> types = !recv && HeapView.onlyAllocations(returned)
-                ? heap.published().returnedTypes(method)
+                ? objects.returnedTypes(method)
                 : Set.of();
         return new ExternalReturns.Summary(
-                heap.published().leaving(returned, method, returnedObjects.getOrDefault(method, Set.of())),
+                objects.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of())),
                 recv, types);
     }
 
@@ -342,7 +333,7 @@ public final class Analyzer {
      */
     public AVal.Passed fieldSummary(String field) {
         final AVal v = fields.get(field);
-        return v == null ? null : heap.published().leaving(v, null, heap.published().leavingObjects(v, null));
+        return v == null ? null : objects.leaving(v, null, objects.leavingObjects(v, null));
     }
 
     /**
@@ -626,7 +617,7 @@ public final class Analyzer {
             if (r != null) {
                 interpreted.add(r);
                 failures += failed.contains(method) ? 1 : 0;
-                unknownOrigin += heap.unknownOriginReads(method);
+                unknownOrigin += unknownOriginReads.getOrDefault(method, 0);
             }
         }
         return new CallResolver.Closure(interpreted, failures, unknownOrigin);
@@ -751,21 +742,24 @@ public final class Analyzer {
         final Map<Long, Long> read = new HashMap<>();
         fp.reading = read;
         fp.current = unit;
-        heap.forget(method);
+        unknownOriginReads.remove(method);
         failed.remove(method);
         final List<CallSite> calls = new ArrayList<>();
         // a method without code returns what code outside the analysis gives
         AVal returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL, method, method, -1));
         interpretations++;
-        final long[] reads;
-        final long[] beforeReads;
+        final long[] readKeys;
+        final long[] readBefore;
         try {
             if (mm.code().isPresent()) {
                 try {
                     final MethodInterpreter.Interpretation in = MethodInterpreter.interpret(
-                            fixpointEnv, method, source, mm, mm.code().get(), null);
+                            reads, method, source, mm, mm.code().get(), null, recorded);
                     calls.addAll(in.calls());
                     returned = in.returned();
+                    if (in.unknownOriginReads() > 0) {
+                        unknownOriginReads.put(method, in.unknownOriginReads());
+                    }
                     // first, as finding the arrays and maps stored into follows what its calls give
                     heap.publish(in.origins());
                     apply(in, method);
@@ -778,23 +772,23 @@ public final class Analyzer {
                 // Must be here: what it reads makes the method interpreted, and its summary published, again
                 // when the objects change, e.g. a method it returns the result of returns another; and after
                 // its origins are published, or they would count as such a change.
-                returnedObjects.put(method, heap.published().leavingObjects(returned, method));
+                returnedObjects.put(method, published.leavingObjects(returned, method));
             }
             for (String field : storedStatics) {
-                heap.published().leavingObjects(fields.get(field), null);
+                published.leavingObjects(fields.get(field), null);
             }
             storedStatics.clear();
             if (read.isEmpty()) {
-                reads = NO_READS;
+                readKeys = NO_READS;
             } else {
-                reads = new long[read.size()];
+                readKeys = new long[read.size()];
                 int i = 0;
                 for (long k : read.keySet()) {
-                    reads[i++] = k;
+                    readKeys[i++] = k;
                 }
-                Arrays.sort(reads);
+                Arrays.sort(readKeys);
             }
-            beforeReads = fp.readsByMethod.put(method, reads);
+            readBefore = fp.readsByMethod.put(method, readKeys);
             results.put(method, new MethodResult(className, method, source, calls, returned));
         } finally {
             fp.reading = null;
@@ -834,7 +828,7 @@ public final class Analyzer {
                 }
             }
         }
-        fp.worklist.reads(unit, beforeReads == null ? NO_READS : beforeReads, reads);
+        fp.worklist.reads(unit, readBefore == null ? NO_READS : readBefore, readKeys);
         // what it read and changed after reading it, itself included, makes it stale at once
         for (Map.Entry<Long, Long> e : read.entrySet()) {
             if (fp.changedAt.getOrDefault(e.getKey(), 0L) > e.getValue()) {
@@ -864,11 +858,8 @@ public final class Analyzer {
      * @param method the method, {@code owner.name+descriptor}
      * @return {@code true} if it's queued, or is the method being interpreted
      */
-    private boolean pending(String method) {
+    private boolean awaited(String method) {
         final Fixpoint fp = fixpoint;
-        if (fp == null || fp.reading == null || heap.frozen > 0) {
-            return false;
-        }
         final int unit = unitOf(method);
         if (unit < 0) {
             return false;
@@ -949,9 +940,9 @@ public final class Analyzer {
         if (map == null) {
             return registry;
         }
-        for (int m : heap.published().allocationsOf(map)) {
+        for (int m : objects.allocationsOf(map)) {
             for (Map.Entry<Object, AVal> e : heap.entries(m).entrySet()) {
-                final List<Integer> stored = heap.published().allocationsOf(e.getValue());
+                final List<Integer> stored = objects.allocationsOf(e.getValue());
                 final Map<String, Set<Object>> row = registry.computeIfAbsent(e.getKey(), k -> new TreeMap<>());
                 for (String field : valueFields) {
                     final Set<Object> consts = row.computeIfAbsent(field,
@@ -982,15 +973,7 @@ public final class Analyzer {
      */
     public synchronized Set<AVal.StoredParam> onReceiver(AVal.StoredParam stored, CallSite call, String caller) {
         final AVal v = new AVal(Set.of(), AVal.Completeness.EXACT, 0, Set.of(stored), Set.of());
-        // a question, not the caller's interpretation: what it reads isn't counted as the caller's
-        // reads of unknown origin, or the count would depend on what's asked of the artifact and when
-        heap.frozen++;
-        try {
-            return heap.published().onCall(v, call.receiver(), call.args(), call.signature(), caller, caller + "#" + call.id())
-                    .stored();
-        } finally {
-            heap.frozen--;
-        }
+        return objects.onCall(v, call.receiver(), call.args(), call.signature(), caller, call.id()).stored();
     }
 
     /**
@@ -1000,7 +983,7 @@ public final class Analyzer {
      * @return the objects the map holds, ascending
      */
     synchronized List<AVal.Ref> rows(AVal.PendingKey key) {
-        return heap.published().rows(key);
+        return objects.rows(key);
     }
 
     /**
@@ -1045,7 +1028,7 @@ public final class Analyzer {
      *         interpreted
      */
     public List<CallSite> specializedCalls(String method, Object[] bound) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, bound, null, null);
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, Constants.ofParams(bound));
         return in == null ? null : in.calls();
     }
 
@@ -1062,7 +1045,7 @@ public final class Analyzer {
         if (storedIn == null) {
             return specializedCalls(method, bound);
         }
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, null, storedIn, bound);
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, new Constants(null, storedIn, bound));
         return in == null ? null : in.calls();
     }
 
@@ -1074,8 +1057,8 @@ public final class Analyzer {
      * @return what it returns, or {@code null} if it can't be interpreted
      */
     public AVal.Passed specializedReturn(String method, Object[] bound) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, bound, null, null);
-        return in == null ? null : heap.published().leaving(in.returned(), method, Set.of());
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, Constants.ofParams(bound));
+        return in == null ? null : new HeapView(settled, in.origins()).leaving(in.returned(), method, Set.of());
     }
 
     /**
@@ -1132,56 +1115,16 @@ public final class Analyzer {
         return (long) kind << 40 | (id & 0xFFFFFFFFL);
     }
 
-    private AVal fieldValue(String key) {
-        if (fixpoint != null) {
-            fixpoint.read(fixpoint.key(FIELD, key));
-        }
-        final AVal v = fields.get(key);
-        // nothing stored yet by writers not interpreted yet: nothing yet, rather than open
-        return v == null && writersPending(key) ? AVal.PENDING : v;
-    }
-
     /** Whether some of a field's writers in this JAR aren't interpreted yet, queuing them. */
     private boolean writersPending(String key) {
-        final Fixpoint fp = fixpoint;
-        if (fp == null || fp.reading == null || heap.frozen > 0) {
-            return false;
-        }
         boolean any = false;
         for (String writer : models.fieldWriters(key)) {
-            if (pending(writer)) {
+            if (awaited(writer)) {
                 any = true;
-                fp.awaitedWriters.computeIfAbsent(writer, k -> new HashSet<>()).add(key);
+                fixpoint.awaitedWriters.computeIfAbsent(writer, k -> new HashSet<>()).add(key);
             }
         }
         return any;
-    }
-
-    private AVal returnOf(String method) {
-        if (fixpoint != null) {
-            fixpoint.read(fixpoint.key(RETURN, method));
-        }
-        final AVal returned = returns.get(method);
-        // a method returning a summary that isn't interpreted yet: nothing yet, rather than open
-        final boolean pending = fixpoint != null && (models.isExact(method) || models.isDispatchable(method))
-                && (pending(method) || fixpoint.pendingReturns.contains(method));
-        return returned == null && pending ? AVal.PENDING : returned;
-    }
-
-    private boolean returnsReceiverRead(String method) {
-        if (fixpoint != null) {
-            fixpoint.read(fixpoint.key(RETURNS_RECEIVER, method));
-        }
-        // String and int methods can't return their receiver (a parsed class isn't java/lang/String)
-        if (!method.endsWith(")Ljava/lang/String;") && !method.endsWith(")I")
-                && (models.isExact(method) || models.isDispatchable(method))) {
-            pending(method);
-        }
-        return returnsReceiver.contains(method);
-    }
-
-    private int siteId(String method, int index) {
-        return siteIds.computeIfAbsent(method + "#" + index, k -> numbering.next(method));
     }
 
     /**
@@ -1198,9 +1141,9 @@ public final class Analyzer {
                     storedStatics.add(s.field());
                 }
             } else if (store instanceof Store.ToArray a) {
-                heap.arrayStore(a.array(), a.value().storedBy(method, false), method);
-            } else if (store instanceof Store.ToMap m) {
-                heap.put(m.map(), m.key(), m.value());
+                heap.arrayStore(published.arraysIn(a.array()), a.value().storedBy(method, false), method);
+            } else if (store instanceof Store.ToMap m && m.value().hasCreated()) {
+                heap.put(published.allocationsOf(m.map()), m.key(), m.value().createdObjects());
             }
         }
         heap.leaked(in.leaving());
@@ -1312,10 +1255,9 @@ public final class Analyzer {
             }).get(ordinal);
         }
 
-        /** Interprets {@code method} once with constant bindings over the frozen fixpoint state, cached. */
-        MethodInterpreter.Interpretation interpret(String method, Object[] bound, String storedIn, Object[] storedBound) {
-            final String key = method + Arrays.toString(bound)
-                    + (storedIn == null ? "" : storedIn + Arrays.toString(storedBound));
+        /** Interprets a method with a caller's constants over what the fixpoint found, once for the same ones. */
+        MethodInterpreter.Interpretation interpret(String method, Constants given) {
+            final String key = method + given.key();
             if (cache.containsKey(key)) {
                 return cache.get(key);
             }
@@ -1330,14 +1272,11 @@ public final class Analyzer {
             final ClassModel cm = models.classModel(owner);
             final MethodModel mm = models.findMethod(owner, member);
             if (cm != null && mm != null && mm.code().isPresent()) {
-                final MethodEnv env = new SpecializingEnv(storedIn, storedBound);
-                heap.frozen++;
                 try {
-                    in = MethodInterpreter.interpret(env, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(), bound);
+                    in = MethodInterpreter.interpret(settled, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(),
+                            given, recorded);
                 } catch (RuntimeException e) {
                     in = null;
-                } finally {
-                    heap.frozen--;
                 }
             }
             inProgress.remove(key);
@@ -1346,8 +1285,11 @@ public final class Analyzer {
         }
     }
 
-    /** Mutable {@link MethodEnv} used during fixpoint rounds. */
-    private final class FixpointEnv implements MethodEnv {
+    /**
+     * What's found so far, as it is: for interpreting a method with a caller's constants and for
+     * questions, once the fixpoint is reached.
+     */
+    private class SettledReads implements Reads {
 
         @Override
         public JarModels models() {
@@ -1355,71 +1297,8 @@ public final class Analyzer {
         }
 
         @Override
-        public HeapView heap(Map<Integer, Origin> own) {
-            return new HeapView(heap, own);
-        }
-
-        @Override
         public ExternalReturns externalReturns() {
             return externalReturns;
-        }
-
-        @Override
-        public ExternalReturns.Summary externalReturned(String callee) {
-            final Fixpoint fp = fixpoint();
-            fp.read(fp.key(EXTERNAL, callee));
-            return requested(externalReturns.returned(callee), callee);
-        }
-
-        @Override
-        public ExternalReturns.Summary externalDispatched(String target) {
-            final Fixpoint fp = fixpoint();
-            fp.read(fp.key(EXTERNAL, target));
-            return requested(externalReturns.dispatched(target), target);
-        }
-
-        /** Asks for a summary not made yet, unless a method is evaluated: that changes nothing. */
-        private ExternalReturns.Summary requested(ExternalReturns.Summary summary, String method) {
-            if (summary == ExternalReturns.PENDING_SUMMARY && fixpoint.current >= 0) {
-                externalReturns.request(method);
-            }
-            return summary;
-        }
-
-        @Override
-        public AVal.Passed externalField(String fieldKey) {
-            final Fixpoint fp = fixpoint();
-            fp.read(fp.key(EXTERNAL_FIELD, fieldKey));
-            final AVal.Passed held = externalReturns.field(fieldKey);
-            if (held == ExternalReturns.PENDING && fp.current >= 0) {
-                externalReturns.requestField(fieldKey);
-            }
-            return held;
-        }
-
-        @Override
-        public int siteId(String method, int index) {
-            return Analyzer.this.siteId(method, index);
-        }
-
-        @Override
-        public AVal fieldValue(String fieldKey) {
-            return Analyzer.this.fieldValue(fieldKey);
-        }
-
-        @Override
-        public AVal returnOf(String method) {
-            return Analyzer.this.returnOf(method);
-        }
-
-        @Override
-        public boolean returnsReceiver(String method) {
-            return Analyzer.this.returnsReceiverRead(method);
-        }
-
-        @Override
-        public StaticField enumObject(int allocationSite) {
-            return enumObjects.get(allocationSite);
         }
 
         @Override
@@ -1433,66 +1312,48 @@ public final class Analyzer {
         }
 
         @Override
-        public boolean isSpecializing() {
-            return false;
+        public int siteId(String method, int index) {
+            return siteIds.computeIfAbsent(method + "#" + index, k -> numbering.next(method));
         }
 
         @Override
-        public AVal bindStored(AVal value) {
-            return value;
+        public boolean owns(int site) {
+            return numbering.owns(site);
         }
 
         @Override
-        public AVal evaluatedReturn(String target, long selectors, AVal[] args) {
-            return null;
+        public String methodOf(int site) {
+            return numbering.methodOf(site);
         }
 
         @Override
-        public AVal evaluatedExternalReturn(String callee, long selectors, AVal[] args) {
-            return null;
+        public AVal.PendingKey pendingKey(Heap.Pending pending) {
+            return heap.pendingKey(pending);
         }
 
         @Override
-        public Predicate<CallSite> orderOf() {
-            return orderOf;
+        public Heap.Pending pending(AVal.PendingKey key) {
+            return heap.pending(key);
         }
 
         @Override
-        public boolean recordGuards() {
-            return guards;
-        }
-    }
-
-    /** Read-only {@link MethodEnv} used for constant-bound specializations. */
-    private final class SpecializingEnv implements MethodEnv {
-
-        private final String storedIn;
-        private final Object[] storedBound;
-
-        SpecializingEnv(String storedIn, Object[] storedBound) {
-            this.storedIn = storedIn;
-            this.storedBound = storedBound;
+        public AVal field(String field) {
+            return fields.get(field);
         }
 
         @Override
-        public JarModels models() {
-            return models;
+        public AVal returned(String method) {
+            return returns.get(method);
         }
 
         @Override
-        public HeapView heap(Map<Integer, Origin> own) {
-            // what the fixpoint found of its calls, for all callers, not for the constants given
-            return heap.published();
+        public boolean returnsReceiver(String method) {
+            return returnsReceiver.contains(method);
         }
 
-        @Override
-        public ExternalReturns externalReturns() {
-            return externalReturns;
-        }
-
+        /** A summary not made by now isn't waited for: nothing is known of it. */
         @Override
         public ExternalReturns.Summary externalReturned(String callee) {
-            // read with what the analysis found: a summary not made yet isn't waited for
             final ExternalReturns.Summary s = externalReturns.returned(callee);
             return s == ExternalReturns.PENDING_SUMMARY ? null : s;
         }
@@ -1504,118 +1365,166 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal.Passed externalField(String fieldKey) {
-            final AVal.Passed p = externalReturns.field(fieldKey);
+        public AVal.Passed externalField(String field) {
+            final AVal.Passed p = externalReturns.field(field);
             return p == ExternalReturns.PENDING ? null : p;
         }
 
         @Override
-        public int siteId(String method, int index) {
-            return Analyzer.this.siteId(method, index);
+        public AVal evaluated(String target, long selectors, AVal[] args, Constants given) {
+            return forEach(combinations(args, selectors), bound -> {
+                final MethodInterpreter.Interpretation in = specializer().interpret(target, given.forCallee(bound));
+                return in == null ? null : in.returned();
+            });
         }
 
         @Override
-        public AVal fieldValue(String fieldKey) {
-            return fields.get(fieldKey);
+        public AVal externalEvaluated(String callee, long selectors, AVal[] args) {
+            return forEach(combinations(args, selectors), bound -> {
+                final AVal.Passed p = externalReturns.evaluated(callee, bound);
+                return p == null ? null : AVal.of(p);
+            });
+        }
+
+        /** What a method returns for any of the combinations, or {@code null} if that can't be told for one. */
+        private AVal forEach(List<Object[]> combinations, Function<Object[], AVal> returned) {
+            if (combinations == null) {
+                return null;
+            }
+            AVal result = AVal.NONE;
+            for (Object[] bound : combinations) {
+                final AVal v = returned.apply(bound);
+                if (v == null) {
+                    return null;
+                }
+                result = result.merge(v);
+            }
+            return result;
         }
 
         @Override
-        public AVal returnOf(String method) {
-            return returns.get(method);
+        public Origin origin(int site) {
+            return heap.origin(site);
+        }
+
+        @Override
+        public void originRead(int site) {
+            // nothing waits for it to change
+        }
+
+        @Override
+        public Set<Integer> returnedObjects(String method) {
+            return heap.returnedObjects(method);
+        }
+
+        @Override
+        public AVal elements(int array) {
+            return heap.elements(array);
+        }
+
+        @Override
+        public boolean leaked(int array) {
+            return heap.leaked(array);
+        }
+
+        @Override
+        public Map<Object, AVal> entries(int map) {
+            return heap.entries(map);
+        }
+
+        @Override
+        public AVal anyKey(int map) {
+            return heap.anyKey(map);
+        }
+    }
+
+    /**
+     * What's found so far, for the method being interpreted by the fixpoint: what it reads is
+     * noted, so that it's interpreted again when that changes, and what isn't made yet is queued
+     * and gives nothing yet.
+     */
+    private final class FixpointReads extends SettledReads {
+
+        @Override
+        public AVal field(String field) {
+            fixpoint.read(FIELD, field);
+            final AVal v = super.field(field);
+            // nothing stored yet by writers not interpreted yet: nothing yet, rather than open
+            return v == null && writersPending(field) ? AVal.PENDING : v;
+        }
+
+        @Override
+        public AVal returned(String method) {
+            fixpoint.read(RETURN, method);
+            final AVal returned = super.returned(method);
+            // a method returning a summary that isn't interpreted yet: nothing yet, rather than open
+            final boolean pending = (models.isExact(method) || models.isDispatchable(method))
+                    && (awaited(method) || fixpoint.pendingReturns.contains(method));
+            return returned == null && pending ? AVal.PENDING : returned;
         }
 
         @Override
         public boolean returnsReceiver(String method) {
-            return returnsReceiver.contains(method);
-        }
-
-        @Override
-        public StaticField enumObject(int allocationSite) {
-            return enumObjects.get(allocationSite);
-        }
-
-        @Override
-        public Map<String, Integer> enumOrdinals(String enumOwner) {
-            return specializer().enumOrdinals(enumOwner);
-        }
-
-        @Override
-        public Integer switchMapCase(String mapOwner, String mapName, int ordinal) {
-            return specializer().switchMapCase(mapOwner, mapName, ordinal);
-        }
-
-        @Override
-        public boolean isSpecializing() {
-            return true;
-        }
-
-        @Override
-        public AVal bindStored(AVal v) {
-            if (storedIn == null || v.stored().isEmpty()) {
-                return v;
+            fixpoint.read(RETURNS_RECEIVER, method);
+            // String and int methods can't return their receiver (a parsed class isn't java/lang/String)
+            if (!method.endsWith(")Ljava/lang/String;") && !method.endsWith(")I")
+                    && (models.isExact(method) || models.isDispatchable(method))) {
+                awaited(method);
             }
-            Set<Object> consts = null;
-            final List<AVal.StoredParam> rest = new ArrayList<>();
-            for (AVal.StoredParam sp : v.stored()) {
-                final Object c = sp.method().equals(storedIn) && sp.index() < storedBound.length
-                        ? storedBound[sp.index()]
-                        : null;
-                if (c == null) {
-                    rest.add(sp);
-                } else {
-                    if (consts == null) {
-                        consts = new HashSet<>(v.consts());
-                    }
-                    consts.add(c);
-                }
-            }
-            return consts == null ? v
-                    : new AVal(OrderedSet.copyOf(consts, AVal.ORDER), v.completeness(), v.params(), AVal.ordered(rest),
-                            v.objects(), v.selectors(), v.causes());
+            return super.returnsReceiver(method);
         }
 
         @Override
-        public AVal evaluatedReturn(String target, long selectors, AVal[] args) {
-            final List<Object[]> combinations = combinations(args, selectors);
-            if (combinations == null) {
-                return null;
-            }
-            AVal result = AVal.NONE;
-            for (Object[] bound : combinations) {
-                final MethodInterpreter.Interpretation in = specializer().interpret(target, bound, storedIn, storedBound);
-                if (in == null) {
-                    return null;
-                }
-                result = result.merge(in.returned());
-            }
-            return result;
+        public ExternalReturns.Summary externalReturned(String callee) {
+            fixpoint.read(EXTERNAL, callee);
+            return requested(externalReturns.returned(callee), callee);
         }
 
         @Override
-        public AVal evaluatedExternalReturn(String callee, long selectors, AVal[] args) {
-            final List<Object[]> combinations = combinations(args, selectors);
-            if (combinations == null) {
-                return null;
+        public ExternalReturns.Summary externalDispatched(String target) {
+            fixpoint.read(EXTERNAL, target);
+            return requested(externalReturns.dispatched(target), target);
+        }
+
+        /** Asks for a summary not made yet. */
+        private ExternalReturns.Summary requested(ExternalReturns.Summary summary, String method) {
+            if (summary == ExternalReturns.PENDING_SUMMARY) {
+                externalReturns.request(method);
             }
-            AVal result = AVal.NONE;
-            for (Object[] bound : combinations) {
-                final AVal.Passed p = externalReturns.evaluated(callee, bound);
-                if (p == null) {
-                    return null;
-                }
-                result = result.merge(AVal.of(p));
-            }
-            return result;
+            return summary;
         }
 
         @Override
-        public Predicate<CallSite> orderOf() {
-            return orderOf;
+        public AVal.Passed externalField(String field) {
+            fixpoint.read(EXTERNAL_FIELD, field);
+            final AVal.Passed held = externalReturns.field(field);
+            if (held == ExternalReturns.PENDING) {
+                externalReturns.requestField(field);
+            }
+            return held;
         }
 
         @Override
-        public boolean recordGuards() {
-            return guards;
+        public void originRead(int site) {
+            fixpoint.read(key(Heap.ORIGIN, site));
+        }
+
+        @Override
+        public Set<Integer> returnedObjects(String method) {
+            fixpoint.read(Heap.OBJECTS, method);
+            return super.returnedObjects(method);
+        }
+
+        @Override
+        public AVal elements(int array) {
+            fixpoint.read(key(Heap.ARRAY, array));
+            return super.elements(array);
+        }
+
+        @Override
+        public Map<Object, AVal> entries(int map) {
+            fixpoint.read(key(Heap.MAP, map));
+            return super.entries(map);
         }
     }
 }

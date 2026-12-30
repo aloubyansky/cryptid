@@ -18,8 +18,8 @@ import io.github.aloubyansky.cryptid.bytecode.AVal.Table;
 
 /**
  * The objects of an analysis as a method being interpreted sees them: where its own calls and
- * {@code new}s are asked about, what the interpretation found so far comes first, then what the
- * {@link Heap} has of all methods. It answers what a field read on a receiver gives (see {@code
+ * {@code new}s are asked about, what the interpretation found so far comes first, then what's
+ * published of all methods, read through {@link Reads}. It answers what a field read on a receiver gives (see {@code
  * docs/heap-abstraction.md}):
  *
  * <ul>
@@ -40,27 +40,50 @@ final class HeapView {
         boolean asked;
     }
 
-    private final Heap heap;
+    private final Reads reads;
     /** Site -> what the interpretation found of it so far: added to while it runs. */
     private final Map<Integer, Origin> own;
     /** The maps found so far of the lookups {@link #mapsOf} is finding them for, one within another. */
     private final Map<Integer, FoundMaps> findingMaps = new HashMap<>();
+    /** The instructions reading a field of objects of unknown origin, or {@code null} if that's not counted. */
+    private final Set<Integer> unknownOriginReads;
 
     /**
-     * Creates a view.
+     * Creates the view of a method being interpreted.
      *
-     * @param heap what all methods' interpretations gave
+     * @param reads what's known so far
      * @param own what comes before that, by site
      */
-    HeapView(Heap heap, Map<Integer, Origin> own) {
-        this.heap = heap;
+    HeapView(Reads reads, Map<Integer, Origin> own) {
+        this(reads, own, new HashSet<>());
+    }
+
+    /** Creates the view of whoever asks about the objects from outside any method: what's published. */
+    HeapView(Reads reads) {
+        this(reads, Map.of(), null);
+    }
+
+    private HeapView(Reads reads, Map<Integer, Origin> own, Set<Integer> unknownOriginReads) {
+        this.reads = reads;
         this.own = own;
+        this.unknownOriginReads = unknownOriginReads;
+    }
+
+    /** How many of the method's instructions read a field of objects of unknown origin. */
+    int unknownOriginReads() {
+        return unknownOriginReads.size();
+    }
+
+    private void unknownOriginRead(int at) {
+        if (unknownOriginReads != null) {
+            unknownOriginReads.add(at);
+        }
     }
 
     /** What's known of a site, or {@code null}: the method's own first. */
     Origin origin(int site) {
         final Origin o = own.get(site);
-        return o != null ? o : heap.origin(site);
+        return o != null ? o : reads.origin(site);
     }
 
     private boolean isArray(int site) {
@@ -107,8 +130,8 @@ final class HeapView {
         boolean open = !arraySites(array, sites);
         AVal v = AVal.NONE;
         for (int a : sites) {
-            v = v.merge(heap.elements(a));
-            open |= method.equals(heap.methodOf(a)) ? left.contains(a) : heap.leaked(a);
+            v = v.merge(reads.elements(a));
+            open |= method.equals(reads.methodOf(a)) ? left.contains(a) : reads.leaked(a);
         }
         return open ? v.merge(AVal.unknown(List.of(array), cause)) : v;
     }
@@ -207,7 +230,7 @@ final class HeapView {
      * @return the internal class names, sorted, or empty if unknown
      */
     Set<String> returnedTypes(String method) {
-        final Set<Integer> objs = heap.returnedObjects(method);
+        final Set<Integer> objs = reads.returnedObjects(method);
         if (objs.isEmpty()) {
             return Set.of();
         }
@@ -290,11 +313,11 @@ final class HeapView {
      * @param value the field's value over all objects
      * @param receiver the receiver
      * @param method the reading method
-     * @param at the read, {@code method#index}, for counting
+     * @param at the reading instruction's index, for counting
      * @param unknown what a read on objects of unknown origin gives
      * @return the value as read on those objects
      */
-    AVal read(AVal value, AVal receiver, String method, String at, AVal unknown) {
+    AVal read(AVal value, AVal receiver, String method, int at, AVal unknown) {
         if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
             return value;
         }
@@ -311,7 +334,7 @@ final class HeapView {
             }
         }
         if (found.isEmpty()) {
-            heap.unknownOriginRead(method, at);
+            unknownOriginRead(at);
             for (Ref o : receiver.objects()) {
                 if (o instanceof AVal.Created c && origin(c.site()) instanceof Origin.Call l && l.lookup() != null
                         && l.lookup().key().anyConst()) {
@@ -330,7 +353,7 @@ final class HeapView {
      * resolve to nothing drop the parameter, counted as a read of unknown origin; a receiver whose
      * objects aren't known leaves the parameter any object's.
      */
-    AVal onCall(AVal returned, AVal receiver, AVal[] args, String callee, String method, String at) {
+    AVal onCall(AVal returned, AVal receiver, AVal[] args, String callee, String method, int at) {
         if (returned.stored().stream().noneMatch(p -> p.objects().stream().anyMatch(o -> resolvedAt(o, callee)))) {
             return returned;
         }
@@ -374,7 +397,7 @@ final class HeapView {
                     }
                 } else if (resolvedAt(o, callee)) {
                     final Heap.Pending pending = o instanceof Row r ? new Heap.Pending(-1, r.table(), callee, r.params())
-                            : heap.pending((PendingKey) o);
+                            : reads.pending((PendingKey) o);
                     final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, pending.params(), Set.of(), Set.of())
                             .inCaller(args);
                     final Set<Ref> rows = new HashSet<>();
@@ -392,7 +415,7 @@ final class HeapView {
                 stored.add(p.ofAnyObject());
             } else if (objects.isEmpty()) {
                 if (!pendingReceiver) {
-                    heap.unknownOriginRead(method, at);
+                    unknownOriginRead(at);
                 }
             } else {
                 stored.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
@@ -450,10 +473,10 @@ final class HeapView {
                         readOn.add(o);
                         continue;
                     }
-                    final Heap.Pending pending = heap.pending(k);
+                    final Heap.Pending pending = reads.pending(k);
                     if (pending.method().equals(method)) {
                         readOn.add(new Row(pending.params(),
-                                heap.tableOf(pending)));
+                                tableOf(pending)));
                     } else {
                         // another method's parameters, e.g. of the one storing the field: no call of the reader's is its
                         causes = AVal.causes(causes, Set.of(UNRESOLVED_KEY));
@@ -490,9 +513,9 @@ final class HeapView {
         for (Ref o : found) {
             if (o instanceof Alloc) {
                 result.add(o);
-            } else if (o instanceof PendingKey k && heap.pending(k).method().equals(method)) {
-                final Heap.Pending pending = heap.pending(k);
-                result.add(new Row(pending.params(), heap.tableOf(pending)));
+            } else if (o instanceof PendingKey k && reads.pending(k).method().equals(method)) {
+                final Heap.Pending pending = reads.pending(k);
+                result.add(new Row(pending.params(), tableOf(pending)));
             } else {
                 known = false;
             }
@@ -503,7 +526,7 @@ final class HeapView {
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
     private boolean resolvedAt(Ref o, String callee) {
         return o instanceof AVal.Receiver || o instanceof Row
-                || (o instanceof PendingKey k && heap.pending(k).method().equals(callee));
+                || (o instanceof PendingKey k && reads.pending(k).method().equals(callee));
     }
 
     /**
@@ -531,7 +554,7 @@ final class HeapView {
      * a field: what it's looked up by are that method's parameters, which no call to this one gives.
      */
     private boolean objectsIn(int origin, Set<Ref> found, String method) {
-        final String in = method != null && method.equals(heap.methodOf(origin)) ? method : null;
+        final String in = method != null && method.equals(reads.methodOf(origin)) ? method : null;
         return objects(origin, found, new HashSet<>(), in, v -> v, -1);
     }
 
@@ -554,14 +577,14 @@ final class HeapView {
             return true;
         }
         final Origin from = origin(origin);
-        if (from instanceof Origin.New || !heap.owns(origin)) {
+        if (from instanceof Origin.New || !reads.owns(origin)) {
             // never changes, so not noted as read
             found.add(new Alloc(origin, via >= 0 ? via : -1));
             return true;
         }
         // Must be noted for the method's own calls, too: one read before the rest of the method adds
         // to it is read again only as the method is interpreted again, once it's published
-        heap.readOrigin(origin);
+        reads.originRead(origin);
         if (!(from instanceof Origin.Call call)) {
             return false;
         }
@@ -616,15 +639,14 @@ final class HeapView {
         if (callee == null) {
             return false;
         }
-        final AVal r = heap.returnOf(callee);
+        final AVal r = reads.returned(callee);
         // returns what it's given: those objects aren't followed, its own are
         boolean known = r == null || r.params() == 0;
         final AVal[] args = call.args();
         final UnaryOperator<AVal> inCaller = args == null ? toIn : v -> toIn.apply(v.inCaller(args));
         // none yet in this round: later rounds add them
-        heap.readObjects(callee);
-        for (int o : new ArrayList<>(heap.returnedObjects(callee))) {
-            final boolean here = callee.equals(heap.methodOf(o)); // or read from a field, see objectsIn
+        for (int o : new ArrayList<>(reads.returnedObjects(callee))) {
+            final boolean here = callee.equals(reads.methodOf(o)); // or read from a field, see objectsIn
             known &= objects(o, found, visited, here ? in : null, here ? inCaller : v -> v, via == -1 ? origin : -2,
                     externalTypes);
         }
@@ -642,11 +664,11 @@ final class HeapView {
     private void lookupObjects(int lookup, Table table, AVal key, Set<Ref> found, Set<Integer> visited, String in) {
         if (key.params() != 0 && in != null) {
             if (table == null) {
-                // Must be here, read by the interpretation making the key pending: it's interpreted, and what
-                // it returns published, again when the map grows, and readers elsewhere get the rows from it.
-                heap.table(lookup, tableOf(lookup));
+                // Must be read here, though not used, by the interpretation making the key pending: it's interpreted,
+                // and what it returns published, again when the map grows, and readers elsewhere get the rows from it.
+                tableOf(lookup);
             }
-            found.add(heap.pendingKey(new Heap.Pending(lookup, table, in, key.params())));
+            found.add(reads.pendingKey(new Heap.Pending(lookup, table, in, key.params())));
         }
         if (openKey(key, in)) {
             if (table != null) {
@@ -655,8 +677,8 @@ final class HeapView {
             }
             final Set<Ref> all = new HashSet<>();
             for (int map : mapsOf(lookup)) {
-                final List<AVal> values = new ArrayList<>(heap.entries(map).values());
-                final AVal any = heap.anyKey(map); // read with its entries, above
+                final List<AVal> values = new ArrayList<>(reads.entries(map).values());
+                final AVal any = reads.anyKey(map); // read with its entries, above
                 if (any != null) {
                     values.add(any);
                 }
@@ -683,12 +705,12 @@ final class HeapView {
         for (int map : mapsOf(lookup)) {
             final List<AVal> values = new ArrayList<>();
             for (Object k : key.consts()) {
-                final AVal v = heap.entries(map).get(k);
+                final AVal v = reads.entries(map).get(k);
                 if (v != null) {
                     values.add(v);
                 }
             }
-            final AVal any = heap.anyKey(map); // read with its entries, above
+            final AVal any = reads.anyKey(map); // read with its entries, above
             if (any != null) {
                 values.add(any);
             }
@@ -733,9 +755,13 @@ final class HeapView {
      * @return all the objects its map holds, ascending
      */
     List<Ref> rows(PendingKey key) {
-        final Heap.Pending pending = heap.pending(key);
-        final Table table = heap.tableOf(pending);
-        return table == null ? List.of() : sorted(rows(table));
+        final Heap.Pending pending = reads.pending(key);
+        return sorted(rows(tableOf(pending)));
+    }
+
+    /** What the map of a pending lookup holds. */
+    private Table tableOf(Heap.Pending pending) {
+        return pending.table() != null ? pending.table() : tableOf(pending.lookup());
     }
 
     /** All a lookup's map holds, by key. */
@@ -743,8 +769,8 @@ final class HeapView {
         final Map<Object, Set<Ref>> rows = new HashMap<>();
         final Set<Ref> anyKey = new HashSet<>();
         for (int map : mapsOf(lookup)) {
-            heap.entries(map).forEach((k, v) -> created(v, rows.computeIfAbsent(k, x -> new HashSet<>())));
-            final AVal any = heap.anyKey(map); // read with its entries, above
+            reads.entries(map).forEach((k, v) -> created(v, rows.computeIfAbsent(k, x -> new HashSet<>())));
+            final AVal any = reads.anyKey(map); // read with its entries, above
             if (any != null) {
                 created(any, anyKey);
             }

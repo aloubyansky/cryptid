@@ -211,14 +211,14 @@ flowchart TB
 - One method identity after the program is read: an `int` from the program's method table, valid for the run, with the string form only at the edges (specs, logs, cache files). This touches memory and speed on hot paths, so it needs measuring (D5).
 - `Analyzer` stops passing `JarModels` through: whatever needs structure asks the program.
 
-### 3.2 Values in one artifact: `Analyzer`, `MethodInterpreter`, `MethodEnv`, `Heap`, `AVal`, `Worklist`, `DependencyOrder`
+### 3.2 Values in one artifact: `Analyzer`, `MethodInterpreter`, `Reads`, `Heap`, `AVal`, `Worklist`, `DependencyOrder`
 
-**As is.** `MethodInterpreter` (824) interprets one method over `AVal`s against a `MethodEnv`; what operations give for values is in `Operations`, and what the method stores is part of the result, as `Store`s. `Analyzer` (1,610) applies them and runs the fixpoint over an artifact's methods and has these roles:
+**As is.** `MethodInterpreter` (824) interprets one method over `AVal`s, reading what's known through `Reads`; what operations give for values is in `Operations`, and what the method stores is part of the result, as `Store`s. `Analyzer` (1,530) applies them and runs the fixpoint over an artifact's methods and has these roles:
 
 1. the fixpoint: units, reads, `changed`, the cap, `PENDING` handling (`Fixpoint`, `interpret`, `run`);
 2. the cross-artifact protocol: question bits (`ask`, `spread`, `questionsOf`, `questionsOfField`, `workers`);
 3. export: publishing summaries and static fields to other artifacts (`export`, `exportField`, `onExported`, `onExportedField`, `exportedSummary`);
-4. specialization: re-interpreting with bound constants (`Specializer`, `SpecializingEnv`, `specializedCalls`, `specializedReturn`, `combinations`);
+4. specialization: re-interpreting with bound constants (`Specializer`, `Constants`, `specializedCalls`, `specializedReturn`, `combinations`);
 5. enum ordinals and switch maps (inside `Specializer`, used by both environments);
 6. registry reading (`readRegistry`), which belongs to the specs' registries;
 7. pass-throughs to `JarModels` (above), and the candidate search (`methodsCalling`, `closure`, `withCallers`).
@@ -227,7 +227,7 @@ It has one public mutable field (`interpretations`) and one public counter that'
 
 **Observations**
 
-- Two `MethodEnv` implementations (`FixpointEnv`, `SpecializingEnv`) are inner classes, about 270 lines, and differ in a handful of methods.
+- `Reads` has two implementations, inner classes: `SettledReads` gives what's found as it is, and `FixpointReads` extends it, noting what's read and queuing what isn't made yet.
 - `AVal`'s javadoc says it holds three kinds of fact, while its record also carries `selectors` and `causes`; `docs/architecture.md` says four. The class says less than it holds.
 
 **Candidate shape**: `Analyzer` as a small facade over named parts. Names are proposals:
@@ -237,7 +237,7 @@ It has one public mutable field (`interpretations`) and one public counter that'
 | `Fixpoint` | worklist-driven interpretation of an artifact's units to a fixpoint, with the cap | `Analyzer.Fixpoint` + `interpret`/`run` |
 | `Questions` | question bits on units, spread through reads | `ask`, `spread`, `questionsOf*` |
 | `Exports` | what other artifacts read: summaries and static fields, published on change | `export*`, `onExported*` |
-| `Specializer` | interpretation with bound constants, cached | inner `Specializer` + `SpecializingEnv` |
+| `Specializer` | interpretation with bound constants, cached | inner `Specializer` |
 | `EnumFacts` | ordinals, switch maps | inside `Specializer` |
 | `RegistryTables` | reading a registry's map | `readRegistry` → `scan.RegistryTables` |
 
@@ -506,10 +506,10 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
       1. **Kept by each interpretation** (built 2026-12-30): `Interpretation.origins`, by site, one immutable record of the object created there or of what the call returned (`Origin`). Seven tables of `Heap` and the copy they were compared with go. `Heap` has only what's published, and only the analyzer adds to it; `HeapView` follows objects as one method sees them, its own origins first, then the published ones. Once a method is interpreted its origins are published, those that differ from its previous interpretation's reported as changed, and then its stores applied. What's known of a call is added to what was known, as before, or interpreting wouldn't have to end. The CBOMs are identical, with as many interpretations and the same run time.
       2. **`this` says whose it is.** Built 2026-12-30, see [scopes](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30).
 
-      Still written while a method is interpreted: the rows of maps looked up by a parameter (`Heap.table`, `pendingKey`) and the count of reads of unknown origin. They go with part 5. Interpreting with a caller's constants gives origins, too, which aren't looked at yet.
-
       Where a record is kept and what others see of it follows from its scope: [below](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30).
-   5. **`Reads` in place of `MethodEnv`**: only reads are left in it. Interpreting with a caller's constants is the same function with its stores and calls not applied, so interpreting no longer needs `Heap.frozen`.
+   5. **`Reads` in place of `MethodEnv`** (built 2026-12-30): interpreting only reads. `Heap` is tables only, `HeapView` follows objects over `Reads`, and what a map looked up by a parameter holds is worked out when asked for, not kept while interpreting. The count of reads of unknown origin is part of the result. A caller's constants are an argument, `Constants`, not a mode of what's read; interpreting with them uses its own origins and applies nothing, so `Heap.frozen` is gone. The CBOMs are identical, and runs take as long.
+
+      Two things a reader may not expect: reading for the fixpoint still queues methods, behind `Reads`; and what a call gives is still added to what's published of it (`Origin.Call.after`), with a caller's constants, too. So its own origins hold what all callers give as well. Interpreting for the types a caller gives has to start from nothing instead.
 
    **Order**: parts 1 and 2 first, which change no behaviour. Then what P27 would fix was counted, about 3 reached `unknown`s in the three applications, perhaps 5, and jose4j tried in a scratch copy: its names get mixed for want of scopes. So parts 3 to 5 come next, as the foundation for scopes (2026-12-30), not only when step 5 starts.
 5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.
@@ -1001,7 +1001,7 @@ Steps to build it, agreed 2026-12-27, each compared with the CBOMs of Jenkins, K
 
 | | Observation | Where |
 | --- | --- | --- |
-| X1 | `null` as "none" or "not computed" in parameters and fields: "or `{@code null}`" appears 160 times in javadoc | `Analyzer` 18, `DemandCallIndex` 14, `MethodEnv` 12, `Callers` 11, `ExternalReturns` 9, `BytecodeScanner` 7 |
+| X1 | `null` as "none" or "not computed" in parameters and fields: "or `{@code null}`" appears 160 times in javadoc | `Analyzer` 18, `DemandCallIndex` 14, `MethodEnv` (now `Reads`) 12, `Callers` 11, `ExternalReturns` 9, `BytecodeScanner` 7 |
 | X2 | Two method identities, two class-name conventions | 3.1 |
 | X3 | Public mutable state | `Analyzer.interpretations`, `Analyzer.failedMethods` |
 | X4 | Phase names ("phase A", "phase B") in class and method docs instead of what the step produces | `AnalysisRun`, `BytecodeScanner`, `DemandCallIndex` |

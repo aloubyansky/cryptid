@@ -33,15 +33,15 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
     /**
      * Finds what a call runs.
      *
-     * @param env the calling method's environment
+     * @param reads what's known so far
      * @param method the calling method
      * @param call the call
      * @param named the method it names, {@code owner.name+descriptor}
      * @param receiver what it's called on
      * @return what it runs
      */
-    static Callee of(MethodEnv env, HeapView heap, String method, InvokeInstruction call, String named, AVal receiver) {
-        final JarModels models = env.models();
+    static Callee of(Reads reads, HeapView heap, String method, InvokeInstruction call, String named, AVal receiver) {
+        final JarModels models = reads.models();
         if (models.isExact(named)) {
             return new Callee(named, null, false, null);
         }
@@ -52,7 +52,7 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
                 return new Callee(inherited, null, false, null);
             }
         } else {
-            final String elsewhere = env.externalReturns().inheritedTarget(named, special);
+            final String elsewhere = reads.externalReturns().inheritedTarget(named, special);
             if (elsewhere != null) {
                 return new Callee(null, elsewhere, true, null);
             }
@@ -64,7 +64,7 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
             if (here != null && (models.isDispatchable(here) || models.isExact(here))) {
                 return new Callee(here, null, false, types);
             }
-            final String elsewhere = same(types, t -> env.externalReturns().dispatchTarget(t, member));
+            final String elsewhere = same(types, t -> reads.externalReturns().dispatchTarget(t, member));
             if (elsewhere != null) {
                 return new Callee(null, elsewhere, true, types);
             }
@@ -103,24 +103,24 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
     }
 
     /** The summary of the method of another artifact, or {@code null} if there's none to have. */
-    ExternalReturns.Summary summary(MethodEnv env) {
-        return elsewhere == null ? null : found ? env.externalDispatched(elsewhere) : env.externalReturned(elsewhere);
+    ExternalReturns.Summary summary(Reads reads) {
+        return elsewhere == null ? null : found ? reads.externalDispatched(elsewhere) : reads.externalReturned(elsewhere);
     }
 
     /**
      * The methods of the JAR a virtual call that isn't known to run one may run: those of the
      * receiver's classes, or of all the JAR's classes if they aren't known.
      *
-     * @param env the calling method's environment
+     * @param reads what's known so far
      * @param call the call
      * @param named the method it names
      * @return the methods, or {@code null} if none is known
      */
-    JarModels.Overrides overrides(MethodEnv env, InvokeInstruction call, String named) {
+    JarModels.Overrides overrides(Reads reads, InvokeInstruction call, String named) {
         if (!isVirtual(call)) {
             return null;
         }
-        final JarModels models = env.models();
+        final JarModels models = reads.models();
         final JarModels.Overrides all = models.overrides(named);
         if (all == null || types == null) {
             return all;
