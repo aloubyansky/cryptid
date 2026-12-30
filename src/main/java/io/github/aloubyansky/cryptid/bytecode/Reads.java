@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 
@@ -72,6 +73,17 @@ interface Reads {
      * @return its value, {@link AVal#PENDING} if it has none yet, or {@code null} if nothing is stored into it
      */
     AVal field(String field);
+
+    /**
+     * What of a field's value some objects hold.
+     *
+     * @param method the method reading it
+     * @param field {@code owner.name}
+     * @param objects the sites creating the objects
+     * @param value what's stored into it in any object
+     * @return what they hold, or {@link AVal#PENDING} if it isn't known yet
+     */
+    AVal held(String method, String field, Collection<Integer> objects, AVal value);
 
     /**
      * What an exact or dispatchable method of this artifact returns.

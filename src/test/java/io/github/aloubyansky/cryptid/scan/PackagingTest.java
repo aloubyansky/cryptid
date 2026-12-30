@@ -240,6 +240,41 @@ class PackagingTest {
                 "SHA-512 @ org.app/User.java:10"), base, user);
     }
 
+    /** What the library's setters store into the user's object, and what the user stores itself. */
+    @Test
+    void fieldOfTheLibrarysObject() throws Exception {
+        final Map<String, String> conf = Map.of("org/lib/Conf.java", """
+                package org.lib;
+                public class Conf {
+                    public String alg;
+                    public void strong() { alg = "SHA-256"; }
+                    public void weak() { alg = "MD5"; }
+                }
+                """);
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.MessageDigest;
+                import org.lib.Conf;
+                public class User {
+                    static void setter() throws Exception {
+                        Conf c = new Conf();
+                        c.strong();
+                        MessageDigest.getInstance(c.alg);
+                    }
+                    static void itself() throws Exception {
+                        Conf c = new Conf();
+                        c.alg = "SHA-512";
+                        MessageDigest.getInstance(c.alg);
+                    }
+                    static void label() {
+                        Conf c = new Conf();
+                        c.weak();
+                    }
+                }
+                """);
+        assertDigests(List.of("SHA-256 @ org.app/User.java:8", "SHA-512 @ org.app/User.java:13"), conf, user);
+    }
+
     @Test
     @Disabled("P16 in docs/roadmap.md: an object from a getter that could be overridden")
     void rowFromAGetterThatCouldBeOverridden() throws Exception {

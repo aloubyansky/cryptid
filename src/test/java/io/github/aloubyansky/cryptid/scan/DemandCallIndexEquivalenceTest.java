@@ -159,10 +159,10 @@ class DemandCallIndexEquivalenceTest {
             final Program program = Programs.read(cache, readable.entrySet().stream()
                     .map(e -> InputArtifact.builder(e.getKey(), e.getValue()).build()).toList());
             final Hierarchy hierarchy = program.classes();
-            final DemandCallIndex demand = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS));
+            final DemandCallIndex demand = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS), (a, m) -> true);
             // the reference: every method of every JAR interpreted, its calls indexed, by an index of
             // its own, so that what the other one interprets is only what it's asked for
-            final DemandCallIndex whole = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS));
+            final DemandCallIndex whole = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS), (a, m) -> true);
             final CallIndex index = new CallIndex(classes, hierarchy);
             final CryptoApiMatcher matcher = Scans.SPECS.cryptoApis();
             final RegistryTables names = Scans.names(program);

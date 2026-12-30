@@ -17,6 +17,8 @@ import org.cyclonedx.model.component.evidence.Occurrence;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.TestJars;
@@ -355,6 +357,131 @@ class CommonCodeTest {
                     MessageDigest.getInstance(c.alg());
                 }
                 static void label() { Conf c = new Conf(); c.weak(); System.out.println(c.alg()); }
+                """);
+    }
+
+    private static final String CONF = """
+            static class Conf {
+                String alg;
+                Conf() { }
+                Conf(String alg) { this.alg = alg; }
+                void strong() { alg = "SHA-256"; }
+                void weak() { alg = "MD5"; }
+            }
+            """;
+
+    /** Read from the object itself, not through a getter: what's stored into another isn't its. */
+    @Test
+    void fieldOfEachObject() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), CONF + """
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    MessageDigest.getInstance(c.alg);
+                }
+                static void label() { Conf c = new Conf(); c.weak(); System.out.println(c.alg); }
+                """);
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Conf { String alg; }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.alg = "SHA-256";
+                    MessageDigest.getInstance(c.alg);
+                }
+                static void label() { Conf c = new Conf(); c.alg = System.getProperty("label"); }
+                """);
+    }
+
+    @Test
+    void fieldSetByAHelper() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), CONF + """
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    configure(c);
+                    MessageDigest.getInstance(c.alg);
+                }
+                static void configure(Conf c) { c.strong(); }
+                static void label() { Conf c = new Conf(); c.weak(); }
+                """);
+    }
+
+    /** A constant stored into an object that isn't known may be this one's. */
+    @Test
+    void fieldSetOnAnObjectNotKnown() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), CONF + """
+                static void digest(List<Conf> l) throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    l.add(c);
+                    l.get(0).weak();
+                    MessageDigest.getInstance(c.alg);
+                }
+                """);
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), CONF + """
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    Runnable r = c::weak;
+                    r.run();
+                    MessageDigest.getInstance(c.alg);
+                }
+                """);
+    }
+
+    /** What never runs stores nothing (D27); what runs without a call in the program, e.g. an entry point, may. */
+    @Test
+    void fieldSetByWhatNeverRuns() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), CONF + """
+                static final Conf SHARED = new Conf();
+                static void digest() throws Exception {
+                    SHARED.strong();
+                    MessageDigest.getInstance(SHARED.alg);
+                }
+                static void unused() { SHARED.weak(); }
+                static void unused(Conf c) { c.weak(); }
+                """);
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), CONF + """
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    MessageDigest.getInstance(c.alg);
+                }
+                static void init(Conf c) { c.weak(); }
+                """);
+    }
+
+    /** A copy holds what's copied: through a getter that could be overridden, nothing is left out. */
+    @ParameterizedTest
+    @ValueSource(strings = { "c.alg", "c.alg()" })
+    void fieldOfACopy(String copied) throws Exception {
+        assertAssets(copied.equals("c.alg") ? List.of("MD5 in digest", "SHA-256 in digest")
+                : List.of("MD5 in digest, open", "SHA-256 in digest, open"), """
+                        public static class Conf {
+                            private String alg;
+                            Conf() { }
+                            private Conf(Conf c) { alg = %s; }
+                            void strong() { alg = "SHA-256"; }
+                            void weak() { alg = "MD5"; }
+                            public String alg() { return alg; }
+                            void digest() throws Exception { MessageDigest.getInstance(new Conf(this).alg); }
+                        }
+                        static void digests() throws Exception {
+                            Conf a = new Conf();
+                            a.strong();
+                            a.digest();
+                            Conf b = new Conf();
+                            b.weak();
+                            b.digest();
+                        }
+                        """.formatted(copied));
+    }
+
+    /** Never set, it's null: not what another object holds. */
+    @Test
+    void fieldNeverSet() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), CONF + """
+                static void digest() throws Exception { MessageDigest.getInstance(new Conf().alg); }
+                static void label() { new Conf().weak(); new Conf().strong(); }
                 """);
     }
 
@@ -1296,8 +1423,8 @@ class CommonCodeTest {
                 """.formatted(members)), lib);
         final ArtifactCoordinates artifact = coords("org.app/app/1.0");
         try (JarCache jars = new JarCache()) {
-            assertEquals(expected, assets(bom(Scans.read(jars, Map.of(artifact, app, coords("org.lib/lib/1.0"), lib))
-                    .scan(artifact))));
+            assertEquals(expected, assets(bom(Scans.read(jars, Map.of(artifact, app, coords("org.lib/lib/1.0"), lib),
+                    (a, m) -> !m.contains(".unused(")).scan(artifact))));
         }
     }
 

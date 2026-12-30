@@ -1,5 +1,6 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Set;
 
@@ -123,6 +124,29 @@ public interface ExternalReturns {
      * @param field the field, {@code owner.name}
      */
     default void requestField(String field) {
+    }
+
+    /**
+     * What of a field's value some objects hold, of this artifact or another: what's stored only into
+     * others left out, if that's known.
+     *
+     * @param method the method reading it, {@code owner.name+descriptor}
+     * @param field the field, {@code owner.name}
+     * @param objects the sites creating the objects
+     * @param value what's stored into the field in any object
+     * @return what they hold, or {@link AVal#PENDING} if it isn't known yet what's stored into which
+     */
+    default AVal held(String method, String field, Collection<Integer> objects, AVal value) {
+        return value;
+    }
+
+    /**
+     * Has it found out what's stored into a field of which object, {@link #held} having given it as
+     * not known yet: its reader is told once it is.
+     *
+     * @param field the field, {@code owner.name}
+     */
+    default void requestHeld(String field) {
     }
 
     /**

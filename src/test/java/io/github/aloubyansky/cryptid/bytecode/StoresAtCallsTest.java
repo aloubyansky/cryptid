@@ -156,7 +156,7 @@ class StoresAtCallsTest {
         assertAlg(apart, List.of("MD5 in App$B.to", "SHA-1 in App$A.to"), members + """
                 static void main(Setter s) { s.to(new Conf()); }
                 """);
-        assertAlg(apart, List.of("SHA-1 in App$A.to", "uncalled: App$B.to"), members + """
+        assertAlg(apart, List.of("SHA-1 in App$A.to", "unseen: App$B.to"), members + """
                 static void main() { new A().to(new Conf()); }
                 """);
     }
@@ -190,9 +190,20 @@ class StoresAtCallsTest {
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void notCalled(boolean apart) throws Exception {
-        assertAlg(apart, List.of("SHA-256 in Conf.strong", "uncalled: App.init"), """
+        assertAlg(apart, List.of("SHA-256 in Conf.strong", "unseen: App.init"), """
                 static void main() { Conf c = new Conf(); c.strong(); }
                 static void init(Conf c) { c.weak(); }
+                """);
+    }
+
+    /** What never runs stores nothing, not even into an object it shares or that isn't known (D27). */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void neverRuns(boolean apart) throws Exception {
+        assertAlg(apart, List.of("SHA-256 in Conf.strong"), """
+                static void main() { Conf c = new Conf(); c.strong(); }
+                static void unused(Conf c) { c.weak(); }
+                static void unused(java.util.List<Conf> l) { l.get(0).weak(); }
                 """);
     }
 
@@ -212,7 +223,7 @@ class StoresAtCallsTest {
                     TestJars.compile(tmp, "app", Map.of("lib/App.java", app, "lib/Conf.java", CONF), null)).build());
         }
         try (JarCache jars = new JarCache(); Program program = Programs.read(jars, inputs)) {
-            final DemandCallIndex index = new DemandCallIndex(program, a -> null);
+            final DemandCallIndex index = new DemandCallIndex(program, a -> null, (a, m) -> !m.contains(".unused("));
             final String key = "lib/Conf." + field;
             // the methods storing into the field, those calling them, and so on
             for (;;) {
@@ -242,31 +253,25 @@ class StoresAtCallsTest {
                 }
             }
             final TreeSet<String> held = new TreeSet<>();
-            add(index, key, index.heap().fields(site), "", held);
-            add(index, key, index.heap().fields(ProgramHeap.ANY_OBJECT), "any: ", held);
+            add(index, index.heap().held(site, key), "", held);
+            add(index, index.heap().held(ProgramHeap.ANY_OBJECT, key), "any: ", held);
             for (String m : index.storesAtCalls().open(key).unseen()) {
-                held.add("unseen: " + shortName(m));
-            }
-            for (String m : index.storesAtCalls().open(key).uncalled()) {
-                // the others are unused methods of Conf
-                if (m.startsWith("lib/App")) {
-                    held.add("uncalled: " + shortName(m));
+                // the others are methods of Conf the example doesn't call
+                if (m.startsWith("lib/App") || held.stream().anyMatch(h -> h.endsWith("in " + shortName(m)))) {
+                    held.add("unseen: " + shortName(m));
                 }
             }
             assertEquals(expected, List.copyOf(held));
         }
     }
 
-    private static void add(DemandCallIndex index, String field, Map<ProgramHeap.Stored, AVal> stored, String prefix,
-            Set<String> held) {
-        stored.forEach((s, v) -> {
-            if (s.field().equals(field)) {
-                for (Object c : v.consts()) {
-                    held.add(prefix + c + " in " + shortName(index.methodOf(s.at())));
-                }
-                if (v.hasCreated()) {
-                    held.add(prefix + "object");
-                }
+    private static void add(DemandCallIndex index, Map<Integer, AVal> stored, String prefix, Set<String> held) {
+        stored.forEach((at, v) -> {
+            for (Object c : v.consts()) {
+                held.add(prefix + c + " in " + shortName(index.methodOf(at)));
+            }
+            if (v.hasCreated()) {
+                held.add(prefix + "object");
             }
         });
     }

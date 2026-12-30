@@ -115,7 +115,7 @@ public final class AnalysisRun {
             final Providers providers = providers(program);
             reach = ProgramReach.of(program, input, options, specs.entryPoints(),
                     options.reachability() ? providers.creations(parallel) : List.of());
-            final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(specs));
+            final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(specs), reach::mayRun);
 
             // not needed when every scan is cached, nor are the names it translates with
             final BytecodeScanner scanner = cached.size() == artifacts.size() ? null
@@ -253,8 +253,8 @@ public final class AnalysisRun {
 
     /**
      * The directory of this analysis's scans in the cache. Scans are reused only by an analysis
-     * with the same build of the tool, and the same artifacts, JARs and dependencies, see {@link
-     * CacheKey}.
+     * with the same build of the tool, the same artifacts, JARs and dependencies, and the same entry points
+     * given, see {@link CacheKey}.
      */
     private Path resultsDir() throws IOException {
         final List<String> ids = new ArrayList<>(artifacts.size());
@@ -263,6 +263,10 @@ public final class AnalysisRun {
                     + Files.getLastModifiedTime(a.jar()).toMillis()
                     + " " + a.dependencies().map(Object::toString).orElse("?"));
         }
+        // what may run decides whose stores an object's fields hold
+        ids.add("reachability " + options.reachability());
+        input.entryPoints().forEach(e -> ids.add("entry point " + e.method()));
+        input.instantiatedClasses().forEach(c -> ids.add("instantiated " + c));
         return Files.createDirectories(cacheDir).toRealPath().resolve(CacheKey.of(CacheKey.build(), ids));
     }
 

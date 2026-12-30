@@ -360,14 +360,17 @@ final class HeapView {
     /**
      * A field's value as read on a receiver.
      *
-     * @param value the field's value over all objects
+     * @param stored the field's value over all objects, or {@code null} if nothing is stored into it
+     * @param field the field, {@code owner.name}
+     * @param apart whether what only others than the receiver hold is left out, where that's known
      * @param receiver the receiver
      * @param method the reading method
      * @param at the reading instruction's index, for counting
      * @param unknown what a read on objects of unknown origin gives
      * @return the value as read on those objects
      */
-    AVal read(AVal value, AVal receiver, String method, int at, AVal unknown) {
+    AVal read(AVal stored, String field, boolean apart, AVal receiver, String method, int at, AVal unknown) {
+        final AVal value = stored == null ? unknown : stored;
         if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
             return value;
         }
@@ -393,7 +396,25 @@ final class HeapView {
             }
             return unknown;
         }
-        return tag(value, sorted(found));
+        AVal held = value;
+        if (apart && stored != null && stored != AVal.PENDING) {
+            final List<Integer> sites = new ArrayList<>(found.size());
+            for (Ref o : found) {
+                if (!(o instanceof Alloc a)) {
+                    return tag(value, sorted(found));
+                }
+                sites.add(a.site());
+            }
+            held = reads.held(method, field, sites, value);
+            if (held == AVal.PENDING) {
+                return held;
+            }
+            if (held == AVal.NONE) {
+                // null, or 0
+                held = unknown;
+            }
+        }
+        return tag(held, sorted(found));
     }
 
     /**

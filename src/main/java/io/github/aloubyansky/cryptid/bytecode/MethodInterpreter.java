@@ -513,7 +513,7 @@ final class MethodInterpreter {
                 final AVal receiver = frame.pop();
                 final AVal field = reads.field(key);
                 final AVal unknown = AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line));
-                final AVal read = heap.read(field == null ? unknown : field, receiver, method, index, unknown);
+                final AVal read = heap.read(field, key, isNameOrSize(fi), receiver, method, index, unknown);
                 frame.push(bound(read), size);
             }
             case PUTSTATIC -> stores.put(index, new Store.ToStatic(key, stored(frame, key)));
@@ -708,6 +708,12 @@ final class MethodInterpreter {
         if (!isVoid) {
             frame.push(bound(result), TypeKind.from(t.returnType()).slotSize());
         }
+    }
+
+    /** Whether a field's type is that of names and sizes, which are told apart by object. */
+    private static boolean isNameOrSize(FieldInstruction fi) {
+        final String type = fi.typeSymbol().descriptorString();
+        return type.equals("Ljava/lang/String;") || type.equals("I");
     }
 
     /** Why a call's result isn't known, or {@code null} if it's computed from no value yet ({@link AVal#PENDING}). */

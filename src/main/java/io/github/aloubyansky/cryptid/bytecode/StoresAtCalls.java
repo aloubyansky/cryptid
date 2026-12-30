@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.Calls;
@@ -49,13 +50,11 @@ final class StoresAtCalls {
      * Why a field may hold more than what's kept.
      *
      * @param missing the methods to interpret first
-     * @param unseen the methods storing into it that something not seen may call, the JDK or
-     *        through a method handle, on any object and with any value; and those that can't be
-     *        interpreted
-     * @param uncalled the methods storing into it that nothing in the program calls: not used, or an
-     *        entry point, or called by reflection
+     * @param unseen the methods storing into it that something not seen may call, on any object and
+     *        with any value: the JDK, through a method handle, or, as it's reached and nothing in the
+     *        program calls it, what calls entry points; and those that can't be interpreted
      */
-    record Open(Set<Method> missing, Set<String> unseen, Set<String> uncalled) {
+    record Open(Set<Method> missing, Set<String> unseen) {
     }
 
     /** A value and where it was chosen. */
@@ -73,6 +72,7 @@ final class StoresAtCalls {
     private final Calls program;
     private final CallGraph graph;
     private final Function<String, Collection<Method>> writers;
+    private final Predicate<Method> runs;
     /** Artifact -> its objects as published. */
     private final Map<String, HeapView> views = new HashMap<>();
     /** Methods interpreted -> the methods their calls name, to replace those once interpreted again. */
@@ -96,27 +96,32 @@ final class StoresAtCalls {
      * @param program which calls may run a method
      * @param graph the methods calling a method, interpreted or not
      * @param writers the methods storing into a field, {@code owner.name}, in every artifact
+     * @param runs whether a method may run: what one that doesn't stores isn't counted (D27)
      */
-    StoresAtCalls(ProgramHeap heap, Calls program, CallGraph graph, Function<String, Collection<Method>> writers) {
+    StoresAtCalls(ProgramHeap heap, Calls program, CallGraph graph, Function<String, Collection<Method>> writers,
+            Predicate<Method> runs) {
         this.heap = heap;
         this.program = program;
         this.graph = graph;
         this.writers = writers;
+        this.runs = runs;
     }
 
     /**
      * Why a field may hold more than the heap says for an object and for {@link ProgramHeap#ANY_OBJECT}.
      *
      * @param field the field, {@code owner.name}
-     * @return the reasons, all empty if it holds no more
+     * @return the reasons, both empty if it holds no more
      */
     Open open(String field) {
         final Set<Method> missing = new TreeSet<>(Method.ORDER);
         final Set<String> unseen = new TreeSet<>();
-        final Set<String> uncalled = new TreeSet<>();
         final Set<Method> seen = new HashSet<>(writers.apply(field));
         final Deque<Method> todo = new ArrayDeque<>(seen);
         for (Method m = todo.poll(); m != null; m = todo.poll()) {
+            if (!runs.test(m)) {
+                continue;
+            }
             if (!called.containsKey(m)) {
                 missing.add(m);
                 continue;
@@ -153,13 +158,11 @@ final class StoresAtCalls {
                     }
                 }
             }
-            if (!known && program.jdkMayCall(m.name())) {
+            if (!known && (!isCalled || program.jdkMayCall(m.name()))) {
                 unseen.add(m.name());
-            } else if (!known && !isCalled && !unseen.contains(m.name())) {
-                uncalled.add(m.name());
             }
         }
-        return new Open(missing, unseen, uncalled);
+        return new Open(missing, unseen);
     }
 
     /**
@@ -178,6 +181,9 @@ final class StoresAtCalls {
         Collections.sort(methods);
         for (String name : methods) {
             final Method method = new Method(artifact, name);
+            if (!runs.test(method)) {
+                continue;
+            }
             final MethodInterpreter.Interpretation in = interpreted.get(name);
             if (in == null) {
                 called.put(method, Set.of());

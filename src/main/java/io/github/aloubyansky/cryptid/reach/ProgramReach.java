@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 import org.jboss.logging.Logger;
@@ -39,13 +40,16 @@ public final class ProgramReach {
     private final List<EntryPoint> entryPoints;
     private final boolean known;
     private final Function<CodeLocation, AssetOccurrence.Reach> reachability;
+    private final BiPredicate<String, String> mayRun;
     private final Availability availability;
 
     private ProgramReach(List<EntryPoint> entryPoints, boolean known,
-            Function<CodeLocation, AssetOccurrence.Reach> reachability, Availability availability) {
+            Function<CodeLocation, AssetOccurrence.Reach> reachability, BiPredicate<String, String> mayRun,
+            Availability availability) {
         this.entryPoints = List.copyOf(entryPoints);
         this.known = known;
         this.reachability = reachability;
+        this.mayRun = mayRun;
         this.availability = availability;
     }
 
@@ -65,7 +69,8 @@ public final class ProgramReach {
             List<ServiceCreation> services) {
         if (!options.reachability()) {
             log.infof("Reachability turned off: entry points aren't searched for, and every finding is reported as unknown");
-            return new ProgramReach(input.entryPoints(), false, l -> AssetOccurrence.Reach.UNKNOWN, Availability.of(program));
+            return new ProgramReach(input.entryPoints(), false, l -> AssetOccurrence.Reach.UNKNOWN, (a, m) -> true,
+                    Availability.of(program));
         }
         final int application = (int) program.artifacts().stream().filter(Program.Artifact::application).count();
         final EntryPointDetector.Result detected = detect(program, application, specs);
@@ -86,7 +91,10 @@ public final class ProgramReach {
                 + " %d types instantiated, in %d ms",
                 summary.reachedMethods(), calls.methodCount(), summary.entryPoints().size(), roots.size(),
                 summary.entryPoints().size() - roots.size(), summary.instantiatedTypes(), System.currentTimeMillis() - t0);
-        return new ProgramReach(summary.entryPoints(), true, l -> reach(calls, walk, availability, l), availability);
+        return new ProgramReach(summary.entryPoints(), true, l -> reach(calls, walk, availability, l), (a, m) -> {
+            final int id = calls.method(a, m);
+            return id < 0 || walk.isReached(id);
+        }, availability);
     }
 
     /** Finds the entry points in the application's artifacts, and the classes instantiated without a visible {@code new}. */
@@ -119,6 +127,18 @@ public final class ProgramReach {
         return walk.isReached(m) && availability.stops(l) == null
                 ? new AssetOccurrence.Reach(AssetOccurrence.Reachability.REACHED, walk.entryPointsOf(m), walk.pathTo(m))
                 : AssetOccurrence.Reach.NOT_REACHED;
+    }
+
+    /**
+     * Whether a method may run, as far as that's known.
+     *
+     * @param artifact the path of its artifact
+     * @param method the method, {@code owner.name+descriptor}
+     * @return {@code false} if it isn't reached; {@code true} if it is, isn't found, or reachability is
+     *         turned off
+     */
+    public boolean mayRun(String artifact, String method) {
+        return mayRun.test(artifact, method);
     }
 
     /**

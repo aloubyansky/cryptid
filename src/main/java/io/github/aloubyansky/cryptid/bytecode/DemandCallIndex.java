@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -92,6 +94,14 @@ public final class DemandCallIndex implements CallResolver {
     /** What the program's objects hold, as of the last round; not read yet. */
     private final ProgramHeap heap = new ProgramHeap();
     private final StoresAtCalls storesAtCalls;
+    /** Whether a method of an artifact may run, by the artifact's path and the method's key. */
+    private final BiPredicate<String, String> runs;
+    /** The fields read that are to be told apart by object. */
+    private final Set<String> readApart = ConcurrentHashMap.newKeySet();
+    /** Those of them it's known of what's stored into which object -> whether that's all. */
+    private final Map<String, Boolean> toldApart = new ConcurrentHashMap<>();
+    /** Methods interpreting was asked for to know that. */
+    private final Set<StoresAtCalls.Method> askedToTellApart = new HashSet<>();
     private int rounds;
 
     /**
@@ -101,14 +111,20 @@ public final class DemandCallIndex implements CallResolver {
      * @param orderOf the calls whose order in their method is recorded ({@link CallSite#ordered}),
      *        as an artifact sees them; {@code null} for an artifact for none. Asked once per
      *        artifact, and what it gives by one thread at a time.
+     * @param runs whether a method may run, by its artifact's path and its key, {@code
+     *        owner.name+descriptor}: true for all if that isn't known. What one that doesn't stores
+     *        isn't taken for what an object one that does reads holds.
      */
-    public DemandCallIndex(Program program, Function<Program.Artifact, Predicate<CallSite>> orderOf) {
+    public DemandCallIndex(Program program, Function<Program.Artifact, Predicate<CallSite>> orderOf,
+            BiPredicate<String, String> runs) {
         this.program = program;
         this.analyzedClasses = program.classNames();
         this.hierarchy = program.classes();
         this.graph = program.graph();
         this.orderOf = orderOf;
-        this.storesAtCalls = new StoresAtCalls(heap, program.calls(), graph, this::fieldWriters);
+        this.storesAtCalls = new StoresAtCalls(heap, program.calls(), graph, this::fieldWriters,
+                m -> runs.test(m.artifact(), m.name()));
+        this.runs = runs;
         this.givenValues = new GivenValues(this, program.calls(), analyzedClasses);
     }
 
@@ -149,6 +165,52 @@ public final class DemandCallIndex implements CallResolver {
             storesAtCalls.add(a, analyzer.objects(), analyzer.takeLatest());
         }
         storesAtCalls.settle();
+    }
+
+    /**
+     * Finds out which objects hold what of the fields read, once nothing is left to interpret: has the
+     * methods interpreted that may store into them, and what reads them once it's known.
+     *
+     * @return whether there's something to interpret again
+     */
+    private boolean tellApart() {
+        final Set<String> changed = heap.takeChanged();
+        final Map<String, Set<String>> toAsk = new TreeMap<>();
+        final List<String> tell = new ArrayList<>();
+        for (String field : new TreeSet<>(readApart)) {
+            final StoresAtCalls.Open open = storesAtCalls.open(field);
+            boolean all = open.unseen().isEmpty();
+            boolean asked = false;
+            for (StoresAtCalls.Method m : open.missing()) {
+                if (askedToTellApart.add(m)) {
+                    toAsk.computeIfAbsent(m.artifact(), k -> new TreeSet<>()).add(m.name());
+                }
+                if (toAsk.getOrDefault(m.artifact(), Set.of()).contains(m.name())) {
+                    asked = true;
+                } else {
+                    // it was asked for, and there's nothing to interpret
+                    all = false;
+                }
+            }
+            if (!asked) {
+                final Boolean before = toldApart.put(field, all);
+                if (before == null || before != all || changed.contains(field)) {
+                    tell.add(field);
+                }
+            }
+        }
+        toAsk.forEach((artifact, methods) -> {
+            final Workers.Site site = site(artifact);
+            if (site != null) {
+                workers.post(site, () -> site.analyzer.ask(methods));
+            }
+        });
+        if (!tell.isEmpty()) {
+            for (Workers.Site site : analyses.values()) {
+                workers.post(site, () -> site.analyzer.heldChanged(tell));
+            }
+        }
+        return !toAsk.isEmpty() || !tell.isEmpty();
     }
 
     /** The methods storing into a field, in every artifact. */
@@ -553,15 +615,17 @@ public final class DemandCallIndex implements CallResolver {
             workers.post(site, () -> site.analyzer.ask(asked.get(a)));
             return null;
         });
-        parallel.apply(Collections.nCopies(parallel.threads(), workers), w -> {
-            w.work();
-            return null;
-        });
+        do {
+            parallel.apply(Collections.nCopies(parallel.threads(), workers), w -> {
+                w.work();
+                return null;
+            });
+            fillHeap();
+        } while (tellApart());
         parallel.apply(artifacts, a -> {
             keep(a, asked.get(a));
             return null;
         });
-        fillHeap();
         rounds++;
         return true;
     }
@@ -902,6 +966,20 @@ public final class DemandCallIndex implements CallResolver {
         @Override
         public String dispatchTarget(String receiverType, String member) {
             return resolveDispatch(artifact, receiverType, member);
+        }
+
+        @Override
+        public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
+            if (!runs.test(artifact, method)) {
+                return value;
+            }
+            final Boolean all = toldApart.get(field);
+            return all == null ? AVal.PENDING : all ? heap.held(objects, field, value) : value;
+        }
+
+        @Override
+        public void requestHeld(String field) {
+            readApart.add(field);
         }
 
         @Override

@@ -618,7 +618,7 @@ class ExternalOrderTest {
             final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
             final DemandCallIndex index = new DemandCallIndex(Programs.read(cache, List.of(
                     InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())),
-                    a -> null);
+                    a -> null, (a, m) -> true);
 
             // the artifact's own methods, as a scan asks for them
             final AVal read = returned(index, appCoords, "app/Reader.read()Ljava/lang/String;");
@@ -696,7 +696,7 @@ class ExternalOrderTest {
             final ArtifactCoordinates appCoords = new ArtifactCoordinates("g", "app", null, "jar", "1");
             final DemandCallIndex index = new DemandCallIndex(Programs.read(cache, List.of(
                     InputArtifact.builder(appCoords, appJar).build(), InputArtifact.builder(libCoords, libJar).build())),
-                    a -> null);
+                    a -> null, (a, m) -> true);
 
             // both direct new and cross-artifact factory
             for (String method : List.of("app/Caller.direct()Ljava/lang/String;",

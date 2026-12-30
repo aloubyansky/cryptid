@@ -17,7 +17,8 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs;
 /**
  * Identifies the per-artifact results in the work directory that a run may reuse. A per-artifact
  * CBOM depends on more than its own JAR: on the tool and its specs, on the other artifacts of the
- * SBOM, whose callers pass values in and whose classes resolve supertypes. Results are kept under a directory named by the key
+ * SBOM, whose callers pass values in and whose classes resolve supertypes, and on the entry points given,
+ * as what never runs stores nothing. Results are kept under a directory named by the key
  * of all of these, so that a run with
  * any of them changed doesn't reuse them.
  */
@@ -30,7 +31,8 @@ public final class CacheKey {
      * Returns the key of the inputs.
      *
      * @param build identifies the tool's build, see {@link #build()}
-     * @param artifacts one entry per resolved artifact, identifying its coordinates and JAR; their
+     * @param artifacts one entry per resolved artifact, identifying its coordinates and JAR, and per
+     *        entry point given; their
      *        order doesn't matter
      * @return 16 hexadecimal digits
      */

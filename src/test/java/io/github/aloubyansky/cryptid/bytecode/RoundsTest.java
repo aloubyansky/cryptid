@@ -54,7 +54,8 @@ class RoundsTest {
             out.closeEntry();
         }
         return new DemandCallIndex(Programs.read(cache,
-                List.of(InputArtifact.builder(new ArtifactCoordinates("g", "app", null, "jar", "1"), jar).build())), a -> null);
+                List.of(InputArtifact.builder(new ArtifactCoordinates("g", "app", null, "jar", "1"), jar).build())), a -> null,
+                (a, m) -> true);
     }
 
     private static Supplier<List<Object>> valuesOf(DemandCallIndex index, String method) {

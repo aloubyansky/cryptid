@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.stream.IntStream;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
@@ -44,10 +45,15 @@ public record Scans(Program program, DemandCallIndex callers, BytecodeScanner sc
 
     /** Reads JARs, in the order of their coordinates, into a program using a JAR cache the caller closes. */
     static Scans read(JarCache jars, Map<ArtifactCoordinates, Path> artifacts) {
+        return read(jars, artifacts, (a, m) -> true);
+    }
+
+    /** As {@link #read(JarCache, Map)}, of a program of which it's known which methods may run. */
+    static Scans read(JarCache jars, Map<ArtifactCoordinates, Path> artifacts, BiPredicate<String, String> runs) {
         final Program program = Programs.read(jars, artifacts.keySet().stream()
                 .sorted(Comparator.comparing(ArtifactCoordinates::path))
                 .map(c -> InputArtifact.builder(c, artifacts.get(c)).build()).toList());
-        final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(SPECS));
+        final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(SPECS), runs);
         return new Scans(program, callers, new BytecodeScanner(SPECS, program, callers, names(program)::of));
     }
 

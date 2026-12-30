@@ -1,8 +1,13 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the objects of the program hold, whatever artifact creates them or stores into them: their
@@ -13,7 +18,8 @@ import java.util.Map;
  * <p>
  * Objects are known by the sites creating them. What's stored into one that isn't known is kept as
  * {@link #ANY_OBJECT}'s: it may be in the field of each. {@link StoresAtCalls} fills it between rounds,
- * by one thread; any may read it while questions are asked. Nothing does yet (D26).
+ * by one thread; interpretations read it within one ({@link Reads#held}), and any thread while questions
+ * are asked.
  */
 final class ProgramHeap {
 
@@ -34,21 +40,85 @@ final class ProgramHeap {
     record Stored(int object, String field, int at) {
     }
 
-    /** Object, or {@link #ANY_OBJECT} -> what its fields hold. */
-    private final Map<Integer, Map<Stored, AVal>> fields = new HashMap<>();
+    /** Object, or {@link #ANY_OBJECT} -> field -> what it holds, by where it was chosen. */
+    private final Map<Integer, Map<String, Map<Integer, AVal>>> fields = new HashMap<>();
+    /** The fields that hold more since {@link #takeChanged}. */
+    private Set<String> changed = new HashSet<>();
 
     /**
-     * What the fields of an object hold.
+     * What's stored into a field of an object.
      *
      * @param object the site creating it, or {@link #ANY_OBJECT}
-     * @return the values, each with where it was chosen
+     * @param field the field, {@code owner.name}
+     * @return the values, by where each was chosen, see {@link Stored#at}
      */
-    Map<Stored, AVal> fields(int object) {
-        return Collections.unmodifiableMap(fields.getOrDefault(object, Map.of()));
+    Map<Integer, AVal> held(int object, String field) {
+        return Collections.unmodifiableMap(fields.getOrDefault(object, Map.of()).getOrDefault(field, Map.of()));
+    }
+
+    /**
+     * What of a field's value, as stored into any object, some objects hold: the constants stored into
+     * one of them or into an object that isn't known. What a caller passed stays, as it says itself
+     * which objects it's for ({@link AVal.StoredParam}).
+     *
+     * @param objects the sites creating them
+     * @param field the field, {@code owner.name}
+     * @param value what's stored into it in any object
+     * @return the value, the same one if nothing of it is known to be only others'; {@link AVal#NONE} if
+     *         nothing is stored into theirs
+     */
+    AVal held(Collection<Integer> objects, String field, AVal value) {
+        final Set<Object> consts = new HashSet<>();
+        final List<Integer> all = new ArrayList<>(objects);
+        all.add(ANY_OBJECT);
+        boolean any = false;
+        for (int object : all) {
+            for (AVal v : fields.getOrDefault(object, Map.of()).getOrDefault(field, Map.of()).values()) {
+                if (v.completeness() != AVal.Completeness.EXACT) {
+                    // Must keep all: what isn't known may be what others hold, e.g. in a copy made
+                    // through a getter that could be overridden
+                    return value;
+                }
+                any = true;
+                consts.addAll(v.consts());
+            }
+        }
+        if (!any) {
+            return AVal.NONE;
+        }
+        if (value.completeness() == AVal.Completeness.EXACT && consts.equals(value.consts())) {
+            return value;
+        }
+        if (value.stored().isEmpty()) {
+            // also what other artifacts store into theirs, which the value doesn't have (P32)
+            return new AVal(consts, AVal.Completeness.EXACT, value.params(), value.stored(), value.objects(),
+                    value.selectors(), Set.of());
+        }
+        // Constants the value doesn't have are what callers passed, found by following these, or stored by
+        // another artifact, which nothing else says: must not be taken for all then
+        final boolean complete = value.consts().containsAll(consts);
+        final Set<Object> kept = new HashSet<>(value.consts());
+        kept.retainAll(consts);
+        return new AVal(kept, complete ? AVal.Completeness.EXACT : value.completeness(), value.params(), value.stored(),
+                value.objects(), value.selectors(), complete ? Set.of() : value.causes());
     }
 
     /** Adds a value to those a field holds. */
     void store(Stored field, AVal value) {
-        fields.computeIfAbsent(field.object(), k -> new HashMap<>()).merge(field, value, AVal::merge);
+        final Map<Integer, AVal> held = fields.computeIfAbsent(field.object(), k -> new HashMap<>())
+                .computeIfAbsent(field.field(), k -> new HashMap<>(2));
+        final AVal before = held.get(field.at());
+        final AVal merged = before == null ? value : before.merge(value);
+        if (merged != before) {
+            held.put(field.at(), merged);
+            changed.add(field.field());
+        }
+    }
+
+    /** The fields that hold more, in some object, since this was last called. */
+    Set<String> takeChanged() {
+        final Set<String> taken = changed;
+        changed = new HashSet<>();
+        return taken;
     }
 }

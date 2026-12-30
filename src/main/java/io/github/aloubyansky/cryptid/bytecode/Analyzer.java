@@ -208,6 +208,8 @@ public final class Analyzer {
     private static final int EXTERNAL = 8;
     /** What a static field of another artifact holds. */
     private static final int EXTERNAL_FIELD = 9;
+    /** What a field holds in which object. */
+    private static final int HELD = 10;
 
     /** Numbers new sites: alone, unless told the program's ({@link #siteIds(SiteIds.Numbering)}). */
     private SiteIds.Numbering numbering = new SiteIds().of(null);
@@ -760,6 +762,18 @@ public final class Analyzer {
         final Fixpoint fp = fixpoint();
         for (String field : fields) {
             fp.changed(fp.key(EXTERNAL_FIELD, field));
+        }
+    }
+
+    /**
+     * Queues the readers of fields, what these hold in some object having changed.
+     *
+     * @param fields the fields, {@code owner.name}
+     */
+    void heldChanged(Collection<String> fields) {
+        final Fixpoint fp = fixpoint();
+        for (String field : fields) {
+            fp.changed(fp.key(HELD, field));
         }
     }
 
@@ -1435,6 +1449,13 @@ public final class Analyzer {
             return fields.get(field);
         }
 
+        /** Not known by now, it isn't waited for: any object's. */
+        @Override
+        public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
+            final AVal held = externalReturns.held(method, field, objects, value);
+            return held == AVal.PENDING ? value : held;
+        }
+
         @Override
         public AVal returned(String method) {
             return returns.get(method);
@@ -1603,6 +1624,16 @@ public final class Analyzer {
             final AVal v = super.field(field);
             // nothing stored yet by writers not interpreted yet: nothing yet, rather than open
             return v == null && writersPending(field) ? AVal.PENDING : v;
+        }
+
+        @Override
+        public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
+            fixpoint.read(HELD, field);
+            final AVal held = externalReturns.held(method, field, objects, value);
+            if (held == AVal.PENDING) {
+                externalReturns.requestHeld(field);
+            }
+            return held;
         }
 
         @Override
