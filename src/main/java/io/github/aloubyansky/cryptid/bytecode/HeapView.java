@@ -507,14 +507,6 @@ final class HeapView {
     }
 
     /**
-     * A stored parameter as stored into a field: read on the receiver, it's no longer the storing
-     * method's, so it's any object's.
-     */
-    static AVal.StoredParam detached(AVal.StoredParam p) {
-        return p.objects().contains(AVal.RECEIVER) ? p.ofAnyObject() : p;
-    }
-
-    /**
      * Collects the objects an origin may be: itself for a {@code new}; for a map lookup, the
      * objects stored under its key; none for the result of another opaque call; for the result of
      * an exact method, the objects that method returns, its lookups keyed by the call's arguments.

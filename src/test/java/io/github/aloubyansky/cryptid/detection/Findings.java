@@ -15,7 +15,7 @@ public final class Findings {
     /** Answers at once, whatever is asked. */
     private static final CallResolver AT_ONCE = new CallResolver() {
         @Override
-        public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
+        public List<Callers.Hit> resolve(String method, long params, String on, Flow.Gaps gaps) {
             throw new UnsupportedOperationException();
         }
 

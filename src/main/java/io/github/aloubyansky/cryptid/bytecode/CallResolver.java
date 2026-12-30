@@ -47,7 +47,7 @@ public interface CallResolver {
      *         order; empty if none
      */
     default List<Callers.Hit> resolve(String method, long params) {
-        return resolve(method, params, null);
+        return resolve(method, params, null, null);
     }
 
     /**
@@ -59,11 +59,27 @@ public interface CallResolver {
      * @param gaps receives each gap found, located; {@code null} not to collect them
      * @return the constants passed by callers, each with the call site passing it
      */
-    List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps);
+    default List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
+        return resolve(method, params, null, gaps);
+    }
+
+    /**
+     * Resolves the values of a method's parameters, as {@link #resolve(String, long, Flow.Gaps)},
+     * from the calls that may be on objects of a class.
+     *
+     * @param method the method, {@code owner.name+descriptor}, storing the parameters into a field
+     *        of its object
+     * @param params the parameters to resolve, one bit per parameter index
+     * @param on the class of the object, internal name, {@code null} for any
+     * @param gaps receives each gap found, located; {@code null} not to collect them
+     * @return the constants passed by callers, each with the call site passing it
+     */
+    List<Callers.Hit> resolve(String method, long params, String on, Flow.Gaps gaps);
 
     /**
      * Resolves a value kept in a field, from all callers of the method that stored it, e.g. a
-     * constructor. The values have no {@link Callers.Hit#route}: the calls down to the storing method
+     * constructor, on objects of the class it was read on, if known. The values have no {@link Callers.Hit#route}: the calls
+     * down to the storing method
      * aren't on the way to the call reading the field, as that method has returned. With them as the
      * route, what's made with the value would be followed back into the constructor, and lost.
      *
@@ -71,7 +87,7 @@ public interface CallResolver {
      * @return the constants passed by callers, each with the call site passing it
      */
     default List<Callers.Hit> resolveStored(AVal.StoredParam stored) {
-        final List<Callers.Hit> hits = resolve(stored.method(), 1L << stored.index());
+        final List<Callers.Hit> hits = resolve(stored.method(), 1L << stored.index(), stored.readOn(), null);
         final List<Callers.Hit> result = new ArrayList<>(hits.size());
         for (Callers.Hit h : hits) {
             result.add(h.route() == null ? h : new Callers.Hit(h.value(), h.site(), null, h.servedClass(), h.open(), h.row()));

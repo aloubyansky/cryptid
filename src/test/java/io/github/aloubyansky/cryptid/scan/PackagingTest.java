@@ -405,6 +405,35 @@ class PackagingTest {
         assertGetter("SHA-256 @ org.app/User.java:6", "Algorithm.of(\"SHA-256\")");
     }
 
+    /** The name a library's superclass keeps for this, passed to a helper. */
+    @Test
+    void nameTheLibraryKeepsForThisPassedToAHelper() throws Exception {
+        assertDigests(List.of("SHA-256 @ org.app/User.java:7"), Map.of("org/lib/Named.java", """
+                package org.lib;
+                public abstract class Named {
+                    private final String alg;
+                    protected Named(String alg) { this.alg = alg; }
+                    protected final String alg() { return alg; }
+                }
+                """), Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.MessageDigest;
+                import org.lib.Named;
+                public class User {
+                    static void make(String alg) throws Exception { MessageDigest.getInstance(alg); }
+                    static final class Digest extends Named {
+                        Digest() { super("SHA-256"); }
+                        void use() throws Exception { make(alg()); }
+                    }
+                    static final class Label extends Named {
+                        Label() { super("MD5"); }
+                        void print() { System.out.println(alg()); }
+                    }
+                    public static void digest() throws Exception { new Digest().use(); new Label().print(); }
+                }
+                """));
+    }
+
     private void assertGetter(String expected, String algorithm) throws IOException {
         assertDigests(List.of(expected), GETTERS, Map.of("org/app/User.java", """
                 package org.app;

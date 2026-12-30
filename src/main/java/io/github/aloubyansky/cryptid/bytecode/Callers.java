@@ -232,17 +232,23 @@ public final class Callers {
     static List<Hit> resolveOnReceiver(Calls program, Function<String, List<Call>> callsTo, CallResolver params,
             String method, AVal.StoredParam stored) {
         final List<Hit> hits = new ArrayList<>();
-        if (onReceiver(program, callsTo, params, method, stored, new HashSet<>(), hits) && hits.isEmpty()) {
+        final AVal.StoredParam ofThis = stored.outOf(method);
+        if (onReceiver(program, callsTo, params, method, stored, ofThis, new HashSet<>(), hits) && hits.isEmpty()) {
             // calls whose objects give nothing, e.g. a provider a registry hands out, called through
             // its interface: every call storing the field, each value where it's chosen
-            return everyStoring(program, params, method, stored);
+            return everyStoring(program, params, method, ofThis);
         }
         return hits;
     }
 
-    /** Adds the values for the calls' objects; whether a call's objects gave nothing. */
+    /**
+     * Adds the values for the calls' objects; whether a call's objects gave nothing.
+     *
+     * @param ofThis the stored parameter read on the receiver of the method asked about, which is the
+     *        same object all the way up: where a caller doesn't know it, it's still one of that class
+     */
     private static boolean onReceiver(Calls program, Function<String, List<Call>> callsTo, CallResolver params,
-            String method, AVal.StoredParam stored, Set<String> visited, List<Hit> hits) {
+            String method, AVal.StoredParam stored, AVal.StoredParam ofThis, Set<String> visited, List<Hit> hits) {
         // as far up the callers as receivers are passed on: each method once
         if (!visited.add(method + "#" + stored)) {
             return false;
@@ -252,14 +258,14 @@ public final class Callers {
         // registrations that serve them (roadmap: provider resolution)
         final List<Call> calls = reaching(program, callsTo, method);
         if (calls.isEmpty() && program.jdkMayCall(method)) {
-            hits.addAll(everyStoring(program, params, method, stored));
+            hits.addAll(everyStoring(program, params, method, ofThis));
             return false;
         }
         boolean unknown = false;
         for (Call c : calls) {
             if (c.analyzer() == null) {
                 // the caller's objects aren't known: every caller of the storing method
-                hits.addAll(params.resolveStored(stored));
+                hits.addAll(params.resolveStored(ofThis));
                 continue;
             }
             final int before = hits.size();
@@ -268,11 +274,17 @@ public final class Callers {
             // it on is a provision, not objects giving nothing; no answer is objects only opaque calls return
             boolean ownReceiverOnly = !inCaller.isEmpty();
             for (AVal.StoredParam sp : inCaller) {
+                if (sp.anyObject()) {
+                    // e.g. one a registry hands out: any of the class running the method, not of its siblings
+                    ownReceiverOnly = false;
+                    hits.addAll(params.resolveStored(ofThis));
+                    continue;
+                }
                 final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
                 if (objects.remove(AVal.RECEIVER)) {
                     // the caller's own receiver: from its callers
                     unknown |= onReceiver(program, callsTo, params, c.caller().method(),
-                            new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), visited, hits);
+                            new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), ofThis, visited, hits);
                     if (objects.isEmpty()) {
                         continue;
                     }
@@ -354,7 +366,7 @@ public final class Callers {
             final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
             final Set<AVal.StoredParam> visited = new HashSet<>();
             for (AVal.StoredParam sp : a.stored()) {
-                objects.expand(sp, visited, chosen, rest);
+                objects.expand(sp.outOf(m.method()), visited, chosen, rest);
             }
             args[p] = new Arg(
                     new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors(), a.causes()),
@@ -423,18 +435,20 @@ public final class Callers {
      */
     static List<Hit> resolve(Calls program, Function<String, List<Site>> sitesOf, String method,
             long params, Flow.Gaps gaps) {
-        return resolve(program, sitesOf, method, params, gaps, new LongAdder());
+        return resolve(program, sitesOf, method, params, null, gaps, new LongAdder());
     }
 
     /**
-     * {@link #resolve(Calls, Function, String, long, Flow.Gaps)}, counting what routes leave out.
+     * {@link #resolve(Calls, Function, String, long, Flow.Gaps)}, from calls that may be on objects of
+     * a class, counting what routes leave out.
      *
+     * @param on the class, see {@link Walk#mayBeOn}, or {@code null}
      * @param otherWays incremented for each other way down from a method already walked up from
      */
     static List<Hit> resolve(Calls program, Function<String, List<Site>> sitesOf, String method,
-            long params, Flow.Gaps gaps, LongAdder otherWays) {
+            long params, String on, Flow.Gaps gaps, LongAdder otherWays) {
         final Walk walk = new Walk(program, sitesOf, Walk.VALUES, gaps, otherWays);
-        walk.up(method, params, null);
+        walk.up(method, params, null, null, true, false, on);
         return walk.hits;
     }
 
@@ -630,7 +644,7 @@ public final class Callers {
                     }
                     // chosen where the field the caller passes was stored from a parameter
                     for (AVal.StoredParam sp : v.stored()) {
-                        walk.upStored(sp.method(), 1L << sp.index(), site);
+                        walk.upStored(sp, site);
                     }
                     return dependsOn;
                 }
@@ -684,7 +698,7 @@ public final class Callers {
                 if (Walk.keepsAnyObject(sp)) {
                     walk.upHolder(sp, site);
                 } else {
-                    walk.up(sp.method(), 1L << sp.index(), site);
+                    walk.upRead(sp, site);
                 }
             }
             return a.value().params();
@@ -771,14 +785,14 @@ public final class Callers {
          */
         private void upHolder(AVal.StoredParam p, Site via) {
             if (inHolder) {
-                up(p.method(), 1L << p.index(), via);
+                upRead(p, via);
                 return;
             }
             final Route route = current.from(via);
             final int before = hits.size();
             inHolder = true;
             leftOut = false;
-            up(p.method(), 1L << p.index(), via);
+            upRead(p, via);
             inHolder = false;
             if (leftOut) {
                 gap(hits.size() > before ? Flow.Kind.OPEN : Flow.Kind.UNKNOWN, via.callerMethod(), via, route,
@@ -795,19 +809,23 @@ public final class Callers {
          *        asked about
          */
         void up(String method, long params, Site via) {
-            up(method, params, via, null, via == null, false);
+            up(method, params, via, null, via == null, false, null);
+        }
+
+        /** Walks up from the parameter of a method storing a field read before the walk's calls, see {@link #up}. */
+        private void upRead(AVal.StoredParam p, Site via) {
+            up(p.method(), 1L << p.index(), via, null, false, false, p.readOn());
         }
 
         /**
          * Walks up from the parameters of a method storing a field the site reads and passes on,
          * where the walk is.
          *
-         * @param method the storing method, e.g. a constructor
-         * @param params its parameters stored
+         * @param p the parameter stored, of e.g. a constructor
          * @param via the site passing the field's value on
          */
-        void upStored(String method, long params, Site via) {
-            up(method, params, via, current, current != null && current.passed(), true);
+        void upStored(AVal.StoredParam p, Site via) {
+            up(p.method(), 1L << p.index(), via, current, current != null && current.passed(), true, p.readOn());
         }
 
         /**
@@ -835,9 +853,45 @@ public final class Callers {
             return false;
         }
 
-        private void up(String method, long params, Site via, Frame below, boolean passed, boolean stored) {
+        /** Whether a call's receiver is the caller's own, e.g. of {@code super(...)}, and nothing else. */
+        private static boolean onItself(Site site) {
+            final AVal r = site.call().receiver();
+            return !site.call().isStatic() && r.mayBeThis() && !r.hasCreated() && r.params() == 0 && r.stored().isEmpty();
+        }
+
+        /** Whether a call may be on an object of a class, by the classes alone. */
+        private boolean mayBeOn(Site site, String type) {
+            if (site.call().isStatic()) {
+                return true;
+            }
+            if (onItself(site)) {
+                return program.mayBeBoth(type, ownerOf(site.callerMethod()));
+            }
+            final Set<String> types = site.call().receiverTypes();
+            if (types == null) {
+                return program.mayBeBoth(type, site.call().owner());
+            }
+            for (String t : types) {
+                if (program.mayBeBoth(type, t)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static String ownerOf(String method) {
+            return method.substring(0, method.indexOf('.'));
+        }
+
+        /**
+         * @param on the class of the object the method is called on, {@code null} for any
+         */
+        private void up(String method, long params, Site via, Frame below, boolean passed, boolean stored, String on) {
+            // a method of an unrelated class stores into another object than its own, e.g. a builder
+            // into what it builds: which one its calls are on says nothing of the object read
+            final String type = on != null && program.mayBeBoth(on, ownerOf(method)) ? on : null;
             // as far up the callers as values are passed on: each method and parameter set once
-            if (!visited.add(method + (inHolder ? "#any#" : "#") + params)) {
+            if (!visited.add(method + (inHolder ? "#any#" : "#") + params + (type == null ? "" : "#" + type))) {
                 if (!walkingUpFrom(method, below)) {
                     otherWays.increment();
                 }
@@ -852,7 +906,8 @@ public final class Callers {
                     // the method calling a supertype's declaration of itself, super.m(...), reaches
                     // that declaration, not the method
                     if ((source.equals(method) || !s.callerMethod().equals(method))
-                            && program.mayRun(s.call().receiverTypes(), method)) {
+                            && program.mayRun(s.call().receiverTypes(), method)
+                            && (type == null || mayBeOn(s, type))) {
                         sites.add(s);
                     }
                 }
@@ -872,7 +927,9 @@ public final class Callers {
                     }
                 }
                 if (callerParams != 0) {
-                    up(site.callerMethod(), callerParams, site, frame, passed, false);
+                    // a constructor calling another, or a setter, on the same object
+                    up(site.callerMethod(), callerParams, site, frame, passed, false,
+                            type != null && onItself(site) ? type : null);
                 }
             }
         }

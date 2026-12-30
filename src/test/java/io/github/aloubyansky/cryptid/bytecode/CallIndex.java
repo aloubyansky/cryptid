@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
@@ -203,8 +204,9 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
-    public List<Hit> resolve(String method, long params, Flow.Gaps gaps) {
-        return Callers.resolve(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, params, gaps);
+    public List<Hit> resolve(String method, long params, String on, Flow.Gaps gaps) {
+        return Callers.resolve(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, params, on, gaps,
+                new LongAdder());
     }
 
     @Override

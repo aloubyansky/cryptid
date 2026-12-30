@@ -139,7 +139,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P33 in docs/roadmap.md: a field read on this and passed to a helper is any object's")
     void namesSiblingsPassTheirSuperclassUsedInAHelper() throws Exception {
         assertAssets(List.of("SHA-256 in <init>"), """
                 static abstract class Named {
@@ -158,6 +157,78 @@ class CommonCodeTest {
                     void use() { System.out.println(alg); }
                 }
                 static void digest() throws Exception { new Digest().use(); new Label().use(); }
+                """);
+    }
+
+    /** What {@code this} was made with, handed to another object: of the objects this can be, not of its siblings. */
+    @Test
+    void namesSiblingsPassTheirSuperclassHandedToAnotherObject() throws Exception {
+        assertAssets(List.of("SHA-256 in <init>"), """
+                static abstract class Named {
+                    private final String alg;
+                    Named(String alg) { this.alg = alg; }
+                    final String alg() { return alg; }
+                }
+                static final class Hasher {
+                    private final String name;
+                    Hasher(String name) { this.name = name; }
+                    void hash() throws Exception { MessageDigest.getInstance(name); }
+                }
+                static final class Digest extends Named {
+                    private final Hasher hasher;
+                    Digest() { super("SHA-256"); hasher = new Hasher(alg()); }
+                    void use() throws Exception { hasher.hash(); }
+                }
+                static final class Label extends Named {
+                    Label() { super("MD5"); }
+                    void print() { System.out.println(alg()); }
+                }
+                static void digest() throws Exception { new Digest().use(); new Label().print(); }
+                """);
+    }
+
+    /** A setter called on this by a subclass: chosen for the subclass's objects only. */
+    @Test
+    void namesSiblingsSetInTheirSuperclass() throws Exception {
+        assertAssets(List.of("SHA-256 in <init>"), """
+                static abstract class Named {
+                    private String alg;
+                    final void set(String alg) { this.alg = alg; }
+                    final String alg() { return alg; }
+                }
+                static void make(String alg) throws Exception { MessageDigest.getInstance(alg); }
+                static final class Digest extends Named {
+                    Digest() { set("SHA-256"); }
+                    void use() throws Exception { make(alg()); }
+                }
+                static final class Label extends Named {
+                    Label() { set("MD5"); }
+                    void print() { System.out.println(alg()); }
+                }
+                static void digest() throws Exception { new Digest().use(); new Label().print(); }
+                """);
+    }
+
+    /** Which object a registry hands out isn't known, but the method called on it is of one class. */
+    @Test
+    void nameOfAnObjectFromARegistry() throws Exception {
+        assertAssets(List.of("SHA-256 in <init>"), """
+                static abstract class Named {
+                    private final String alg;
+                    Named(String alg) { this.alg = alg; }
+                    final String alg() { return alg; }
+                    abstract void use() throws Exception;
+                }
+                static final class Digest extends Named {
+                    Digest() { super("SHA-256"); }
+                    void use() throws Exception { MessageDigest.getInstance(alg()); }
+                }
+                static final class Label extends Named {
+                    Label() { super("MD5"); }
+                    void use() { System.out.println(alg()); }
+                }
+                static void digest(java.util.Iterator<Named> registered) throws Exception { registered.next().use(); }
+                static void register(java.util.Collection<Named> all) { all.add(new Digest()); all.add(new Label()); }
                 """);
     }
 

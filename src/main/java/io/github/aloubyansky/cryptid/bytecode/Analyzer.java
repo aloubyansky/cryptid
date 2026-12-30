@@ -1191,14 +1191,14 @@ public final class Analyzer {
     private void apply(MethodInterpreter.Interpretation in, String method) {
         for (Store store : in.stores()) {
             if (store instanceof Store.ToField f) {
-                putField(f.field(), f.value(), method);
+                putField(f.field(), f.value(), method, isItself(f.object()));
             } else if (store instanceof Store.ToStatic s) {
-                putField(s.field(), s.value(), method);
+                putField(s.field(), s.value(), method, false);
                 if (s.value().hasCreated()) {
                     storedStatics.add(s.field());
                 }
             } else if (store instanceof Store.ToArray a) {
-                heap.arrayStore(a.array(), a.value().storedBy(method), method);
+                heap.arrayStore(a.array(), a.value().storedBy(method, false), method);
             } else if (store instanceof Store.ToMap m) {
                 heap.put(m.map(), m.key(), m.value());
             }
@@ -1206,7 +1206,12 @@ public final class Analyzer {
         heap.leaked(in.leaving());
     }
 
-    private void putField(String key, AVal stored, String method) {
+    /** Whether an object is the method's receiver and nothing else. */
+    private static boolean isItself(AVal object) {
+        return object.mayBeThis() && !object.hasCreated() && object.params() == 0 && object.stored().isEmpty();
+    }
+
+    private void putField(String key, AVal stored, String method, boolean intoItself) {
         if (models.isEnumConstantField(key)) {
             final int dot = key.indexOf('.');
             if (method.length() == dot + ".<clinit>()V".length()
@@ -1220,7 +1225,7 @@ public final class Analyzer {
                 }
             }
         }
-        final AVal v = stored.storedBy(method);
+        final AVal v = stored.storedBy(method, intoItself);
         final AVal prev = fields.get(key);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {

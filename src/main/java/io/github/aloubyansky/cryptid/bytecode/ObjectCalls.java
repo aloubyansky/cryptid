@@ -186,11 +186,22 @@ final class ObjectCalls {
                         continue;
                     }
                 }
-                result.add(new Stored(new AVal(Set.of(), v.completeness(), v.params(), v.stored(), v.objects(), v.selectors(),
-                        v.causes()).inCaller(cs.args()), on));
+                result.add(new Stored(new AVal(Set.of(), v.completeness(), v.params(), outOf(callee.method(), v.stored()),
+                        v.objects(), v.selectors(), v.causes()).inCaller(cs.args()), on));
             }
         }
         return result;
+    }
+
+    private static Set<AVal.StoredParam> outOf(String method, Set<AVal.StoredParam> stored) {
+        if (stored.stream().noneMatch(p -> p.objects().contains(AVal.RECEIVER))) {
+            return stored;
+        }
+        final List<AVal.StoredParam> result = new ArrayList<>(stored.size());
+        for (AVal.StoredParam p : stored) {
+            result.add(p.outOf(method));
+        }
+        return AVal.ordered(result);
     }
 
     /**
@@ -244,10 +255,10 @@ final class ObjectCalls {
 
     /**
      * Expands a stored parameter through the calls of its objects to the storing method: the
-     * constants passed there, located at those calls, and, as untagged stored parameters, the
+     * constants passed there, located at those calls, and, as stored parameters of any object, the
      * parameters of the calling methods passed on, and the parameter itself for any object or
-     * objects such a call elsewhere may be on. A lookup keyed by a parameter, which no call resolved,
-     * gives all its map holds.
+     * objects such a call elsewhere may be on; for another method's receiver, the parameter as it is.
+     * A lookup keyed by a parameter, which no call resolved, gives all its map holds.
      *
      * @param hits the constants found
      * @param rest the stored parameters left to resolve through all callers of their methods
@@ -267,6 +278,11 @@ final class ObjectCalls {
                 if (!rows.isEmpty()) {
                     expand(new AVal.StoredParam(p.method(), p.index(), rows), visited, hits, rest);
                 }
+                continue;
+            }
+            if (ref instanceof AVal.ThisOf) {
+                // which objects a method runs on is known by class only
+                rest.add(new AVal.StoredParam(p.method(), p.index(), List.of(ref)));
                 continue;
             }
             if (!(ref instanceof AVal.Alloc alloc)) {
@@ -373,7 +389,7 @@ final class ObjectCalls {
                     }
                 }
                 for (AVal.StoredParam sp : arg.stored()) {
-                    expand(sp, visited, hits, rest);
+                    expand(sp.outOf(s.at().method().method()), visited, hits, rest);
                 }
                 // the objects one call to the method creating them returned, e.g. a factory's: its
                 // parameters are that call's arguments, chosen there
@@ -391,7 +407,7 @@ final class ObjectCalls {
                     }
                     params(outer.params(), via.call().method(), rest);
                     for (AVal.StoredParam sp : outer.stored()) {
-                        expand(sp, visited, hits, rest);
+                        expand(sp.outOf(via.call().method()), visited, hits, rest);
                     }
                 } else {
                     params(arg.params(), cs.method(), rest);

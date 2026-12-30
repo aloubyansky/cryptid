@@ -143,8 +143,8 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
-        return Callers.resolve(program.calls(), this::sitesOf, method, params, gaps, otherWays);
+    public List<Callers.Hit> resolve(String method, long params, String on, Flow.Gaps gaps) {
+        return Callers.resolve(program.calls(), this::sitesOf, method, params, on, gaps, otherWays);
     }
 
     @Override

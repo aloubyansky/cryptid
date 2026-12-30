@@ -87,9 +87,9 @@ class DemandCallIndexEquivalenceTest {
     /** Records the questions detection asks, with the scanned artifact's methods interpreted by another resolver. */
     private record Recording(CallResolver delegate, CallResolver interpreter, Set<String> questions) implements CallResolver {
         @Override
-        public List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
-            questions.add(method + "#" + params);
-            return delegate.resolve(method, params, gaps);
+        public List<Callers.Hit> resolve(String method, long params, String on, Flow.Gaps gaps) {
+            questions.add(method + "#" + params + (on == null ? "" : "#" + on));
+            return delegate.resolve(method, params, on, gaps);
         }
 
         @Override
@@ -204,13 +204,14 @@ class DemandCallIndexEquivalenceTest {
                 }
             }
             for (String q : questions) {
-                final int hash = q.lastIndexOf('#');
-                final String method = q.substring(0, hash);
-                final long params = Long.parseLong(q.substring(hash + 1));
-                final List<Callers.Hit> expected = index.resolve(method, params);
+                final String[] asked = q.split("#");
+                final String method = asked[0];
+                final long params = Long.parseLong(asked[1]);
+                final String on = asked.length > 2 ? asked[2] : null;
+                final List<Callers.Hit> expected = index.resolve(method, params, on, null);
                 hits += expected.size();
                 final String a = describeHits(expected);
-                final String b = describeHits(Asked.of(demand, () -> demand.resolve(method, params)));
+                final String b = describeHits(Asked.of(demand, () -> demand.resolve(method, params, on, null)));
                 if (!a.equals(b)) {
                     mismatches.add(q + "\n  expected " + a + "\n  actual   " + b);
                 }

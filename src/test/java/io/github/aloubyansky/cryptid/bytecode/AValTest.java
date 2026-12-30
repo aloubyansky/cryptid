@@ -200,8 +200,8 @@ class AValTest {
     @Test
     void storedValueLeavesTheMethodsTerms() {
         final AVal created = AVal.allocated(7, AVal.Unknown.of(AVal.Cause.OBJECT, "new a", "a.m()V", 1));
-        assertSame(created, created.storedBy("a.m()V"));
-        final AVal stored = AVal.param(1).merge(AVal.SELF).merge(created).storedBy("a.set(II)V");
+        assertSame(created, created.storedBy("a.m()V", false));
+        final AVal stored = AVal.param(1).merge(AVal.SELF).merge(created).storedBy("a.set(II)V", false);
         assertEquals(0, stored.params());
         assertEquals(Set.of(new AVal.StoredParam("a.set(II)V", 1)), stored.stored());
         assertFalse(stored.mayBeThis());

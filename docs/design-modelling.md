@@ -504,7 +504,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
       A field a class inherits had two names, that of the class it's accessed through and that of the class declaring it. It has the latter's since (2026-12-30), found once the program is read (`Fields`, `JarIndex.withFieldsDeclared`). 5 to 7% more run time on Keycloak and WildFly, as 11 to 12% more methods are interpreted: stores that weren't found now are. No reached use changed.
    4. **Calls in the result**, in two steps.
       1. **Kept by each interpretation** (built 2026-12-30): `Interpretation.origins`, by site, one immutable record of the object created there or of what the call returned (`Origin`). Seven tables of `Heap` and the copy they were compared with go. `Heap` has only what's published, and only the analyzer adds to it; `HeapView` follows objects as one method sees them, its own origins first, then the published ones. Once a method is interpreted its origins are published, those that differ from its previous interpretation's reported as changed, and then its stores applied. What's known of a call is added to what was known, as before, or interpreting wouldn't have to end. The CBOMs are identical, with as many interpretations and the same run time.
-      2. **`this` says whose it is** (P33 of the [roadmap](roadmap.md)). Next.
+      2. **`this` says whose it is.** Built 2026-12-30, see [scopes](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30).
 
       Still written while a method is interpreted: the rows of maps looked up by a parameter (`Heap.table`, `pendingKey`) and the count of reads of unknown origin. They go with part 5. Interpreting with a caller's constants gives origins, too, which aren't looked at yet.
 
@@ -536,7 +536,7 @@ That's how it is at run time, where each call has a frame of its own and the hea
 
 A case missed gives more alternatives than there are, or an `unknown`. That isn't harmless: a name that belongs to another object is a wrong entry in the CBOM. So where it isn't sure that filling in is enough, the method is interpreted again, and filling in is extended where the check shows the same answers.
 
-**A reference says whose it is.** A parameter carries its method today, `StoredParam(method, index)`. `this` doesn't: `AVal.RECEIVER` is the `this` of whichever method is being read. Taken out of its method, it can be any object. It has to be the `this` *of a method*, as a parameter is, and be filled in or resolved wherever a value goes into another method or another object.
+**A reference says whose it is.** A parameter carries its method today, `StoredParam(method, index)`. `this` does where a value leaves its method: inside, `AVal.RECEIVER` is the `this` of the method being read; passed on or stored into another object, it becomes `AVal.ThisOf(method)`. Where the object itself isn't known, the method still tells its class: of the calls storing the field, those that can't be on an object of that class are left out (`Callers.Walk.mayBeOn`, `Calls.mayBeBoth`). So siblings are kept apart; two objects of one class aren't, which takes a result per call.
 
 **Local or global.** Two questions decide where what's known is kept:
 
@@ -551,7 +551,7 @@ A lookup goes from the method's own scope to what its caller passed, then to the
 - Too many inputs, or a recursion: one merged result, and the cause says so.
 - An object never seen created has no state to give.
 
-**The gaps** it closes are on the [roadmap](roadmap.md), each with a disabled test: `this` without an owner (P33), constants stored into any object's field (P31), one object for all callers of a helper (P34), and names computed from what's passed (P27).
+**The gaps** it closes are on the [roadmap](roadmap.md), each with a disabled test: constants stored into any object's field (P31), one object for all callers of a helper (P34), and names computed from what's passed (P27).
 
 **Worked example: jose4j.** The factory creates each algorithm and puts it into a map; a name in a token picks one. All algorithms share one field, setter and getter for their name:
 

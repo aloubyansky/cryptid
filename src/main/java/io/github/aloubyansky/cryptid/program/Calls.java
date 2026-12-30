@@ -182,6 +182,43 @@ public final class Calls {
     }
 
     /**
+     * Whether one object may be of two types: unless both are classes neither of which extends the
+     * other.
+     *
+     * @param a a type, internal name
+     * @param b another
+     * @return {@code true} also if one is an interface or isn't analyzed
+     */
+    public boolean mayBeBoth(String a, String b) {
+        return extendsOrIs(a, b) || extendsOrIs(b, a) || !isClass(a) || !isClass(b);
+    }
+
+    private boolean extendsOrIs(String type, String superclass) {
+        for (String t = type; t != null;) {
+            if (t.equals(superclass)) {
+                return true;
+            }
+            final ClassInfo info = classes.get(t);
+            t = info == null ? null : info.superclass();
+        }
+        return false;
+    }
+
+    /** Whether a type is analyzed and a class, which has a constructor, as no interface does. */
+    private boolean isClass(String type) {
+        final ClassInfo info = classes.get(type);
+        if (info == null) {
+            return false;
+        }
+        for (String m : info.methods()) {
+            if (m.startsWith("<init>")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The methods whose calls may run a method: itself, and the same method declared in any
      * supertype of its class, or of a subclass inheriting it, see {@link SubclassInterfaces}. A call that names one of them may
      * run another of its overrides instead.

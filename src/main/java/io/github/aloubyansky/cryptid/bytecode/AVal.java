@@ -262,11 +262,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * SiteIds}); a pending key means nothing in another analysis, see {@link Row}. Ordered, and
      * printed, by {@link #key()}.
      */
-    public sealed interface Ref extends Comparable<Ref> permits Created, Receiver, PendingKey, Row, AnyObject {
+    public sealed interface Ref extends Comparable<Ref> permits Created, Receiver, ThisOf, PendingKey, Row, AnyObject {
 
         /**
          * The ordering key: a site's id, -1 for the receiver, -2 and less for pending keys, {@link
-         * Integer#MIN_VALUE} for any object, and the next for a row.
+         * Integer#MIN_VALUE} for any object, and the next ones for a row and another method's receiver.
          *
          * @return the key
          */
@@ -369,6 +369,34 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         @Override
         public String toString() {
             return "-1";
+        }
+    }
+
+    /**
+     * The receiver of a method, in a value that left the method: of the objects the method runs on,
+     * not of any.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     */
+    public record ThisOf(String method) implements Ref {
+        @Override
+        public int key() {
+            return Integer.MIN_VALUE + 2;
+        }
+
+        @Override
+        public int compareTo(Ref o) {
+            return o instanceof ThisOf t ? method.compareTo(t.method) : Ref.super.compareTo(o);
+        }
+
+        /** The class declaring the method: what the objects are of, or of a subclass. */
+        String type() {
+            return method.substring(0, method.indexOf('.'));
+        }
+
+        @Override
+        public String toString() {
+            return "this of " + method;
         }
     }
 
@@ -490,6 +518,28 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
          */
         StoredParam ofAnyObject() {
             return anyObject() ? this : new StoredParam(method, index);
+        }
+
+        /**
+         * The same parameter where it leaves a method, e.g. passed to another or stored into another
+         * object's field: read on the method's receiver, it says whose receiver that is.
+         *
+         * @param from the method, {@code owner.name+descriptor}
+         * @return this, if it wasn't read on the receiver
+         */
+        StoredParam outOf(String from) {
+            if (!objects.contains(RECEIVER)) {
+                return this;
+            }
+            final Set<Ref> refs = new HashSet<>(objects);
+            refs.remove(RECEIVER);
+            refs.add(new ThisOf(from));
+            return new StoredParam(method, index, sorted(refs));
+        }
+
+        /** The class the objects it was read on are of, or of a subclass; {@code null} if any. */
+        String readOn() {
+            return objects.size() == 1 && objects.get(0) instanceof ThisOf t ? t.type() : null;
         }
 
         @Override
@@ -824,16 +874,20 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     public Passed passed() {
         Set<StoredParam> s = stored;
         for (StoredParam sp : stored) {
-            if (!sp.anyObject() && !sp.objects().equals(List.of(RECEIVER))) {
+            if (!sp.anyObject() && !onReceiverOnly(sp)) {
                 final List<StoredParam> mapped = new ArrayList<>(stored.size());
                 for (StoredParam p : stored) {
-                    mapped.add(p.objects().equals(List.of(RECEIVER)) ? p : p.ofAnyObject());
+                    mapped.add(onReceiverOnly(p) ? p : p.ofAnyObject());
                 }
                 s = OrderedSet.copyOf(mapped, STORED_ORDER);
                 break;
             }
         }
         return new Passed(consts, completeness, params, s, selectors, causes);
+    }
+
+    private static boolean onReceiverOnly(StoredParam p) {
+        return p.objects().equals(List.of(RECEIVER)) || p.readOn() != null;
     }
 
     /**
@@ -886,13 +940,15 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
     /**
      * The value as stored into a field or an array, where methods other than the storing one read
-     * it: the storing method's parameters become its stored parameters, and the storing method's
-     * receiver isn't kept, only objects created at sites.
+     * it: the storing method's parameters become its stored parameters, what's read on its receiver
+     * says whose receiver that is, and the receiver itself isn't kept, only objects created at sites.
      *
      * @param method the storing method, {@code owner.name+descriptor}
+     * @param intoItself whether it's stored into a field of the storing method's receiver: what's read
+     *        on that is of the object the field is read on
      * @return the value, no longer in the storing method's terms
      */
-    AVal storedBy(String method) {
+    AVal storedBy(String method, boolean intoItself) {
         if (params == 0 && stored.isEmpty() && onlyCreated()) {
             return this;
         }
@@ -904,7 +960,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         }
         final Set<StoredParam> kept = new HashSet<>();
         for (StoredParam p : stored) {
-            kept.add(HeapView.detached(p));
+            kept.add(intoItself && p.objects().contains(RECEIVER) ? p.ofAnyObject() : p.outOf(method));
         }
         final Set<StoredParam> all = union(ordered(kept), own);
         final boolean dropped = all.size() < kept.size() + own.size();
