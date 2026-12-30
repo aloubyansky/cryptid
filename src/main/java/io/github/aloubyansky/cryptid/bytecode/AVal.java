@@ -672,6 +672,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         return new AVal(values, Completeness.EXACT, 0, Set.of(), Set.of());
     }
 
+    /** Its constants if it's only those, else {@code null}. */
+    Set<Object> exactConsts() {
+        return completeness == Completeness.EXACT && params == 0 && stored.isEmpty() && !consts.isEmpty() ? consts : null;
+    }
+
     /**
      * A constant as text, where text is expected, e.g. a JCA name: a string, or a static field's
      * bare name, as constants of library fields were before they kept their owner.

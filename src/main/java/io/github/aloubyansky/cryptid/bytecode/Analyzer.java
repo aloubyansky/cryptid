@@ -1006,7 +1006,7 @@ public final class Analyzer {
      * @return the constants, or {@code null}
      */
     public Set<Object> constantsOf(AVal v) {
-        final Set<Object> c = exactConsts(v);
+        final Set<Object> c = v.exactConsts();
         if (c != null || v.params() != 0 || !v.stored().isEmpty() || !v.consts().isEmpty() || v.objects().isEmpty()) {
             return c;
         }
@@ -1108,13 +1108,6 @@ public final class Analyzer {
             result = next;
         }
         return any ? result : null;
-    }
-
-    /** A value's constants if it's only those, else {@code null}. */
-    static Set<Object> exactConsts(AVal v) {
-        return v.completeness() == AVal.Completeness.EXACT && v.params() == 0 && v.stored().isEmpty() && !v.consts().isEmpty()
-                ? v.consts()
-                : null;
     }
 
     /**

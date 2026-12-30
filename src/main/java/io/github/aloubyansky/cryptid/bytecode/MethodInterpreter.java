@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -175,15 +174,14 @@ final class MethodInterpreter {
                     } else if (el instanceof StoreInstruction si) {
                         s.store(si.slot(), s.pop());
                     } else if (el instanceof ConstantInstruction ci) {
-                        final AVal c = constant(ci);
-                        s.push(c == AVal.UNKNOWN ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
+                        final AVal c = Operations.constant(ci.constantValue());
+                        s.push(c == null ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
                                 ci.opcode() == Opcode.ACONST_NULL ? "null literal" : "constant", method, lines[i])) : c,
                                 ci.typeKind().slotSize());
                     } else if (el instanceof OperatorInstruction oi) {
                         operator(s, oi, method, lines[i]);
                     } else if (el instanceof ConvertInstruction ci) {
-                        s.push(AVal.computed(List.of(s.pop()),
-                                AVal.Unknown.of(AVal.Cause.COMPUTED, "conversion", method, lines[i])), ci.toType().slotSize());
+                        s.push(Operations.conversion(s.pop(), method, lines[i]), ci.toType().slotSize());
                     } else if (el instanceof StackInstruction si) {
                         stack(s, si.opcode());
                     } else if (el instanceof FieldInstruction fi) {
@@ -238,14 +236,12 @@ final class MethodInterpreter {
                         s.left = heap.leave(value, false, s.left);
                     } else if (el instanceof TypeCheckInstruction tc) {
                         final AVal v = s.pop();
-                        s.push(tc.opcode() == Opcode.CHECKCAST ? v
-                                : AVal.computed(List.of(v),
-                                        AVal.Unknown.of(AVal.Cause.COMPUTED, "instanceof", method, lines[i])));
+                        s.push(tc.opcode() == Opcode.CHECKCAST ? v : Operations.instanceOf(v, method, lines[i]));
                     } else if (el instanceof MonitorInstruction m) {
                         s.pop();
                     } else if (el instanceof BranchInstruction bi) {
                         // specialized on constants, a condition on them decides the side taken
-                        final Boolean taken = specializing ? decided(bi.opcode(), s) : null;
+                        final Boolean taken = specializing ? Operations.taken(bi.opcode(), s.peek(1), s.peek(0)) : null;
                         switch (bi.opcode()) {
                             case GOTO, GOTO_W -> {
                             }
@@ -462,6 +458,11 @@ final class MethodInterpreter {
             return v;
         }
 
+        /** The entry some entries below the top, {@link AVal#UNKNOWN} if there's none. */
+        AVal peek(int below) {
+            return sp > below ? stack[sp - 1 - below] : AVal.UNKNOWN;
+        }
+
         /** Whether the top entry takes two slots. */
         boolean topWide() {
             return sp > 0 && wide[sp - 1];
@@ -613,27 +614,7 @@ final class MethodInterpreter {
                 || !ii.type().stringValue().equals("()Ljava/lang/String;")) {
             return null;
         }
-        final String desc = cd.descriptorString();
-        final String binary = desc.substring(1, desc.length() - 1).replace('/', '.');
-        return switch (ii.name().stringValue()) {
-            case "getName" -> binary;
-            case "getSimpleName" -> {
-                final String simple = binary.substring(Math.max(binary.lastIndexOf('.'), binary.lastIndexOf('$')) + 1);
-                yield simple.isEmpty() || Character.isDigit(simple.charAt(0)) ? null : simple;
-            }
-            default -> null;
-        };
-    }
-
-    private static AVal constant(ConstantInstruction ci) {
-        if (ci.opcode() == Opcode.ACONST_NULL) {
-            return AVal.UNKNOWN;
-        }
-        final Object v = ci.constantValue();
-        if (v instanceof String || v instanceof Integer || v instanceof Long || v instanceof Float || v instanceof Double) {
-            return AVal.constant(v);
-        }
-        return AVal.UNKNOWN;
+        return Operations.className(cd.descriptorString(), ii.name().stringValue());
     }
 
     private static void operator(State s, OperatorInstruction oi, String method, int line) {
@@ -642,8 +623,7 @@ final class MethodInterpreter {
             case INEG, LNEG, FNEG, DNEG, ARRAYLENGTH -> List.of(first);
             default -> List.of(first, s.pop());
         };
-        final AVal result = AVal.computed(operands,
-                AVal.Unknown.of(AVal.Cause.COMPUTED, oi.opcode().name().toLowerCase(Locale.ROOT), method, line));
+        final AVal result = Operations.arithmetic(oi.opcode(), operands, method, line);
         switch (oi.opcode()) {
             case LCMP, FCMPL, FCMPG, DCMPL, DCMPG, ARRAYLENGTH -> s.push(result);
             default -> s.push(result, oi.typeKind().slotSize());
@@ -854,7 +834,7 @@ final class MethodInterpreter {
             } else if (contract != null && contract.value() != null && contract.value() < args.length) {
                 heap.put(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]);
             }
-            AVal folded = stringResult(cs, receiver, args);
+            AVal folded = owner.equals("java/lang/String") ? Operations.stringMethod(name, receiver, args) : null;
             if (folded == null && env.isSpecializing()) {
                 folded = constantTest(env, cs, receiver, args);
             }
@@ -941,16 +921,9 @@ final class MethodInterpreter {
         if (contract != null && contract.kind() == MapContracts.Kind.get) {
             return Set.of(AVal.Unknown.of(AVal.Cause.LOOKUP, detail, method, line));
         }
-        if (owner.equals("java/lang/String") || owner.equals("java/lang/StringBuilder")
-                || owner.equals("java/lang/StringBuffer")) {
-            final List<AVal> operands = new ArrayList<>(args.length + 1);
-            if (ii.opcode() != Opcode.INVOKESTATIC) {
-                operands.add(receiver);
-            }
-            for (AVal a : args) {
-                operands.add(a);
-            }
-            final AVal computed = AVal.computed(operands, AVal.Unknown.of(AVal.Cause.COMPUTED, detail, method, line));
+        if (Operations.computesText(owner)) {
+            final AVal computed = Operations.computedText(detail, ii.opcode() == Opcode.INVOKESTATIC ? null : receiver, args,
+                    method, line);
             return computed == AVal.PENDING ? null : computed.causes();
         }
         return Set.of(AVal.Unknown.of(AVal.Cause.CALL, detail, method, line));
@@ -971,8 +944,8 @@ final class MethodInterpreter {
         if (n < 2) {
             return null;
         }
-        final Set<Object> array = Analyzer.exactConsts(s.stack[n - 2]);
-        final Integer ordinal = intConst(s.stack[n - 1]);
+        final Set<Object> array = s.stack[n - 2].exactConsts();
+        final Integer ordinal = Operations.exactInt(s.stack[n - 1]);
         if (array == null || array.size() != 1 || !(array.iterator().next() instanceof SwitchMap map) || ordinal == null) {
             return null;
         }
@@ -981,66 +954,9 @@ final class MethodInterpreter {
         return AVal.constant(c == null ? 0 : c);
     }
 
-    private static Integer intConst(AVal v) {
-        final Set<Object> c = Analyzer.exactConsts(v);
-        return c != null && c.size() == 1 && c.iterator().next() instanceof Integer i ? i : null;
-    }
-
-    private static Boolean decided(Opcode op, State s) {
-        final int n = s.sp;
-        switch (op) {
-            case IFEQ, IFNE, IFLT, IFGE, IFGT, IFLE -> {
-                final Integer v = n < 1 ? null : intConst(s.stack[n - 1]);
-                if (v == null) {
-                    return null;
-                }
-                final int iv = v;
-                return switch (op) {
-                    case IFEQ -> iv == 0;
-                    case IFNE -> iv != 0;
-                    case IFLT -> iv < 0;
-                    case IFGE -> iv >= 0;
-                    case IFGT -> iv > 0;
-                    default -> iv <= 0;
-                };
-            }
-            case IF_ICMPEQ, IF_ICMPNE, IF_ICMPLT, IF_ICMPGE, IF_ICMPGT, IF_ICMPLE -> {
-                final Integer a = n < 2 ? null : intConst(s.stack[n - 2]);
-                final Integer b = n < 2 ? null : intConst(s.stack[n - 1]);
-                if (a == null || b == null) {
-                    return null;
-                }
-                final int ia = a;
-                final int ib = b;
-                return switch (op) {
-                    case IF_ICMPEQ -> ia == ib;
-                    case IF_ICMPNE -> ia != ib;
-                    case IF_ICMPLT -> ia < ib;
-                    case IF_ICMPGE -> ia >= ib;
-                    case IF_ICMPGT -> ia > ib;
-                    default -> ia <= ib;
-                };
-            }
-            case IF_ACMPEQ, IF_ACMPNE -> {
-                final Set<Object> a = n < 2 ? null : Analyzer.exactConsts(s.stack[n - 2]);
-                final Set<Object> b = n < 2 ? null : Analyzer.exactConsts(s.stack[n - 1]);
-                if (a == null || b == null || a.size() != 1 || b.size() != 1) {
-                    return null;
-                }
-                return a.equals(b) == (op == Opcode.IF_ACMPEQ);
-            }
-            case IFNULL, IFNONNULL -> {
-                return n < 1 || Analyzer.exactConsts(s.stack[n - 1]) == null ? null : op == Opcode.IFNONNULL;
-            }
-            default -> {
-                return null;
-            }
-        }
-    }
-
     private static void switchOn(boolean specializing, State s, int i, Label defaultTarget, List<SwitchCase> cases,
             Selection sel, State[] states, Worklist work, Map<Label, Integer> labels) {
-        final Integer key = specializing && s.sp > 0 ? intConst(s.stack[s.sp - 1]) : null;
+        final Integer key = specializing && s.sp > 0 ? Operations.exactInt(s.stack[s.sp - 1]) : null;
         sel.branch(i, s.pop().dependsOn());
         if (key != null) {
             final int k = key;
@@ -1062,7 +978,7 @@ final class MethodInterpreter {
 
     private static AVal constantTest(MethodEnv env, CallSite cs, AVal receiver, AVal[] args) {
         if (!cs.isStatic && receiver != null) {
-            final Set<Object> e = Analyzer.exactConsts(receiver);
+            final Set<Object> e = receiver.exactConsts();
             if (e != null && e.size() == 1 && e.iterator().next() instanceof StaticField f && args.length == 0) {
                 if (cs.name.equals("ordinal") && cs.descriptor.equals("()I")) {
                     final Integer ordinal = env.enumOrdinals(f.owner()).get(f.name());
@@ -1074,22 +990,7 @@ final class MethodInterpreter {
                 }
             }
         }
-        if (!cs.owner.equals("java/lang/String")) {
-            return null;
-        }
-        final Set<Object> r = Analyzer.exactConsts(receiver);
-        if (r == null || r.size() != 1 || !(r.iterator().next() instanceof String str)) {
-            return null;
-        }
-        final Set<Object> a = args.length == 1 ? Analyzer.exactConsts(args[0]) : null;
-        final Object arg = a != null && a.size() == 1 ? a.iterator().next() : null;
-        return switch (cs.name) {
-            case "hashCode" -> args.length == 0 ? AVal.constant(str.hashCode()) : null;
-            case "isEmpty" -> args.length == 0 ? AVal.constant(str.isEmpty() ? 1 : 0) : null;
-            case "equals" -> arg != null ? AVal.constant(str.equals(arg) ? 1 : 0) : null;
-            case "equalsIgnoreCase" -> arg instanceof String o ? AVal.constant(str.equalsIgnoreCase(o) ? 1 : 0) : null;
-            default -> null;
-        };
+        return cs.owner.equals("java/lang/String") ? Operations.stringTest(cs.name, receiver, args) : null;
     }
 
     private static long argumentDependence(AVal receiver, AVal[] args) {
@@ -1098,46 +999,6 @@ final class MethodInterpreter {
             from |= a.dependsOn();
         }
         return from;
-    }
-
-    /**
-     * The constant a value is, if it's exactly that one: a string operation folds on it only then.
-     * A value that's one constant or something nothing is known about isn't folded on the
-     * constant, or the result would be exactly what the constant gives, dropping what else it may
-     * be, e.g. {@code "otp-" + drainToString()} where the summary is {@code ""} or unknown.
-     *
-     * @param v the value
-     * @return its constant, or {@code null} if it isn't exactly one
-     */
-    private static Object exactSingle(AVal v) {
-        final Set<Object> consts = Analyzer.exactConsts(v);
-        return consts != null && consts.size() == 1 && v.causes().isEmpty() ? consts.iterator().next() : null;
-    }
-
-    private static AVal stringResult(CallSite cs, AVal receiver, AVal[] args) {
-        final String str = cs.owner.equals("java/lang/String") ? AVal.text(exactSingle(receiver)) : null;
-        if (str != null) {
-            switch (cs.name) {
-                case "toUpperCase", "toLowerCase", "trim", "intern", "toString" -> {
-                    if (args.length == 0 || cs.name.startsWith("to") && args.length == 1) {
-                        final String v = switch (cs.name) {
-                            case "toUpperCase" -> str.toUpperCase(Locale.ROOT);
-                            case "toLowerCase" -> str.toLowerCase(Locale.ROOT);
-                            case "trim" -> str.trim();
-                            default -> str;
-                        };
-                        return AVal.constant(v);
-                    }
-                }
-                default -> {
-                }
-            }
-        }
-        final Object single = args.length == 1 ? exactSingle(args[0]) : null;
-        if (cs.owner.equals("java/lang/String") && cs.name.equals("valueOf") && single != null) {
-            return AVal.constant(String.valueOf(single));
-        }
-        return null;
     }
 
     /**
@@ -1192,27 +1053,8 @@ final class MethodInterpreter {
         if (id.bootstrapMethod().methodName().equals("makeConcatWithConstants")
                 && !id.bootstrapArgs().isEmpty()
                 && id.bootstrapArgs().get(0) instanceof String recipe) {
-            final StringBuilder sb = new StringBuilder(recipe.length() + 16);
-            int arg = 0;
-            int constant = 1;
-            boolean ok = true;
-            for (int r = 0; r < recipe.length(); r++) {
-                final char ch = recipe.charAt(r);
-                if (ch == '\u0001') {
-                    final Object v = arg < args.length ? exactSingle(args[arg++]) : null;
-                    if (v == null) {
-                        ok = false;
-                        break;
-                    }
-                    sb.append(v);
-                } else if (ch == '\u0002') {
-                    sb.append(id.bootstrapArgs().get(constant++));
-                } else {
-                    sb.append(ch);
-                }
-            }
-            result = ok ? AVal.constant(sb.toString())
-                    : AVal.computed(Arrays.asList(args), AVal.Unknown.of(AVal.Cause.COMPUTED, "concatenation", method, line));
+            result = Operations.concatenation(recipe, id.bootstrapArgs().subList(1, id.bootstrapArgs().size()), args, method,
+                    line);
         }
         s.push(result, TypeKind.from(t.returnType()).slotSize());
     }
