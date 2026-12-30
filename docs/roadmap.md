@@ -83,6 +83,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | R4 | The provider order the reached code sets up | an insert's position, the JDK's aliases, `--jdk` and `--java-security` ([provider resolution](provider-resolution.md)) |
 | R5 | Classes Quarkus creates that nothing in its generated code shows | `@ApplicationPath` classes as beans and picocli's `@Command`s as instantiated: 35 more recorded methods in a [trial](quality-plan.md#why-start-up-isnt-reached), 8 more reached occurrences |
 | R6 | Calls marked reached that never run | 18 of 100 sampled in Keycloak's dependencies: mostly a branch on a value nobody passes, e.g. a provider or H2's `-tcpSSL`, then libraries not shipped ([quality plan](quality-plan.md#keycloaks-dependencies-a-sample-reviewed-2026-12-29)) |
+| R7 | Static initializers run by reading or writing a static field | `GraphFacts` records no `getstatic` or `putstatic`, so a class used only through a static field isn't initialized: Jackson's `BeanDeserializerFactory.instance`, and with it most deserializers. With them, in a [trial](method-reachability.md#static-initializers), 1,325 occurrences are reached on Keycloak instead of 1,229, and 1,367 on WildFly instead of 575. Not reviewed yet, nor tried on Jenkins |
 | F1 | What isn't read of a distribution | an identity for bundled JARs without a single `pom.properties`, and for class directories; the CBOM's metadata saying what was read |
 
 ## What the CBOM says
@@ -119,6 +120,28 @@ From the [design modelling](design-modelling.md), where the decisions are.
 | T3 | Container images: the files, the image's JDK and its `java.security` | R4 |
 | T4 | Caches: a JAR's own result kept whatever the other artifacts, the graph's facts | A first run has to be fast without them |
 | T5 | Memory: what bounds a run, and how many JARs are open | Keycloak completes in 2 GB, WildFly in 3 GB |
+| T6 | Whether given methods are reached, to assess what a CVE means for a program: [in stages](#t6-whether-given-methods-are-reached) | By stage |
+
+### T6: whether given methods are reached
+
+Proposed 2026-12-30. Given the methods a vulnerability is exploited through, tell whether the program's entry points reach them, and by which path. The methods are input: finding them for a CVE isn't cryptid's.
+
+The answers:
+
+- **not present**: no JAR has the class or method;
+- **can't run**: a class it needs is missing;
+- **reached**: with a path. It doesn't say the vulnerability can be exploited, and the entry points don't tell how exposed it is yet ([trial](method-reachability.md#findings));
+- **unknown**: no path was found, with where the trail ends going back through the callers. Never "not affected": a wrong one hides a vulnerability, and paths are missed, e.g. through reflection.
+
+| Stage | What | When |
+| --- | --- | --- |
+| 1 | A trial in a scratch copy, on CVEs of libraries Keycloak and WildFly ship | Done 2026-12-30: [examples and findings](method-reachability.md). Not every answer was checked by hand |
+| 2 | The query: `ProgramReach` answering by method, the trail back through `CallGraph`'s callers, a command and an output of its own | After R7; between steps of S1. The trail has to follow calls through supertypes, and say who creates the class |
+| 3 | Hints where the trail ends: the class's name in strings and service files | With 2 or after it; matches names only, follows no values |
+| 4 | Reflective calls followed by the walk, where the class's name is known | After steps 5 and 6 of [the way there](design-modelling.md#the-way-there-decided-2026-12-29), as it needs values followed. Changes the CBOMs |
+| 5 | Saying "not affected", as VEX | After R1, R2, R5, R7 and stage 4, and only if few of the methods recorded running are missed |
+
+To keep it in step with the rest: S1 goes first, and this asks nothing of the value analysis; `CallGraph` and `ReachabilityWalk` know neither cryptography nor CVEs; there's one walk for both uses, so a path fixed for one is fixed for the other. Calls into the JDK aren't in the graph, so the JDK's own methods can't be asked about.
 
 ## Open questions
 

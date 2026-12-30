@@ -77,7 +77,7 @@ A complete CBOM merges cryptid's output with a deployment scan and runtime evide
 - Deployment and runtime scanning, certificates, merging CBOMs from other sources.
 - Network sockets as findings.
 - A CBOM for Quarkus as a product. It has no application and so no entry points; what to record for it is undecided. The per-artifact presence results cryptid produces today are the nearest fit.
-- A general-purpose bytecode analysis library. Tree-shaking and vulnerability reachability don't shape this design. The call graph stays free of crypto knowledge so that such reuse remains possible.
+- A general-purpose bytecode analysis library. Tree-shaking and vulnerability reachability don't shape this design. The call graph stays free of crypto knowledge so that such reuse remains possible. Since 2026-12-30 asking whether given methods are reached, e.g. a CVE's, is proposed as such a reuse ([T6](roadmap.md#t6-whether-given-methods-are-reached)); it still doesn't shape this design.
 - Following branches within a method: a finding is reached when its method is.
 
 ## Anti-goals
