@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.program;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -94,6 +95,8 @@ public final class CallGraph {
     private int[][] instantiated;
     private int[][] initialized;
     private int[][] callers;
+    /** The methods that method handles refer to. */
+    private final BitSet referredTo = new BitSet();
     private final Map<Long, Integer> dispatchCache = new ConcurrentHashMap<>();
 
     private long edges;
@@ -415,15 +418,14 @@ public final class CallGraph {
         return i < 0 ? -1 : i;
     }
 
-    /** Adds a method as the caller of the methods its calls resolve to; method handles aren't calls. */
+    /** Adds a method as the caller of the methods its calls resolve to; what method handles refer to is noted apart. */
     private void addCallers(int caller, Raw r, int artifact, Resolver resolver, List<List<Integer>> callerLists) {
         for (int[] recorded : new int[][] { r.exact(), r.virtual() }) {
             for (int s : recorded) {
-                if ((s & 1) != 0) {
-                    continue;
-                }
                 final int target = resolver.method(artifact, s >> 1);
-                if (target >= 0) {
+                if (target >= 0 && (s & 1) != 0) {
+                    referredTo.set(target);
+                } else if (target >= 0) {
                     List<Integer> list = callerLists.get(target);
                     if (list == null) {
                         list = new ArrayList<>(2);
@@ -625,6 +627,17 @@ public final class CallGraph {
      */
     public int[] callers(int method) {
         return callers[method];
+    }
+
+    /**
+     * Whether a method handle refers to a method, i.e. a lambda whose body it is or a method reference: it's
+     * then also run by calls {@link #callers} doesn't have.
+     *
+     * @param method the method's id
+     * @return {@code true} if one does
+     */
+    public boolean isReferredTo(int method) {
+        return referredTo.get(method);
     }
 
     /**

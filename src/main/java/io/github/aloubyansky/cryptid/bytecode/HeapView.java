@@ -258,6 +258,11 @@ final class HeapView {
         if (!v.consts().isEmpty() || v.params() != 0 || !v.stored().isEmpty()) {
             return false;
         }
+        return madeOnly(v);
+    }
+
+    /** Whether nothing makes a value unknown but objects created by {@code new}, or the receiver. */
+    private static boolean madeOnly(AVal v) {
         for (AVal.Unknown u : v.causes()) {
             if (u.kind() != AVal.Cause.OBJECT || u.detail() == null
                     || !u.detail().startsWith("new ") && !u.detail().equals("this")) {
@@ -484,29 +489,39 @@ final class HeapView {
     }
 
     /**
-     * Collects the objects created at sites a value may be, as far as followed.
+     * Collects the objects a value may be, as far as followed.
      *
-     * @param value the value
+     * @param value the value, besides its parameters
      * @param method the method whose value it is
-     * @param sites the sites found
+     * @param sites the sites creating them, added to
+     * @param receiver what to add for the method's receiver
+     * @return whether it's one of them, not another
      */
-    void sitesOf(AVal value, String method, Set<Integer> sites) {
-        Set<Ref> found = null;
+    boolean sitesOf(AVal value, String method, Set<Integer> sites, int receiver) {
+        // a cause besides an object made: also what a call, a field or a lookup gives
+        boolean all = value.stored().isEmpty() && madeOnly(value);
         for (Ref o : value.objects()) {
-            if (o instanceof AVal.Created c) {
-                if (found == null) {
-                    found = new HashSet<>();
-                }
-                objectsIn(c.site(), found, method);
+            if (o == AVal.RECEIVER) {
+                sites.add(receiver);
+                continue;
             }
-        }
-        if (found != null) {
-            for (Ref o : found) {
-                if (o instanceof Alloc a) {
+            if (!(o instanceof AVal.Created c)) {
+                all = false;
+                continue;
+            }
+            final Set<Ref> found = new HashSet<>();
+            all &= objectsIn(c.site(), found, method) && !found.isEmpty();
+            for (Ref f : found) {
+                if (f instanceof Alloc a) {
                     sites.add(a.site());
+                } else if (f == AVal.RECEIVER) {
+                    sites.add(receiver);
+                } else {
+                    all = false;
                 }
             }
         }
+        return all;
     }
 
     /** Why a lookup's key may be one that isn't known; none for constants and parameters only. */

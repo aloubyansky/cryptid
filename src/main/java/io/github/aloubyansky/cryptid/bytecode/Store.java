@@ -8,7 +8,7 @@ sealed interface Store {
 
     /**
      * Into a field of an object. A field has one value over all objects, in which only parameters
-     * are told apart by object; {@link ObjectFields} keeps the fields of each, which isn't read yet.
+     * are told apart by object; {@link ProgramHeap} has the fields of each, which isn't read yet.
      *
      * @param object what the object may be
      * @param field the field, {@code owner.name}

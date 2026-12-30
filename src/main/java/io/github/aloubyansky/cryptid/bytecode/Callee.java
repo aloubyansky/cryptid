@@ -76,27 +76,6 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
         return new Callee(null, models.hasClass(call.owner) ? null : named, false, types);
     }
 
-    /**
-     * The one method of the JAR a call of a settled interpretation runs, by the same rules, whether it
-     * returns something or not.
-     *
-     * @param models the JAR's classes
-     * @param call the call
-     * @param named the method it names, {@code owner.name+descriptor}
-     * @return the method, or {@code null} if it isn't known, or another artifact's
-     */
-    static String inJar(JarModels models, CallSite call, String named) {
-        final String inherited = models.inherited(named);
-        if (inherited != null && (models.isExact(inherited) || call.special)) {
-            return inherited;
-        }
-        if (call.receiverTypes != null) {
-            final String member = call.name + call.descriptor;
-            return same(call.receiverTypes, t -> models.implementation(t, member));
-        }
-        return isVirtual(call) ? models.only(named) : null;
-    }
-
     /** Whether a value is the method's receiver and nothing else. */
     private static boolean isThis(AVal receiver) {
         return receiver.mayBeThis() && receiver.objects().size() == 1 && receiver.params() == 0;

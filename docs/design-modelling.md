@@ -647,22 +647,38 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
 - **Point 3 is the core, not an extra**: nearly 9 of 10 reads are on `this`.
 - **For 21 to 41% of the reads that matter** some store on an unknown object is added, so they gain less or nothing.
 
-**Interpreted again**, counted with step 1's code: the methods reading a field of an object created in the program that got a value after they were interpreted.
+**Measured with step 1's code**, `StoresAtCalls` filling `ProgramHeap`:
 
 | | Jenkins | Keycloak | WildFly |
 | --- | --- | --- | --- |
-| Interpretations today | 23,476 | 55,494 | 72,525 |
-| More, if fields were read from the objects | 67 | 189 | 242 |
+| Time to fill the objects, one thread, all rounds | 0.4 s | 1.1 s | 1.3 s |
+| Interpretations today | 18,654 | 46,495 | 58,846 |
+| More, if fields were read from the objects | 40 | 138 | 181 |
+| Fields of objects held | 14,863 | 45,867 | 54,783 |
+| of these, more methods to interpret before it's known whether that's all | 79% | 53% | 66% |
+| also stored into an object that isn't known | 0.3% | 3% | 3% |
+| stored into by a method something unseen may call | 0.1% | 0.1% | 0.1% |
+| stored into by a method nothing in the program calls | 0.4% | 1% | 1% |
+| complete | 20% | 43% | 29% |
 
-It's a lower bound: what these methods return may change in turn, and what calls into other artifacts store isn't in it. What changes in the CBOMs isn't known; P31 changed none on the three applications, so a gain there isn't to be expected from telling objects apart alone.
+- **Interpreted again** is a lower bound: what these methods return may change in turn.
+- **More methods to interpret** are those storing into the field, those calling them, and so on. Only a field a question reads needs them; for all fields together they'd be 5,653, 10,172 and 16,164.
+- What changes in the CBOMs isn't known. P31 changed none on the three applications, so a gain there isn't to be expected from telling objects apart alone.
+
+**Where it's kept**: an object's fields belong in the heap, beside what arrays and maps hold: `Facts.contents(object)` of [the design](#32-values-in-one-artifact-analyzer-methodinterpreter-reads-heap-aval-worklist-dependencyorder). `Heap` is an artifact's, though, and grows while methods are interpreted, while an object's fields are filled from every artifact, between rounds. So until there's one table of facts (step 5):
+
+| | Has | One per | Filled |
+| --- | --- | --- | --- |
+| `Heap` | where objects come from, their classes, what arrays and maps hold | artifact | within a round |
+| `ProgramHeap` | the fields of each object, and those of objects not known | program | between rounds |
+| `Analyzer.fields` | one value per field for all objects; goes with step 4 below, but for static fields | artifact | within a round |
+
+`StoresAtCalls` works out what goes into `ProgramHeap` and holds none of it. `HeapView`, which follows objects as one method sees them, is what's to read both, so that the interpreter doesn't know where a field is kept. In step 5 the artifacts' heaps become part of `ProgramHeap`, which is then the `Heap`.
 
 **The way there**, each step compared on the three applications:
 
-1. What a method stores into what it's given, beside today's facts: built, `ObjectFields`, with the same CBOMs. It's worked out from the interpretations' stores and calls each time nothing is left to interpret, so no method is interpreted again for it. Before step 2 it has to say where it's incomplete, or a name would be left out silently:
-   - a call to another artifact's method applies nothing: up to 5,553 calls on Keycloak and 10,639 on WildFly are to methods storing into what they're given (a call is counted again if its method was interpreted again in a later round);
-   - neither does a call that may run several methods, nor a method reference;
-   - a store on an object that isn't known is only in today's facts.
-2. Reads on known objects from the objects.
+1. What a method stores into what it's given, beside today's facts: built, `StoresAtCalls`, with the same CBOMs. There's one for the program, filling `ProgramHeap` after each round from the stores and calls of the methods interpreted, so no method is interpreted again for it. A call is applied to every method it may run, in any artifact. What's stored into an object that isn't known is kept as any object's, and `open` says why a field may hold more than that: methods not interpreted yet, methods something unseen may call (the JDK, a method handle), and methods nothing in the program calls. What an uncalled method stores into what it's given goes nowhere, as no call passes it an object; into a shared object, or one that isn't known, it does. So a store counts only if the method making it is reached from an entry point (D27, decided 2026-12-30), which `ProgramReach` knows before values are asked for. Where that isn't known, every store counts; and for a use in code that isn't reached, today's answer stays. A method reached only in a way the walk misses, e.g. by reflection, has its stores left out.
+2. Reads on known objects from the objects, through `HeapView`.
 3. Reads on `this` and parameters as "field f of this".
 4. The notes and what works them out go.
 
@@ -1126,7 +1142,8 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
 | D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29: the program read once, methods instead of JARs as units, facts asked for in rounds; rounds and the single read measured, for it; the way there decided: in place, in six steps |
 | D25 | What a call gives, and where it's kept | 3.2 | agreed 2026-12-30: a call gives what the method gives for its input; interpreted once and filled in per call, again where the input decides, each checked against the other |
-| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ObjectFields`), nothing reads them yet |
+| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), nothing reads them yet |
+| D27 | Whether what a method stores counts if it never runs | 3.2 | no, decided 2026-12-30: only what a method reached from an entry point stores does; all of it where reachability isn't known, or the use itself isn't reached; built with step 2 of D26 |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 

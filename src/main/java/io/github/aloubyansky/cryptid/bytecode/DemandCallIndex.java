@@ -89,6 +89,9 @@ public final class DemandCallIndex implements CallResolver {
     private final AtomicLong nanos = new AtomicLong();
     private final LongAdder otherWays = new LongAdder();
     private final SiteIds siteIds = new SiteIds();
+    /** What the program's objects hold, as of the last round; not read yet. */
+    private final ProgramHeap heap = new ProgramHeap();
+    private final StoresAtCalls storesAtCalls;
     private int rounds;
 
     /**
@@ -105,6 +108,7 @@ public final class DemandCallIndex implements CallResolver {
         this.hierarchy = program.classes();
         this.graph = program.graph();
         this.orderOf = orderOf;
+        this.storesAtCalls = new StoresAtCalls(heap, program.calls(), graph, this::fieldWriters);
         this.givenValues = new GivenValues(this, program.calls(), analyzedClasses);
     }
 
@@ -134,6 +138,43 @@ public final class DemandCallIndex implements CallResolver {
             kept.add(done.merge(m.method(), m, (known, latest) -> known == EMPTY ? latest : known));
         }
         return new Closure(kept, closure.failedMethods(), closure.unknownOriginReads());
+    }
+
+    /** Has the program's objects hold what the methods interpreted in a round store. */
+    private void fillHeap() {
+        final List<String> artifacts = new ArrayList<>(analyses.keySet());
+        Collections.sort(artifacts);
+        for (String a : artifacts) {
+            final Analyzer analyzer = analyses.get(a).analyzer;
+            storesAtCalls.add(a, analyzer.objects(), analyzer.takeLatest());
+        }
+        storesAtCalls.settle();
+    }
+
+    /** The methods storing into a field, in every artifact. */
+    private List<StoresAtCalls.Method> fieldWriters(String field) {
+        final List<StoresAtCalls.Method> result = new ArrayList<>();
+        for (Program.Artifact a : program.artifacts()) {
+            for (String m : program.models(a.jar()).fieldWriters(field)) {
+                result.add(new StoresAtCalls.Method(a.path(), m));
+            }
+        }
+        return result;
+    }
+
+    /** What the program's objects hold, as of the last round. */
+    ProgramHeap heap() {
+        return heap;
+    }
+
+    /** What applies the stores, which says what the heap may lack. */
+    StoresAtCalls storesAtCalls() {
+        return storesAtCalls;
+    }
+
+    /** The method a site is in, {@code owner.name+descriptor}. */
+    String methodOf(int site) {
+        return siteIds.methodOf(site);
     }
 
     /** The analyzer of an artifact of the program, its classes read if they aren't yet. */
@@ -520,6 +561,7 @@ public final class DemandCallIndex implements CallResolver {
             keep(a, asked.get(a));
             return null;
         });
+        fillHeap();
         rounds++;
         return true;
     }
@@ -567,6 +609,7 @@ public final class DemandCallIndex implements CallResolver {
             a.recordOrderOf(orderOf.apply(src));
             a.externalReturns(new SiteReturns(artifact));
             a.analyzedClasses(analyzedClasses);
+            a.keepLatest();
             a.onExported(method -> publish(artifact, a, method));
             a.onExportedField(field -> publishField(artifact, a, field));
             nanos.addAndGet(System.nanoTime() - t0);

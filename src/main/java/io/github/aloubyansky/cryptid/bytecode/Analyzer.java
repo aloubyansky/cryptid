@@ -169,8 +169,11 @@ public final class Analyzer {
     /** What's found, for who asks once the fixpoint is reached, and the objects as they see them. */
     private final Reads settled = new SettledReads();
     private final HeapView objects = new HeapView(settled);
-    /** What the fields of each object hold; not read yet. */
-    private final ObjectFields objectFields = new ObjectFields(settled, objects);
+    /**
+     * The latest interpretation of each method interpreted since last taken, {@code null} for one that failed; or {@code null}
+     * if nobody takes them.
+     */
+    private Map<String, MethodInterpreter.Interpretation> latest;
     /** What's found, for a method interpreted for a question. */
     private final Reads questionReads = new QuestionReads();
     /** What's found so far, for the method being interpreted, and the objects as they're published. */
@@ -548,17 +551,23 @@ public final class Analyzer {
             }
             interpret(unit);
         }
-        objectFields.settle();
     }
 
-    /** The method a site is in, {@code owner.name+descriptor}. */
-    String methodOf(int site) {
-        return numbering.methodOf(site);
+    /** Has the interpretations kept for {@link #takeLatest}. */
+    void keepLatest() {
+        latest = new HashMap<>();
     }
 
-    /** What the fields of each object hold, as far as the methods storing into them and their callers are interpreted. */
-    ObjectFields objectFields() {
-        return objectFields;
+    /** The latest interpretation of each method interpreted since this was last called, {@code null} for one that failed. */
+    Map<String, MethodInterpreter.Interpretation> takeLatest() {
+        final Map<String, MethodInterpreter.Interpretation> taken = latest;
+        latest = new HashMap<>();
+        return taken;
+    }
+
+    /** The objects as published. */
+    HeapView objects() {
+        return objects;
     }
 
     /**
@@ -794,6 +803,9 @@ public final class Analyzer {
                     apply(in, method);
                 } catch (RuntimeException e) {
                     failed.add(method);
+                    if (latest != null) {
+                        latest.put(method, null);
+                    }
                     returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "failed", method, -1));
                 }
             }
@@ -1198,7 +1210,9 @@ public final class Analyzer {
      * other reader is.
      */
     private void apply(MethodInterpreter.Interpretation in, String method) {
-        objectFields.interpreted(method, in);
+        if (latest != null) {
+            latest.put(method, in);
+        }
         for (Store store : in.stores()) {
             if (store instanceof Store.ToField f) {
                 putField(f.field(), f.value(), method, isItself(f.object()));
