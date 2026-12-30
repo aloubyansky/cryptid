@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.program;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,6 +30,8 @@ public final class Calls {
     private volatile SubclassInterfaces subclassInterfaces;
     /** The classes extending each class directly; found on the first question, too. */
     private volatile Map<String, List<String>> subclasses;
+    /** The classes and lambdas extending or implementing each type directly; found on the first question, too. */
+    private volatile Map<String, List<String>> subtypes;
     /** A method as a call names it -> the only one it may run, or empty. */
     private final Map<String, Optional<String>> only = new ConcurrentHashMap<>();
 
@@ -91,6 +94,11 @@ public final class Calls {
         for (String t = type; t != null && seen.add(t);) {
             final ClassInfo info = view.get(t);
             if (info == null) {
+                final LambdaClass lambda = t.equals(type) ? LambdaClass.named(t) : null;
+                if (lambda != null) {
+                    return lambda.member().equals(member) ? lambda.runs()
+                            : defaultMethodOf(view, lambda.type(), member);
+                }
                 return t.equals(type) || !leavesToInterfaces(t, member) ? null
                         : defaultMethod(type, member, n -> {
                             final ClassInfo i = view.get(n);
@@ -106,6 +114,71 @@ public final class Calls {
             t = info.superclass();
         }
         return null;
+    }
+
+    /** The default method a lambda has for a member it doesn't implement. */
+    private static String defaultMethodOf(Hierarchy.View view, String type, String member) {
+        final String method = runOn(view, type, member);
+        return method == null || view.get(method.substring(0, method.indexOf('.'))) == null ? null : method;
+    }
+
+    /**
+     * Whether every object of the program a virtual call may be on runs one of some methods: of each
+     * class that is, extends or implements the type named, and of each lambda, in any JAR. Objects
+     * the JDK makes at run time, i.e. proxies, aren't known of.
+     *
+     * @param named the method as the call names it
+     * @param methods the methods
+     * @return {@code false} if one runs another, or one that isn't known
+     */
+    boolean runOnly(String named, Collection<String> methods) {
+        final int dot = named.indexOf('.');
+        final String member = named.substring(dot + 1);
+        final Hierarchy.View view = classes.view(List.of());
+        final Set<String> seen = new HashSet<>();
+        final Deque<String> todo = new ArrayDeque<>(List.of(named.substring(0, dot)));
+        while (!todo.isEmpty()) {
+            final String type = todo.poll();
+            if (!seen.add(type)) {
+                continue;
+            }
+            todo.addAll(subtypes().getOrDefault(type, List.of()));
+            final ClassInfo info = classes.get(type);
+            // a lambda's has none
+            if (info == null ? LambdaClass.named(type) != null : info.instantiable()) {
+                final String method = runOn(view, type, member);
+                if (method == null || !methods.contains(method)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** The classes and lambdas extending or implementing each type directly. */
+    private Map<String, List<String>> subtypes() {
+        Map<String, List<String>> result = subtypes;
+        if (result == null) {
+            synchronized (this) {
+                result = subtypes;
+                if (result == null) {
+                    result = new HashMap<>();
+                    for (String type : classes.names()) {
+                        final ClassInfo info = classes.get(type);
+                        for (String s : supers(info.superclass(), info.interfaces())) {
+                            if (!Types.isJdkClass(s)) {
+                                result.computeIfAbsent(s, k -> new ArrayList<>()).add(type);
+                            }
+                        }
+                    }
+                    for (LambdaClass l : classes.lambdas()) {
+                        result.computeIfAbsent(l.type(), k -> new ArrayList<>()).add(l.name());
+                    }
+                    subtypes = result;
+                }
+            }
+        }
+        return result;
     }
 
     /**
@@ -241,6 +314,15 @@ public final class Calls {
         }
         final String member = method.substring(method.indexOf('.') + 1);
         for (String t : types) {
+            final LambdaClass lambda = LambdaClass.named(t);
+            if (lambda != null) {
+                // of its interface's methods, all but the one it implements
+                if (method.equals(lambda.runs()) || !lambda.member().equals(member)
+                        && method.equals(classes.declaring(lambda.type() + "." + member))) {
+                    return true;
+                }
+                continue;
+            }
             if (method.equals(classes.declaring(t + "." + member))) {
                 return true;
             }

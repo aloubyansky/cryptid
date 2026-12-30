@@ -15,6 +15,7 @@ import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.JarModels;
+import io.github.aloubyansky.cryptid.program.LambdaClass;
 import io.github.aloubyansky.cryptid.program.MapContracts;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.CodeModel;
@@ -859,6 +860,15 @@ final class MethodInterpreter {
             leave(frame, args[p]);
         }
         if (t.returnType().descriptorString().equals("V")) {
+            return;
+        }
+        final LambdaClass lambda = LambdaClass.of(id);
+        if (lambda != null) {
+            // a number of its own: a method reference's is that of what the method referred to makes
+            final int made = reads.siteId(method, ~index);
+            origins.put(made, new Origin.New(lambda.name()));
+            frame.push(AVal.allocated(made,
+                    AVal.Unknown.of(AVal.Cause.OBJECT, "new lambda of " + lambda.type(), method, line)), 1);
             return;
         }
         AVal result = AVal

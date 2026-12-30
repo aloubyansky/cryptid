@@ -261,6 +261,7 @@ public final class Program implements AutoCloseable {
         final JarIndex index = builder.build();
         final String path = artifact.coordinates().path();
         classes.add(path, index.classInfos());
+        classes.addLambdas(index.lambdas());
         calls.addMethods(path, facts);
         indexes.put(jar, index);
         if (undeclared != null) {

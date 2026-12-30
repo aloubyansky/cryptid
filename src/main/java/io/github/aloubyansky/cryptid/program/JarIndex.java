@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -156,6 +157,8 @@ final class JarIndex {
     private final Groups arrayFieldReaders;
     private final Groups mapPutters;
     private final Groups delegating;
+    /** The lambdas its code makes of interfaces that aren't the JDK's, each class once. */
+    private final List<LambdaClass> lambdas;
     private final int[] enumConstantFields;
     private final int[] privateArrayFields;
     /** The fields its classes declare. */
@@ -185,6 +188,7 @@ final class JarIndex {
         arrayFieldReaders = b.arrayFieldReaders.build();
         mapPutters = b.mapPutters.build();
         delegating = b.delegating.build();
+        lambdas = List.copyOf(b.lambdas);
         enumConstantFields = sorted(b.enumConstantFields);
         privateArrayFields = sorted(b.privateArrayFields);
         declaredFields = sorted(b.declaredFields);
@@ -215,6 +219,7 @@ final class JarIndex {
         arrayFieldReaders = ix.arrayFieldReaders.renamed(declaredAs, methodAt, methods);
         mapPutters = ix.mapPutters.renamed(declaredAs, methodAt, methods);
         delegating = ix.delegating;
+        lambdas = ix.lambdas;
         enumConstantFields = ix.enumConstantFields;
         privateArrayFields = ix.privateArrayFields;
         declaredFields = ix.declaredFields;
@@ -420,6 +425,11 @@ final class JarIndex {
         return result;
     }
 
+    /** The classes of the lambdas its code makes, but for those of the JDK's interfaces. */
+    List<LambdaClass> lambdas() {
+        return lambdas;
+    }
+
     /** Records classes, one after the other. */
     static final class Builder {
 
@@ -490,6 +500,7 @@ final class JarIndex {
         private final GroupsBuilder arrayFieldReaders = new GroupsBuilder();
         private final GroupsBuilder mapPutters = new GroupsBuilder();
         private final GroupsBuilder delegating = new GroupsBuilder();
+        private final Set<LambdaClass> lambdas = new LinkedHashSet<>();
         private final IntList enumConstantFields = new IntList();
         private final IntList privateArrayFields = new IntList();
         private final IntList declaredFields = new IntList();
@@ -611,6 +622,10 @@ final class JarIndex {
                         putsEntry |= call(ii, constructor, className, superclass);
                     } else if (el instanceof InvokeDynamicInstruction dyn) {
                         dynamic = true;
+                        final LambdaClass lambda = LambdaClass.of(dyn);
+                        if (lambda != null && !Types.isJdkClass(lambda.type())) {
+                            lambdas.add(lambda);
+                        }
                         final CalledMethod r = JarModels.referencedMethod(dyn, method);
                         if (r != null) {
                             references.addDistinct(

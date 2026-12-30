@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.program;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -36,6 +37,9 @@ public final class Hierarchy {
     /** internal name -> all copies, for classes in several artifacts */
     private final Map<String, List<Entry>> copies = new ConcurrentHashMap<>();
     private final Map<String, List<String>> supertypes = new ConcurrentHashMap<>();
+
+    /** The classes of the lambdas the artifacts make, see {@link JarIndex#lambdas}. */
+    private final Set<LambdaClass> lambdas = ConcurrentHashMap.newKeySet();
 
     /** Creates a hierarchy whose artifacts are ordered by their paths. */
     public Hierarchy() {
@@ -170,6 +174,16 @@ public final class Hierarchy {
             }
         }
         return result.stream().sorted(this::compare).toList();
+    }
+
+    /** Records the classes of lambdas an artifact makes. */
+    void addLambdas(Collection<LambdaClass> made) {
+        lambdas.addAll(made);
+    }
+
+    /** The classes of the lambdas recorded. */
+    Set<LambdaClass> lambdas() {
+        return Collections.unmodifiableSet(lambdas);
     }
 
     /** The internal names of all analyzed classes. */

@@ -44,8 +44,8 @@ public final class JarModels {
      * The methods a virtual call may run among the parsed classes.
      *
      * @param methods the methods, each reading no field and calling nothing ({@link #isLeaf})
-     * @param complete whether each class the call may run on resolves to one of them, so that
-     *        nothing else runs among the parsed classes
+     * @param complete whether each class or lambda of the program the call may run on resolves to
+     *        one of them, so that nothing else runs
      */
     public record Overrides(List<String> methods, boolean complete) {
     }
@@ -461,12 +461,17 @@ public final class JarModels {
         if (named.endsWith(")V") || !method.startsWith(named.substring(0, dot + 1))) {
             return null;
         }
+        return program().only(named);
+    }
+
+    private Calls program() {
         if (program == null) {
             final Hierarchy own = new Hierarchy();
             own.add(index().classInfos());
+            own.addLambdas(index().lambdas());
             program = new Calls(own);
         }
-        return program.only(named);
+        return program;
     }
 
     private void giveAll(int[] methods, Consumer<String> to) {
@@ -533,6 +538,11 @@ public final class JarModels {
         for (String t = type; t != null;) {
             final int c = ix.classAt(t);
             if (c < 0) {
+                final LambdaClass lambda = t.equals(type) ? LambdaClass.named(t) : null;
+                if (lambda != null) {
+                    return !lambda.member().equals(member) ? implementation(lambda.type(), member)
+                            : lambda.runs() != null && ix.methodAt(lambda.runs()) >= 0 ? lambda.runs() : null;
+                }
                 return t.equals(type) || !Calls.leavesToInterfaces(t, member) ? null : defaultMethod(type, member);
             }
             for (int m = ix.methodsStart(c); m < ix.methodsEnd(c); m++) {
@@ -557,7 +567,7 @@ public final class JarModels {
 
     /**
      * The leaf overrides a virtual call to a method returning a {@code String} or an {@code int}
-     * may run among the JAR's classes.
+     * may run among the JAR's classes and lambdas.
      *
      * @param callee the method as referenced, {@code owner.name+descriptor}
      * @return the overrides, or {@code null} if none
@@ -596,7 +606,19 @@ public final class JarModels {
                     complete = false;
                 }
             }
-            result = methods.isEmpty() ? null : new Overrides(List.copyOf(methods), complete);
+            final Set<Integer> visited = new HashSet<>();
+            for (int i = 0; i < types.size(); i++) {
+                visited.add(types.get(i));
+            }
+            for (LambdaClass l : ix.lambdas()) {
+                final String m = visited.contains(ix.classAt(l.type())) ? implementation(l.name(), member) : null;
+                if (m != null && isLeaf(m)) {
+                    methods.add(m);
+                }
+            }
+            // over all JARs: one of another may be what the call is on
+            result = methods.isEmpty() ? null
+                    : new Overrides(List.copyOf(methods), complete && program().runOnly(callee, methods));
         }
         overrides.put(callee, result);
         return result;

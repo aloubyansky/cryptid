@@ -113,6 +113,58 @@ class PackagingTest {
                 suite("setType(new Type(TYPES.get(name)));", "final"), SUITE_USER);
     }
 
+    /** The library has an implementation of its own, which isn't what the application passes. */
+    @Test
+    void implementationsOfTheApplicationPassedToTheLibrary() throws Exception {
+        assertPassedToTheLibrary(List.of("SHA-256 @ org.lib/Digests.java:7"),
+                "static void digest() throws Exception { Digests.of(new Sha()); }");
+        assertPassedToTheLibrary(List.of("SHA-256 @ org.lib/Digests.java:7"),
+                "static void digest() throws Exception { Digests.of(() -> \"SHA-256\"); }");
+    }
+
+    /** The library's own is one it may be: that of the application isn't left out silently. */
+    @Test
+    void implementationTheLibraryDoesNotKnow() throws Exception {
+        assertPassedToTheLibrary(List.of("MD5 @ org.lib/Digests.java:7, open"),
+                "static void digest(java.util.List<Named> l) throws Exception { l.add(new Sha()); Digests.of(l.get(0)); }");
+    }
+
+    private void assertPassedToTheLibrary(List<String> expected, String use) throws Exception {
+        final Map<String, String> library = Map.of("org/lib/Digests.java", """
+                package org.lib;
+                import java.security.MessageDigest;
+                public class Digests {
+                    static class Md implements Named { public String alg() { return "MD5"; } }
+                    public static Named md() { return new Md(); }
+                    public static MessageDigest of(Named n) throws Exception {
+                        return MessageDigest.getInstance(n.alg());
+                    }
+                }
+                """, "org/lib/Named.java", """
+                package org.lib;
+                public interface Named { String alg(); }
+                """);
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import org.lib.*;
+                public class User {
+                    static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                    static Named sha() { return new Sha(); }
+                    %s
+                }
+                """.formatted(use));
+        final Path lib = TestJars.compile(tmp, "lib", library, null);
+        final ArtifactCoordinates scanned = coords("org.lib/lib/1.0");
+        try (JarCache cache = new JarCache()) {
+            final Bom bom = bom(Scans.read(cache,
+                    Map.of(coords("org.app/app/1.0"), TestJars.compile(tmp, "app", user, lib), scanned, lib)).scan(scanned));
+            final boolean open = bom.getComponents().stream().filter(c -> c.getProperties() != null)
+                    .flatMap(c -> c.getProperties().stream()).anyMatch(p -> p.getName().equals("cryptid:open-values"));
+            assertEquals(expected, names(bom).stream()
+                    .map(n -> n.replaceAll("@ .*/org/lib/", "@ org.lib/") + (open ? ", open" : "")).toList());
+        }
+    }
+
     /** The library calls a getter on what it's given: which one runs is the application's to know. */
     @Test
     void getterOfAnObjectPassedToTheLibrary() throws Exception {

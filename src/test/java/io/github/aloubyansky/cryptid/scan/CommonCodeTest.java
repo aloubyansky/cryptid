@@ -710,9 +710,7 @@ class CommonCodeTest {
                 """);
     }
 
-    /** Today only the class's name is given, as if it were known. */
     @Test
-    @Disabled("P37 in docs/roadmap.md: a lambda isn't among the implementations")
     void nameFromALambda() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 interface Named { String alg(); }
@@ -720,6 +718,52 @@ class CommonCodeTest {
                 static void label() { System.out.println(new Md().alg()); }
                 static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
                 static void make() throws Exception { digest(() -> "SHA-256"); }
+                """);
+    }
+
+    @Test
+    void nameFromAMethodReference() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Named { String alg(); default String name() { return alg(); } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static String sha() { return "SHA-256"; }
+                static void make() throws Exception { digest(App::sha); }
+                """);
+    }
+
+    /** What the lambda captures isn't followed into it, but said to be missing. */
+    @Test
+    void nameFromALambdaCapturingIt() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), """
+                interface Named { String alg(); default String name() { return alg(); } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void make(String name) throws Exception { digest(() -> name); }
+                """);
+    }
+
+    /** Not known which is passed: the lambda's counts like the class's. */
+    @Test
+    void nameFromALambdaOrAnObject() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                interface Named { String alg(); default String name() { return alg(); } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void make() throws Exception { digest(() -> "SHA-256"); digest(new Md()); }
+                """);
+    }
+
+    @Test
+    void nameFromASupplier() throws Exception {
+        assertAssets(List.of("SHA-256 in make"), """
+                static void make() throws Exception {
+                    java.util.function.Supplier<String> s = () -> "SHA-256";
+                    MessageDigest.getInstance(s.get());
+                }
                 """);
     }
 
