@@ -209,6 +209,85 @@ class CommonCodeTest {
                 """);
     }
 
+    /** Getters nothing overrides, as jose4j's {@code getJavaAlgorithm()}: called on this, they run whatever it is. */
+    @Test
+    void namesFromAGetterOfThisNothingOverrides() throws Exception {
+        assertAssets(List.of("MD5 in <init>", "SHA-256 in <init>"), """
+                static abstract class Algorithm {
+                    private String alg;
+                    void setAlg(String alg) { this.alg = alg; }
+                    String getAlg() { return alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(getAlg()); }
+                }
+                static class Sha extends Algorithm { Sha() { setAlg("SHA-256"); } }
+                static class Md extends Algorithm { Md() { setAlg("MD5"); } }
+                static void digest(Algorithm a) throws Exception { a.digest(); }
+                static void make() throws Exception { digest(new Sha()); digest(new Md()); }
+                """);
+    }
+
+    /** A subclass's object isn't what this is where it overrides the method, unless it calls the superclass's. */
+    @Test
+    @Disabled("P35 in docs/roadmap.md: this is taken for any subclass's object")
+    void namesOfSubclassesOverridingTheMethodOfThis() throws Exception {
+        assertAssets(List.of("SHA-256 in <init>"), """
+                static abstract class Algorithm {
+                    private final String alg;
+                    Algorithm(String alg) { this.alg = alg; }
+                    final String getAlg() { return alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(getAlg()); }
+                }
+                static class Sha extends Algorithm { Sha() { super("SHA-256"); } }
+                static class Label extends Algorithm {
+                    Label() { super("MD5"); }
+                    void digest() { System.out.println(getAlg()); }
+                }
+                static void digest(Algorithm a) throws Exception { a.digest(); }
+                static void make() throws Exception { digest(new Sha()); digest(new Label()); }
+                """);
+    }
+
+    /** Overridden, it isn't known which runs. */
+    @Test
+    void nameFromAGetterOfThisThatIsOverridden() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), """
+                static class Algorithm {
+                    private String alg = "MD5";
+                    String getAlg() { return alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(getAlg()); }
+                }
+                static class Sha extends Algorithm {
+                    private String own = "SHA-256";
+                    String getAlg() { return own; }
+                }
+                static void make() throws Exception { new Sha().digest(); new Algorithm().digest(); }
+                """);
+    }
+
+    /** As jose4j's {@code CipherUtil.getCipher}: which of its callers gives the cipher the vector isn't known. */
+    @Test
+    void vectorGivenToACipherMadeInAHelper() throws Exception {
+        assertAssets(List.of("AES-CBC-PKCS5 in <init>", "AES-GCM in <init>",
+                "initialization-vector@unknown in encrypt"), """
+                        static abstract class Algorithm {
+                            private final String alg;
+                            Algorithm(String alg) { this.alg = alg; }
+                            String getAlg() { return alg; }
+                        }
+                        static Cipher cipher(String alg) throws Exception { return Cipher.getInstance(alg); }
+                        static class Cbc extends Algorithm {
+                            Cbc() { super("AES/CBC/PKCS5Padding"); }
+                            void encrypt(Key k, byte[] iv) throws Exception {
+                                cipher(getAlg()).init(1, k, new javax.crypto.spec.IvParameterSpec(iv));
+                            }
+                        }
+                        static class Gcm extends Algorithm {
+                            Gcm() { super("AES/GCM/NoPadding"); }
+                            Cipher make() throws Exception { return cipher(getAlg()); }
+                        }
+                        """);
+    }
+
     /** Which object a registry hands out isn't known, but the method called on it is of one class. */
     @Test
     void nameOfAnObjectFromARegistry() throws Exception {
@@ -662,7 +741,8 @@ class CommonCodeTest {
         for (Component c : bom.getComponents()) {
             for (Occurrence o : c.getEvidence().getOccurrences()) {
                 final String symbol = o.getSymbol().substring(0, o.getSymbol().indexOf('('));
-                result.add(c.getName() + " in " + symbol.substring(symbol.lastIndexOf('#') + 1)
+                result.add(c.getName() + " in "
+                        + symbol.substring(symbol.lastIndexOf('#') + 1)
                         + (isOpen(c, o) ? ", open" : ""));
             }
         }

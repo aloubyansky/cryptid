@@ -406,6 +406,32 @@ class PackagingTest {
     }
 
     /** The name a library's superclass keeps for this, passed to a helper. */
+    /** Called on this, the only implementation there is runs, though it's in another JAR than the call. */
+    @Test
+    void nameTheApplicationImplementsForTheLibrary() throws Exception {
+        final Map<String, String> library = Map.of("org/lib/Digests.java", """
+                package org.lib;
+                import java.security.MessageDigest;
+                public abstract class Digests {
+                    protected abstract String alg();
+                    public MessageDigest digest() throws Exception { return MessageDigest.getInstance(alg()); }
+                }
+                """);
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import org.lib.Digests;
+                public class User extends Digests {
+                    private String alg = "SHA-256";
+                    protected String alg() { return alg; }
+                    public static void use() throws Exception { new User().digest(); }
+                }
+                """);
+        final Path lib = TestJars.compile(tmp, "lib", library, null);
+        final ArtifactCoordinates scanned = coords("org.lib/lib/1.0");
+        assertEquals(List.of("SHA-256 @ org.lib/Digests.java:5"), digests(scanned,
+                Map.of(coords("org.app/app/1.0"), TestJars.compile(tmp, "app", user, lib), scanned, lib)));
+    }
+
     @Test
     void nameTheLibraryKeepsForThisPassedToAHelper() throws Exception {
         assertDigests(List.of("SHA-256 @ org.app/User.java:7"), Map.of("org/lib/Named.java", """

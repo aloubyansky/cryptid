@@ -593,7 +593,7 @@ final class MethodInterpreter {
             cs.created = id;
             final String callee = owner + "." + name + desc;
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
-            final Callee runs = Callee.of(env, heap, ii, callee, receiver);
+            final Callee runs = Callee.of(env, heap, method, ii, callee, receiver);
             final String target = runs.here();
             final ExternalReturns.Summary external = runs.summary(env);
             final String implemented = target != null ? target

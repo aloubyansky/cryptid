@@ -373,7 +373,7 @@ public final class Program implements AutoCloseable {
         if (index == null) {
             throw new IllegalStateException(jar + " couldn't be read");
         }
-        return new JarModels(index, jar, jars);
+        return new JarModels(index, jar, jars, calls);
     }
 
     /** Closes the artifacts' JARs. */

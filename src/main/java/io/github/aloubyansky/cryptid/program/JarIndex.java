@@ -414,7 +414,8 @@ final class JarIndex {
                     exact.add(name);
                 }
             }
-            result.put(className, new ClassInfo(superclass(c), interfaces(c), Set.copyOf(all), Set.copyOf(exact)));
+            result.put(className, new ClassInfo(superclass(c), interfaces(c), Set.copyOf(all), Set.copyOf(exact),
+                    isInstantiable(c)));
         }
         return result;
     }

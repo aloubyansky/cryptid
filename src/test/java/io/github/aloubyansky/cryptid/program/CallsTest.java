@@ -43,6 +43,25 @@ class CallsTest {
     }
 
     @Test
+    void runsOnlyOneMethodWhateverTheObject() {
+        final Hierarchy h = new Hierarchy(List.of("g/lib/1", "g/app/1"));
+        final Set<String> declared = Set.of("<init>()V", "one()I", "two()I", "none()I");
+        h.add("g/lib/1", Map.of(
+                "I", new ClassInfo(OBJECT, List.of(), Set.of("one()I"), Set.of(), false),
+                "Base", new ClassInfo(OBJECT, List.of("I"), declared, Set.of(), false)));
+        h.add("g/app/1", Map.of(
+                "A", new ClassInfo("Base", List.of(), Set.of("<init>()V", "one()I", "two()I")),
+                "B", new ClassInfo("A", List.of(), Set.of("<init>()V", "two()I")),
+                "J", new ClassInfo("java/util/ArrayList", List.of(), Set.of("<init>()V"))));
+        final Calls calls = new Calls(h);
+        assertEquals("A.one()I", calls.only("Base.one()I"), "implemented in another JAR, and inherited there");
+        assertNull(calls.only("Base.two()I"), "overridden");
+        assertEquals("B.two()I", calls.only("B.two()I"));
+        assertNull(calls.only("I.one()I"), "a lambda may implement it");
+        assertNull(calls.only("J.size()I"), "the JDK's");
+    }
+
+    @Test
     void runsADefaultMethod() {
         final Hierarchy h = new Hierarchy();
         h.add("g/app/1", Map.of(

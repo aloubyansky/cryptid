@@ -17,6 +17,8 @@ import io.smallrye.classfile.instruction.InvokeInstruction;
  * overridden, or it's called as {@code super.m()};</li>
  * <li>the one method all classes the receiver is an object of run;</li>
  * <li>the method named, of another artifact;</li>
+ * <li>on {@code this} only, the one method that all classes of the program the object may be of
+ * run;</li>
  * <li>any of the JAR's overrides, see {@link #overrides}.</li>
  * </ol>
  *
@@ -32,12 +34,13 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
      * Finds what a call runs.
      *
      * @param env the calling method's environment
+     * @param method the calling method
      * @param call the call
      * @param named the method it names, {@code owner.name+descriptor}
      * @param receiver what it's called on
      * @return what it runs
      */
-    static Callee of(MethodEnv env, HeapView heap, InvokeInstruction call, String named, AVal receiver) {
+    static Callee of(MethodEnv env, HeapView heap, String method, InvokeInstruction call, String named, AVal receiver) {
         final JarModels models = env.models();
         if (models.isExact(named)) {
             return new Callee(named, null, false, null);
@@ -66,7 +69,19 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
                 return new Callee(null, elsewhere, true, types);
             }
         }
+        if (types == null && isVirtual(call) && isThis(receiver)) {
+            final String only = models.onlyOnThis(method, named);
+            if (only != null) {
+                return models.hasClass(only.substring(0, only.indexOf('.'))) ? new Callee(only, null, false, null)
+                        : new Callee(null, only, true, null);
+            }
+        }
         return new Callee(null, models.hasClass(call.owner().asInternalName()) ? null : named, false, types);
+    }
+
+    /** Whether a value is the method's receiver and nothing else. */
+    private static boolean isThis(AVal receiver) {
+        return receiver.mayBeThis() && receiver.objects().size() == 1 && receiver.params() == 0;
     }
 
     /** Whether a call runs a method by its receiver's class. */

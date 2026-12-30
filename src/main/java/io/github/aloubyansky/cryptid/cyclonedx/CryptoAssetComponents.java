@@ -252,6 +252,10 @@ final class CryptoAssetComponents {
      */
     private static String name(CryptoAsset a, String ref) {
         if (a.properties() instanceof CryptoAssetProperties.RelatedMaterial m) {
+            if (m.type() == CryptoAssetProperties.MaterialType.INITIALIZATION_VECTOR && m.algorithm() == null) {
+                // of a cipher, though which isn't known, as of one whose name isn't
+                return RelatedCryptoMaterialType.INITIALIZATION_VECTOR.getName() + "@unknown";
+            }
             if (m.algorithm() == null) {
                 return a.name() + "@" + (m.format() == null ? ref : m.format());
             }

@@ -62,6 +62,8 @@ public final class JarModels {
     private final JarIndex.Builder builder;
     /** The index of all classes added so far, or {@code null} if some were since it was built. */
     private JarIndex index;
+    /** Which method a call runs, over the classes of the program, or of those added; {@code null} until asked. */
+    private Calls program;
 
     /** The classes read so far, by internal name. */
     private final Map<String, ClassModel> read = new HashMap<>();
@@ -84,13 +86,15 @@ public final class JarModels {
      * @param index the JAR's index
      * @param jar the JAR
      * @param jars the JAR cache, open for as long as the models are used
+     * @param program which method a call runs, over the classes of all JARs
      */
-    JarModels(JarIndex index, Path jar, JarCache jars) {
+    JarModels(JarIndex index, Path jar, JarCache jars, Calls program) {
         names = index.names();
         added = null;
         classFiles = entry -> jars.read(jar, entry);
         builder = null;
         this.index = index;
+        this.program = program;
     }
 
     /**
@@ -138,6 +142,7 @@ public final class JarModels {
         builder.add(cm, null, null);
         added.putIfAbsent(cm.thisClass().asInternalName(), bytes);
         index = null;
+        program = null;
         subtypes = null;
         overrides.clear();
     }
@@ -404,6 +409,11 @@ public final class JarModels {
             if (exact || ix.is(target, JarIndex.DISPATCHABLE)) {
                 to.accept(names.name(callee));
             }
+            // the only one a call on this may run
+            final String only = exact ? null : onlyOnThis(method, names.name(callee));
+            if (only != null && ix.methodAt(only) >= 0) {
+                to.accept(only);
+            }
             // and the overrides a virtual call may run, whose results it merges
             final Overrides o = exact ? null : overrides(names.name(callee));
             if (o != null) {
@@ -435,6 +445,28 @@ public final class JarModels {
                 found.addDistinct(c);
             }
         }
+    }
+
+    /**
+     * The only method a call on {@code this} may run, whatever class the object is of: no class of
+     * the program overrides it, or a single one implements it.
+     *
+     * @param method the calling method
+     * @param named the method the call names, as its class has or inherits it
+     * @return the method, of this JAR or another, or {@code null} if several may run, the call
+     *         returns nothing, or it names another class, so that it's hardly on {@code this}
+     */
+    public String onlyOnThis(String method, String named) {
+        final int dot = named.lastIndexOf('.', named.indexOf('('));
+        if (named.endsWith(")V") || !method.startsWith(named.substring(0, dot + 1))) {
+            return null;
+        }
+        if (program == null) {
+            final Hierarchy own = new Hierarchy();
+            own.add(index().classInfos());
+            program = new Calls(own);
+        }
+        return program.only(named);
     }
 
     private void giveAll(int[] methods, Consumer<String> to) {

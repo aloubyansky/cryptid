@@ -9,6 +9,9 @@ import java.util.Map;
  *
  * @param root the identity of the object to report
  * @param objects the objects by identity, in the order they were reached
+ * @param shared whether a helper creates the root object for callers passing other values, too, and
+ *        it isn't known which pass this finding's: what's given to the object outside the helper may
+ *        be for another's
  */
-public record Finding(ObjectId root, Map<ObjectId, CryptoObject> objects) {
+public record Finding(ObjectId root, Map<ObjectId, CryptoObject> objects, boolean shared) {
 }

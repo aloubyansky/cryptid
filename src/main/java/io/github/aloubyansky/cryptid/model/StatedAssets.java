@@ -770,7 +770,8 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             }
             final Set<Asset> result = new LinkedHashSet<>(2);
             final boolean key = o.kind() == ObjectKind.KEY;
-            final List<Asset> of = algorithms(o);
+            // the vector another caller of the helper gives its cipher isn't for this one's algorithm
+            final List<Asset> of = !key && mayBeAnothers(o) ? List.of() : algorithms(o);
             Set<Integer> sizes = key ? keySizes(o) : ivSizes(o);
             if (key && !paired(of.stream().filter(a -> !sized(a)).map(a -> a.content().name()).distinct().limit(2).count() > 1,
                     sizes)) {
@@ -802,6 +803,11 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             final List<Asset> all = List.copyOf(result);
             material.put(o.id(), all);
             return all;
+        }
+
+        /** Whether an object may be given to the object another caller got from the helper creating the finding's. */
+        private boolean mayBeAnothers(CryptoObject o) {
+            return finding.shared() && o.id().method() != finding.root().method();
         }
 
         private static boolean isKeyStore(CryptoObject o) {
@@ -968,7 +974,10 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
             for (Link l : o.links()) {
                 for (ObjectId id : l.to()) {
                     if (l.kind() == LinkKind.USES) {
-                        material.getOrDefault(id, List.of()).forEach(user);
+                        final CryptoObject used = finding.objects().get(id);
+                        if (used.kind() == ObjectKind.KEY || !mayBeAnothers(used)) {
+                            material.getOrDefault(id, List.of()).forEach(user);
+                        }
                     } else if (l.kind() == LinkKind.DESCRIBED_BY) {
                         used(finding.objects().get(id), seen, user);
                     }

@@ -465,7 +465,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    | What a call runs | Reachability | Values and objects | Settled |
    | --- | --- | --- | --- |
-   | A method that could be overridden, receiver not known (P16) | all instantiated subclasses' | `unknown`, but for getters of the JAR that read no field and call nothing | open |
+   | A method that could be overridden, receiver not known (P16) | all instantiated subclasses' | on `this`, the only implementation in the program; else `unknown`, but for getters of the JAR that read no field and call nothing | on `this`; else open |
 
    Settled: where the receiver's class is known, values and objects follow the method that class runs (D22, built 2026-12-29): a default method, the most specific one, and for a call through an interface only the implementation run, `CallSite.receiverTypes`. Not followed: a default method of the JAR for a class whose superclass is in another. In the CBOMs no reached use changes: keys of Bouncy Castle's key stores are no longer reported a second time where a helper creates them (12 occurrences on each application), and three HMAC keys derived from passwords are new on Keycloak and WildFly.
 
@@ -569,12 +569,12 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 2. **`this` going into another object.** The name read in `SimpleAeadCipher` is that of the `this` of the constructor of `AesGcmKeyEncryptionAlgorithm`. As a bare `this` it became any object, and `Cipher` got the name of every algorithm.
 3. **An object made in a helper.** The `Cipher` is made in one place for all callers. Which name it has, and so which algorithm an initialization vector is for, is known only for each call of `getCipher`.
 
-**Tried** (2026-12-30), throwaway, on calls on `this` whose method has one implementation in its JAR:
+**Calls on `this`** (built 2026-12-30) are followed where only one implementation exists in the program, in any JAR: `Calls.only`, asked by `Callee` and for what's interpreted (`JarModels.onlyOnThis`).
 
-- 13 of jose4j's 24 reached `unknown`s on WildFly get names.
-- jose4j alone: with 1 and 2 done, each algorithm keeps its own names only. 3 wasn't done, and initialization vectors are still given to `RSA`.
-- In WildFly names still get mixed for `KeyAgreement`, not for `Cipher`; not traced. Two reached `JKS` key stores were lost and 40 SHA entries of Elytron added; neither was looked into.
-- Not limited to `this`, following the one implementation doubles the reached entries on Keycloak and WildFly, mostly by names of other objects: knowing the method without the object isn't enough.
+- Most of jose4j's reached `unknown`s on WildFly get names, each algorithm its own only.
+- 3 isn't done. An initialization vector given to the shared `Cipher` would be said to be for every caller's algorithm, `RSA` too. It's said to be for an unknown one instead (`Finding.shared`), until a result is kept per call (P34).
+- Not for a class that's an interface: a lambda may implement it.
+- Not limited to `this`, following the one implementation doubled the reached entries on Keycloak and WildFly in a trial, mostly by names of other objects: knowing the method without the object isn't enough.
 
 **How much is local**, measured: calls to methods that are followed and return an object, strings apart.
 

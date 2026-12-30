@@ -3,10 +3,14 @@ package io.github.aloubyansky.cryptid.program;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -23,6 +27,10 @@ public final class Calls {
     private final Hierarchy classes;
     /** Found on the first question, once the class table is complete. */
     private volatile SubclassInterfaces subclassInterfaces;
+    /** The classes extending each class directly; found on the first question, too. */
+    private volatile Map<String, List<String>> subclasses;
+    /** A method as a call names it -> the only one it may run, or empty. */
+    private final Map<String, Optional<String>> only = new ConcurrentHashMap<>();
 
     /**
      * Creates the rules over a class table.
@@ -98,6 +106,65 @@ public final class Calls {
             t = info.superclass();
         }
         return null;
+    }
+
+    /**
+     * The only method a virtual call may run, whatever object it's on: the one each class of the
+     * program that is or extends the class named, and that objects can be of, runs.
+     *
+     * @param named the method as the call names it
+     * @return the method, or {@code null} if there are several, none, or a class may run one that
+     *         isn't analyzed; also if an interface is named, as a lambda or a proxy may implement it
+     *         without being a class of the program
+     */
+    public String only(String named) {
+        return only.computeIfAbsent(named, this::findOnly).orElse(null);
+    }
+
+    private Optional<String> findOnly(String named) {
+        final int dot = named.indexOf('.');
+        final String owner = named.substring(0, dot);
+        final String member = named.substring(dot + 1);
+        if (!isClass(owner)) {
+            return Optional.empty();
+        }
+        final Hierarchy.View view = classes.view(List.of());
+        final Map<String, List<String>> below = subclasses();
+        final Deque<String> todo = new ArrayDeque<>(List.of(owner));
+        String result = null;
+        while (!todo.isEmpty()) {
+            final String type = todo.poll();
+            todo.addAll(below.getOrDefault(type, List.of()));
+            if (!classes.get(type).instantiable()) {
+                continue;
+            }
+            final String method = runOn(view, type, member);
+            if (method == null || result != null && !result.equals(method)) {
+                return Optional.empty();
+            }
+            result = method;
+        }
+        return Optional.ofNullable(result);
+    }
+
+    private Map<String, List<String>> subclasses() {
+        Map<String, List<String>> result = subclasses;
+        if (result == null) {
+            synchronized (this) {
+                result = subclasses;
+                if (result == null) {
+                    result = new HashMap<>();
+                    for (String type : classes.names()) {
+                        final String superclass = classes.get(type).superclass();
+                        if (superclass != null && classes.get(superclass) != null) {
+                            result.computeIfAbsent(superclass, k -> new ArrayList<>()).add(type);
+                        }
+                    }
+                    subclasses = result;
+                }
+            }
+        }
+        return result;
     }
 
     /**
