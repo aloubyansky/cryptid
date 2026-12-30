@@ -203,7 +203,7 @@ public interface Flow {
                     final List<AVal.Ref> rows = objects.rows(k);
                     if (rows.isEmpty()) {
                         gaps.add(p.objects().size() > 1 || !value.consts().isEmpty() ? Kind.OPEN : Kind.UNKNOWN,
-                                site.method(), null, null, Set.of(Heap.UNRESOLVED_KEY));
+                                site.method(), null, null, Set.of(HeapView.UNRESOLVED_KEY));
                     }
                     refs.addAll(rows);
                 }

@@ -37,7 +37,7 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
      * @param receiver what it's called on
      * @return what it runs
      */
-    static Callee of(MethodEnv env, InvokeInstruction call, String named, AVal receiver) {
+    static Callee of(MethodEnv env, HeapView heap, InvokeInstruction call, String named, AVal receiver) {
         final JarModels models = env.models();
         if (models.isExact(named)) {
             return new Callee(named, null, false, null);
@@ -54,7 +54,7 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
                 return new Callee(null, elsewhere, true, null);
             }
         }
-        final Set<String> types = isVirtual(call) ? env.heap().allocatedTypes(receiver) : null;
+        final Set<String> types = isVirtual(call) ? heap.allocatedTypes(receiver) : null;
         if (types != null) {
             final String member = call.name().stringValue() + call.type().stringValue();
             final String here = same(types, t -> models.implementation(t, member));

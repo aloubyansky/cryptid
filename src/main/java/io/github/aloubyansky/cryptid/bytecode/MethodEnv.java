@@ -7,8 +7,7 @@ import io.github.aloubyansky.cryptid.program.JarModels;
 
 /**
  * The interprocedural environment a {@link MethodInterpreter} reads from while interpreting a
- * single method. What the method stores is part of its result; what its calls give is still
- * recorded in the {@link #heap} meanwhile.
+ * single method. What the method stores and what its calls give is part of its result.
  *
  * <p>
  * Separates intraprocedural bytecode semantics from {@link Analyzer}'s fixpoint scheduling,
@@ -21,8 +20,13 @@ interface MethodEnv {
     /** The parsed class models and structural index of the artifact being analyzed. */
     JarModels models();
 
-    /** The object/array/map heap of the analysis (frozen during specialization). */
-    Heap heap();
+    /**
+     * The objects, arrays and maps of the analysis, as an interpretation sees them.
+     *
+     * @param own site -> what the interpretation found of it, added to while it runs
+     * @return the view
+     */
+    HeapView heap(Map<Integer, Origin> own);
 
     /** Return summaries of exact methods in other analyzed artifacts. */
     ExternalReturns externalReturns();

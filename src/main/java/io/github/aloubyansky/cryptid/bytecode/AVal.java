@@ -347,7 +347,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * The object a call returns, whatever method it runs: which objects those are, {@link Heap}
+     * The object a call returns, whatever method it runs: which objects those are, {@link HeapView}
      * finds where it can.
      *
      * @param site the id of the call
@@ -796,7 +796,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     /**
      * A value that left another analysis, e.g. what a method of another artifact returns: stored
      * parameters read on that method's receiver are left for the call to resolve ({@link
-     * Heap#onCall}).
+     * HeapView#onCall}).
      *
      * @param passed the value
      * @return it, with the objects created at sites a static field holds, if those are all
@@ -817,7 +817,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     /**
      * The value without the objects its stored parameters were read on, where those aren't
      * followed: any object's, as the callers of the storing method see them. What a method returns
-     * or a field holds leaves with them, see {@link Heap#leaving}.
+     * or a field holds leaves with them, see {@link HeapView#leaving}.
      *
      * @return the value without objects
      */
@@ -904,7 +904,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         }
         final Set<StoredParam> kept = new HashSet<>();
         for (StoredParam p : stored) {
-            kept.add(Heap.detached(p));
+            kept.add(HeapView.detached(p));
         }
         final Set<StoredParam> all = union(ordered(kept), own);
         final boolean dropped = all.size() < kept.size() + own.size();

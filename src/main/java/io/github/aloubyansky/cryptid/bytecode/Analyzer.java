@@ -306,7 +306,8 @@ public final class Analyzer {
      */
     AVal.Passed returnSummary(String method) {
         final AVal returned = models.isExact(method) ? returns.get(method) : null;
-        return returned == null ? null : heap.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of()));
+        return returned == null ? null
+                : heap.published().leaving(returned, method, returnedObjects.getOrDefault(method, Set.of()));
     }
 
     /**
@@ -324,10 +325,11 @@ public final class Analyzer {
             return null;
         }
         final boolean recv = returnsReceiver.contains(method);
-        final Set<String> types = !recv && Heap.onlyAllocations(returned)
-                ? heap.returnedTypes(method)
+        final Set<String> types = !recv && HeapView.onlyAllocations(returned)
+                ? heap.published().returnedTypes(method)
                 : Set.of();
-        return new ExternalReturns.Summary(heap.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of())),
+        return new ExternalReturns.Summary(
+                heap.published().leaving(returned, method, returnedObjects.getOrDefault(method, Set.of())),
                 recv, types);
     }
 
@@ -340,7 +342,7 @@ public final class Analyzer {
      */
     public AVal.Passed fieldSummary(String field) {
         final AVal v = fields.get(field);
-        return v == null ? null : heap.leaving(v, null, heap.leavingObjects(v, null));
+        return v == null ? null : heap.published().leaving(v, null, heap.published().leavingObjects(v, null));
     }
 
     /**
@@ -764,22 +766,22 @@ public final class Analyzer {
                             fixpointEnv, method, source, mm, mm.code().get(), null);
                     calls.addAll(in.calls());
                     returned = in.returned();
-                    // before the commit, as finding the arrays and maps stored into is reading, too
+                    // first, as finding the arrays and maps stored into follows what its calls give
+                    heap.publish(in.origins());
                     apply(in, method);
                 } catch (RuntimeException e) {
                     failed.add(method);
                     returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "failed", method, -1));
                 }
             }
-            heap.commit();
             if (returned != AVal.PENDING && (models.isExact(method) || models.isDispatchable(method))) {
                 // Must be here: what it reads makes the method interpreted, and its summary published, again
                 // when the objects change, e.g. a method it returns the result of returns another; and after
-                // the commit, or what the method recorded itself would count as such a change.
-                returnedObjects.put(method, heap.leavingObjects(returned, method));
+                // its origins are published, or they would count as such a change.
+                returnedObjects.put(method, heap.published().leavingObjects(returned, method));
             }
             for (String field : storedStatics) {
-                heap.leavingObjects(fields.get(field), null);
+                heap.published().leavingObjects(fields.get(field), null);
             }
             storedStatics.clear();
             if (read.isEmpty()) {
@@ -947,9 +949,9 @@ public final class Analyzer {
         if (map == null) {
             return registry;
         }
-        for (int m : heap.allocationsOf(map)) {
+        for (int m : heap.published().allocationsOf(map)) {
             for (Map.Entry<Object, AVal> e : heap.entries(m).entrySet()) {
-                final List<Integer> stored = heap.allocationsOf(e.getValue());
+                final List<Integer> stored = heap.published().allocationsOf(e.getValue());
                 final Map<String, Set<Object>> row = registry.computeIfAbsent(e.getKey(), k -> new TreeMap<>());
                 for (String field : valueFields) {
                     final Set<Object> consts = row.computeIfAbsent(field,
@@ -984,7 +986,8 @@ public final class Analyzer {
         // reads of unknown origin, or the count would depend on what's asked of the artifact and when
         heap.frozen++;
         try {
-            return heap.onCall(v, call.receiver(), call.args(), call.signature(), caller, caller + "#" + call.id()).stored();
+            return heap.published().onCall(v, call.receiver(), call.args(), call.signature(), caller, caller + "#" + call.id())
+                    .stored();
         } finally {
             heap.frozen--;
         }
@@ -997,7 +1000,7 @@ public final class Analyzer {
      * @return the objects the map holds, ascending
      */
     synchronized List<AVal.Ref> rows(AVal.PendingKey key) {
-        return heap.rows(key);
+        return heap.published().rows(key);
     }
 
     /**
@@ -1072,7 +1075,7 @@ public final class Analyzer {
      */
     public AVal.Passed specializedReturn(String method, Object[] bound) {
         final MethodInterpreter.Interpretation in = specializer().interpret(method, bound, null, null);
-        return in == null ? null : heap.leaving(in.returned(), method, Set.of());
+        return in == null ? null : heap.published().leaving(in.returned(), method, Set.of());
     }
 
     /**
@@ -1347,8 +1350,8 @@ public final class Analyzer {
         }
 
         @Override
-        public Heap heap() {
-            return heap;
+        public HeapView heap(Map<Integer, Origin> own) {
+            return new HeapView(heap, own);
         }
 
         @Override
@@ -1472,8 +1475,9 @@ public final class Analyzer {
         }
 
         @Override
-        public Heap heap() {
-            return heap;
+        public HeapView heap(Map<Integer, Origin> own) {
+            // what the fixpoint found of its calls, for all callers, not for the constants given
+            return heap.published();
         }
 
         @Override

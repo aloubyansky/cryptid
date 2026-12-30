@@ -70,11 +70,14 @@ final class MethodInterpreter {
      * @param calls the call sites, in bytecode order
      * @param returned the merged value returned across normal return paths
      * @param stores what it stores, in the order first met
+     * @param origins site -> the object it creates, or what the call there returns; the method itself
+     *        sees them while it's interpreted
      * @param leaving the arrays leaving it to where code outside the analysis may write them, by
      *        allocation site: passed to a call, returned, or stored other than into a private field,
      *        whose readers, all in the same analysis, decide whether they leave
      */
-    record Interpretation(List<CallSite> calls, AVal returned, Collection<Store> stores, Set<Integer> leaving) {
+    record Interpretation(List<CallSite> calls, AVal returned, Collection<Store> stores,
+            Map<Integer, Origin> origins, Set<Integer> leaving) {
     }
 
     /** A synthetic {@code $SwitchMap$} array an enum's {@code switch} looks its case up in, read only in specializations. */
@@ -82,7 +85,7 @@ final class MethodInterpreter {
     }
 
     private final MethodEnv env;
-    private final Heap heap;
+    private final HeapView heap;
     private final JarModels models;
     private final boolean specializing;
     /** The method, {@code owner.name+descriptor}, and its class's source file. */
@@ -100,6 +103,8 @@ final class MethodInterpreter {
 
     private final MeetingPoints meeting;
     private final ElementQueue queue;
+    /** Site -> what it creates or its call returns, as merged over the passes, too: what's known only grows. */
+    private final Map<Integer, Origin> origins = new HashMap<>();
 
     /** What a pass over the code finds; made anew for each. */
     private Frame[] frames;
@@ -117,7 +122,7 @@ final class MethodInterpreter {
 
     private MethodInterpreter(MethodEnv env, String method, String source, MethodModel mm, CodeModel code) {
         this.env = env;
-        this.heap = env.heap();
+        this.heap = env.heap(origins);
         this.models = env.models();
         this.specializing = env.isSpecializing();
         this.method = method;
@@ -224,7 +229,7 @@ final class MethodInterpreter {
         }
         // only nothing yet returned: nothing yet, not a value that's none, e.g. of a method that always throws
         return new Interpretation(new ArrayList<>(calls.values()), returnsPending && !returnsValue ? AVal.PENDING : returned,
-                stores.values(), leaving);
+                stores.values(), origins, leaving);
     }
 
     /** Notes the arrays a value may be as leaving the method. */
@@ -339,7 +344,7 @@ final class MethodInterpreter {
         final int id = env.siteId(method, i);
         newSites.add(id);
         final String type = n.className().asInternalName();
-        heap.allocation(id, type);
+        origins.put(id, new Origin.New(type));
         frame.push(AVal.allocated(id, type.equals(enumClass) ? null
                 : AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, lines[i])));
     }
@@ -509,8 +514,14 @@ final class MethodInterpreter {
 
     private AVal newArray(int index, String type, int dimensions) {
         final int id = env.siteId(method, index);
-        heap.arrayAllocation(id, type, dimensions, method);
-        return AVal.allocated(id, AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, lines[index]));
+        origins.put(id, new Origin.New(type));
+        final AVal array = AVal.allocated(id, AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type, method, lines[index]));
+        if (dimensions > 1) {
+            // the inner arrays aren't followed: the elements may be anything
+            stores.put(index, new Store.ToArray(array,
+                    AVal.unknown(AVal.Unknown.of(AVal.Cause.OBJECT, "new " + type.substring(1), method, -1))));
+        }
+        return array;
     }
 
     private AVal passedArray(AVal arg, int line, Set<Integer> left) {
@@ -582,25 +593,23 @@ final class MethodInterpreter {
             cs.created = id;
             final String callee = owner + "." + name + desc;
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
-            final Callee runs = Callee.of(env, ii, callee, receiver);
+            final Callee runs = Callee.of(env, heap, ii, callee, receiver);
             final String target = runs.here();
             final ExternalReturns.Summary external = runs.summary(env);
-            heap.callResult(id, target == null ? callee : target, target != null, cs.args);
             final String implemented = target != null ? target
                     : isStatic ? null : models.implementation(owner, name + desc);
-            if (implemented != null && env.returnsReceiver(implemented)) {
-                heap.receiverResult(id, cs.receiver);
-            } else if (!isStatic && external != null && external != ExternalReturns.PENDING_SUMMARY
-                    && external.returnsReceiver()) {
-                heap.receiverResult(id, cs.receiver);
-            }
-            if (external != null && external != ExternalReturns.PENDING_SUMMARY) {
-                heap.externalResultTypes(id, external.returnedTypes());
-                heap.externalObjects(id, external.value().objects(), cs.args);
-            }
-            if (contract != null && contract.kind() == MapContracts.Kind.get && contract.key() < args.length) {
-                heap.lookup(id, method, cs.receiver, cs.args[contract.key()]);
-            } else if (contract != null && contract.value() != null && contract.value() < args.length) {
+            final boolean summarized = external != null && external != ExternalReturns.PENDING_SUMMARY;
+            final boolean returnsReceiver = implemented != null && env.returnsReceiver(implemented)
+                    || !isStatic && summarized && external.returnsReceiver();
+            final boolean lookup = contract != null && contract.kind() == MapContracts.Kind.get
+                    && contract.key() < args.length;
+            final Origin.Call call = new Origin.Call(target, target == null,
+                    target != null || summarized ? cs.args.clone() : null, returnsReceiver ? cs.receiver : null,
+                    lookup ? new Origin.Lookup(cs.receiver, cs.args[contract.key()]) : null,
+                    summarized && !external.returnedTypes().isEmpty() ? external.returnedTypes() : null,
+                    summarized ? external.value().objects() : null);
+            origins.put(id, call.after(heap.origin(id), summarized));
+            if (!lookup && contract != null && contract.value() != null && contract.value() < args.length) {
                 stores.put(index, new Store.ToMap(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]));
             }
             AVal folded = owner.equals("java/lang/String") ? Operations.stringMethod(name, receiver, args) : null;
