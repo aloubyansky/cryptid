@@ -50,6 +50,12 @@ final class Heap {
     private record Lookup(String method, AVal map, AVal key) {
     }
 
+    /** The maps of a lookup, as far as found, and whether finding them needed them. */
+    private static final class FoundMaps {
+        List<Integer> maps = List.of();
+        boolean asked;
+    }
+
     /**
      * A lookup whose key is a method's parameters, resolved where the method is called.
      *
@@ -91,6 +97,8 @@ final class Heap {
     private final IntFunction<String> methodOf;
     /** Ids of calls to a map's get -> the lookup. */
     private final Map<Integer, Lookup> lookups = new HashMap<>();
+    /** The maps found so far of the lookups {@link #mapsOf} is finding them for, one within another. */
+    private final Map<Integer, FoundMaps> findingMaps = new HashMap<>();
     private final Map<Pending, Integer> pendingIds = new HashMap<>();
     private final Map<Integer, Pending> pendings = new HashMap<>();
     /** Lookup with a key that is a method's parameters -> what its map holds, as last read. */
@@ -579,6 +587,38 @@ final class Heap {
     }
 
     /**
+     * The maps a lookup may read. A map may itself come from the lookup, e.g. {@code m = (Map)
+     * m.get(k)} in a loop going down nested maps: then what's found is what the lookup reads
+     * next, until nothing new is.
+     *
+     * @param lookup the lookup's site id
+     * @return the maps' allocation sites, ascending
+     */
+    private List<Integer> mapsOf(int lookup) {
+        // Must be here: every way from a lookup back to itself asks for its maps, while the origins
+        // visited are only those of one question, so they don't end the recursion.
+        final FoundMaps outer = findingMaps.get(lookup);
+        if (outer != null) {
+            outer.asked = true;
+            return outer.maps;
+        }
+        final FoundMaps found = new FoundMaps();
+        findingMaps.put(lookup, found);
+        try {
+            while (true) {
+                final List<Integer> maps = allocationsOf(lookups.get(lookup).map());
+                // they only grow, as more maps give more objects
+                if (!found.asked || maps.equals(found.maps)) {
+                    return maps;
+                }
+                found.maps = maps;
+            }
+        } finally {
+            findingMaps.remove(lookup);
+        }
+    }
+
+    /**
      * What a map holds under constant keys.
      *
      * @param map the map's allocation site
@@ -955,7 +995,7 @@ final class Heap {
             if (table == null) {
                 // Must be here, read by the interpretation making the key pending: it's interpreted, and what
                 // it returns published, again when the map grows, and readers elsewhere get the rows from it.
-                tables.put(lookup, tableOf(lookups.get(lookup)));
+                tables.put(lookup, tableOf(lookup));
             }
             found.add(new PendingKey(pendingIds.computeIfAbsent(new Pending(lookup, table, in, key.params()), k -> {
                 final int id = FIRST_PENDING - pendings.size();
@@ -969,7 +1009,7 @@ final class Heap {
                 return;
             }
             final Set<Ref> all = new HashSet<>();
-            for (int map : allocationsOf(lookups.get(lookup).map())) {
+            for (int map : mapsOf(lookup)) {
                 final List<AVal> values = new ArrayList<>(entries(map).values());
                 final AVal any = mapAnyKey.get(map); // read with its entries, above
                 if (any != null) {
@@ -995,7 +1035,7 @@ final class Heap {
             found.addAll(table.anyKey());
             return;
         }
-        for (int map : allocationsOf(lookups.get(lookup).map())) {
+        for (int map : mapsOf(lookup)) {
             final List<AVal> values = new ArrayList<>();
             for (Object k : key.consts()) {
                 final AVal v = entries(map).get(k);
@@ -1054,10 +1094,10 @@ final class Heap {
     }
 
     /** All a lookup's map holds, by key. */
-    private Table tableOf(Lookup l) {
+    private Table tableOf(int lookup) {
         final Map<Object, Set<Ref>> rows = new HashMap<>();
         final Set<Ref> anyKey = new HashSet<>();
-        for (int map : allocationsOf(l.map())) {
+        for (int map : mapsOf(lookup)) {
             entries(map).forEach((k, v) -> created(v, rows.computeIfAbsent(k, x -> new HashSet<>())));
             final AVal any = mapAnyKey.get(map); // read with its entries, above
             if (any != null) {

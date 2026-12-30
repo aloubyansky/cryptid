@@ -517,7 +517,7 @@ It exists for constants: `DemandCallIndex.evaluate` interprets the methods on a 
 - **Affordable if it stops early.** Without a limit on the calls up, 61,000 more methods are interpreted on Jenkins and 198,000 on WildFly.
 - **Inputs from callers alone give little here**: 12 reached calls at most, five of them sizes in Bouncy Castle, and some have names already. Of the 34 reached `unknown`s case 4 could solve, 31 are in jose4j (24), SSHD (6) and WebAuthn (1), whose algorithms are objects in a registry or table, picked by a name in a token, a connection or a credential. No caller knows which. That's source (2), and it isn't measured: jose4j's factory creates about 40 algorithms, but few per class asking.
 - Other programs may gain more from callers: it's ordinary code, and `CommonCodeTest` has the examples of P27.
-- Keycloak wasn't counted beyond two calls up: interpreting more of its methods overflows the stack in `Heap.objects`, P29 of the [roadmap](roadmap.md).
+- Keycloak wasn't counted beyond two calls up: interpreting more of its methods overflowed the stack, on maps looked up in themselves, fixed since.
 
 **Not known**: whether objects in a registry keep their state apart, so that HMAC code gets HMAC names only; the time of interpreting for each input; what `this` is where a method is called through a framework.
 

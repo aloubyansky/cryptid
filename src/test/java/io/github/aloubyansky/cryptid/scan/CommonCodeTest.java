@@ -338,6 +338,64 @@ class CommonCodeTest {
                 """);
     }
 
+    /** Settings nested three levels deep, each with a name of its own. */
+    private static final String NESTED = """
+            static class Md {
+                private final String alg;
+                Md(String alg) { this.alg = alg; }
+                void md() throws Exception { MessageDigest.getInstance(alg); }
+            }
+            static Map<String, Object> settings() {
+                Map<String, Object> l2 = new HashMap<>();
+                l2.put("md", new Md("SHA-512"));
+                Map<String, Object> l1 = new HashMap<>();
+                l1.put("next", l2);
+                l1.put("md", new Md("SHA-256"));
+                Map<String, Object> l0 = new HashMap<>();
+                l0.put("next", l1);
+                l0.put("md", new Md("MD5"));
+                return l0;
+            }
+            """;
+
+    /** A map got from itself in a loop: its lookup's maps come from the lookup, which didn't end. */
+    @Test
+    void mapsWalkedDownByAConstantKey() throws Exception {
+        assertAssets(List.of("MD5 in settings", "SHA-256 in settings", "SHA-512 in settings"), NESTED + """
+                static void digest(int depth) throws Exception {
+                    Map<String, Object> m = settings();
+                    for (int i = 0; i < depth; i++) { m = (Map<String, Object>) m.get("next"); }
+                    ((Md) m.get("md")).md();
+                }
+                """);
+    }
+
+    @Test
+    void mapsWalkedDownByAnUnknownKey() throws Exception {
+        assertAssets(List.of("MD5 in settings", "SHA-256 in settings", "SHA-512 in settings"), NESTED + """
+                static void digest(String[] path) throws Exception {
+                    Map<String, Object> m = settings();
+                    for (String p : path) { m = (Map<String, Object>) m.get(p); }
+                    ((Md) m.get("md")).md();
+                }
+                """);
+    }
+
+    /** Two levels down each time: never the second level's. */
+    @Test
+    void mapsWalkedDownInTurns() throws Exception {
+        assertAssets(List.of("MD5 in settings", "SHA-512 in settings"), NESTED + """
+                static void digest(String[] path) throws Exception {
+                    Map<String, Object> m = settings();
+                    for (String p : path) {
+                        Map<String, Object> next = (Map<String, Object>) m.get(p);
+                        m = (Map<String, Object>) next.get("next");
+                    }
+                    ((Md) m.get("md")).md();
+                }
+                """);
+    }
+
     /**
      * Asserts the assets of a class using a library in another JAR, each as {@code <name> in <method>},
      * {@code , open} where it's said that it may be another.
@@ -347,6 +405,8 @@ class CommonCodeTest {
         final Path app = TestJars.compile(tmp, "app", Map.of("org/app/App.java", """
                 package org.app;
                 import java.security.*;
+                import java.util.HashMap;
+                import java.util.Map;
                 import javax.crypto.*;
                 import org.lib.Names;
                 public class App {
