@@ -6,8 +6,6 @@ import java.util.TreeSet;
 import java.util.function.UnaryOperator;
 
 import io.github.aloubyansky.cryptid.program.JarModels;
-import io.smallrye.classfile.Opcode;
-import io.smallrye.classfile.instruction.InvokeInstruction;
 
 /**
  * What a call in interpreted code runs, as far as its receiver says: the one place the interpreter
@@ -34,18 +32,17 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
      * Finds what a call runs.
      *
      * @param reads what's known so far
-     * @param method the calling method
      * @param call the call
      * @param named the method it names, {@code owner.name+descriptor}
-     * @param receiver what it's called on
+     * @param receiver what it's called on, on the path looked at
      * @return what it runs
      */
-    static Callee of(Reads reads, HeapView heap, String method, InvokeInstruction call, String named, AVal receiver) {
+    static Callee of(Reads reads, HeapView heap, CallSite call, String named, AVal receiver) {
         final JarModels models = reads.models();
         if (models.isExact(named)) {
             return new Callee(named, null, false, null);
         }
-        final boolean special = call.opcode() == Opcode.INVOKESPECIAL;
+        final boolean special = call.special;
         final String inherited = models.inherited(named);
         if (inherited != null) {
             if (models.isExact(inherited) || special && models.isDispatchable(inherited)) {
@@ -59,7 +56,7 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
         }
         final Set<String> types = isVirtual(call) ? heap.allocatedTypes(receiver) : null;
         if (types != null) {
-            final String member = call.name().stringValue() + call.type().stringValue();
+            final String member = call.name + call.descriptor;
             final String here = same(types, t -> models.implementation(t, member));
             if (here != null && (models.isDispatchable(here) || models.isExact(here))) {
                 return new Callee(here, null, false, types);
@@ -70,13 +67,34 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
             }
         }
         if (types == null && isVirtual(call) && isThis(receiver)) {
-            final String only = models.onlyOnThis(method, named);
+            final String only = models.onlyOnThis(call.method, named);
             if (only != null) {
                 return models.hasClass(only.substring(0, only.indexOf('.'))) ? new Callee(only, null, false, null)
                         : new Callee(null, only, true, null);
             }
         }
-        return new Callee(null, models.hasClass(call.owner().asInternalName()) ? null : named, false, types);
+        return new Callee(null, models.hasClass(call.owner) ? null : named, false, types);
+    }
+
+    /**
+     * The one method of the JAR a call of a settled interpretation runs, by the same rules, whether it
+     * returns something or not.
+     *
+     * @param models the JAR's classes
+     * @param call the call
+     * @param named the method it names, {@code owner.name+descriptor}
+     * @return the method, or {@code null} if it isn't known, or another artifact's
+     */
+    static String inJar(JarModels models, CallSite call, String named) {
+        final String inherited = models.inherited(named);
+        if (inherited != null && (models.isExact(inherited) || call.special)) {
+            return inherited;
+        }
+        if (call.receiverTypes != null) {
+            final String member = call.name + call.descriptor;
+            return same(call.receiverTypes, t -> models.implementation(t, member));
+        }
+        return isVirtual(call) ? models.only(named) : null;
     }
 
     /** Whether a value is the method's receiver and nothing else. */
@@ -85,8 +103,8 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
     }
 
     /** Whether a call runs a method by its receiver's class. */
-    static boolean isVirtual(InvokeInstruction call) {
-        return call.opcode() == Opcode.INVOKEVIRTUAL || call.opcode() == Opcode.INVOKEINTERFACE;
+    static boolean isVirtual(CallSite call) {
+        return !call.special && !call.isStatic;
     }
 
     /** The method all classes run, or {@code null} if one runs none known or they run several. */
@@ -116,7 +134,7 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
      * @param named the method it names
      * @return the methods, or {@code null} if none is known
      */
-    JarModels.Overrides overrides(Reads reads, InvokeInstruction call, String named) {
+    JarModels.Overrides overrides(Reads reads, CallSite call, String named) {
         if (!isVirtual(call)) {
             return null;
         }
@@ -125,7 +143,7 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
         if (all == null || types == null) {
             return all;
         }
-        final String member = call.name().stringValue() + call.type().stringValue();
+        final String member = call.name + call.descriptor;
         final Set<String> methods = new TreeSet<>();
         boolean complete = true;
         for (String type : types) {

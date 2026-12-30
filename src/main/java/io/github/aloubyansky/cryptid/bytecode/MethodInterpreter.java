@@ -519,7 +519,7 @@ final class MethodInterpreter {
             case PUTSTATIC -> stores.put(index, new Store.ToStatic(key, stored(frame, key)));
             default -> {
                 final AVal value = stored(frame, key);
-                stores.put(index, new Store.ToField(frame.pop(), key, value));
+                stores.put(index, new Store.ToField(frame.pop(), key, value, reads.siteId(method, index)));
             }
         }
     }
@@ -600,7 +600,7 @@ final class MethodInterpreter {
         for (AVal arg : args) {
             leave(frame, arg);
         }
-        if (Callee.isVirtual(ii)) {
+        if (Callee.isVirtual(cs)) {
             // of all paths reaching the call, as its receiver is
             cs.receiverTypes = heap.allocatedTypes(cs.receiver);
         }
@@ -617,7 +617,7 @@ final class MethodInterpreter {
             cs.created = id;
             final String callee = owner + "." + name + desc;
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
-            final Callee runs = Callee.of(reads, heap, method, ii, callee, receiver);
+            final Callee runs = Callee.of(reads, heap, cs, callee, receiver);
             final String target = runs.here();
             final ExternalReturns.Summary external = runs.summary(reads);
             final String implemented = target != null ? target
@@ -642,7 +642,7 @@ final class MethodInterpreter {
                 folded = constantTest(cs, receiver, args);
             }
             final JarModels.Overrides union = folded == null && target == null && external == null
-                    ? runs.overrides(reads, ii, callee)
+                    ? runs.overrides(reads, cs, callee)
                     : null;
             if (folded != null) {
                 result = target == null ? folded

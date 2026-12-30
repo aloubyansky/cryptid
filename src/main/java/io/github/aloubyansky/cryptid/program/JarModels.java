@@ -464,6 +464,17 @@ public final class JarModels {
         return program().only(named);
     }
 
+    /**
+     * The only method of the program a virtual call may run, if it's of this JAR.
+     *
+     * @param named the method the call names, {@code owner.name+descriptor}
+     * @return the method, or {@code null} if several may run, an interface is named, or it's of another JAR
+     */
+    public String only(String named) {
+        final String only = program().only(named);
+        return only == null || index().methodAt(only) < 0 ? null : only;
+    }
+
     private Calls program() {
         if (program == null) {
             final Hierarchy own = new Hierarchy();

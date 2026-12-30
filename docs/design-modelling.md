@@ -591,6 +591,83 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 
 **Not known**: the time either way takes; whether 2 and 3 are all that's needed in WildFly; how often a method has to be interpreted again, which decides what filling in saves.
 
+##### Sketch: fields kept with their object (D26, agreed 2026-12-30)
+
+**What's wrong today.** What's known is kept where the runtime has it, but for fields:
+
+| | Runtime | Today |
+| --- | --- | --- |
+| Class | the object | the site creating it, `Origin.New` |
+| Array elements, map entries | the array, the map | the same, by the site creating it |
+| Arguments, `this` | the call | merged over all callers; classes also per input, `GivenClasses` |
+| Field value | the object | the field's name: one value for all objects of the program |
+
+So a value read from a field carries notes to find out afterwards whose it is: who stored it, into what, read on what. `StoredParam` does so for parameters, `Kept` for constants (built on the branch `stored-in-one-object`, not merged), and `ThisOf`, `Callers.onReceiver`, `ObjectCalls.expand`, `mayStoreElsewhere` and `HeldConstants` work the notes out.
+
+**Proposed**: the object holds its fields, and a call applies what its method stores to the object it's on.
+
+```java
+void strong() { alg = "SHA-256"; }     // stores into this.alg: part of its result since part 3
+a.strong();                            // this is a: a.alg holds SHA-256, stored by this call
+b.weak();                              // b.alg holds MD5
+a.alg()                                // returns "alg of this": a.alg, SHA-256
+```
+
+1. **What a method stores into what it's given** is part of its result: into `this` and its parameters, by itself or through the methods it calls. It's still interpreted once.
+2. **A call fills it in**: `this` and the parameters become the call's objects and arguments. Objects created in the calling method get their fields; what goes into the caller's own `this` or parameters is part of the caller's result in turn.
+3. **A field read on `this` or a parameter stays "field f of this"** in the method's result, and a call fills it in likewise. If it reaches a crypto call, the callers are followed up to the objects, as they are today.
+4. **An object that isn't known** keeps today's answer. What's stored into one is kept by field name, and added to every read of that field. A read on one gives what's stored into the field of any object.
+
+It's the scoping rule applied to stores: local to the object, or global if nobody knows which.
+
+**What a field holds** is more than the value: the CBOM reports a name where it's chosen, e.g. at `new Conf("SHA-256")`. So each value stays with the call that stored it, as `Callers.Hit` has it now.
+
+**What it replaces**: `StoredParam`, `ThisOf`, `Kept`, and what works them out. "Field f of this" is the one note left.
+
+**What it gives beyond P31's objects set apart**: a place for what a method stores for a class (P36), the objects kept in an object's field (part of P38), and a clone's fields (P44).
+
+**What it doesn't**: an object made in a shared helper is one object (P34). A field overwritten holds both values (P31), as an object's field holds what it does at any time; that takes the order within a method.
+
+**Measured**, throwaway, on the final state of whole runs: which objects each method stores into, applied through all calls. Where a call may run several methods, all of them are taken.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Methods interpreted | 14,325 | 30,383 | 40,685 |
+| Fields stored into, today's facts | 6,496 | 12,304 | 17,404 |
+| Fields of objects, proposed facts | 15,003 | 46,540 | 61,918 |
+| Stores into what it's given, per storing method: median, 99%, most | 3, 54, 155 | 3, 82, 194 | 2, 76, 194 |
+| Stores applied at calls | 104,763 | 567,457 | 621,459 |
+| Time to apply them, one thread | 0.02 s | 0.6 s | 0.1 s |
+| Stores on `this` | 97% | 95% | 95% |
+| Reads on `this` | 86% | 89% | 88% |
+| Reads of a field with several values | 1,501 | 7,907 | 8,583 |
+| of these, on fields never stored on an unknown object | 79% | 59% | 64% |
+
+- **The facts are affordable**: 2 to 4 times as many, and applying them costs little.
+- **Point 3 is the core, not an extra**: nearly 9 of 10 reads are on `this`.
+- **For 21 to 41% of the reads that matter** some store on an unknown object is added, so they gain less or nothing.
+
+**Interpreted again**, counted with step 1's code: the methods reading a field of an object created in the program that got a value after they were interpreted.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Interpretations today | 23,476 | 55,494 | 72,525 |
+| More, if fields were read from the objects | 67 | 189 | 242 |
+
+It's a lower bound: what these methods return may change in turn, and what calls into other artifacts store isn't in it. What changes in the CBOMs isn't known; P31 changed none on the three applications, so a gain there isn't to be expected from telling objects apart alone.
+
+**The way there**, each step compared on the three applications:
+
+1. What a method stores into what it's given, beside today's facts: built, `ObjectFields`, with the same CBOMs. It's worked out from the interpretations' stores and calls each time nothing is left to interpret, so no method is interpreted again for it. Before step 2 it has to say where it's incomplete, or a name would be left out silently:
+   - a call to another artifact's method applies nothing: up to 5,553 calls on Keycloak and 10,639 on WildFly are to methods storing into what they're given (a call is counted again if its method was interpreted again in a later round);
+   - neither does a call that may run several methods, nor a method reference;
+   - a store on an object that isn't known is only in today's facts.
+2. Reads on known objects from the objects.
+3. Reads on `this` and parameters as "field f of this".
+4. The notes and what works them out go.
+
+The examples of P31 in `CommonCodeTest`, above all those where nothing may be left out, are the check for steps 2 and 3.
+
 ##### Sketch: a method interpreted for what it's given (2026-12-30, first part built)
 
 Written before [scopes](#scopes-what-a-call-gives-for-what-its-given-agreed-2026-12-30), which hold the rule. What follows is where inputs come from, what's part of them, and the limits.
@@ -1049,6 +1126,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
 | D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29: the program read once, methods instead of JARs as units, facts asked for in rounds; rounds and the single read measured, for it; the way there decided: in place, in six steps |
 | D25 | What a call gives, and where it's kept | 3.2 | agreed 2026-12-30: a call gives what the method gives for its input; interpreted once and filled in per call, again where the input decides, each checked against the other |
+| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ObjectFields`), nothing reads them yet |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 

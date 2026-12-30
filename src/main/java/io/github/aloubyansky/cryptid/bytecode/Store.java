@@ -7,14 +7,15 @@ package io.github.aloubyansky.cryptid.bytecode;
 sealed interface Store {
 
     /**
-     * Into a field of an object. Which object isn't used yet when it's applied: a field has one
-     * value over all objects, and only parameters stored into it are told apart by object.
+     * Into a field of an object. A field has one value over all objects, in which only parameters
+     * are told apart by object; {@link ObjectFields} keeps the fields of each, which isn't read yet.
      *
      * @param object what the object may be
      * @param field the field, {@code owner.name}
      * @param value the value
+     * @param at the site id of the storing instruction
      */
-    record ToField(AVal object, String field, AVal value) implements Store {
+    record ToField(AVal object, String field, AVal value, int at) implements Store {
     }
 
     /**

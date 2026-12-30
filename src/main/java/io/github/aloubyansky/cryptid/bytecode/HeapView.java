@@ -483,6 +483,32 @@ final class HeapView {
                 returned.params(), kept, returned.objects(), returned.selectors(), causes);
     }
 
+    /**
+     * Collects the objects created at sites a value may be, as far as followed.
+     *
+     * @param value the value
+     * @param method the method whose value it is
+     * @param sites the sites found
+     */
+    void sitesOf(AVal value, String method, Set<Integer> sites) {
+        Set<Ref> found = null;
+        for (Ref o : value.objects()) {
+            if (o instanceof AVal.Created c) {
+                if (found == null) {
+                    found = new HashSet<>();
+                }
+                objectsIn(c.site(), found, method);
+            }
+        }
+        if (found != null) {
+            for (Ref o : found) {
+                if (o instanceof Alloc a) {
+                    sites.add(a.site());
+                }
+            }
+        }
+    }
+
     /** Why a lookup's key may be one that isn't known; none for constants and parameters only. */
     private static Set<AVal.Unknown> unknownKey(AVal key) {
         if (key.anyConst()) {

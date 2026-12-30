@@ -169,6 +169,8 @@ public final class Analyzer {
     /** What's found, for who asks once the fixpoint is reached, and the objects as they see them. */
     private final Reads settled = new SettledReads();
     private final HeapView objects = new HeapView(settled);
+    /** What the fields of each object hold; not read yet. */
+    private final ObjectFields objectFields = new ObjectFields(settled, objects);
     /** What's found, for a method interpreted for a question. */
     private final Reads questionReads = new QuestionReads();
     /** What's found so far, for the method being interpreted, and the objects as they're published. */
@@ -546,6 +548,17 @@ public final class Analyzer {
             }
             interpret(unit);
         }
+        objectFields.settle();
+    }
+
+    /** The method a site is in, {@code owner.name+descriptor}. */
+    String methodOf(int site) {
+        return numbering.methodOf(site);
+    }
+
+    /** What the fields of each object hold, as far as the methods storing into them and their callers are interpreted. */
+    ObjectFields objectFields() {
+        return objectFields;
     }
 
     /**
@@ -1185,6 +1198,7 @@ public final class Analyzer {
      * other reader is.
      */
     private void apply(MethodInterpreter.Interpretation in, String method) {
+        objectFields.interpreted(method, in);
         for (Store store : in.stores()) {
             if (store instanceof Store.ToField f) {
                 putField(f.field(), f.value(), method, isItself(f.object()));

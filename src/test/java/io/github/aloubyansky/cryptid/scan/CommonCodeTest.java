@@ -358,6 +358,330 @@ class CommonCodeTest {
                 """);
     }
 
+    /** Both setters called on one object: nothing it may hold is left out, though another object is set, too. */
+    @Test
+    void nameSetTwice() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); c.weak();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /** A helper given the object sets it: nothing it may hold is left out, though another object is set, too. */
+    @Test
+    void nameSetByAHelper() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void change(Conf c) { c.weak(); }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); change(c);
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /** A setter run through a method reference: nothing it may hold is left out, though another object is set, too. */
+    @Test
+    void nameSetThroughAMethodReference() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); Runnable r = c::weak; r.run();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /**
+     * A setter run through a method reference where another object is set, too: nothing it may hold is left out, though another
+     * object is set, too.
+     */
+    @Test
+    void nameSetThroughAMethodReferenceBesideACall() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); new Conf().weak(); Runnable r = c::weak; r.run();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /** A setter run in a lambda: nothing it may hold is left out, though another object is set, too. */
+    @Test
+    void nameSetInALambda() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    final Conf c = new Conf();
+                    c.strong(); Runnable r = () -> c.weak(); r.run();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /** A setter run in a lambda given the object: nothing it may hold is left out, though another object is set, too. */
+    @Test
+    void nameSetInALambdaGivenIt() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); Consumer<Conf> r = o -> o.weak(); r.accept(c);
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /** An object taken from a list is set: nothing it may hold is left out, though another object is set, too. */
+    @Test
+    void nameSetThroughAListOfObjects() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); List<Conf> l = new ArrayList<>(); l.add(c); l.get(0).weak();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /** An object kept in a static field is set: nothing it may hold is left out, though another object is set, too. */
+    @Test
+    void nameSetThroughAField() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static Conf held;
+                static void change() { held.weak(); }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); held = c; change();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    @Test
+    @Disabled("P44 in docs/roadmap.md: what a clone holds isn't known")
+    void nameOfAClone() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), """
+                static class Conf implements Cloneable {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                    public Conf clone() { try { return (Conf) super.clone(); } catch (Exception e) { return null; } }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); c = c.clone();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /**
+     * A setter called on the object given, or a new one: which object it is isn't known, so neither is what it holds.
+     */
+    @Test
+    void nameSetOnAGivenOrNewObject() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void change(Conf c) { if (c == null) { c = new Conf(); } c.weak(); }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); change(c);
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /**
+     * A setter called on an object of a list, or a new one: which object it is isn't known, so neither is what it holds.
+     */
+    @Test
+    void nameSetOnAListedOrNewObject() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static class Conf {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); List<Conf> l = new ArrayList<>(); l.add(c); (l.isEmpty() ? new Conf() : l.get(0)).weak();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+    }
+
+    /**
+     * A getter called on the object given, or a new one: which object it is isn't known, so neither is what it holds.
+     */
+    @Test
+    void nameReadOnAGivenOrNewObject() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), """
+                static class Conf {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static String of(Conf c) { if (c == null) { c = new Conf(); } return c.alg(); }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    MessageDigest.getInstance(of(c));
+                }
+                """);
+    }
+
+    /**
+     * A getter called on an object of a list, or a new one: which object it is isn't known, so neither is what it holds.
+     */
+    @Test
+    void nameReadOnAListedOrNewObject() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), """
+                static class Conf {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                }
+                static void other() { Conf o = new Conf(); o.weak(); use(o); }
+                static void use(Object o) { }
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong(); List<Conf> l = new ArrayList<>(); l.add(c); Conf d = l.isEmpty() ? new Conf() : l.get(0);
+                    MessageDigest.getInstance(d.alg());
+                }
+                """);
+    }
+
+    /** Objects returned by the methods making them, each set by its caller. */
+    @Test
+    @Disabled("P31 in docs/roadmap.md: a constant stored into a field is any object's")
+    void nameEachObjectMadeElsewhereIsSet() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Conf {
+                    String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    String alg() { return alg; }
+                }
+                static Conf one() { return new Conf(); }
+                static Conf another() { return new Conf(); }
+                static void digest() throws Exception {
+                    Conf c = one();
+                    c.strong();
+                    MessageDigest.getInstance(c.alg());
+                }
+                static void other() { Conf o = another(); o.weak(); o.toString(); }
+                """);
+    }
+
+    /** Names set by constructors and written into objects directly, each object with its own. */
+    @Test
+    @Disabled("P31 in docs/roadmap.md: a constant stored into a field is any object's")
+    void nameEachConstructorSets() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Conf {
+                    String alg;
+                    Conf() { alg = "SHA-256"; }
+                    Conf(int size) { alg = "MD5"; }
+                    String alg() { return alg; }
+                }
+                static void digest() throws Exception { MessageDigest.getInstance(new Conf().alg()); }
+                static void other() { new Conf(1).alg(); }
+                static void another() { Conf c = new Conf(1); c.alg = "SHA-1"; c.toString(); }
+                """);
+    }
+
     @Test
     @Disabled("P31 in docs/roadmap.md: what a field held before stays")
     void nameOverwritten() throws Exception {
@@ -959,8 +1283,11 @@ class CommonCodeTest {
         final Path app = TestJars.compile(tmp, "app", Map.of("org/app/App.java", """
                 package org.app;
                 import java.security.*;
+                import java.util.ArrayList;
                 import java.util.HashMap;
+                import java.util.List;
                 import java.util.Map;
+                import java.util.function.Consumer;
                 import javax.crypto.*;
                 import org.lib.Names;
                 public class App {
