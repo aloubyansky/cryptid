@@ -472,6 +472,44 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    Settled: values and objects follow a method a class inherits as the JVM does (D21, built 2026-12-29), i.e. one that is static or final and called through a subclass, `super.m()`, and a setter or a helper called on a subclass, in any JAR. Jenkins' CBOM is the same; Keycloak's has 12 occurrences more, 6 reached, the curves `secp384r1` and `secp521r1` of generated keys; WildFly's 4 reached keys more, 12 occurrences for 2 `unknown`s in a JWT library, not reached, and 18 `unknown`s, not reached, gave way to the rows of the table looked up, which are reported there. Runs take 0.2 to 1.3 s longer, interpreting 2 to 11% more methods.
 4. **Interpreting as a function**, its stores applied by the engine; `Operations` apart, after which P27 can be done.
+
+   Today `MethodInterpreter` changes the analyzer's tables and `Heap` while it runs, and reads them back:
+
+   | What it writes | Where | Read back in the same interpretation |
+   | --- | --- | --- |
+   | Fields | `MethodEnv.putField`, `putStatic` | yes, a field stored and read in one method |
+   | Array elements, and arrays leaving the method | `Heap.arrayStore`, `leave` | yes |
+   | Map entries | `Heap.put` | yes |
+   | What each call gives: callee, arguments, receiver, lookup, objects of another JAR | `Heap.callResult`, `receiverResult`, `lookup`, `externalObjects`, `externalResultTypes` | yes, all through: whose object is this? |
+   | Sites creating objects and arrays | `Heap.allocation`, `arrayAllocation` | yes, but the code alone says it |
+   | Reads of objects of unknown origin, counted | `Heap.read`, `onCall` | no |
+
+   Reading has an effect too: it's recorded, and queues a method not interpreted yet. That stays, as the engine's own behind `Reads`.
+
+   **Measured** (2026-12-30), throwaway: writes of a kind are held back until the interpretation ends. If a method read what it then changed, it's interpreted again, as already happens today.
+
+   | Held back | CBOMs | Unit tests | Interpretations, the same methods again |
+   | --- | --- | --- | --- |
+   | Fields, arrays and maps | identical | pass | 3 to 4% more |
+   | What calls give | 210 `unknown`s more on Keycloak and WildFly each, 124 in xmlsec's `JCEMapper` | 7 fail | 1% more |
+
+   So stores can be applied afterwards: a read before that finds less, and the rest is added when the method is interpreted again. Looking at the method's own stores first would save that, if run time asks for it. What the method's own calls give must be seen while it's interpreted: without it an object is taken for any object, which stays, as facts only grow. That this is what happens in `JCEMapper` isn't traced. The parts below keep it visible, so they don't have these `unknown`s.
+
+   In parts, each with the same CBOMs:
+
+   1. **`Operations` apart**: constants, arithmetic, conversions, `String` methods and concatenation, over values only. Code moves, nothing else.
+   2. **The interpreter's own parts apart**: the frame (`State`), where branches meet (`Selection`) and the queue become classes of their own, and what one interpretation keeps becomes the fields of an object made for it, in place of up to nine parameters passed along. Code moves, nothing else.
+   3. **Stores in the result**: `Interpretation.stores`, for fields, arrays and maps, applied by the analyzer.
+   4. **Calls in the result**: what each call gives is one immutable record, `CallResult`. The interpretation keeps its own and `Heap` is asked through them, its own first, then the program's. The analyzer compares them with the previous interpretation's, in place of `Heap.recorded` and `commit`. The most delicate part.
+
+      **Scopes** (proposed 2026-12-30, to be reviewed before this part): what's known is local to a call or global, as a stack frame and the heap are at run time, and two questions decide which:
+      - *Does what the invoked method gives depend on what it's given?* If not, it's worked out once and global; if so, it's local to the call passing the input.
+      - *Does the object leave the method?* If not, what's known of it stays local. Returned, it's in the caller's scope; stored, in the scope of what holds it, global for a static field; passed to code that isn't seen, global.
+
+      A lookup goes from the method's own scope to what its caller passed, then to the global one. Only what others can see is published, so fewer facts change. Global means merged: what callers put into one registry can't be told apart when read from it. To be measured first: how many calls' results stay local. Whether an object leaves is tracked for arrays only today (`Heap.leave`).
+   5. **`Reads` in place of `MethodEnv`**: only reads are left in it. Interpreting with a caller's constants is the same function with its stores and calls not applied, so interpreting no longer needs `Heap.frozen`.
+
+   **Order**: parts 1 and 2 first, which change no behaviour. Then what P27 would fix is counted, which needs part 1 only, and interpreting for the objects given is tried on jose4j in a scratch copy, which needs all five. Parts 3 to 5 are done if that justifies them, or when step 5 starts, which needs them too.
 5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.
 6. **Following**: one `Path`, then `Origins` and `Uses`.
 
