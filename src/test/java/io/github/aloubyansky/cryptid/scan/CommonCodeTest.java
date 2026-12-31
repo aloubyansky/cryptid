@@ -540,6 +540,23 @@ class CommonCodeTest {
                 """);
     }
 
+    /** An object's name read at run time is said to be unknown where the object is given it. */
+    @Disabled("P49 in docs/roadmap.md: only the other object's name is reported")
+    @Test
+    void nameOfAnObjectReadAtRunTime() throws Exception {
+        assertAssets(List.of("SHA-256 in <clinit>", "unknown in <clinit>, open"), """
+                static final Md CONFIGURED = new Md(System.getProperty("digest"));
+                static final Md FIXED = new Md("SHA-256");
+                static void digest(boolean b) throws Exception {
+                    MessageDigest.getInstance((b ? CONFIGURED : FIXED).alg);
+                }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
     /** What a getter gives is as open as what it's called on, also where a method chose that. */
     @Test
     void getterOfOneOfTheObjectsNotKnown() throws Exception {

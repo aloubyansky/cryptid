@@ -632,11 +632,16 @@ No reached use loses a name. Jenkins' CBOM is the same. Bouncy Castle's `recover
 
 **Classes in several JARs.** Only Jenkins has any with different contents, 8. The trial took the first copy, and nothing changed.
 
-**The order of interpreting decides results: to be solved first.** With several threads, 5 of 11 runs gave a CBOM other than with one thread, and 5 of 8 with batches, where nothing is read while it's written, so writing at the same time can't be the only reason.
+**The order of interpreting decided results: solved in the trial (2027-01-01).** With several threads, 5 of 11 runs gave a CBOM other than with one thread, and 5 of 8 with batches, where nothing is read while it's written, so writing at the same time can't be the only reason.
 
 - In 4 of the 5 with threads, names differ: the rows of xmlsec's table of algorithms are all given to a `Mac`, too, 210 entries more. In the fifth, and in the one run with batches looked at, only reasons do, a field said to be unknown that isn't otherwise.
 - Today's code depends on the order as well, hidden by its fixed order in each JAR: with the queue reversed, the names are the same on all three applications, but reasons differ at 5 entries on Keycloak and one place on WildFly.
-- Likely cause, not traced: an interpretation takes something for unknown that isn't there yet, and as values only grow, that stays.
+- **The cause**: a method interpreted before what it reads is known may say too much, e.g. that a name is any `Algorithm` object's, as the table looked up in is still empty. Interpreted again it says the right rows, but fields, returns, maps and arrays only grew, so the first answer stayed, and went to a `Mac`.
+- **The rule**: what's known is what the methods' latest results say. What each stores and returns is kept by method; a result replaces the method's one before, and a field holds what all its writers say now. Only a method interpreted more than 12 times keeps what it said before as well, so that it ends; with the queue as it is, none is on Keycloak and WildFly.
+- **Waiting comes first**: the root is a method interpreted before what it depends on is ready. Where that can be told, a read is to say "not known yet", as returns and fields do, rather than guess. Replacing stays for circles, where one has to start without knowing all, and for a guess missed.
+- An operation gives itself as the reason only if what it's computed from has none, and must not count its own: `encode()` and `decode()` of a password hash read what the other stores, and a reason said too early went round for good.
+- **Checked** with one thread and the queue in other orders: the same CBOMs, reasons included, in 7 on Jenkins and 10 each on Keycloak and WildFly, with eight of these random (five on Jenkins), one with what's read queued last. In the random ones up to 58 results were kept for the end's sake, which changed nothing. Interpretations are 40,920 on Keycloak and 57,636 on WildFly, 5% more. With threads it's to be checked once there are any (part 3 of B).
+- **What it changes**: names `main` misses, Camellia's three key wraps in Bouncy Castle's `NTTObjectIdentifiers`, reached on WildFly. And four `unknown`s go, not reached, that were there by accident: two places in Bouncy Castle's OpenPGP code, one of which should have one, for another reason (P49).
 
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
 
