@@ -449,6 +449,36 @@ class CommonCodeTest {
                 """);
     }
 
+    /** What never runs chooses a name in a method of the object: said there, as one passed to a constructor is. */
+    @Disabled("P45 in docs/roadmap.md: a name stored by a call that never runs isn't reported anywhere")
+    @Test
+    void nameSetByWhatNeverRuns() throws Exception {
+        assertAssets(List.of("MD5 in unused", "SHA-256 in digest"), CONF + """
+                static void digests() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    digest(c);
+                }
+                static void unused() throws Exception {
+                    Conf c = new Conf();
+                    c.weak();
+                    digest(c);
+                }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg); }
+                """);
+    }
+
+    /** The name passed to the constructor is chosen at the call, which says itself that it never runs. */
+    @Test
+    void namePassedByWhatNeverRuns() throws Exception {
+        assertAssets(List.of("MD5 in unused", "SHA-256 in digests"), """
+                static class Conf { final String alg; Conf(String alg) { this.alg = alg; } }
+                static void digests() throws Exception { digest(new Conf("SHA-256")); }
+                static void unused() throws Exception { digest(new Conf("MD5")); }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg); }
+                """);
+    }
+
     /** A copy holds what's copied: through a getter that could be overridden, nothing is left out. */
     @ParameterizedTest
     @ValueSource(strings = { "c.alg", "c.alg()" })

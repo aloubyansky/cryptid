@@ -61,8 +61,8 @@ final class StoresAtCalls {
     private record Chosen(int at, AVal value) {
     }
 
-    /** A call of a method's latest interpretation. */
-    private record Caller(Method by, CallSite call) {
+    /** A call of a method's latest interpretation, and whether that method may run. */
+    private record Caller(Method by, CallSite call, boolean runs) {
         String method() {
             return by.name();
         }
@@ -96,7 +96,7 @@ final class StoresAtCalls {
      * @param program which calls may run a method
      * @param graph the methods calling a method, interpreted or not
      * @param writers the methods storing into a field, {@code owner.name}, in every artifact
-     * @param runs whether a method may run: what one that doesn't stores isn't counted (D27)
+     * @param runs whether a method may run: what one that doesn't stores is kept apart (D27, D28)
      */
     StoresAtCalls(ProgramHeap heap, Calls program, CallGraph graph, Function<String, Collection<Method>> writers,
             Predicate<Method> runs) {
@@ -133,7 +133,7 @@ final class StoresAtCalls {
             boolean stores = false;
             boolean elsewhere = false;
             for (ProgramHeap.Stored s : given.getOrDefault(m.name(), Map.of()).keySet()) {
-                if (s.field().equals(field)) {
+                if (s.runs() && s.field().equals(field)) {
                     stores = true;
                     elsewhere |= s.object() != THIS;
                 }
@@ -181,21 +181,19 @@ final class StoresAtCalls {
         Collections.sort(methods);
         for (String name : methods) {
             final Method method = new Method(artifact, name);
-            if (!runs.test(method)) {
-                continue;
-            }
+            final boolean mayRun = runs.test(method);
             final MethodInterpreter.Interpretation in = interpreted.get(name);
             if (in == null) {
                 called.put(method, Set.of());
                 failed.add(method);
                 continue;
             }
-            calls(method, in.calls());
+            calls(method, in.calls(), mayRun);
             for (Store s : in.stores()) {
                 if (s instanceof Store.ToField f) {
                     final List<Chosen> values = new ArrayList<>(2);
                     choose(f.value(), name, f.at(), values);
-                    store(name, targets(f.object(), method), f.field(), values);
+                    store(name, targets(f.object(), method), f.field(), values, mayRun);
                 }
             }
         }
@@ -217,7 +215,7 @@ final class StoresAtCalls {
     }
 
     /** Replaces a method's calls with those of its latest interpretation, and applies what's known of those they run. */
-    private void calls(Method method, List<CallSite> calls) {
+    private void calls(Method method, List<CallSite> calls, boolean mayRun) {
         final Set<String> before = called.get(method);
         if (before != null) {
             for (String named : before) {
@@ -234,7 +232,7 @@ final class StoresAtCalls {
                 now = new HashSet<>();
             }
             now.add(named);
-            final Caller caller = new Caller(method, call);
+            final Caller caller = new Caller(method, call, mayRun);
             callers.computeIfAbsent(named, k -> new ArrayList<>(2)).add(caller);
             // the others are applied as they grow
             for (String callee : List.copyOf(storing.getOrDefault(named, List.of()))) {
@@ -258,7 +256,7 @@ final class StoresAtCalls {
             final ProgramHeap.Stored s = e.getKey();
             final Set<Integer> targets = s.object() >= 0 || s.object() == ProgramHeap.ANY_OBJECT ? Set.of(s.object())
                     : targets(passed(s.object(), by.call()), by.by());
-            store(by.method(), targets, s.field(), fill(e.getValue(), s.at(), by));
+            store(by.method(), targets, s.field(), fill(e.getValue(), s.at(), by), s.runs() && by.runs());
         }
     }
 
@@ -351,12 +349,12 @@ final class StoresAtCalls {
     }
 
     /** Adds values to a field: of an object, or, if either depends on what the method is given, in what it stores then. */
-    private void store(String method, Set<Integer> objects, String field, List<Chosen> values) {
+    private void store(String method, Set<Integer> objects, String field, List<Chosen> values, boolean mayRun) {
         for (int object : objects) {
             for (Chosen c : values) {
                 final boolean open = object < 0 && object != ProgramHeap.ANY_OBJECT || c.value().params() != 0
                         || c.value().mayBeThis();
-                final ProgramHeap.Stored key = new ProgramHeap.Stored(object, field, c.at());
+                final ProgramHeap.Stored key = new ProgramHeap.Stored(object, field, c.at(), mayRun);
                 if (!open) {
                     heap.store(key, c.value());
                     continue;

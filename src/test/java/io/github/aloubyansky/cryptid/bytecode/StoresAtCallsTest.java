@@ -196,14 +196,34 @@ class StoresAtCallsTest {
                 """);
     }
 
-    /** What never runs stores nothing, not even into an object it shares or that isn't known (D27). */
+    /** What never runs stores nothing, not even into an object that isn't known (D27); it's kept apart (D28). */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void neverRuns(boolean apart) throws Exception {
-        assertAlg(apart, List.of("SHA-256 in Conf.strong"), """
+        assertAlg(apart, List.of("SHA-256 in Conf.strong", "if run: any: MD5 in Conf.weak"), """
                 static void main() { Conf c = new Conf(); c.strong(); }
                 static void unused(Conf c) { c.weak(); }
                 static void unused(java.util.List<Conf> l) { l.get(0).weak(); }
+                """);
+    }
+
+    /** An object made by what runs, given a name by what doesn't, as Artemis' pairs of key store types. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void nameGivenByWhatNeverRuns(boolean apart) throws Exception {
+        assertAlg(apart, List.of("SHA-1 in App.main", "if run: MD5 in App.unused"), """
+                static void main() { main("SHA-1"); }
+                static void main(String name) { new Conf(name); }
+                static void unused() { main("MD5"); }
+                """);
+    }
+
+    /** An object made by what never runs holds what's stored into it there. */
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void objectOfWhatNeverRuns(boolean apart) throws Exception {
+        assertAlg(apart, List.of("if run: MD5 in App.unused", "if run: SHA-256 in Conf.strong"), """
+                static void unused() { Conf c = new Conf(); c.strong(); c.set("MD5"); }
                 """);
     }
 
@@ -235,12 +255,24 @@ class StoresAtCallsTest {
                     Asked.of(index, () -> index.closure(m.artifact(), Set.of(m.name())));
                 }
             }
+            // what never runs isn't among them: asked for as a scan of its crypto calls does
+            for (Program.Artifact a : program.artifacts()) {
+                final Set<String> unused = new TreeSet<>();
+                program.models(a.jar()).methods(Set.of("lib/App"), m -> {
+                    if (m.startsWith("lib/App.unused(")) {
+                        unused.add(m);
+                    }
+                });
+                if (!unused.isEmpty()) {
+                    Asked.of(index, () -> index.closure(a.path(), unused));
+                }
+            }
             int site = -1;
             for (Program.Artifact a : program.artifacts()) {
                 final List<String> methods = new ArrayList<>();
                 program.models(a.jar()).methods(Set.of("lib/App"), methods::add);
                 for (String main : methods) {
-                    if (main.startsWith("lib/App.main(")) {
+                    if (main.startsWith("lib/App.main(") || !members.contains(" main(") && main.startsWith("lib/App.unused(")) {
                         for (Analyzer.MethodResult m : Asked.of(index, () -> index.closure(a.path(), Set.of(main))).methods()) {
                             for (CallSite call : m.calls()) {
                                 if (m.method().equals(main) && call.name().equals("<init>")
@@ -255,6 +287,8 @@ class StoresAtCallsTest {
             final TreeSet<String> held = new TreeSet<>();
             add(index, index.heap().held(site, key), "", held);
             add(index, index.heap().held(ProgramHeap.ANY_OBJECT, key), "any: ", held);
+            add(index, index.heap().heldIfRun(site, key), "if run: ", held);
+            add(index, index.heap().heldIfRun(ProgramHeap.ANY_OBJECT, key), "if run: any: ", held);
             for (String m : index.storesAtCalls().open(key).unseen()) {
                 // the others are methods of Conf the example doesn't call
                 if (m.startsWith("lib/App") || held.stream().anyMatch(h -> h.endsWith("in " + shortName(m)))) {
