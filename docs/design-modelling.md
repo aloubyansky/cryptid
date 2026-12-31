@@ -603,6 +603,23 @@ One `Analyzer` over an index of all JARs, used for every artifact, in place of o
 
 No reached use loses a name. Jenkins' CBOM is the same. Bouncy Castle's `recoverXDHSessionData` gives AES only, in place of nine ciphers: right, as both its calls pass AES. Four of Keycloak's initialization vectors, listed twice at one place, are listed once; why isn't traced.
 
+**Only what's read, in any JAR** (second version, one thread). A method is interpreted when it's asked for, or when a method being interpreted reads its result or a field it stores into; nothing is interpreted ahead. The CBOMs are the same as with the first version, reasons included, and no rule about JARs is left.
+
+| | Jenkins | Keycloak | WildFly |
+|---|---|---|---|
+| Methods interpreted, by JAR → only what's read | 9,670 → 5,167 | 23,357 → 16,697 | 34,724 → 23,693 |
+| Interpretations, those done again included | 18,442 → 12,898 | 44,217 → 39,095 | 64,914 → 54,951 |
+| Detecting, seconds, two runs of each | 6.0, 6.1 → 5.1, 5.3 | 19.3, 19.6 → 19.7, 20.8 | 25.1, 25.3 → 22.6, 22.9 |
+
+- **It's only as good as what's said to be read.** At first WildFly took 160 s, as Eclipse's compiler came in through one field. A method counts as putting into every map field it reads if it puts into any map. Bouncy Castle reads `Collections.EMPTY_MAP`, and Eclipse's `CompilationUnitDeclaration.record` compares its own map with it, then puts into its own. Either of two rules is enough, with the same CBOMs on WildFly, 54 s each, and with both on all three applications:
+  - **Nothing is put into an immutable map**: a static final field of the JDK whose map's `put` only throws, as `Collections$EmptyMap` inherits from `AbstractMap`. To be read from the JDK's bytecode; the trial names the two there are, `EMPTY_MAP` and `ZoneId.SHORT_IDS`. The JDK's other 16 map fields a program can access are objects' own, like `Attributes.map`, and may be put into.
+  - The same goes for what `Map.of()` and `Collections.emptyMap()` return, wherever it's kept: a program's field holding only such a map has nothing put into it. Not in the trial; it comes with P46.
+  - **A map only compared isn't put into**, in any field. A method that reads two maps and puts into one still counts for both; telling which takes following the values.
+  - The same goes for empty lists and sets, once what's in collections is followed (P38): only maps are today.
+- **More is done again**, as a method is started before what it reads is known. Interpreting what's read first, or waiting for it in the middle of a method, isn't tried.
+- **The order still matters, less**: with what's read queued last in place of first, one place on Keycloak has another reason, `BaseSAML2BindingBuilder` 323; the names are the same everywhere.
+- **It isn't the least there is**: a method's every read is followed, also of values that never get to what's asked about, like a parser's current token.
+
 **Threads.** One thread takes 14 s for what 12 threads spend 36 to 42 s on, on Keycloak, and 19 s for 54 to 61 s on WildFly: most of that was exchange, and work done again. 95% of it is interpreting code, which only reads the table.
 
 | Detecting, seconds | Jenkins | Keycloak | WildFly |

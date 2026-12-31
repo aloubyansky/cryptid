@@ -468,6 +468,77 @@ class CommonCodeTest {
                 """);
     }
 
+    /** A table made in one call, as one made with put is. */
+    @Disabled("P46 in docs/roadmap.md: what Map.of and the like are given isn't known to be in the map")
+    @Test
+    void tableOfAnImmutableMap() throws Exception {
+        assertAssets(List.of("SHA-256 in <clinit>"), """
+                static final Map<String, Md> TABLE = Map.of("a", new Md("SHA-256"), "b", new Md("MD5"));
+                static void digest() throws Exception { MessageDigest.getInstance(TABLE.get("a").alg); }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
+    /** The map may be the one passed, which nothing is known about: said so, not only what the other holds. */
+    @Disabled("P47 in docs/roadmap.md: a lookup doesn't say that it may be in a map that isn't known")
+    @Test
+    void oneOfTheMapsNotKnown() throws Exception {
+        assertAssets(List.of("SHA-256 in digest, open"), """
+                public static void digest(Map<String, Md> given) throws Exception {
+                    Map<String, Md> m = new HashMap<>();
+                    m.put("a", new Md("SHA-256"));
+                    if (given != null) {
+                        m = given;
+                    }
+                    MessageDigest.getInstance(m.get("a").alg);
+                }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
+    /** The object may be the one from the list, which nothing is known about: said so. */
+    @Disabled("P47 in docs/roadmap.md: a field read doesn't say that it may be of an object that isn't known")
+    @Test
+    void oneOfTheObjectsNotKnown() throws Exception {
+        assertAssets(List.of("SHA-256 in digest, open"), """
+                static void digest(boolean b, List<Md> list) throws Exception {
+                    Md m = new Md("SHA-256");
+                    if (b) {
+                        m = list.get(0);
+                    }
+                    MessageDigest.getInstance(m.alg);
+                }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
+    /** An empty map a field starts with holds nothing, and hides nothing. */
+    @Test
+    void fieldStartingWithAnEmptyMap() throws Exception {
+        assertAssets(List.of("SHA-256 in fill"), """
+                static Map<String, Md> table = Map.of();
+                static void fill() {
+                    Map<String, Md> m = new HashMap<>();
+                    m.put("a", new Md("SHA-256"));
+                    table = m;
+                }
+                static void digest() throws Exception { fill(); MessageDigest.getInstance(table.get("a").alg); }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
     /** A name set on an object a factory returns is only that one's, as the mode of an XMLCipher is. */
     @Test
     void nameSetOnAnObjectReturned() throws Exception {
