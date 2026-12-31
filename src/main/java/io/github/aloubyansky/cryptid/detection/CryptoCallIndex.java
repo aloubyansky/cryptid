@@ -17,10 +17,10 @@ import java.util.TreeSet;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.bytecode.Route;
 import io.github.aloubyansky.cryptid.detection.MethodSummary.Refs;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
@@ -168,7 +168,7 @@ public final class CryptoCallIndex {
      * @param types the class hierarchy, for specs matching subtypes
      * @return the index
      */
-    public static CryptoCallIndex of(Analyzer.MethodResult method, CryptoApiMatcher matcher, Types types) {
+    public static CryptoCallIndex of(MethodResult method, CryptoApiMatcher matcher, Types types) {
         return of(List.of(method), matcher, types);
     }
 
@@ -180,7 +180,7 @@ public final class CryptoCallIndex {
      * @param types the class hierarchy, for specs matching subtypes
      * @return the index
      */
-    public static CryptoCallIndex of(List<Analyzer.MethodResult> methods, CryptoApiMatcher matcher, Types types) {
+    public static CryptoCallIndex of(List<MethodResult> methods, CryptoApiMatcher matcher, Types types) {
         return of(MethodSource.of(methods, types), matcher);
     }
 
@@ -286,9 +286,9 @@ public final class CryptoCallIndex {
      * @param route the calls, or {@code null} if not known
      * @return the chain, entering the caller's call first; {@link CallChain#ROOT} if not known
      */
-    CallChain chain(Callers.Route route) {
+    CallChain chain(Route route) {
         CallChain chain = CallChain.ROOT;
-        for (Callers.Route r = route; r != null; r = r.below()) {
+        for (Route r = route; r != null; r = r.below()) {
             // the method summarized, so that a walk returning there knows the method of the call
             summary(source.id(r.site().caller(), r.site().artifact()));
             chain = chain.enter(r.site().call());
@@ -304,7 +304,7 @@ public final class CryptoCallIndex {
         return callsTo.computeIfAbsent(method, k -> {
             final List<CallSite> result = new ArrayList<>();
             for (int id : source.methods()) {
-                final Analyzer.MethodResult m = source.result(id);
+                final MethodResult m = source.result(id);
                 if (m == null) {
                     continue;
                 }
@@ -405,7 +405,7 @@ public final class CryptoCallIndex {
             final CallSite call = s.returning().get(o);
             if (call != null && !path.contains(call)) {
                 final int callee = source.target(method, call);
-                final Analyzer.MethodResult m = source.result(callee);
+                final MethodResult m = source.result(callee);
                 if (m != null) {
                     final AVal returned = m.returned();
                     resolve(callee, returned.createdSites(), returned.params(), path.enter(call), result, visited);
@@ -515,7 +515,7 @@ public final class CryptoCallIndex {
             final Refs refs = MethodSummary.expand(s.receivers(), origins, params);
             origins = refs.origins();
             params = refs.params();
-            final Analyzer.MethodResult m = s.result();
+            final MethodResult m = s.result();
             for (int o : new TreeSet<>(origins)) {
                 if (!visited.add(new Visited(method, o, path))) {
                     continue;
@@ -569,7 +569,7 @@ public final class CryptoCallIndex {
                 return;
             }
             add(s.parameterEvents().getOrDefault(k, List.of()), path, hops);
-            final Analyzer.MethodResult m = s.result();
+            final MethodResult m = s.result();
             // passed on to further callees
             for (CallSite cs : m.calls()) {
                 final int callee = source.target(method, cs);

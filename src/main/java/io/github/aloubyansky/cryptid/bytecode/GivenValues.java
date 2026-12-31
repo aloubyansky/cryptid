@@ -22,7 +22,7 @@ import io.github.aloubyansky.cryptid.program.Calls;
  * object never goes with what another's runs.
  *
  * <p>
- * Asked only where that may tell more, see {@link #mayTellMore}. A caller that doesn't know the object
+ * Asked only where that may tell more, see {@link GivenObjects#mayTellMore}. A caller that doesn't know the object
  * leaves the value as it is without callers.
  */
 final class GivenValues {
@@ -32,12 +32,12 @@ final class GivenValues {
     /** The calls up an object is followed to where its class is known. */
     static final int MAX_CALLS_UP = 3;
 
-    private final DemandCallIndex index;
+    private final Facts facts;
     private final Calls calls;
     private final Set<String> analyzedClasses;
 
-    GivenValues(DemandCallIndex index, Calls calls, Set<String> analyzedClasses) {
-        this.index = index;
+    GivenValues(Facts facts, Calls calls, Set<String> analyzedClasses) {
+        this.facts = facts;
         this.calls = calls;
         this.analyzedClasses = analyzedClasses;
     }
@@ -45,23 +45,23 @@ final class GivenValues {
     /**
      * The value of an argument.
      *
-     * @param analyzer the analysis of the artifact the call is in
+     * @param artifact the path of the artifact the call is in
      * @param site the call
      * @param arg the argument's index
      * @return its value for what callers give, or as the method alone has it
      */
-    AVal value(Analyzer analyzer, CallSite site, int arg) {
+    AVal value(String artifact, CallSite site, int arg) {
         final AVal alone = site.args()[arg];
         if (site.index() < 0) {
             return alone;
         }
         final String method = site.method();
         final boolean ofAnyObject = alone.stored().stream().anyMatch(AVal.StoredParam::anyObject);
-        final GivenOnes fields = ofAnyObject || alone.mayDifferByObject() ? analyzer.fieldsOf(method) : GivenOnes.NONE;
-        if (fields.none() && !ofAnyObject && !mayTellMore(alone, analyzedClasses)) {
+        final GivenOnes fields = ofAnyObject || alone.mayDifferByObject() ? facts.fieldsOf(artifact, method) : GivenOnes.NONE;
+        if (fields.none() && !ofAnyObject && !GivenObjects.mayTellMore(alone, analyzedClasses)) {
             return alone;
         }
-        final GivenOnes used = used(analyzer.result(method)).or(fields);
+        final GivenOnes used = used(facts.result(artifact, method)).or(fields);
         if (used.none()) {
             return alone;
         }
@@ -71,7 +71,7 @@ final class GivenValues {
         }
         AVal result = AVal.NONE;
         for (GivenObjects given : inputs.size() > MAX_INPUTS ? List.of(merged(inputs)) : inputs) {
-            final AVal v = given.equals(GivenObjects.NONE) ? alone : valueGiven(analyzer, site, arg, given);
+            final AVal v = given.equals(GivenObjects.NONE) ? alone : valueGiven(artifact, site, arg, given);
             if (v != null) {
                 result = result.merge(v);
             }
@@ -81,8 +81,8 @@ final class GivenValues {
     }
 
     /** The argument's value for an input, or {@code null} if the call isn't reached with it. */
-    private static AVal valueGiven(Analyzer analyzer, CallSite site, int arg, GivenObjects given) {
-        final List<CallSite> found = analyzer.callsGiven(site.method(), given);
+    private AVal valueGiven(String artifact, CallSite site, int arg, GivenObjects given) {
+        final List<CallSite> found = facts.callsGiven(artifact, site.method(), given);
         if (found == null) {
             return site.args()[arg];
         }
@@ -95,7 +95,7 @@ final class GivenValues {
     }
 
     /** The objects given to a method that its calls into analyzed code are on, or pass on. */
-    private GivenOnes used(Analyzer.MethodResult method) {
+    private GivenOnes used(MethodResult method) {
         boolean self = false;
         long params = 0;
         for (CallSite cs : method == null ? List.<CallSite> of() : method.calls()) {
@@ -114,31 +114,6 @@ final class GivenValues {
     }
 
     /**
-     * Whether the classes of objects given may tell more of a value: something of it isn't known
-     * because of a call into analyzed code, or it's one of several constants, e.g. those of a getter's
-     * overrides.
-     */
-    static boolean mayTellMore(AVal value, Set<String> analyzedClasses) {
-        if (value.consts().size() > 1) {
-            return true;
-        }
-        if (value.completeness() == AVal.Completeness.EXACT) {
-            return false;
-        }
-        for (AVal.Unknown u : value.causes()) {
-            if (u.detail() != null && (u.kind() == AVal.Cause.CALL || u.kind() == AVal.Cause.LIMIT)) {
-                // a call's is owner.name, a limit's says of what, then owner.name+descriptor
-                final int from = u.detail().lastIndexOf(' ') + 1;
-                final int to = u.detail().indexOf('.', from);
-                if (to > 0 && analyzedClasses.contains(u.detail().substring(from, to))) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
      * What the calls reaching a method give it, each with the classes of one object per parameter.
      *
      * @param used the objects that matter
@@ -154,15 +129,11 @@ final class GivenValues {
             add(GivenObjects.NONE, result);
             return result.values();
         }
-        final List<Callers.Call> reaching = index.callsReaching(method);
+        final List<Call> reaching = facts.callsReaching(method);
         if (reaching.isEmpty() || calls.jdkMayCall(method)) {
             add(GivenObjects.NONE, result);
         }
-        for (Callers.Call c : reaching) {
-            if (c.analyzer() == null) {
-                add(GivenObjects.NONE, result);
-                continue;
-            }
+        for (Call c : reaching) {
             final CallSite cs = c.call();
             boolean onThis = used.self() && !cs.isStatic() && cs.receiver().mayBeThis();
             long passed = !used.self() || cs.isStatic() ? 0 : cs.receiver().params();
@@ -189,9 +160,9 @@ final class GivenValues {
     }
 
     /** Adds what a call gives a method, its caller being given some objects itself. */
-    private void given(Callers.Call c, GivenObjects outer, String method, GivenOnes used, Map<String, GivenObjects> to) {
+    private void given(Call c, GivenObjects outer, String method, GivenOnes used, Map<String, GivenObjects> to) {
         final CallSite cs = c.call();
-        Map<String, Set<Integer>> self = !used.self() || cs.isStatic() ? null : c.analyzer().objectsOf(cs.receiver(), outer);
+        Map<String, Set<Integer>> self = !used.self() || cs.isStatic() ? null : facts.objectsOf(c.path(), cs.receiver(), outer);
         if (self != null && !cs.special) {
             // an object whose class overrides the method doesn't get here
             final Map<String, Set<Integer>> running = new TreeMap<>();
@@ -209,7 +180,7 @@ final class GivenValues {
         final Map<String, Set<Integer>>[] args = new Map[cs.args.length];
         for (int p = 0; p < args.length && p < AVal.MAX_PARAMS; p++) {
             if ((used.params() & 1L << p) != 0) {
-                args[p] = c.analyzer().objectsOf(cs.args[p], outer);
+                args[p] = facts.objectsOf(c.path(), cs.args[p], outer);
             }
         }
         // each class apart, as long as they aren't too many

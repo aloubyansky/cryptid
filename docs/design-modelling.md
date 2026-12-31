@@ -254,8 +254,8 @@ The classes follow how the analysis grew: within a method, within a JAR, over al
 | Question | Answered today in |
 | --- | --- |
 | Which methods may a call run? | six places: `JarModels` (`isExact`, `isDispatchable`, `overrides`: in one JAR), `MethodInterpreter` (`dispatch`, `externalDispatch`, `union`), `DemandCallIndex.resolveDispatch`, `Callers.dispatchSources` (from a method to its calls), `MethodSource.target` (the exact signature, for objects), `CallGraph.dispatch` (for reachability) |
-| By which calls did it come here? | five types: `Callers.Route`, `Walk.Frame`, `Callers.Link`, `CallChain`, and `AVal.Alloc.via` for one level |
-| Where does it come from, between methods? | four walks: `Callers.Walk`, `Callers.onReceiver`, `ObjectCalls.expand` (on the heap since step 4 of D26), `CryptoCallIndex` |
+| By which calls did it come here? | four types: `Route`, `CallerWalk.Way`, `CallChain`, and `AVal.Alloc.via` for one level |
+| Where does it come from, between methods? | four walks: `CallerWalk`, `Callers.onReceiver`, `ObjectCalls.expand` (on the heap since step 4 of D26), `CryptoCallIndex` |
 | What changed, and who read it? | twice: `Worklist` with `Fixpoint` within a JAR, `Workers` with `Published`, subscribers and question bits between JARs |
 | What is in this class? | once since step 1 below: `Program.read`; before, each JAR's analyzer read it again, for its index |
 
@@ -521,28 +521,29 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
 | | What | Done when |
 | --- | --- | --- |
-| A | The classes answering questions apart, [below](#one-way-dependencies-the-split-proposed-2026-12-31) | dependencies go one way, the CBOMs are the same |
+| A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B | Step 5, one table of facts. First a throwaway version: which rules hold in one JAR only, 12 threads on one table, classes in several JARs | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime |
 | C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). First the two errors of its trial: WebAuthn's lost names, `XMLCipher`'s wrong wrap | one walk up the callers; `GivenValues`, `GivenObjects` and `Callers.onReceiver` are gone |
-| D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of five types |
+| D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
 
 B and C are each to leave less code than they found. Blocks (P31, P39) come after D.
 
 Not taken: a new analysis beside the old one until they agree, which is two to maintain, with nothing gained before the end. Steps 1 and 2 are backed by the trial. 5 is the largest and least known, and comes when 1 to 4 have made what it replaces smaller.
 
-##### One-way dependencies: the split (proposed 2026-12-31)
+##### One-way dependencies: the split (built 2026-12-31)
 
-Ten classes of `bytecode`, 3,372 of its 7,678 lines of code, depend on each other in a circle: `Analyzer`, `CallResolver`, `Callers`, `DemandCallIndex`, `Evaluation`, `Flow`, `GivenValues`, `ObjectCalls`, `StoresAtCalls`, `Workers`. Three things close it:
+Ten classes of `bytecode`, 3,372 of its 7,678 lines of code, depended on each other in a circle: `Analyzer`, `CallResolver`, `Callers`, `DemandCallIndex`, `Evaluation`, `Flow`, `GivenValues`, `ObjectCalls`, `StoresAtCalls`, `Workers`. Three things closed it:
 
-- **Types are nested in the class that makes them.** Whoever names a method's result depends on `Analyzer`, whoever names a call site on `Callers`.
-- **`DemandCallIndex` is both what's asked and what answers.** `Evaluation` and `GivenValues` are made by it and ask it for facts.
-- **`Callers.Call` carries an `Analyzer` and an `ObjectCalls`**, so finding the calls to a method needs what follows objects.
+- **Types were nested in the class that makes them.** Whoever named a method's result depended on `Analyzer`, whoever named a call site on `Callers`.
+- **`DemandCallIndex` was both what's asked and what answers.** `Evaluation` and `GivenValues` were made by it and asked it for facts.
+- **`Callers.Call` carried an `Analyzer` and an `ObjectCalls`**, so finding the calls to a method needed what follows objects.
 
 ```mermaid
 flowchart TB
   index["<b>DemandCallIndex</b><br/>puts the parts together, answers detection"]
   subgraph following [Following: per question]
-    callers["Callers, GivenValues"]
+    callers["Callers"]
+    given["GivenValues"]
     flow["Flow"]
     eval["Evaluation"]
     objects["ObjectCalls"]
@@ -557,8 +558,9 @@ flowchart TB
     kept["<b>KeptResults</b><br/>final results, and what's missing"]
   end
   analyzer["Analyzer, StoresAtCalls, ProgramHeap"]
-  index --> rounds & callers
-  callers --> eval & objects & walk & facts
+  index --> rounds & callers & given
+  callers --> eval & objects & walk
+  given --> facts
   eval --> walk & facts
   objects --> resolver
   flow --> resolver
@@ -578,12 +580,13 @@ flowchart TB
 | `CallerWalk` | `Callers.Walk` with its steps' interface | a question | |
 | `MethodResult`; `Site`, `Hit`, `Route`, `Call` and the like, `Gap` | from `Analyzer`, `Callers` and `Flow`, types of their own | | never |
 
-- **`Call` says its artifact only**; whoever needs the analysis asks `Facts`.
+- **`Call` says its artifact only**; whoever needs the analysis asks `Facts`, or `CallResolver.inCaller`.
+- **`ObjectCalls` keeps nothing**: it asks for the one call at a site (`CallResolver.callAt`), where a copy of each artifact's methods, indexed, was kept for it.
 - **`ObjectCalls` and `Callers` still ask each other**, as an object's field may be a caller's value and the other way round. That's in the matter. They do so through `CallResolver`, which knows neither.
 - **What B replaces is in one place then**: `ArtifactAnalyses`, `Workers` and `ExternalReturns`, behind `Facts`.
-- **A test keeps the direction**: it reads the imports and names of the package's classes and fails on a circle. Packages for the layers come after B, as much of what they'd have to make public goes there.
+- **A test keeps the direction**, `DependencyDirectionTest`: it reads the package's class files, and fails on a circle or if what's known depends on what follows it. Two small groups stay together: `Site`, `Arg`, `Hit`, `Route` and `Lookup`, and `Frame` with `MeetingPoints`. Packages for the layers come after B, as much of what they'd have to make public goes there.
 
-Steps, each compared on the three applications: (1) the types on their own, (2) `CallerWalk`, and `Call` without the analysis, (3) `DemandCallIndex` taken apart, (4) the test. The CBOMs, interpretations and run times are to stay as they are. It moves code more than it removes any.
+The CBOMs of the three applications are the same, and runs take as long. `DemandCallIndex` has 314 lines, from 1,113. The package has 2% more code, as the parts now have a class each; B takes most of `ArtifactAnalyses` away.
 
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
 
@@ -604,7 +607,7 @@ That's how it is at run time, where each call has a frame of its own and the hea
 
 A case missed gives more alternatives than there are, or an `unknown`. That isn't harmless: a name that belongs to another object is a wrong entry in the CBOM. So where it isn't sure that filling in is enough, the method is interpreted again, and filling in is extended where the check shows the same answers.
 
-**A reference says whose it is.** A parameter carries its method today, `StoredParam(method, index)`. `this` does where a value leaves its method: inside, `AVal.RECEIVER` is the `this` of the method being read; passed on or stored into another object, it becomes `AVal.ThisOf(method)`. Where the object itself isn't known, the method still tells its class: of the calls storing the field, those that can't be on an object of that class are left out (`Callers.Walk.mayBeOn`, `Calls.mayBeBoth`). So siblings are kept apart; two objects of one class aren't, which takes a result per call.
+**A reference says whose it is.** A parameter carries its method today, `StoredParam(method, index)`. `this` does where a value leaves its method: inside, `AVal.RECEIVER` is the `this` of the method being read; passed on or stored into another object, it becomes `AVal.ThisOf(method)`. Where the object itself isn't known, the method still tells its class: of the calls storing the field, those that can't be on an object of that class are left out (`CallerWalk.mayBeOn`, `Calls.mayBeBoth`). So siblings are kept apart; two objects of one class aren't, which takes a result per call.
 
 **Local or global.** Two questions decide where what's known is kept:
 
@@ -664,7 +667,7 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 | The argument is | Example | Answered by | Jenkins, Keycloak, WildFly |
 | --- | --- | --- | --- |
 | known in the method | `getInstance("MD5")` | its interpretation | 154, 944, 1,017 |
-| a parameter | `getInstance(name)` | `Callers.Walk`, up the callers | 53, 105, 141 |
+| a parameter | `getInstance(name)` | `CallerWalk`, up the callers | 53, 105, 141 |
 | chosen by a parameter | `strong ? "SHA-512" : "MD5"` | the same walk, then the method interpreted with the caller's constants (`Constants`) | 7, 29, 58 |
 | a field of a known object | `conf.alg` | the heap (`ProgramHeap.given`) | 0, 25, 30 |
 | a field of `this` | `this.alg` | `Callers.onReceiver`, a walk of its own | 12, 48, 67 |
@@ -712,7 +715,7 @@ Where it has to differ from a run, it's as all runs are looked at together:
 
 **Steps**, each keeping the three CBOMs the same or better, with time and memory measured:
 
-1. Parameters, and choices made by them. Built 2026-12-31 for what's chosen or put together: `MethodInput` in place of `Constants`, and `Evaluation`, which passes what a caller gives down every way to the call, not the first one only. Names put together from parameters (P27) come with it. `Callers.Walk` still finds the callers, and what's only passed through: most of what it does for that is about fields of objects, so it goes with step 2. A choice by a `boolean` is still reported where it's made, not at the caller.
+1. Parameters, and choices made by them. Built 2026-12-31 for what's chosen or put together: `MethodInput` in place of `Constants`, and `Evaluation`, which passes what a caller gives down every way to the call, not the first one only. Names put together from parameters (P27) come with it. `CallerWalk` still finds the callers, and what's only passed through: most of what it does for that is about fields of objects, so it goes with step 2. A choice by a `boolean` is still reported where it's made, not at the caller.
 2. Objects: in place of `GivenValues`, `GivenObjects` and `Callers.onReceiver`, and of `StoredParam` and `ThisOf` where they stand for objects that aren't known. It bears on P1, P5, P16, P40 and P41.
 3. Blocks (P31, P39), within one method.
 
@@ -763,7 +766,7 @@ a.alg()                                // returns "alg of this": a.alg, SHA-256
 
 It's the scoping rule applied to stores: local to the object, or global if nobody knows which.
 
-**What a field holds** is more than the value: the CBOM reports a name where it's chosen, e.g. at `new Conf("SHA-256")`. So each value stays with the call that stored it, as `Callers.Hit` has it now.
+**What a field holds** is more than the value: the CBOM reports a name where it's chosen, e.g. at `new Conf("SHA-256")`. So each value stays with the call that stored it, as `Hit` has it now.
 
 **What it replaces**: what works out `StoredParam` and `Kept` for objects that are known, see step 4 below. For the others, `StoredParam` and `ThisOf` stay, beside "field f of this".
 
@@ -822,13 +825,13 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
 
 1. What a method stores into what it's given, beside today's facts: built, `StoresAtCalls`, with the same CBOMs. There's one for the program, filling `ProgramHeap` after each round from the stores and calls of the methods interpreted, so no method is interpreted again for it. A call is applied to every method it may run, in any artifact. What's stored into an object that isn't known is kept as any object's, and `open` says why a field may hold more than that: methods not interpreted yet, and methods something unseen may call: the JDK, a method handle, or what calls entry points. What a method that isn't reached stores is left out (D27).
 2. Reads on known objects from the objects, through `HeapView`: built for names and sizes, `String` and `int` fields. `ProgramHeap.held` leaves out the constants only other objects hold.
-   - **It waits**: such a read isn't known until what may store into the field is interpreted, asked for between rounds (`DemandCallIndex.tellApart`). Where that can't all be known, it gives the field's value for all objects, as before.
+   - **It waits**: such a read isn't known until what may store into the field is interpreted, asked for between rounds (`FieldsApart.next`). Where that can't all be known, it gives the field's value for all objects, as before.
    - **Nothing is left out where something unknown is stored**: it may be what another object holds, e.g. in a copy made through a getter that could be overridden.
    - **Measured**: 18, 21 and 27 fields read so on Jenkins, Keycloak and WildFly; the CBOMs are the same. The other reads are on `this` or a parameter, step 3.
 3. Reads on `this` and parameters as "field f of this": built.
    - **Getters**, for names and sizes. What a method returns says what of it was read from which field of `this`, and what wasn't (`AVal.Split`); a call on objects that are known puts in what those hold (`HeapView.onCall`), one on the caller's own `this` leaves it to the caller's callers, in any artifact.
    - **The split is beside the value, not in place of it**: the value has what any object holds, as before, so whatever doesn't know of the split takes too much and loses nothing.
-   - **Only fields worth it are asked for** (`DemandCallIndex.worthTellingApart`): those with several constants, or one and something unknown. Asking for all took Keycloak 13% and WildFly 17% longer.
+   - **Only fields worth it are asked for** (`FieldsApart.worthTellingApart`): those with several constants, or one and something unknown. Asking for all took Keycloak 13% and WildFly 17% longer.
    - **Measured** against step 2: the CBOMs are the same, Keycloak takes 6% longer, Jenkins and WildFly as long.
    - **A field of `this` read for the crypto call itself, and an object passed as a parameter**: the callers are followed up to the objects they give, as for classes, and the method is interpreted again with these (`GivenValues`, `GivenObjects`). Objects of one class are one input, since what's found is merged in the end. What a constructor or setter was passed is followed from these objects, too.
    - **Only where every caller knows its object**: one that doesn't may give any, so nothing any holds is left out then. Without this, 28 occurrences on Keycloak were lost, WebAuthn's RSA-PSS and Ed25519 among them, which come from a table.
@@ -1333,7 +1336,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes come from the objects read, directly, through getters, or as callers give them, steps 2 and 3; of step 4, `Callers.onReceiver` is left |
 | D27 | Whether what a method stores counts if it never runs | 3.2 | no, decided 2026-12-30: only what a method reached from an entry point stores does; all of it where reachability isn't known, or the use itself isn't reached; built with step 2 of D26, `ProgramReach.mayRun` |
 | D28 | What the heap does with what code that never runs stores | 3.2 | decided 2026-12-31: it counts for what an object is given, so that names chosen in unreached code are reported there as not reached, never for what an object holds; built with step 4 of D26 |
-| D29 | In which order the value analysis is finished | 3.2 | agreed 2026-12-31: one-way dependencies, one table of facts, one way to follow values, then objects; improvements of what's followed after that. The split for the first is proposed |
+| D29 | In which order the value analysis is finished | 3.2 | agreed 2026-12-31: one-way dependencies, one table of facts, one way to follow values, then objects; improvements of what's followed after that. The first is built |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 

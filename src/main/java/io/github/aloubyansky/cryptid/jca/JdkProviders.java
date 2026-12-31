@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.smallrye.classfile.Attributes;
 import io.smallrye.classfile.ClassFile;
 import io.smallrye.classfile.ClassModel;
@@ -184,7 +185,7 @@ public final class JdkProviders {
     private static String providerName(String internalName, byte[] classFile) {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClassFile(classFile);
-        for (Analyzer.MethodResult m : analyzer.analyze()) {
+        for (MethodResult m : analyzer.analyze()) {
             if (!m.method().startsWith(internalName + ".<init>")) {
                 continue;
             }

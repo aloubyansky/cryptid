@@ -148,7 +148,7 @@ class AnalyzerTest {
 
     @Test
     void valuesNothingIsKnownAboutSayWhy() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Causes.java", CAUSES);
+        final List<MethodResult> methods = analyze("org/acme/Causes.java", CAUSES);
         assertCauses(methods, "call", "call java/lang/System.getenv");
         assertCauses(methods, "lookup", "lookup java/util/Map.get");
         assertCauses(methods, "field", "field org/acme/Causes.unset");
@@ -190,13 +190,13 @@ class AnalyzerTest {
      */
     @Test
     void partlyKnownValuesStayOpenThroughStringOperations() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Causes.java", CAUSES);
+        final List<MethodResult> methods = analyze("org/acme/Causes.java", CAUSES);
         assertCauses(methods, "partlyConcatenated", "call java/lang/System.getenv");
         assertCauses(methods, "partlyUpperCased", "call java/lang/System.getenv");
         assertCauses(methods, "partlyValueOf", "call java/lang/System.getenv");
     }
 
-    private static void assertCauses(List<Analyzer.MethodResult> methods, String caller, String... expected) {
+    private static void assertCauses(List<MethodResult> methods, String caller, String... expected) {
         final AVal v = call(methods, caller, "getInstance").args()[0];
         assertEquals(List.of(expected), v.causes().stream().map(u -> u.kind().label() + " " + u.detail()).toList(),
                 caller + " " + v);
@@ -204,7 +204,7 @@ class AnalyzerTest {
 
     @Test
     void methodReferencesAreCallSites() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Refs.java", REFS);
+        final List<MethodResult> methods = analyze("org/acme/Refs.java", REFS);
         final CallSite cs = call(methods, "constructor", "<init>");
         assertEquals("java/lang/StringBuilder", cs.owner());
         assertEquals("()V", cs.descriptor());
@@ -215,13 +215,13 @@ class AnalyzerTest {
         assertEquals(List.of(), result(methods, "concat").calls());
     }
 
-    private static Analyzer.MethodResult result(List<Analyzer.MethodResult> methods, String name) {
+    private static MethodResult result(List<MethodResult> methods, String name) {
         return methods.stream().filter(r -> r.method().contains("." + name)).findFirst().orElseThrow();
     }
 
     @Test
     void constantsReturnedByMethodsReachCallSites() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Returns.java", RETURNS);
+        final List<MethodResult> methods = analyze("org/acme/Returns.java", RETURNS);
         assertEquals(Set.of("SHA256withRSA", "SHA384withRSA", "SHA256withRSAandMGF1"),
                 arg(methods, "signature", "getInstance"));
         assertEquals(Set.of("AES/GCM/NoPadding"), arg(methods, "cipher", "getInstance"));
@@ -236,7 +236,7 @@ class AnalyzerTest {
      */
     @Test
     void fieldsCarryTheStoringMethodsParameters() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Holder.java", FIELDS);
+        final List<MethodResult> methods = analyze("org/acme/Holder.java", FIELDS);
         final CallSite cs = call(methods, "hash", "getInstance");
         assertEquals(0, cs.args()[0].params(), cs.args()[0].toString());
         // but the constructor's parameter it was stored from, read on the receiver: a call to the
@@ -274,7 +274,7 @@ class AnalyzerTest {
     /** {@code X.class.getName()} is a constant; the name of a class known only at run time isn't. */
     @Test
     void namesOfClassLiteralsAreConstants() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Names.java", CLASS_NAMES);
+        final List<MethodResult> methods = analyze("org/acme/Names.java", CLASS_NAMES);
         assertEquals(Set.of("org.acme.Names$SHA256"), call(methods, "register", "put").args()[1].consts());
         assertEquals(Set.of("SHA256"), arg(methods, "simple", "getInstance"));
         assertEquals(Set.of(), arg(methods, "unknown", "getInstance"));
@@ -339,7 +339,7 @@ class AnalyzerTest {
      */
     @Test
     void arrayElementsAreFollowedWhereNoOtherCodeWritesThem() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Tables.java", ARRAYS);
+        final List<MethodResult> methods = analyze("org/acme/Tables.java", ARRAYS);
         assertElement(methods, "local", Set.of("RSA", "EC"), AVal.Completeness.EXACT);
         assertElement(methods, "passedBefore", Set.of("RSA"), AVal.Completeness.OPEN);
         assertElement(methods, "passedAfter", Set.of("RSA"), AVal.Completeness.EXACT);
@@ -410,7 +410,7 @@ class AnalyzerTest {
      */
     @Test
     void parametersSelectConstants() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Select.java", SELECTION);
+        final List<MethodResult> methods = analyze("org/acme/Select.java", SELECTION);
         assertSelected(methods, "viaHelper", Set.of("SHA256withRSA", "SHA384withRSA"), 1);
         assertSelected(methods, "viaConstant", Set.of("SHA256withRSA", "SHA384withRSA"), 0);
         assertSelected(methods, "inline", Set.of("RSASSA-PSS", "SHA256withRSA"), 1);
@@ -419,30 +419,30 @@ class AnalyzerTest {
         assertSelected(methods, "lookup", Set.of("RSA", "EC"), 1);
     }
 
-    private static void assertSelected(List<Analyzer.MethodResult> methods, String caller, Set<Object> consts, long selectors) {
+    private static void assertSelected(List<MethodResult> methods, String caller, Set<Object> consts, long selectors) {
         final AVal v = call(methods, caller, "getInstance").args()[0];
         assertEquals(consts, v.consts(), caller);
         assertEquals(selectors, v.selectors(), caller + " " + v);
     }
 
-    private static void assertElement(List<Analyzer.MethodResult> methods, String caller, Set<Object> consts,
+    private static void assertElement(List<MethodResult> methods, String caller, Set<Object> consts,
             AVal.Completeness completeness) {
         final AVal v = call(methods, caller, "getInstance").args()[0];
         assertEquals(consts, v.consts(), caller);
         assertEquals(completeness, v.completeness(), caller);
     }
 
-    private static Set<Object> arg(List<Analyzer.MethodResult> methods, String caller, String callee) {
+    private static Set<Object> arg(List<MethodResult> methods, String caller, String callee) {
         return call(methods, caller, callee).args()[0].consts();
     }
 
-    private static CallSite call(List<Analyzer.MethodResult> methods, String caller, String callee) {
-        final Analyzer.MethodResult m = methods.stream().filter(r -> r.method().contains("." + caller + "("))
+    private static CallSite call(List<MethodResult> methods, String caller, String callee) {
+        final MethodResult m = methods.stream().filter(r -> r.method().contains("." + caller + "("))
                 .findFirst().orElseThrow();
         return m.calls().stream().filter(c -> c.name().equals(callee)).findFirst().orElseThrow();
     }
 
-    private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {
+    private List<MethodResult> analyze(String path, String source) throws Exception {
         final Path src = tmp.resolve("src").resolve(path);
         Files.createDirectories(src.getParent());
         Files.writeString(src, source);

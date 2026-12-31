@@ -45,9 +45,9 @@ import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.analysis.Inventories;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Asked;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.util.Parallel;
@@ -1205,7 +1205,7 @@ class BytecodeScannerTest {
                     () -> a.scanner().candidates(a.program().artifact(wrap.path()),
                             a.scanner().calling(a.program().artifact(wrap.path()))));
             assertEquals(List.of("org/acme/wrap/Digests.digest(Ljava/lang/String;)Ljava/security/MessageDigest;"),
-                    candidates.methods().stream().map(Analyzer.MethodResult::method).toList());
+                    candidates.methods().stream().map(MethodResult::method).toList());
         }
         final Component digest = bom.getComponents().stream()
                 .filter(c -> c.getName().replace("-", "").equals("SHA512"))

@@ -15,7 +15,7 @@ import java.util.TreeMap;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
+import io.github.aloubyansky.cryptid.bytecode.Route;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.Reached;
 import io.github.aloubyansky.cryptid.detection.CryptoObject.Link;
@@ -65,7 +65,7 @@ final class FindingBuilder {
      * @param route the calls it came down through, {@code null} if not known
      * @param value the value, located there, or where its row is made if the caller looks it up in a table
      */
-    record CallerValue(CallSite caller, Callers.Route route, CryptoEvent.Value value) {
+    record CallerValue(CallSite caller, Route route, CryptoEvent.Value value) {
     }
 
     private final CryptoCallIndex callIndex;
@@ -94,7 +94,7 @@ final class FindingBuilder {
     List<Finding> build(CryptoApiCall root) {
         final Values values = new Values();
         // with the first route known of a value it passes
-        final Map<CallSite, Callers.Route> callers = new LinkedHashMap<>();
+        final Map<CallSite, Route> callers = new LinkedHashMap<>();
         // the values they pass for parameters of the call's method, a helper's
         final Set<Object> passed = new HashSet<>();
         final DetectionSite at = site(root);

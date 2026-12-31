@@ -24,6 +24,7 @@ import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.jca.ProviderInstall;
@@ -204,8 +205,8 @@ public final class BytecodeScanner {
      * @param installs the methods installing a security provider, {@code internal/Owner.name+descriptor}
      *        -> whether one of their installs inserts, rather than appends
      */
-    record CandidateMethods(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads,
-            List<Analyzer.MethodResult> closure, Map<String, Boolean> installs) {
+    record CandidateMethods(List<MethodResult> methods, int failedMethods, int unknownOriginReads,
+            List<MethodResult> closure, Map<String, Boolean> installs) {
     }
 
     /**
@@ -235,8 +236,8 @@ public final class BytecodeScanner {
     CandidateMethods candidates(Program.Artifact artifact, Map<Calls, Set<String>> calling) {
         final CryptoDetector screen = screen(matcher, artifact.types());
         final Set<String> found = calling.getOrDefault(Calls.SPECIFIED, Set.of());
-        final CallResolver.Closure closure = values.closure(artifact.path(), found);
-        final List<Analyzer.MethodResult> methods = closure.methods().stream()
+        final MethodResult.Closure closure = values.closure(artifact.path(), found);
+        final List<MethodResult> methods = closure.methods().stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
         return new CandidateMethods(methods, closure.failedMethods(), closure.unknownOriginReads(), closure.methods(),
@@ -266,7 +267,7 @@ public final class BytecodeScanner {
         final Types types = scanned.types();
         // the asking thread's modeler: a scan may go on in another than it was started in
         final CryptoDetector detector = new CryptoDetector(matcher, types, artifact,
-                Flow.of(values, candidates.closure(), artifact, artifact.path() + "/"), names.apply(scanned.view()),
+                Flow.of(values, artifact.path()), names.apply(scanned.view()),
                 (spec, value) -> modelers.get().understood(spec, value));
         // all methods at once, so that crypto objects are followed between them
         // all methods interpreted, not the candidates alone: an object is lost at a helper passing it

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
@@ -135,7 +136,7 @@ class AssetBaselineTest {
         final Map<String, ClassInfo> infos = analyzer.classInfos();
         final CallIndex index = new CallIndex(infos.keySet());
         index.addClasses(infos);
-        final List<Analyzer.MethodResult> methods = index.addOnly(analyzer);
+        final List<MethodResult> methods = index.addOnly(analyzer);
         final List<StatedAssets> stated = state(methods, types, Flow.of(index), catalog);
         stated.forEach(s -> add(unit, s));
         for (Path source : sources) {
@@ -149,7 +150,7 @@ class AssetBaselineTest {
         }
     }
 
-    private List<StatedAssets> state(List<Analyzer.MethodResult> methods, Types types, Flow flow, AlgorithmCatalog catalog) {
+    private List<StatedAssets> state(List<MethodResult> methods, Types types, Flow flow, AlgorithmCatalog catalog) {
         final List<StatedAssets> result = new ArrayList<>();
         for (Finding f : Findings.of(new CryptoDetector(matcher, types, null, flow), MethodSource.of(methods, types))) {
             result.add(StatedAssets.of(f, catalog));

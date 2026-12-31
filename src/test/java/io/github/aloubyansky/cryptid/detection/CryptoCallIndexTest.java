@@ -17,9 +17,10 @@ import org.junit.jupiter.api.io.TempDir;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Call;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CreationSite;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
 import io.github.aloubyansky.cryptid.program.Types;
@@ -54,7 +55,7 @@ class CryptoCallIndexTest {
 
     @Test
     void objectsHaveTheirCreationsAndEvents() throws Exception {
-        final Analyzer.MethodResult run = analyze("org/acme/Encrypt.java", SOURCE).stream()
+        final MethodResult run = analyze("org/acme/Encrypt.java", SOURCE).stream()
                 .filter(m -> m.method().contains(".run(")).findFirst().orElseThrow();
         final CryptoCallIndex index = CryptoCallIndex.of(run, new CryptoApiMatcher(CryptoApiSpecs.load()),
                 new Types(getClass().getClassLoader()));
@@ -116,7 +117,7 @@ class CryptoCallIndexTest {
 
     @Test
     void objectsAreFollowedAcrossMethods() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Across.java", ACROSS_METHODS);
+        final List<MethodResult> methods = analyze("org/acme/Across.java", ACROSS_METHODS);
         final CryptoCallIndex index = CryptoCallIndex.of(methods, new CryptoApiMatcher(CryptoApiSpecs.load()),
                 new Types(getClass().getClassLoader()));
 
@@ -151,7 +152,7 @@ class CryptoCallIndexTest {
         assertTrue(keys.get(0).spec().api().startsWith("javax.crypto.spec.SecretKeySpec#<init>"), keys.toString());
 
         // the factory's own index alone doesn't see the caller's init
-        final Analyzer.MethodResult create = methods.stream().filter(m -> m.method().contains(".create(")).findFirst()
+        final MethodResult create = methods.stream().filter(m -> m.method().contains(".create(")).findFirst()
                 .orElseThrow();
         assertTrue(createdBy(CryptoCallIndex.of(create, new CryptoApiMatcher(CryptoApiSpecs.load()),
                 new Types(getClass().getClassLoader())), aes).stream()
@@ -299,14 +300,14 @@ class CryptoCallIndexTest {
                             }
                         }
                         """);
-        final List<Analyzer.MethodResult> provider = interpret(providerClasses);
-        final List<Analyzer.MethodResult> user = interpret(userClasses);
+        final List<MethodResult> provider = interpret(providerClasses);
+        final List<MethodResult> user = interpret(userClasses);
         final ArtifactCoordinates userArtifact = ArtifactCoordinates.jar("org.acme", "user", "1");
         // the calls through the interface, as the run's index finds them
-        final Function<String, List<Callers.Call>> reaching = method -> method
+        final Function<String, List<Call>> reaching = method -> method
                 .equals("org/acme/impl/Provider.gcm()Ljavax/crypto/Cipher;")
                         ? user.stream().flatMap(m -> m.calls().stream().filter(cs -> cs.name().equals("gcm"))
-                                .map(cs -> new Callers.Call(null, null, m, cs, userArtifact, "org.acme/user/1/"))).toList()
+                                .map(cs -> new Call(m, cs, userArtifact, "org.acme/user/1/"))).toList()
                         : List.of();
         final Types types = new Types(getClass().getClassLoader());
         final CryptoCallIndex index = CryptoCallIndex.of(
@@ -344,13 +345,13 @@ class CryptoCallIndexTest {
         return tmp.resolve("classes-" + name);
     }
 
-    private static List<Analyzer.MethodResult> interpret(Path classes) throws Exception {
+    private static List<MethodResult> interpret(Path classes) throws Exception {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         return analyzer.analyze();
     }
 
-    private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {
+    private List<MethodResult> analyze(String path, String source) throws Exception {
         return interpret(compile(Integer.toString(path.hashCode()), null, path, source));
     }
 

@@ -66,14 +66,14 @@ class FlowTest {
         final Map<String, ClassInfo> infos = analyzer.classInfos();
         final CallIndex index = new CallIndex(infos.keySet());
         index.addClasses(infos);
-        final List<Analyzer.MethodResult> methods = index.addOnly(analyzer);
+        final List<MethodResult> methods = index.addOnly(analyzer);
         final Flow flow = Flow.of(index);
 
         final Flow.Values passed = flow.values(getInstance(methods, "digest"), 0);
         assertEquals(Set.of(), passed.local());
-        assertEquals(List.of("SHA-256"), passed.fromCallers().stream().map(Callers.Hit::value).toList());
-        assertEquals(List.of(Flow.Kind.UNKNOWN), passed.gaps().stream().map(Flow.Gap::kind).toList());
-        final Flow.Gap runtime = passed.gaps().get(0);
+        assertEquals(List.of("SHA-256"), passed.fromCallers().stream().map(Hit::value).toList());
+        assertEquals(List.of(Gap.Kind.UNKNOWN), passed.gaps().stream().map(Gap::kind).toList());
+        final Gap runtime = passed.gaps().get(0);
         assertEquals("org/acme/Digests.runtime()V", runtime.method());
         assertEquals(15, runtime.at().line());
         // why, from the caller's argument: chosen by a call the analysis doesn't follow, there
@@ -81,17 +81,17 @@ class FlowTest {
 
         final String unusedMethod = "org/acme/Digests.unused(Ljava/lang/String;)Ljava/security/MessageDigest;";
         final Flow.Values unused = flow.values(getInstance(methods, "unused"), 0);
-        assertEquals(List.of(new Flow.Gap(Flow.Kind.UNKNOWN, unusedMethod, null, null,
+        assertEquals(List.of(new Gap(Gap.Kind.UNKNOWN, unusedMethod, null, null,
                 Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, unusedMethod, unusedMethod, -1)))), unused.gaps());
 
         final Flow.Values unknown = flow.values(getInstance(methods, "unknown"), 0);
         assertEquals(1, unknown.gaps().size());
-        assertEquals(Flow.Kind.UNKNOWN, unknown.gaps().get(0).kind());
+        assertEquals(Gap.Kind.UNKNOWN, unknown.gaps().get(0).kind());
         assertEquals(List.of("call java/lang/System.getProperty org/acme/Digests.unknown()Ljava/security/MessageDigest;"),
                 causes(unknown.gaps().get(0)));
     }
 
-    private static List<String> causes(Flow.Gap g) {
+    private static List<String> causes(Gap g) {
         return g.causes().stream().map(u -> u.kind().label() + " " + u.detail() + " " + u.method()).toList();
     }
 
@@ -129,7 +129,7 @@ class FlowTest {
      */
     @Test
     void selectedConstantsAreChosenByCallers() throws Exception {
-        final List<Analyzer.MethodResult> methods = analyze("org/acme/Signatures.java", SELECTED);
+        final List<MethodResult> methods = analyze("org/acme/Signatures.java", SELECTED);
         final Flow flow = flow(methods);
 
         final Flow.Values sign = flow.values(getInstance(methods, "sign"), 0);
@@ -145,7 +145,7 @@ class FlowTest {
         assertEquals(List.of(), unused.fromCallers());
     }
 
-    private List<Analyzer.MethodResult> analyze(String path, String source) throws Exception {
+    private List<MethodResult> analyze(String path, String source) throws Exception {
         final Path src = tmp.resolve("src-sel").resolve(path);
         Files.createDirectories(src.getParent());
         Files.writeString(src, source);
@@ -161,7 +161,7 @@ class FlowTest {
 
     private Analyzer methodsAnalyzer;
 
-    private Flow flow(List<Analyzer.MethodResult> methods) {
+    private Flow flow(List<MethodResult> methods) {
         final Map<String, ClassInfo> infos = methodsAnalyzer.classInfos();
         final CallIndex index = new CallIndex(infos.keySet());
         index.addClasses(infos);
@@ -171,7 +171,7 @@ class FlowTest {
         return Flow.of(index);
     }
 
-    private static CallSite getInstance(List<Analyzer.MethodResult> methods, String method) {
+    private static CallSite getInstance(List<MethodResult> methods, String method) {
         return methods.stream().filter(m -> m.method().contains("." + method + "(")).findFirst().orElseThrow().calls().stream()
                 .filter(c -> c.name().equals("getInstance")).findFirst().orElseThrow();
     }

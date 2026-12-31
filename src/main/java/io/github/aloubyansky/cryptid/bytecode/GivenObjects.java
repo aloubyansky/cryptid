@@ -119,4 +119,29 @@ record GivenObjects(Map<String, Set<Integer>> self, List<Map<String, Set<Integer
             }
         }
     }
+
+    /**
+     * Whether the classes of objects given may tell more of a value: something of it isn't known
+     * because of a call into analyzed code, or it's one of several constants, e.g. those of a getter's
+     * overrides.
+     */
+    static boolean mayTellMore(AVal value, Set<String> analyzedClasses) {
+        if (value.consts().size() > 1) {
+            return true;
+        }
+        if (value.completeness() == AVal.Completeness.EXACT) {
+            return false;
+        }
+        for (AVal.Unknown u : value.causes()) {
+            if (u.detail() != null && (u.kind() == AVal.Cause.CALL || u.kind() == AVal.Cause.LIMIT)) {
+                // a call's is owner.name, a limit's says of what, then owner.name+descriptor
+                final int from = u.detail().lastIndexOf(' ') + 1;
+                final int to = u.detail().indexOf('.', from);
+                if (to > 0 && analyzedClasses.contains(u.detail().substring(from, to))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 }

@@ -217,14 +217,14 @@ final class StoresAtCalls {
      * @param object the site creating the object
      * @param order the order of the values
      */
-    CallResolver.Given givenTo(AVal.StoredParam p, int object, Comparator<ProgramHeap.Giver> order) {
+    ObjectSetup givenTo(AVal.StoredParam p, int object, Comparator<ProgramHeap.Giver> order) {
         final Map<ProgramHeap.Giver, AVal> values = new TreeMap<>(order);
         boolean more = false;
         for (String field : fieldsStoring(p.method(), p.index())) {
             heap.given(object, field).forEach((by, v) -> values.merge(by, v, AVal::merge));
             more |= !heap.given(ProgramHeap.ANY_OBJECT, field).isEmpty();
         }
-        return new CallResolver.Given(values, more);
+        return new ObjectSetup(values, more);
     }
 
     /** The fields a method stores one of its parameters into, of any object. */

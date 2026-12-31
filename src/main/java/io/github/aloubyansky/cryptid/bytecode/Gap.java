@@ -1,0 +1,51 @@
+package io.github.aloubyansky.cryptid.bytecode;
+
+import java.util.Comparator;
+import java.util.Set;
+
+/**
+ * Where an answer may be incomplete.
+ *
+ * @param kind why
+ * @param method the method where it is: the call's method, a caller passing an open or unknown
+ *        value, a method without callers
+ * @param at the site the value is reported at there: {@code null} for the call itself, the
+ *        caller's site passing the value, or, for a method without callers, the site in it passing
+ *        the value on, {@code null} if it's the call's method
+ * @param route the calls from {@code at} down to the call itself, see {@link Hit#route}
+ * @param causes why the value there may be something nothing is known about, see {@link
+ *        AVal#causes()}: a method without callers is one, {@link AVal.Cause#NO_CALLERS}
+ */
+public record Gap(Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
+
+    /**
+     * What is known where an answer may be incomplete: at the call, or at a caller's site passing
+     * the value ({@link Gap#at()}); why is the gap's causes.
+     */
+    public enum Kind {
+        /** More constants than are tracked. */
+        TOO_MANY,
+        /** Constants or sources, and something else besides: the causes say what. */
+        OPEN,
+        /**
+         * Nothing: no constants, nothing to ask callers; e.g. a value computed at runtime, or a
+         * method nothing analyzed calls, {@link AVal.Cause#NO_CALLERS}.
+         */
+        UNKNOWN
+    }
+
+    /** The order gaps are listed in, independent of the order they were found in. */
+    static final Comparator<Gap> ORDER = Comparator.comparing(Gap::kind)
+            .thenComparing(Gap::method)
+            .thenComparing(Gap::at, Comparator.nullsFirst(Site.ORDER));
+
+    /**
+     * Whether nothing is known there about the value: chosen entirely at runtime as far as the
+     * analyzed code shows, or by code outside it.
+     *
+     * @return {@code true} for {@link Kind#UNKNOWN}
+     */
+    public boolean unresolved() {
+        return kind == Kind.UNKNOWN;
+    }
+}

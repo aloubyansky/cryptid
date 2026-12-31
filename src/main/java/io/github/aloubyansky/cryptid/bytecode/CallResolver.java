@@ -46,7 +46,7 @@ public interface CallResolver {
      * @return the constants passed by callers, each with the call site passing it, in a stable
      *         order; empty if none
      */
-    default List<Callers.Hit> resolve(String method, long params) {
+    default List<Hit> resolve(String method, long params) {
         return resolve(method, params, null, null);
     }
 
@@ -59,12 +59,12 @@ public interface CallResolver {
      * @param gaps receives each gap found, located; {@code null} not to collect them
      * @return the constants passed by callers, each with the call site passing it
      */
-    default List<Callers.Hit> resolve(String method, long params, Flow.Gaps gaps) {
+    default List<Hit> resolve(String method, long params, Gaps gaps) {
         return resolve(method, params, null, gaps);
     }
 
     /**
-     * Resolves the values of a method's parameters, as {@link #resolve(String, long, Flow.Gaps)},
+     * Resolves the values of a method's parameters, as {@link #resolve(String, long, Gaps)},
      * from the calls that may be on objects of a class.
      *
      * @param method the method, {@code owner.name+descriptor}, storing the parameters into a field
@@ -74,11 +74,11 @@ public interface CallResolver {
      * @param gaps receives each gap found, located; {@code null} not to collect them
      * @return the constants passed by callers, each with the call site passing it
      */
-    List<Callers.Hit> resolve(String method, long params, String on, Flow.Gaps gaps);
+    List<Hit> resolve(String method, long params, String on, Gaps gaps);
 
     /**
      * Resolves a value kept in a field, from all callers of the method that stored it, e.g. a
-     * constructor, on objects of the class it was read on, if known. The values have no {@link Callers.Hit#route}: the calls
+     * constructor, on objects of the class it was read on, if known. The values have no {@link Hit#route}: the calls
      * down to the storing method
      * aren't on the way to the call reading the field, as that method has returned. With them as the
      * route, what's made with the value would be followed back into the constructor, and lost.
@@ -86,11 +86,11 @@ public interface CallResolver {
      * @param stored the field's stored parameter
      * @return the constants passed by callers, each with the call site passing it
      */
-    default List<Callers.Hit> resolveStored(AVal.StoredParam stored) {
-        final List<Callers.Hit> hits = resolve(stored.method(), 1L << stored.index(), stored.readOn(), null);
-        final List<Callers.Hit> result = new ArrayList<>(hits.size());
-        for (Callers.Hit h : hits) {
-            result.add(h.route() == null ? h : new Callers.Hit(h.value(), h.site(), null, h.servedClass(), h.open(), h.row()));
+    default List<Hit> resolveStored(AVal.StoredParam stored) {
+        final List<Hit> hits = resolve(stored.method(), 1L << stored.index(), stored.readOn(), null);
+        final List<Hit> result = new ArrayList<>(hits.size());
+        for (Hit h : hits) {
+            result.add(h.route() == null ? h : new Hit(h.value(), h.site(), null, h.servedClass(), h.open(), h.row()));
         }
         return result;
     }
@@ -111,7 +111,7 @@ public interface CallResolver {
      * @param artifact the artifact of {@code method}, by path
      * @return where they're chosen
      */
-    Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+    Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
             String artifact);
 
     /**
@@ -136,7 +136,7 @@ public interface CallResolver {
      * @param stored the field's stored parameter, tagged with the receiver only
      * @return the constants chosen for the callers' objects, each with the call site choosing it
      */
-    default List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
+    default List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
         return resolveStored(stored);
     }
 
@@ -149,7 +149,7 @@ public interface CallResolver {
      * @return the calls, in a stable order; empty where the resolver doesn't know calls, which
      *         keeps objects within their artifact
      */
-    default List<Callers.Call> callsReaching(String method) {
+    default List<Call> callsReaching(String method) {
         return List.of();
     }
 
@@ -197,31 +197,30 @@ public interface CallResolver {
      * @param methods the methods, {@code owner.name+descriptor}
      * @return the methods and those they depend on, interpreted
      */
-    default Closure closure(String artifact, Set<String> methods) {
+    default MethodResult.Closure closure(String artifact, Set<String> methods) {
         throw new UnsupportedOperationException("no code");
     }
 
     /**
-     * Methods of an artifact interpreted with those their values depend on there. The counts are of
-     * these methods only, whatever else was interpreted in the artifact for other questions.
+     * A call of the program, by its site: e.g. an object's constructor is called where it's created.
      *
-     * @param methods the interpreted methods, in the order of the artifact's classes
-     * @param failedMethods the number of them whose bytecode couldn't be interpreted
-     * @param unknownOriginReads the field reads in them on objects of unknown origin, which give nothing
+     * @param site the site
+     * @return the call, or {@code null} if there's none, as for the site creating an object, or it
+     *         isn't known
      */
-    record Closure(List<Analyzer.MethodResult> methods, int failedMethods, int unknownOriginReads) {
+    default Call callAt(int site) {
+        return null;
     }
 
     /**
-     * The calls of the artifact a site is in, if the asking one doesn't have them: an object's
-     * constructor is called where it's created, e.g. in a caller of the methods asking.
+     * A field read on the receiver of a method, as a call to the method sees it.
      *
-     * @param artifact the asking artifact's path
-     * @param has whether the asking one has the calls of a method of that artifact
-     * @param site the site, of an object's creation or of a call
-     * @return the calls among that artifact's methods, or {@code null} if the asking one has the site's
+     * @param stored the stored parameter, tagged with the receiver
+     * @param call the call to the method
+     * @return the stored parameters, in the caller's terms, or {@code null} if the caller's objects
+     *         aren't known
      */
-    default ObjectCalls callsAt(String artifact, Predicate<String> has, int site) {
+    default Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
         return null;
     }
 
@@ -233,17 +232,8 @@ public interface CallResolver {
      * @return what's given, by who gives it; none, and that there may be more, if the resolver doesn't
      *         have the program's objects
      */
-    default Given givenTo(AVal.StoredParam stored, int object) {
-        return new Given(Map.of(), true);
-    }
-
-    /**
-     * What an object is given.
-     *
-     * @param values the values, by who gives them, in a stable order
-     * @param more whether it may be given others, by code that isn't known to be on it
-     */
-    record Given(Map<ProgramHeap.Giver, AVal> values, boolean more) {
+    default ObjectSetup givenTo(AVal.StoredParam stored, int object) {
+        return new ObjectSetup(Map.of(), true);
     }
 
     /**

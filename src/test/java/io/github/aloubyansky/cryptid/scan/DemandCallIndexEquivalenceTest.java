@@ -28,14 +28,19 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Asked;
+import io.github.aloubyansky.cryptid.bytecode.Call;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.Gaps;
+import io.github.aloubyansky.cryptid.bytecode.Hit;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
+import io.github.aloubyansky.cryptid.bytecode.ObjectSetup;
+import io.github.aloubyansky.cryptid.bytecode.Selected;
+import io.github.aloubyansky.cryptid.bytecode.Site;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.jca.RegistryTables;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
@@ -87,29 +92,29 @@ class DemandCallIndexEquivalenceTest {
     /** Records the questions detection asks, with the scanned artifact's methods interpreted by another resolver. */
     private record Recording(CallResolver delegate, CallResolver interpreter, Set<String> questions) implements CallResolver {
         @Override
-        public List<Callers.Hit> resolve(String method, long params, String on, Flow.Gaps gaps) {
+        public List<Hit> resolve(String method, long params, String on, Gaps gaps) {
             questions.add(method + "#" + params + (on == null ? "" : "#" + on));
             return delegate.resolve(method, params, on, gaps);
         }
 
         @Override
-        public List<Callers.Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
+        public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
             return delegate.resolveOnReceiver(method, stored);
         }
 
         @Override
-        public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+        public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
                 String artifact) {
             return delegate.select(method, selectors, consts, open, call, arg, artifact);
         }
 
         @Override
-        public List<Callers.Call> callsReaching(String method) {
+        public List<Call> callsReaching(String method) {
             return delegate.callsReaching(method);
         }
 
         @Override
-        public Given givenTo(AVal.StoredParam stored, int object) {
+        public ObjectSetup givenTo(AVal.StoredParam stored, int object) {
             return interpreter.givenTo(stored, object);
         }
 
@@ -124,7 +129,7 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
-        public Closure closure(String artifact, Set<String> methods) {
+        public MethodResult.Closure closure(String artifact, Set<String> methods) {
             return interpreter.closure(artifact, methods);
         }
 
@@ -174,15 +179,15 @@ class DemandCallIndexEquivalenceTest {
             final BytecodeScanner withDemandIndex = new BytecodeScanner(Scans.SPECS, program, demand, names::of);
             for (Map.Entry<ArtifactCoordinates, Path> e : readable.entrySet()) {
                 final ArtifactCoordinates c = e.getKey();
-                final List<Analyzer.MethodResult> all = index.addAll(whole, c);
+                final List<MethodResult> all = index.addAll(whole, c);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
                 final CryptoDetector screen = new CryptoDetector(matcher, types(hierarchy, c), null, Flow.of(null));
-                final List<String> expected = all.stream().filter(screen::mayDetect).map(Analyzer.MethodResult::method)
+                final List<String> expected = all.stream().filter(screen::mayDetect).map(MethodResult::method)
                         .toList();
                 final BytecodeScanner.CandidateMethods prepared = Asked.of(demand,
                         () -> withDemandIndex.candidates(program.artifact(c.path()),
                                 withDemandIndex.calling(program.artifact(c.path()))));
-                if (!expected.equals(prepared.methods().stream().map(Analyzer.MethodResult::method).toList())) {
+                if (!expected.equals(prepared.methods().stream().map(MethodResult::method).toList())) {
                     mismatches.add("candidates of " + c);
                 }
             }
@@ -213,7 +218,7 @@ class DemandCallIndexEquivalenceTest {
                 final String method = asked[0];
                 final long params = Long.parseLong(asked[1]);
                 final String on = asked.length > 2 ? asked[2] : null;
-                final List<Callers.Hit> expected = index.resolve(method, params, on, null);
+                final List<Hit> expected = index.resolve(method, params, on, null);
                 hits += expected.size();
                 final String a = describeHits(expected);
                 final String b = describeHits(Asked.of(demand, () -> demand.resolve(method, params, on, null)));
@@ -229,10 +234,10 @@ class DemandCallIndexEquivalenceTest {
         return Types.of(hierarchy.view(List.of(c.path())));
     }
 
-    private static String describeHits(List<Callers.Hit> hits) {
+    private static String describeHits(List<Hit> hits) {
         final StringBuilder sb = new StringBuilder();
-        for (Callers.Hit h : hits) {
-            final Callers.Site s = h.site();
+        for (Hit h : hits) {
+            final Site s = h.site();
             sb.append(h.value()).append(" @ ").append(s.file()).append(':').append(s.line()).append(' ')
                     .append(s.callerMethod())
                     .append(' ').append(s.signature()).append(' ').append(s.artifact()).append(' ')

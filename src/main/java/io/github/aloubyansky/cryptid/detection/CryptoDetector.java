@@ -16,12 +16,14 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
+import io.github.aloubyansky.cryptid.bytecode.Gap;
+import io.github.aloubyansky.cryptid.bytecode.Hit;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
+import io.github.aloubyansky.cryptid.bytecode.Site;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.FindingBuilder.ArgumentValues;
 import io.github.aloubyansky.cryptid.detection.FindingBuilder.CallerValue;
@@ -101,7 +103,7 @@ public final class CryptoDetector {
      * @param method the method
      * @return {@code true} if the method may contain crypto events
      */
-    public boolean mayDetect(Analyzer.MethodResult method) {
+    public boolean mayDetect(MethodResult method) {
         for (CallSite cs : method.calls()) {
             if (mayDetect(cs)) {
                 return true;
@@ -232,9 +234,9 @@ public final class CryptoDetector {
         final Flow.Values values = flow.values(cs, arg.index());
         final boolean[] unknownHere = new boolean[1];
         final Map<CodeLocation, OccurrenceMarks> marks = new HashMap<>();
-        final List<Callers.Hit> hits = new ArrayList<>(values.fromCallers());
+        final List<Hit> hits = new ArrayList<>(values.fromCallers());
         hits.addAll(unresolved(values, loc, IDENTIFYING.contains(arg.value().factory()), unknownHere, marks));
-        for (Callers.Hit hit : hits) {
+        for (Hit hit : hits) {
             if (hit.open()) {
                 marks.merge(CodeLocations.of(hit.site()), new OccurrenceMarks(true, List.of()), OccurrenceMarks::merge);
             }
@@ -250,8 +252,8 @@ public final class CryptoDetector {
             }
         }
         final List<CallerValue> fromCallers = new ArrayList<>(hits.size());
-        for (Callers.Hit hit : hits) {
-            final Callers.Site site = hit.site();
+        for (Hit hit : hits) {
+            final Site site = hit.site();
             if (reportedAtCaller(site)) {
                 continue;
             }
@@ -288,15 +290,15 @@ public final class CryptoDetector {
      * @param marks filled with the argument's marks by location
      * @return the caller sites with nothing known, as hits; the call itself is {@code atCall}
      */
-    private List<Callers.Hit> unresolved(Flow.Values values, DetectionSite loc, boolean algorithm, boolean[] atCall,
+    private List<Hit> unresolved(Flow.Values values, DetectionSite loc, boolean algorithm, boolean[] atCall,
             Map<CodeLocation, OccurrenceMarks> marks) {
         if (!values.local().isEmpty() && values.openAtCall()) {
             marks.merge(loc.code(), new OccurrenceMarks(true, List.of()), OccurrenceMarks::merge);
         }
-        List<Callers.Hit> sites = List.of();
-        for (Flow.Gap g : values.gaps()) {
+        List<Hit> sites = List.of();
+        for (Gap g : values.gaps()) {
             final CodeLocation where = g.at() == null ? loc.code() : CodeLocations.of(g.at());
-            final boolean marked = algorithm || g.kind() == Flow.Kind.OPEN && (g.at() != null || !values.local().isEmpty());
+            final boolean marked = algorithm || g.kind() == Gap.Kind.OPEN && (g.at() != null || !values.local().isEmpty());
             if (where != null && marked && !g.causes().isEmpty()) {
                 final TreeSet<String> causes = new TreeSet<>();
                 for (AVal.Unknown u : g.causes()) {
@@ -313,7 +315,7 @@ public final class CryptoDetector {
                 if (sites.isEmpty()) {
                     sites = new ArrayList<>();
                 }
-                sites.add(new Callers.Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), g.route(), null, false));
+                sites.add(new Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), g.route(), null, false));
             }
         }
         return sites;
@@ -428,7 +430,7 @@ public final class CryptoDetector {
      * finding reports the value, with the events on the object, so resolving it here would report
      * it again with less.
      */
-    private boolean reportedAtCaller(Callers.Site site) {
+    private boolean reportedAtCaller(Site site) {
         final String signature = site.signature();
         final String owner = signature.substring(0, signature.indexOf('#')).replace('.', '/');
         final String descriptor = signature.substring(signature.indexOf('('));

@@ -10,8 +10,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CreationSite;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
@@ -33,7 +33,7 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ApiSpec;
  * @param returning the ids of the results of its calls to methods of the source matching no spec
  *        -> those calls: the result is what the callee returns
  */
-record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCall> calls, Map<Integer, CreationSite> objects,
+record MethodSummary(int method, MethodResult result, List<CryptoApiCall> calls, Map<Integer, CreationSite> objects,
         Map<Integer, List<CryptoApiCall>> parameterEvents, Map<Integer, Refs> receivers, Map<Integer, CallSite> returning) {
 
     /**
@@ -54,7 +54,7 @@ record MethodSummary(int method, Analyzer.MethodResult result, List<CryptoApiCal
      * @return the summary, or {@code null} if the source can't read the method
      */
     static MethodSummary of(int method, MethodSource source, CryptoApiMatcher matcher) {
-        final Analyzer.MethodResult m = source.result(method);
+        final MethodResult m = source.result(method);
         if (m == null) {
             return null;
         }

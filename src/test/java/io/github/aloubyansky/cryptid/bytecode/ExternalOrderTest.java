@@ -626,7 +626,7 @@ class ExternalOrderTest {
             assertEquals(AVal.Completeness.EXACT, read.completeness());
 
             // a caller
-            final List<Callers.Hit> hits = Asked.of(index,
+            final List<Hit> hits = Asked.of(index,
                     () -> index.resolve("app/Reader.sink(Ljava/lang/String;)V", 1L, null));
             assertEquals(1, hits.size());
             assertEquals("AES", hits.get(0).value());
@@ -707,7 +707,7 @@ class ExternalOrderTest {
             }
 
             // a caller
-            final List<Callers.Hit> hits = Asked.of(index,
+            final List<Hit> hits = Asked.of(index,
                     () -> index.resolve("app/Caller.sink(Ljava/lang/String;)V", 1L, null));
             assertEquals(1, hits.size());
             assertEquals("AES-GCM", hits.get(0).value());

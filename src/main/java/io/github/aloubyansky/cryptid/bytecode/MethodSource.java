@@ -59,7 +59,7 @@ public interface MethodSource {
      * @param artifact the artifact it's in, or {@code null} for the one the source was made for
      * @return the id, or {@code -1} if the source can't have it
      */
-    int id(Analyzer.MethodResult method, ArtifactCoordinates artifact);
+    int id(MethodResult method, ArtifactCoordinates artifact);
 
     /**
      * A method's interpretation.
@@ -67,7 +67,7 @@ public interface MethodSource {
      * @param method the method's id
      * @return its call sites and returned value, or {@code null} if it can't be read
      */
-    Analyzer.MethodResult result(int method);
+    MethodResult result(int method);
 
     /**
      * The artifact a method is in, for the occurrences of its calls.
@@ -93,21 +93,21 @@ public interface MethodSource {
      * @param types the class table their calls see
      * @return the source
      */
-    static MethodSource of(List<Analyzer.MethodResult> methods, Types types) {
+    static MethodSource of(List<MethodResult> methods, Types types) {
         return new Interpreted(methods, types);
     }
 
     /** {@link #of(List, Types)}. */
     final class Interpreted implements MethodSource {
 
-        private final List<Analyzer.MethodResult> results;
+        private final List<MethodResult> results;
         private final Types types;
         private final int[] ids;
         /** owner -> name+descriptor -> id, looked up without building a call's signature */
         private final Map<String, Map<String, Integer>> byOwner = new HashMap<>();
         private final List<List<Caller>> callers;
 
-        private Interpreted(List<Analyzer.MethodResult> results, Types types) {
+        private Interpreted(List<MethodResult> results, Types types) {
             this.results = List.copyOf(results);
             this.types = types;
             this.ids = new int[this.results.size()];
@@ -161,7 +161,7 @@ public interface MethodSource {
         }
 
         @Override
-        public int id(Analyzer.MethodResult method, ArtifactCoordinates artifact) {
+        public int id(MethodResult method, ArtifactCoordinates artifact) {
             final String key = method.method();
             final int dot = key.indexOf('.');
             final Map<String, Integer> members = byOwner.get(key.substring(0, dot));
@@ -176,7 +176,7 @@ public interface MethodSource {
         }
 
         @Override
-        public Analyzer.MethodResult result(int method) {
+        public MethodResult result(int method) {
             return results.get(method);
         }
 

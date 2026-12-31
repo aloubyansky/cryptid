@@ -27,22 +27,22 @@ final class Evaluation {
     }
 
     /** What a method the callers' walk went up from is given. */
-    private record Given(Callers.Walk.Reached method, List<Object> input) {
+    private record Given(CallerWalk.Reached method, List<Object> input) {
     }
 
-    private final DemandCallIndex index;
+    private final Facts facts;
     private final String artifact;
     private final CallSite call;
     private final int arg;
 
     /**
-     * @param index interprets the methods
+     * @param facts interprets the methods
      * @param artifact the path of the artifact the call is in
      * @param call the call
      * @param arg the argument's index
      */
-    Evaluation(DemandCallIndex index, String artifact, CallSite call, int arg) {
-        this.index = index;
+    Evaluation(Facts facts, String artifact, CallSite call, int arg) {
+        this.facts = facts;
         this.artifact = artifact;
         this.call = call;
         this.arg = arg;
@@ -56,8 +56,8 @@ final class Evaluation {
      * @return the constants, or {@code null} if not evaluated: a caller or a call on the way passes
      *         more than constants, a method can't be interpreted, or there are too many inputs
      */
-    Result of(Callers.Site top, Callers.Walk.Reached of) {
-        final List<List<Object>> given = index.inputs(top, of.params());
+    Result of(Site top, CallerWalk.Reached of) {
+        final List<List<Object>> given = facts.inputs(top, of.params());
         if (given == null) {
             return null;
         }
@@ -76,7 +76,7 @@ final class Evaluation {
             final Given g = todo.poll();
             if (g.method().below() == null) {
                 // the call's own method: it may have ways down, too, calling itself
-                final List<CallSite> calls = index.callsGiven(artifact, call.method(), MethodInput.ofParams(g.input()));
+                final List<CallSite> calls = facts.callsGiven(artifact, call.method(), MethodInput.ofParams(g.input()));
                 if (calls == null) {
                     return null;
                 }
@@ -88,12 +88,12 @@ final class Evaluation {
                     open |= v.completeness() != AVal.Completeness.EXACT || v.params() != 0 || !v.stored().isEmpty();
                 }
             }
-            for (Callers.Walk.Way way : g.method().ways()) {
-                final String in = index.pathOf(way.via());
+            for (CallerWalk.Way way : g.method().ways()) {
+                final String in = facts.pathOf(way.via());
                 if (in == null || way.via().index() < 0) {
                     return null;
                 }
-                final List<CallSite> calls = index.callsGiven(in, way.via().callerMethod(),
+                final List<CallSite> calls = facts.callsGiven(in, way.via().callerMethod(),
                         way.stored() ? MethodInput.ofFields(g.method().method(), g.input()) : MethodInput.ofParams(g.input()));
                 if (calls == null) {
                     return null;
@@ -103,7 +103,7 @@ final class Evaluation {
                     // not reached with these constants
                     continue;
                 }
-                final List<List<Object>> next = index.inputs(in, cs, way.to().params());
+                final List<List<Object>> next = facts.inputs(in, cs, way.to().params());
                 if (next == null) {
                     return null;
                 }

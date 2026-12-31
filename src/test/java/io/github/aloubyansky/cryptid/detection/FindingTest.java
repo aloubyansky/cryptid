@@ -18,10 +18,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
+import io.github.aloubyansky.cryptid.bytecode.Call;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Types;
@@ -383,16 +384,16 @@ class FindingTest {
         final Map<String, ClassInfo> infos = analyzer.classInfos();
         final CallIndex callers = new CallIndex(infos.keySet());
         callers.addClasses(infos);
-        final List<Analyzer.MethodResult> methods = callers.addOnly(analyzer);
-        final List<Analyzer.MethodResult> own = methods.stream()
+        final List<MethodResult> methods = callers.addOnly(analyzer);
+        final List<MethodResult> own = methods.stream()
                 .filter(m -> !others.contains(m.method().substring(m.method().indexOf('.') + 1, m.method().indexOf('('))))
                 .toList();
-        final Function<String, List<Callers.Call>> reaching = method -> methods.stream()
+        final Function<String, List<Call>> reaching = method -> methods.stream()
                 .flatMap(m -> m.calls().stream()
                         // Default's methods through its interface, as the run's index finds them
                         .filter(c -> method.equals(c.owner() + "." + c.name() + c.descriptor())
                                 || method.equals("B$Default." + c.name() + c.descriptor()))
-                        .map(c -> new Callers.Call(null, null, m, c, null, "b/")))
+                        .map(c -> new Call(m, c, null, "b/")))
                 .toList();
         final Types types = new Types(getClass().getClassLoader());
         return Findings.of(new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(callers)),

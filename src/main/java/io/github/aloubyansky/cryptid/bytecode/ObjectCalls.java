@@ -1,82 +1,31 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-
 /**
  * Finds the constants a field holds that a method stores a parameter into, read on objects of known
- * sites: what each object is given ({@link CallResolver#givenTo}), located at the calls choosing it,
- * which it finds among one artifact's interpreted methods, or asks of the artifact they're in
- * ({@link CallResolver#callsAt}).
+ * sites: what each object is given ({@link CallResolver#givenTo}), located at the calls choosing it
+ * ({@link CallResolver#callAt}).
  */
 final class ObjectCalls {
 
-    /**
-     * A call, with its method.
-     *
-     * @param in the calls of the artifact it's in
-     */
-    private record In(ObjectCalls in, Analyzer.MethodResult method, CallSite call) {
-
-        /** The call's site, for the constants chosen there. */
-        Callers.Site site() {
-            return Callers.site(method, call, in.artifact, in.prefix);
-        }
-    }
-
-    private final List<Analyzer.MethodResult> methods;
-    // built on first use, each complete before it's published: threads asking about callers share them
-    private volatile Map<String, Analyzer.MethodResult> bySignature;
-    private volatile Map<Integer, In> byId;
-
     private final CallResolver program;
-    private final ArtifactCoordinates artifact;
-    private final String prefix;
+    private final String artifact;
 
     /**
-     * Creates the calls among methods.
+     * Follows objects one artifact's methods know.
      *
-     * @param methods an artifact's interpreted methods
-     * @param program answers for the program's objects, and for other artifacts
-     * @param artifact the artifact, or {@code null}
-     * @param prefix the artifact's path followed by {@code /}, or empty
+     * @param program answers for the program's objects
+     * @param artifact the artifact's path
      */
-    ObjectCalls(List<Analyzer.MethodResult> methods, CallResolver program, ArtifactCoordinates artifact, String prefix) {
-        this.methods = methods;
+    ObjectCalls(CallResolver program, String artifact) {
         this.program = program;
         this.artifact = artifact;
-        this.prefix = prefix;
-    }
-
-    /** The calls of the artifact a site is in: these, or, for a site in a method not among these, all known. */
-    private ObjectCalls at(int site) {
-        final ObjectCalls other = program.callsAt(path(), m -> method(m) != null, site);
-        return other == null ? this : other;
-    }
-
-    private String path() {
-        return prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1);
-    }
-
-    /** A call site by its id, with its method. */
-    private In call(int id) {
-        Map<Integer, In> index = byId;
-        if (index == null) {
-            index = new HashMap<>();
-            for (Analyzer.MethodResult m : methods) {
-                for (CallSite cs : m.calls()) {
-                    index.put(cs.id(), new In(this, m, cs));
-                }
-            }
-            byId = index;
-        }
-        return index.get(id);
     }
 
     /** The parameters of a method a value is passed through from, to resolve through its callers. */
@@ -94,65 +43,53 @@ final class ObjectCalls {
         return cs.name().equals("<init>") ? named : program.declared(named);
     }
 
-    private Analyzer.MethodResult method(String signature) {
-        Map<String, Analyzer.MethodResult> index = bySignature;
-        if (index == null) {
-            index = new HashMap<>();
-            for (Analyzer.MethodResult m : methods) {
-                index.putIfAbsent(m.method(), m);
-            }
-            bySignature = index;
-        }
-        return index.get(signature);
-    }
-
     /**
      * Resolves a stored parameter: from what its objects are given, or, for any object, or one that
      * isn't known to be given anything, through all callers of the storing method.
      */
-    void resolve(AVal.StoredParam p, CallResolver callers, Set<AVal.StoredParam> visited, List<Callers.Hit> hits) {
+    void resolve(AVal.StoredParam p, List<Hit> hits) {
+        final Set<AVal.StoredParam> visited = new HashSet<>();
         final List<AVal.Ref> rows = new ArrayList<>();
         final List<AVal.Ref> others = new ArrayList<>(p.objects().size());
         for (AVal.Ref o : p.objects()) {
             (o instanceof AVal.Alloc a && a.row() ? rows : others).add(o);
         }
         if (rows.isEmpty()) {
-            resolveAll(p, callers, visited, hits);
+            resolveAll(p, visited, hits);
             return;
         }
         // apart, so that what callers of a method making a row pass is known to be a row's too
         final int from = hits.size();
-        resolveAll(new AVal.StoredParam(p.method(), p.index(), List.copyOf(rows)), callers, visited, hits);
+        resolveAll(new AVal.StoredParam(p.method(), p.index(), List.copyOf(rows)), visited, hits);
         asRows(hits, from);
         if (!others.isEmpty()) {
-            resolveAll(new AVal.StoredParam(p.method(), p.index(), List.copyOf(others)), callers, visited, hits);
+            resolveAll(new AVal.StoredParam(p.method(), p.index(), List.copyOf(others)), visited, hits);
         }
     }
 
-    private void resolveAll(AVal.StoredParam p, CallResolver callers, Set<AVal.StoredParam> visited,
-            List<Callers.Hit> hits) {
+    private void resolveAll(AVal.StoredParam p, Set<AVal.StoredParam> visited, List<Hit> hits) {
         final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
         expand(p, visited, hits, rest);
         for (AVal.StoredParam r : rest) {
-            hits.addAll(callers.resolveStored(r));
+            hits.addAll(program.resolveStored(r));
         }
     }
 
     /** Marks the values found from an index on as one lookup's. */
-    private static void asRows(List<Callers.Hit> hits, int from) {
+    private static void asRows(List<Hit> hits, int from) {
         for (int i = from; i < hits.size(); i++) {
-            hits.set(i, hits.get(i).asRow(Callers.Lookup.HERE));
+            hits.set(i, hits.get(i).asRow(Lookup.HERE));
         }
     }
 
     /**
      * What a lookup by a method's parameters may return, where no call says what they are.
      *
-     * @param key the lookup's pending key, of these calls' artifact
+     * @param key the lookup's pending key, of the artifact
      * @return all the objects the map holds
      */
     List<AVal.Ref> rows(AVal.PendingKey key) {
-        return program.rows(path(), key);
+        return program.rows(artifact, key);
     }
 
     /**
@@ -165,7 +102,7 @@ final class ObjectCalls {
      * @param hits the constants found
      * @param rest the stored parameters left to resolve through all callers of their methods
      */
-    void expand(AVal.StoredParam p, Set<AVal.StoredParam> visited, List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
+    void expand(AVal.StoredParam p, Set<AVal.StoredParam> visited, List<Hit> hits, Set<AVal.StoredParam> rest) {
         if (!visited.add(p)) {
             return;
         }
@@ -193,7 +130,7 @@ final class ObjectCalls {
                 continue;
             }
             final int from = hits.size();
-            final CallResolver.Given given = program.givenTo(p, alloc.site());
+            final ObjectSetup given = program.givenTo(p, alloc.site());
             anyObject |= !given(given.values(), alloc, visited, hits, rest) && given.more();
             if (alloc.row()) {
                 asRows(hits, from);
@@ -206,21 +143,20 @@ final class ObjectCalls {
 
     /** Expands what an object is given; whether it's given anything by a call. */
     private boolean given(Map<ProgramHeap.Giver, AVal> values, AVal.Alloc alloc, Set<AVal.StoredParam> visited,
-            List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
+            List<Hit> hits, Set<AVal.StoredParam> rest) {
         boolean found = false;
         for (Map.Entry<ProgramHeap.Giver, AVal> e : values.entrySet()) {
             final String method = e.getKey().method();
             final AVal v = e.getValue();
             if (e.getKey().at() != ProgramHeap.NOT_CHOSEN) {
-                final int at = e.getKey().at();
-                final In by = at(at).call(at);
+                final Call by = program.callAt(e.getKey().at());
                 // what the method storing it chooses itself is in the field's value already
                 if (by != null) {
                     found = true;
-                    final Callers.Site site = by.site();
+                    final Site site = Site.of(by);
                     if (site != null) {
                         for (Object c : v.consts()) {
-                            hits.add(new Callers.Hit(c, site, null, null, v.completeness() != AVal.Completeness.EXACT));
+                            hits.add(new Hit(c, site, null, null, v.completeness() != AVal.Completeness.EXACT));
                         }
                     }
                 }
@@ -230,14 +166,14 @@ final class ObjectCalls {
             for (AVal.StoredParam sp : v.stored()) {
                 expand(sp, visited, hits, rest);
             }
-            final In via = alloc.via() < 0 || v.params() == 0 ? null : at(alloc.via()).call(alloc.via());
+            final Call via = alloc.via() < 0 || v.params() == 0 ? null : program.callAt(alloc.via());
             if (via != null && called(via.call()).equals(method)) {
                 final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, v.params(), Set.of(), Set.of())
                         .inCaller(via.call().args());
-                final Callers.Site viaAt = outer.consts().isEmpty() ? null : via.site();
+                final Site viaAt = outer.consts().isEmpty() ? null : Site.of(via);
                 if (viaAt != null) {
                     for (Object c : outer.consts()) {
-                        hits.add(new Callers.Hit(c, viaAt, null, null, outer.completeness() != AVal.Completeness.EXACT));
+                        hits.add(new Hit(c, viaAt, null, null, outer.completeness() != AVal.Completeness.EXACT));
                     }
                 }
                 params(outer.params(), via.call().method(), rest);

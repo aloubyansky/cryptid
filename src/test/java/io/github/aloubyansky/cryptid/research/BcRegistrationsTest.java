@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.jca.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.jca.ServiceNames;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
@@ -224,7 +225,7 @@ class BcRegistrationsTest {
         try (JarCache cache = new JarCache()) {
             analyzer.addJar(jar, cache);
             analyzer.recordGuards();
-            final List<Analyzer.MethodResult> results = analyzer.analyze();
+            final List<MethodResult> results = analyzer.analyze();
             final ProviderRegistrations.Registrations r = ProviderRegistrations.read(results, analyzer.classInfos());
             final Extraction e = new Extraction();
             e.sinks = r.sinks();
@@ -245,7 +246,7 @@ class BcRegistrationsTest {
         final Map<String, ClassInfo> classes;
         private final Map<String, Set<String>> supertypes = new HashMap<>();
 
-        Program(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
+        Program(List<MethodResult> results, Map<String, ClassInfo> classes) {
             this.classes = classes;
             results.forEach(m -> calls.addAll(m.calls()));
         }

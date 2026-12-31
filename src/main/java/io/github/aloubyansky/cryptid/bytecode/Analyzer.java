@@ -47,7 +47,7 @@ import io.smallrye.classfile.instruction.NewObjectInstruction;
  * parameters stored into the field are tagged with those sites ({@link AVal.StoredParam#objects}),
  * so that they resolve through the calls that created and set up those objects, not through every
  * caller of the storing method. A read on objects that only calls to opaque methods return, e.g. a
- * {@code Map.get}, gives nothing, and is counted ({@link CallResolver.Closure#unknownOriginReads}). Reads on other
+ * {@code Map.get}, gives nothing, and is counted ({@link MethodResult.Closure#unknownOriginReads}). Reads on other
  * receivers, e.g. a parameter, get the field's value over all objects.
  *
  * <p>
@@ -56,19 +56,6 @@ import io.smallrye.classfile.instruction.NewObjectInstruction;
  * A method returning its parameter returns the caller's argument.
  */
 public final class Analyzer {
-
-    /**
-     * A method's call sites and what it may return.
-     *
-     * @param className the class
-     * @param method the method, {@code owner.name+descriptor}
-     * @param sourceFile the class's source file, with its package path
-     * @param calls the call sites, in bytecode order
-     * @param returned what the method may return: the objects (origins of this method) and the
-     *        parameters it returns; unknown for methods returning nothing or a primitive
-     */
-    public record MethodResult(String className, String method, String sourceFile, List<CallSite> calls, AVal returned) {
-    }
 
     /**
      * Fixpoint-only state of an {@link Analyzer}, separated from settled values so it can be
@@ -629,7 +616,7 @@ public final class Analyzer {
      * @param methods the methods, {@code owner.name+descriptor}
      * @return the interpretations, in the order of the classes, and what's counted of them
      */
-    CallResolver.Closure closureResults(Collection<String> methods) {
+    MethodResult.Closure closureResults(Collection<String> methods) {
         final Set<String> closure = models.closure(methods);
         final Set<String> owners = new HashSet<>();
         for (String m : closure) {
@@ -652,7 +639,7 @@ public final class Analyzer {
                 unknownOrigin += unknownOriginReads.getOrDefault(method, 0);
             }
         }
-        return new CallResolver.Closure(interpreted, failures, unknownOrigin);
+        return new MethodResult.Closure(interpreted, failures, unknownOrigin);
     }
 
     /**
@@ -1508,7 +1495,7 @@ public final class Analyzer {
 
         private boolean mayTellMore(AVal summary, GivenObjects classes) {
             return classes != GivenObjects.NONE && specializer().inProgress.size() < MAX_CALLS_DOWN
-                    && GivenValues.mayTellMore(summary, analyzedClasses);
+                    && GivenObjects.mayTellMore(summary, analyzedClasses);
         }
 
         @Override

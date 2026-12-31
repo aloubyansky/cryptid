@@ -10,11 +10,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
-import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
-import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
-import io.github.aloubyansky.cryptid.bytecode.Callers.Site;
 import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
@@ -55,8 +52,12 @@ public final class CallIndex implements CallResolver {
     private final StoresAtCalls stores;
     private final Map<String, List<Site>> byInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Site>> byDeclaring;
-    private final Map<String, List<Callers.Call>> callsByInvoked = new ConcurrentHashMap<>();
-    private Map<String, List<Callers.Call>> callsByDeclaring;
+    private final Map<String, List<Call>> callsByInvoked = new ConcurrentHashMap<>();
+    private Map<String, List<Call>> callsByDeclaring;
+    /** The calls recorded, by their sites, without an index of the whole program behind this one. */
+    private final Map<Integer, Call> bySite = new ConcurrentHashMap<>();
+    /** Artifact path -> the analysis its methods come from, if given. */
+    private final Map<String, Analyzer> analyzers = new ConcurrentHashMap<>();
 
     /**
      * Creates an empty index.
@@ -119,7 +120,7 @@ public final class CallIndex implements CallResolver {
      * @param methods the artifact's methods with their call sites
      * @param locationPrefix the artifact path, prepended to source files
      */
-    public void addCalls(List<Analyzer.MethodResult> methods, String locationPrefix) {
+    public void addCalls(List<MethodResult> methods, String locationPrefix) {
         addCalls(methods, null, locationPrefix);
     }
 
@@ -131,7 +132,7 @@ public final class CallIndex implements CallResolver {
      * @param artifact the artifact, or {@code null} if not known
      * @param locationPrefix the artifact path, prepended to source files
      */
-    public void addCalls(List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix) {
+    public void addCalls(List<MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix) {
         addCalls(methods, artifact, locationPrefix, null);
     }
 
@@ -142,12 +143,12 @@ public final class CallIndex implements CallResolver {
      * @param artifact the artifact
      * @return the artifact's methods, interpreted
      */
-    public List<Analyzer.MethodResult> addAll(DemandCallIndex whole, ArtifactCoordinates artifact) {
+    public List<MethodResult> addAll(DemandCallIndex whole, ArtifactCoordinates artifact) {
         this.whole = whole;
-        final Analyzer analyzer = whole.analyzer(artifact.path());
+        final Analyzer analyzer = whole.facts().analyzer(artifact.path());
         final Set<String> all = new HashSet<>();
         analyzer.models().methods(null, all::add);
-        final List<Analyzer.MethodResult> methods = Asked.of(whole, () -> whole.closure(artifact.path(), all)).methods();
+        final List<MethodResult> methods = Asked.of(whole, () -> whole.closure(artifact.path(), all)).methods();
         addCalls(methods, artifact, artifact.path(), analyzer);
         return methods;
     }
@@ -162,28 +163,38 @@ public final class CallIndex implements CallResolver {
      * @param analyzer the analysis the methods come from, or {@code null}: then a field read on a
      *        receiver resolves through every caller of the storing method
      */
-    public void addCalls(List<Analyzer.MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix,
+    public void addCalls(List<MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix,
             Analyzer analyzer) {
         final String prefix = locationPrefix.isEmpty() ? "" : locationPrefix + "/";
-        final Map<String, List<Callers.Call>> localCalls = new HashMap<>();
+        final Map<String, List<Call>> localCalls = new HashMap<>();
         final Map<String, List<Site>> local = new HashMap<>();
         // fields of objects expanded through the calls on them in the artifact, as DemandCallIndex does
-        final ObjectCalls objects = new ObjectCalls(methods, this, artifact, prefix);
-        for (Analyzer.MethodResult m : methods) {
+        final ObjectCalls objects = new ObjectCalls(this, locationPrefix);
+        if (analyzer != null) {
+            analyzers.put(locationPrefix, analyzer);
+        }
+        // all of them before any is asked for: a call's objects may be given values by a later one
+        for (MethodResult m : methods) {
             for (CallSite cs : m.calls()) {
+                bySite.put(cs.id(), new Call(m, cs, artifact, prefix));
+            }
+        }
+        for (MethodResult m : methods) {
+            for (CallSite cs : m.calls()) {
+                final Call call = new Call(m, cs, artifact, prefix);
                 if (!analyzedClasses.contains(cs.owner)) {
                     continue;
                 }
                 localCalls.computeIfAbsent(cs.owner + "." + cs.name + cs.descriptor, k -> new ArrayList<>())
-                        .add(new Callers.Call(analyzer, objects, m, cs, artifact, prefix));
-                final Site site = Callers.site(m, cs, artifact, prefix, objects);
+                        .add(call);
+                final Site site = Callers.site(call, objects);
                 if (site != null) {
                     local.computeIfAbsent(cs.owner + "." + cs.name + cs.descriptor, k -> new ArrayList<>()).add(site);
                 }
             }
         }
         localCalls.forEach((key, calls) -> callsByInvoked.merge(key, calls, (a, b) -> {
-            final List<Callers.Call> all = new ArrayList<>(a);
+            final List<Call> all = new ArrayList<>(a);
             all.addAll(b);
             return all;
         }));
@@ -204,22 +215,22 @@ public final class CallIndex implements CallResolver {
         byInvoked.forEach(
                 (key, sites) -> result.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(sites));
         // artifacts are indexed in parallel: order the sites, so values resolve in the same order in every run
-        result.values().forEach(sites -> sites.sort(Callers.SITE_ORDER));
+        result.values().forEach(sites -> sites.sort(Site.ORDER));
         byDeclaring = result;
-        final Map<String, List<Callers.Call>> found = new HashMap<>();
+        final Map<String, List<Call>> found = new HashMap<>();
         callsByInvoked.forEach((key, c) -> found.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(c));
-        found.values().forEach(c -> c.sort(Callers.Call.ORDER));
+        found.values().forEach(c -> c.sort(Call.ORDER));
         callsByDeclaring = found;
     }
 
     @Override
-    public List<Hit> resolve(String method, long params, String on, Flow.Gaps gaps) {
+    public List<Hit> resolve(String method, long params, String on, Gaps gaps) {
         return Callers.resolve(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, params, on, gaps,
                 new LongAdder(), null);
     }
 
     @Override
-    public Callers.Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
+    public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
             String artifact) {
         return Callers.select(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts,
                 open);
@@ -227,8 +238,13 @@ public final class CallIndex implements CallResolver {
 
     @Override
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-        return Callers.resolveOnReceiver(calls, source -> callsByDeclaring.getOrDefault(source, List.of()), this, method,
-                stored);
+        return Callers.resolveOnReceiver(calls, this, method, stored);
+    }
+
+    @Override
+    public Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
+        final Analyzer analyzer = analyzers.get(call.path());
+        return analyzer == null ? null : analyzer.onReceiver(stored, call.call(), call.caller().method());
     }
 
     /**
@@ -237,9 +253,9 @@ public final class CallIndex implements CallResolver {
      * @param analyzer its analysis
      * @return its methods, interpreted
      */
-    public List<Analyzer.MethodResult> addOnly(Analyzer analyzer) {
+    public List<MethodResult> addOnly(Analyzer analyzer) {
         analyzer.keepLatest();
-        final List<Analyzer.MethodResult> methods = analyzer.analyze();
+        final List<MethodResult> methods = analyzer.analyze();
         addStores(analyzer);
         addCalls(methods, "");
         finish();
@@ -257,16 +273,16 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
-    public Given givenTo(AVal.StoredParam stored, int object) {
+    public ObjectSetup givenTo(AVal.StoredParam stored, int object) {
         return whole != null ? Asked.of(whole, () -> whole.givenTo(stored, object))
                 : stores.givenTo(stored, object,
                         Comparator.comparing(ProgramHeap.Giver::method).thenComparingInt(ProgramHeap.Giver::at));
     }
 
     @Override
-    public ObjectCalls callsAt(String artifact, Predicate<String> has, int site) {
-        return whole == null ? null
-                : Asked.of(whole, () -> Optional.ofNullable(whole.callsAt(artifact, has, site))).orElse(null);
+    public Call callAt(int site) {
+        return whole == null ? bySite.get(site)
+                : Asked.of(whole, () -> Optional.ofNullable(whole.callAt(site))).orElse(null);
     }
 
     @Override
@@ -275,8 +291,8 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
-    public List<Callers.Call> callsReaching(String method) {
-        return Callers.reaching(calls, source -> callsByDeclaring.getOrDefault(source, List.of()), method);
+    public List<Call> callsReaching(String method) {
+        return Facts.reaching(calls, source -> callsByDeclaring.getOrDefault(source, List.of()), method);
     }
 
     @Override

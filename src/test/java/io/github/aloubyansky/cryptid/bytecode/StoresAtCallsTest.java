@@ -275,7 +275,7 @@ class StoresAtCallsTest {
                 program.models(a.jar()).methods(Set.of("lib/App"), methods::add);
                 for (String main : methods) {
                     if (main.startsWith("lib/App.main(") || !members.contains(" main(") && main.startsWith("lib/App.unused(")) {
-                        for (Analyzer.MethodResult m : Asked.of(index, () -> index.closure(a.path(), Set.of(main))).methods()) {
+                        for (MethodResult m : Asked.of(index, () -> index.closure(a.path(), Set.of(main))).methods()) {
                             for (CallSite call : m.calls()) {
                                 if (m.method().equals(main) && call.name().equals("<init>")
                                         && call.owner().equals("lib/Conf")) {
@@ -305,7 +305,7 @@ class StoresAtCallsTest {
     private static void addGiven(DemandCallIndex index, int object, String field, String prefix, Set<String> held) {
         index.heap().given(object, field).forEach((by, v) -> {
             for (Object c : v.consts()) {
-                final String at = prefix + c + " in " + shortName(index.methodOf(by.at()));
+                final String at = prefix + c + " in " + shortName(index.facts().methodOf(by.at()));
                 if (!held.contains(at)) {
                     held.add("given by any: " + at);
                 }
@@ -316,7 +316,7 @@ class StoresAtCallsTest {
     private static void add(DemandCallIndex index, Map<Integer, AVal> stored, String prefix, Set<String> held) {
         stored.forEach((at, v) -> {
             for (Object c : v.consts()) {
-                held.add(prefix + c + " in " + shortName(index.methodOf(at)));
+                held.add(prefix + c + " in " + shortName(index.facts().methodOf(at)));
             }
             if (v.hasCreated()) {
                 held.add(prefix + "object");

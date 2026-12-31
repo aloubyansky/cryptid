@@ -59,7 +59,7 @@ class RoundsTest {
     }
 
     private static Supplier<List<Object>> valuesOf(DemandCallIndex index, String method) {
-        return () -> index.resolve(method, 1L).stream().map(Callers.Hit::value).sorted().toList();
+        return () -> index.resolve(method, 1L).stream().map(Hit::value).sorted().toList();
     }
 
     /**

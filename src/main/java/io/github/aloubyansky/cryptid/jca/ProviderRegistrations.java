@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.JarModels;
@@ -122,7 +123,7 @@ public final class ProviderRegistrations {
      * @param classes the classes they're in, by internal name
      * @return the registrations
      */
-    public static Registrations read(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
+    public static Registrations read(List<MethodResult> results, Map<String, ClassInfo> classes) {
         final Interpreted program = new Interpreted(results, classes);
         int sinks = 0;
         final Set<String> keys = new TreeSet<>();
@@ -201,9 +202,9 @@ public final class ProviderRegistrations {
         /** Registered class name -> the outermost method of each evaluation registering it. */
         final Map<String, Set<String>> registeredIn = new TreeMap<>();
 
-        Interpreted(List<Analyzer.MethodResult> results, Map<String, ClassInfo> classes) {
+        Interpreted(List<MethodResult> results, Map<String, ClassInfo> classes) {
             this.classes = classes;
-            for (Analyzer.MethodResult m : results) {
+            for (MethodResult m : results) {
                 for (CallSite cs : m.calls()) {
                     calls.add(cs);
                     byId.put(cs.id(), cs);

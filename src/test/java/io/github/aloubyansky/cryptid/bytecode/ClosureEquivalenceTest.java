@@ -71,15 +71,15 @@ class ClosureEquivalenceTest {
                 } catch (RuntimeException e) {
                     continue;
                 }
-                final List<Analyzer.MethodResult> all = whole.analyze();
+                final List<MethodResult> all = whole.analyze();
                 if (whole.cappedMethods() > 0) {
                     // the closure may converge further than the capped whole: not comparable
                     t.notConverged++;
                     continue;
                 }
                 final Types types = Types.jdk(cache, List.of(jar));
-                final Map<String, Analyzer.MethodResult> candidates = new HashMap<>();
-                for (Analyzer.MethodResult m : all) {
+                final Map<String, MethodResult> candidates = new HashMap<>();
+                for (MethodResult m : all) {
                     if (m.calls().stream().anyMatch(cs -> !matcher.match(cs, types).isEmpty())) {
                         candidates.put(m.method(), m);
                     }
@@ -87,7 +87,7 @@ class ClosureEquivalenceTest {
                 final Analyzer part = new Analyzer();
                 part.addJar(jar, cache);
                 final Set<String> closure = part.closure(candidates.keySet());
-                final Map<String, Analyzer.MethodResult> byMethod = new HashMap<>();
+                final Map<String, MethodResult> byMethod = new HashMap<>();
                 part.analyze(closure).forEach(m -> byMethod.put(m.method(), m));
                 t.methods += all.size();
                 t.candidates += candidates.size();
@@ -95,7 +95,7 @@ class ClosureEquivalenceTest {
                 final Map<Integer, String> wholeKeys = whole.siteKeys();
                 final Map<Integer, String> partKeys = part.siteKeys();
                 candidates.forEach((method, expected) -> {
-                    final Analyzer.MethodResult actual = byMethod.get(method);
+                    final MethodResult actual = byMethod.get(method);
                     final String e = describe(expected, wholeKeys);
                     final String a = actual == null ? "missing" : describe(actual, partKeys);
                     if (!e.equals(a)) {
@@ -108,7 +108,7 @@ class ClosureEquivalenceTest {
     }
 
     /** A method's call sites and returned value, with site ids replaced by where they are. */
-    private static String describe(Analyzer.MethodResult m, Map<Integer, String> keys) {
+    private static String describe(MethodResult m, Map<Integer, String> keys) {
         final StringBuilder sb = new StringBuilder(describe(m.returned(), keys));
         for (CallSite cs : m.calls()) {
             sb.append(" | ").append(cs.signature()).append('@').append(cs.line())

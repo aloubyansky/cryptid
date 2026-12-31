@@ -1,0 +1,125 @@
+package io.github.aloubyansky.cryptid.bytecode;
+
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.util.Comparator;
+import java.util.List;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+
+/**
+ * A call into an analyzed class. A site is equal to itself only.
+ *
+ * @param caller the calling method's interpretation
+ * @param call the call, one of the caller's
+ * @param artifact the caller's artifact, or {@code null} if not known
+ * @param file the caller's source file, prefixed with its artifact path
+ * @param args per parameter position: the argument, or {@code null} if not tracked
+ */
+public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artifact, String file, Arg[] args) {
+
+    /** The order call sites are resolved in, independent of the order they were found in. */
+    static final Comparator<Site> ORDER = Comparator.comparing(Site::file)
+            .thenComparingInt(Site::line)
+            .thenComparing(Site::callerMethod)
+            .thenComparing(Site::signature);
+
+    /**
+     * The site of a call, with its {@code String} and {@code int} arguments that carry constants
+     * or parameter provenance.
+     *
+     * @param c the call
+     * @return the site, or {@code null} if no argument is of a type values are resolved for
+     */
+    static Site of(Call c) {
+        final CallSite cs = c.call();
+        final List<ClassDesc> types = MethodTypeDesc.ofDescriptor(cs.descriptor).parameterList();
+        Arg[] args = null;
+        for (int p = 0; p < cs.args.length && p < types.size(); p++) {
+            if (isResolvableType(types.get(p))) {
+                if (args == null) {
+                    args = new Arg[cs.args.length];
+                }
+                // also an argument nothing is known about: the caller exists, passing a runtime value
+                args[p] = new Arg(cs.args[p].passed());
+            }
+        }
+        return args == null ? null : new Site(c.caller(), cs, c.artifact(), c.prefix() + c.caller().sourceFile(), args);
+    }
+
+    /**
+     * Whether arguments of a type are indexed: {@code int}, and objects, e.g. a {@code String} or
+     * a library's static field, the values specs turn into names and sizes.
+     *
+     * @param type the parameter type
+     * @return {@code true} for {@code int} and class types
+     */
+    static boolean isResolvableType(ClassDesc type) {
+        final String d = type.descriptorString();
+        return d.charAt(0) == 'L' || d.equals("I");
+    }
+
+    /**
+     * The calling method.
+     *
+     * @return {@code owner.name+descriptor}
+     */
+    public String callerMethod() {
+        return caller.method();
+    }
+
+    /**
+     * The caller's source file.
+     *
+     * @return the file, without the artifact path
+     */
+    public String sourceFile() {
+        return caller.sourceFile();
+    }
+
+    /**
+     * The call's line.
+     *
+     * @return the line
+     */
+    public int line() {
+        return call.line();
+    }
+
+    /**
+     * The invoked method.
+     *
+     * @return its signature in sonar-java's format
+     */
+    public String signature() {
+        return call.signature();
+    }
+
+    /**
+     * The invoked method's name.
+     *
+     * @return the name
+     */
+    public String name() {
+        return call.name();
+    }
+
+    /**
+     * The call's element index in the caller's code.
+     *
+     * @return the index, or -1 if not known
+     */
+    public int index() {
+        return call.index();
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return this == o;
+    }
+
+    @Override
+    public int hashCode() {
+        return System.identityHashCode(this);
+    }
+}

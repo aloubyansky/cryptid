@@ -23,6 +23,7 @@ import com.ibm.engine.rule.Parameter;
 
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.detection.DetectionSite;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Types;
@@ -110,7 +111,7 @@ class CryptoApiMatcherTest {
         try (JarCache jars = new JarCache()) {
             final Analyzer analyzer = new Analyzer();
             analyzer.addJar(bcprov, jars);
-            for (Analyzer.MethodResult m : analyzer.analyze()) {
+            for (MethodResult m : analyzer.analyze()) {
                 for (CallSite cs : m.calls()) {
                     calls++;
                     final Set<String> bySpecs = new TreeSet<>();

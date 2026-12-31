@@ -4,7 +4,7 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Callers;
+import io.github.aloubyansky.cryptid.bytecode.Site;
 
 /** Code locations of call sites, for the result model. */
 public final class CodeLocations {
@@ -31,7 +31,7 @@ public final class CodeLocations {
      * @param site the call
      * @return its location, or {@code null}
      */
-    public static CodeLocation of(Callers.Site site) {
+    public static CodeLocation of(Site site) {
         return site.artifact() == null ? null
                 : new CodeLocation(site.artifact(), site.sourceFile(), method(site.callerMethod()), site.line(),
                         signature(site.signature()));

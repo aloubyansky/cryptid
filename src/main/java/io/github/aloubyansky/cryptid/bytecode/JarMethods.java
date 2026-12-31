@@ -38,14 +38,14 @@ public final class JarMethods implements MethodSource {
     /** the methods detected on, the first of the JAR's own */
     private final int[] detected;
     private final String ownPrefix;
-    private final Function<String, List<Callers.Call>> reaching;
+    private final Function<String, List<Call>> reaching;
     private final BooleanSupplier open;
     private final Function<String, Types> typesOf;
     /** artifact path -> the class table as it sees it, made once per detection: {@code Types} isn't thread-safe */
     private final Map<String, Types> types = new HashMap<>();
     /** id - ownCount -> a call in that method, giving its interpretation and artifact */
-    private final List<Callers.Call> others = new ArrayList<>();
-    private final Map<Analyzer.MethodResult, Integer> otherIds = new IdentityHashMap<>();
+    private final List<Call> others = new ArrayList<>();
+    private final Map<MethodResult, Integer> otherIds = new IdentityHashMap<>();
     private final Map<Integer, List<Caller>> callers = new HashMap<>();
 
     /**
@@ -64,16 +64,16 @@ public final class JarMethods implements MethodSource {
      * @param typesOf makes the class table as an artifact sees it, by its path, e.g. from {@link
      *        CallResolver#view}; asked once per artifact
      */
-    public JarMethods(List<Analyzer.MethodResult> methods, List<Analyzer.MethodResult> interpreted, Types types,
+    public JarMethods(List<MethodResult> methods, List<MethodResult> interpreted, Types types,
             String artifact,
-            Function<String, List<Callers.Call>> reaching,
+            Function<String, List<Call>> reaching,
             BooleanSupplier open,
             Function<String, Types> typesOf) {
-        final Set<Analyzer.MethodResult> first = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<MethodResult> first = Collections.newSetFromMap(new IdentityHashMap<>());
         first.addAll(methods);
-        final List<Analyzer.MethodResult> all = new ArrayList<>(Math.max(methods.size(), interpreted.size()));
+        final List<MethodResult> all = new ArrayList<>(Math.max(methods.size(), interpreted.size()));
         all.addAll(methods);
-        for (Analyzer.MethodResult m : interpreted) {
+        for (MethodResult m : interpreted) {
             if (!first.contains(m)) {
                 all.add(m);
             }
@@ -110,7 +110,7 @@ public final class JarMethods implements MethodSource {
         if (method < ownCount) {
             result.addAll(own.callers(method));
         }
-        for (Callers.Call c : reaching.apply(result(method).method())) {
+        for (Call c : reaching.apply(result(method).method())) {
             if (!c.prefix().equals(ownPrefix)) {
                 result.add(new Caller(other(c), c.call()));
             } else if (method >= ownCount) {
@@ -126,10 +126,10 @@ public final class JarMethods implements MethodSource {
     }
 
     @Override
-    public int id(Analyzer.MethodResult method, ArtifactCoordinates artifact) {
+    public int id(MethodResult method, ArtifactCoordinates artifact) {
         final String prefix = artifact == null ? ownPrefix : artifact.path() + "/";
         final int id = prefix.equals(ownPrefix) ? own.id(method, null) : -1;
-        return id >= 0 ? id : other(new Callers.Call(null, null, method, null, artifact, prefix));
+        return id >= 0 ? id : other(new Call(method, null, artifact, prefix));
     }
 
     /** Whether a method is of this JAR, also one on a value's route that wasn't among those interpreted for it. */
@@ -138,7 +138,7 @@ public final class JarMethods implements MethodSource {
     }
 
     /** The id of the method a call is in, of another JAR or not among this one's interpreted for it. */
-    private int other(Callers.Call c) {
+    private int other(Call c) {
         Integer id = otherIds.get(c.caller());
         if (id == null) {
             id = ownCount + others.size();
@@ -149,7 +149,7 @@ public final class JarMethods implements MethodSource {
     }
 
     @Override
-    public Analyzer.MethodResult result(int method) {
+    public MethodResult result(int method) {
         return method < ownCount ? own.result(method) : others.get(method - ownCount).caller();
     }
 

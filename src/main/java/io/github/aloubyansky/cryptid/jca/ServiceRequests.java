@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
+import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.JarModels;
 
@@ -54,7 +55,7 @@ final class ServiceRequests {
         }
         final List<Request> result = new ArrayList<>();
         final Analyzer analyzer = new Analyzer(jar);
-        for (Analyzer.MethodResult m : analyzer.analyze(analyzer.closure(methods))) {
+        for (MethodResult m : analyzer.analyze(analyzer.closure(methods))) {
             if (methods.contains(m.method())) {
                 requests(m, isProvider, result);
             }
@@ -62,7 +63,7 @@ final class ServiceRequests {
         return result;
     }
 
-    private static void requests(Analyzer.MethodResult m, Predicate<String> isProvider, List<Request> result) {
+    private static void requests(MethodResult m, Predicate<String> isProvider, List<Request> result) {
         // the calls asking, by the service each gives
         final Map<Integer, CallSite> asking = new LinkedHashMap<>();
         for (CallSite cs : m.calls()) {

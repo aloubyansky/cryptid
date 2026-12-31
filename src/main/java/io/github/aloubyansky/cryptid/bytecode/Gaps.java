@@ -1,0 +1,36 @@
+package io.github.aloubyansky.cryptid.bytecode;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Collects the gaps of an answer, each once, with the causes found for it. */
+public final class Gaps {
+    private record Key(Gap.Kind kind, String method, Site at) {
+    }
+
+    private final Map<Key, Gap> found = new LinkedHashMap<>();
+
+    /**
+     * Adds a gap.
+     *
+     * @param kind why
+     * @param method the method where it is
+     * @param at the site the value is reported at there, {@code null} for the call itself
+     * @param route the calls from there down to the call itself, or {@code null}; the first
+     *        known is kept
+     * @param causes why the value there may be something nothing is known about
+     */
+    void add(Gap.Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
+        found.merge(new Key(kind, method, at), new Gap(kind, method, at, route, causes), (a, b) -> new Gap(kind, method, at,
+                a.route() == null ? b.route() : a.route(), AVal.causes(a.causes(), b.causes())));
+    }
+
+    List<Gap> list() {
+        final List<Gap> gaps = new ArrayList<>(found.values());
+        gaps.sort(Gap.ORDER);
+        return List.copyOf(gaps);
+    }
+}
