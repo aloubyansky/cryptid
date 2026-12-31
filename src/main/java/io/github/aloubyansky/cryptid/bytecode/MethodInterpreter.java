@@ -327,7 +327,7 @@ final class MethodInterpreter {
         } else if (el instanceof ConstantInstruction ci) {
             final AVal c = Operations.constant(ci.constantValue());
             frame.push(c == null ? AVal.unknown(AVal.Unknown.of(AVal.Cause.COMPUTED,
-                    ci.opcode() == Opcode.ACONST_NULL ? "null literal" : "constant", method, lines[i])) : c,
+                    ci.opcode() == Opcode.ACONST_NULL ? AVal.Unknown.NULL : "constant", method, lines[i])) : c,
                     ci.typeKind().slotSize());
         } else if (el instanceof OperatorInstruction oi) {
             operator(frame, oi, i);
@@ -525,7 +525,9 @@ final class MethodInterpreter {
                     frame.push(namedField(new StaticField(owner, fieldName), key), size);
                 } else {
                     final AVal.Passed ext = !models.hasClass(owner) ? reads.externalField(key) : null;
-                    if (ext == ExternalReturns.PENDING) {
+                    if (JarModels.MAPS.empties().contains(key)) {
+                        frame.push(emptyMap(reads.siteId(method, index), line), size);
+                    } else if (ext == ExternalReturns.PENDING) {
                         frame.push(AVal.PENDING, size);
                     } else if (ext != null) {
                         frame.push(AVal.of(ext).reportedAt(AVal.Cause.FIELD, key, method, line), size);
@@ -563,6 +565,12 @@ final class MethodInterpreter {
             leave(frame, value);
         }
         return value;
+    }
+
+    /** An empty map of the JDK's, taken for one made at the site: nothing is known to be put into it. */
+    private AVal emptyMap(int site, int line) {
+        origins.put(site, new Origin.New("java/util/Map"));
+        return AVal.allocated(site, AVal.Unknown.of(AVal.Cause.OBJECT, "new java/util/Map", method, line));
     }
 
     private AVal newArray(int index, String type, int dimensions) {
@@ -638,7 +646,10 @@ final class MethodInterpreter {
 
         final boolean isVoid = t.returnType().descriptorString().equals("V");
         AVal result = AVal.NONE;
-        if (name.equals("<init>")) {
+        if (args.length == 0 && isStatic && JarModels.MAPS.empties().contains(owner + "." + name + desc)) {
+            cs.created = id;
+            result = emptyMap(id, line);
+        } else if (name.equals("<init>")) {
             for (AVal.Ref o : receiver.objects()) {
                 if (o instanceof AVal.Alloc a && newSites.contains(a.site())) {
                     cs.created = a.site();

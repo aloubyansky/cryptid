@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Set;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
@@ -15,8 +16,11 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
  * @param specVersion the format version, {@value #VERSION}
  * @param owners the types declaring the methods, binary names
  * @param methods the methods
+ * @param empties what gives an empty map nothing can be put into: static methods, {@code
+ *        owner.name+descriptor}, and static fields, {@code owner.name}, of internal owners
  */
-public record MapContracts(int specVersion, List<String> owners, List<Method> methods) {
+public record MapContracts(int specVersion, List<String> owners, List<Method> methods,
+        Set<String> empties) {
 
     /** The format version this code reads. */
     static final int VERSION = 1;
@@ -47,6 +51,7 @@ public record MapContracts(int specVersion, List<String> owners, List<Method> me
     public MapContracts {
         owners = owners == null ? List.of() : owners.stream().map(o -> o.replace('.', '/')).toList();
         methods = methods == null ? List.of() : List.copyOf(methods);
+        empties = empties == null ? Set.of() : Set.copyOf(empties);
     }
 
     /**

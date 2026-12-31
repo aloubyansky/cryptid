@@ -185,6 +185,14 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
 
         private static final Map<Unknown, Unknown> INTERNED = new ConcurrentHashMap<>();
 
+        /** The detail of {@code null}, of kind {@link Cause#COMPUTED}. */
+        static final String NULL = "null literal";
+
+        /** Whether it's {@code null} rather than something lost: no object, and no name. */
+        boolean isNull() {
+            return kind == Cause.COMPUTED && NULL.equals(detail);
+        }
+
         /**
          * A cause, the same instance for equal causes, so that values hold one copy of each.
          *
@@ -1165,6 +1173,16 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      */
     public Object single() {
         return consts.size() == 1 ? consts.iterator().next() : null;
+    }
+
+    /** Whether {@code null} is all the value may be besides what it says it is. */
+    boolean orOnlyNull() {
+        for (Unknown u : causes) {
+            if (!u.isNull()) {
+                return false;
+            }
+        }
+        return !causes.isEmpty();
     }
 
     /**

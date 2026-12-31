@@ -50,7 +50,10 @@ final class HeapView {
     private final Map<Integer, FoundMaps> findingMaps = new HashMap<>();
     /** The instructions reading a field of objects of unknown origin, or {@code null} if that's not counted. */
     private final Set<Integer> unknownOriginReads;
-    /** Whether following objects met some whose creating sites aren't known, see {@link #sitesOf}. */
+    /**
+     * Whether following objects met some whose creating sites aren't known, besides those found: what's
+     * read of them all is then open. Whoever follows objects clears it before.
+     */
     private boolean siteless;
 
     /**
@@ -401,13 +404,15 @@ final class HeapView {
     /** As {@link #madeOnly(AVal)}, or {@code null}, which holds nothing. */
     private static boolean madeOnly(AVal v, boolean orNull) {
         for (AVal.Unknown u : v.causes()) {
-            if (u.kind() != AVal.Cause.OBJECT || u.detail() == null
-                    || !u.detail().startsWith("new ") && !u.detail().equals("this")
-                            && !(orNull && u.detail().equals("null literal"))) {
+            if (!(u.kind() == AVal.Cause.OBJECT && isMade(u) || orNull && u.isNull())) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean isMade(AVal.Unknown u) {
+        return u.detail() != null && (u.detail().startsWith("new ") || u.detail().equals("this"));
     }
 
     /**
@@ -483,7 +488,9 @@ final class HeapView {
         findingMaps.put(lookup, found);
         try {
             while (true) {
-                final List<Integer> maps = allocationsOf(((Origin.Call) origin(lookup)).lookup().map());
+                final AVal map = ((Origin.Call) origin(lookup)).lookup().map();
+                siteless |= map.mayBeThis() || map.params() != 0 || !map.stored().isEmpty() || mayBeOther(map);
+                final List<Integer> maps = allocationsOf(map);
                 // they only grow, as more maps give more objects
                 if (!found.asked || maps.equals(found.maps)) {
                     return maps;
@@ -534,11 +541,13 @@ final class HeapView {
             return value;
         }
         final Set<Ref> found = new HashSet<>();
+        siteless = mayBeOther(receiver);
         for (Ref o : receiver.objects()) {
             if (!objectsIn(((AVal.Created) o).site(), found, method)) {
                 return value;
             }
         }
+        final boolean other = siteless;
         if (found.isEmpty()) {
             unknownOriginRead(at);
             for (Ref o : receiver.objects()) {
@@ -561,7 +570,47 @@ final class HeapView {
                 held = unknown;
             }
         }
-        return tag(held, sorted(found));
+        final AVal ofFound = tag(held, sorted(found));
+        // Must say so here: what's given to other objects is left out, and the receiver's own causes, why
+        // it may be another, stay behind with it. Constants are those of any object, so none is left out
+        return other && !held.stored().isEmpty() ? ofFound.merge(unknown) : ofFound;
+    }
+
+    /**
+     * Whether a value may be an object besides those it names, which are to be followed: something
+     * lost, but not in a lookup, which is followed to what its map holds, nor {@code null}.
+     */
+    private static boolean mayBeOther(AVal value) {
+        return !otherCauses(value.causes()).isEmpty();
+    }
+
+    /** The causes saying that a value may be an object besides those it names. */
+    private static Set<AVal.Unknown> otherCauses(Set<AVal.Unknown> causes) {
+        Set<AVal.Unknown> other = Set.of();
+        for (AVal.Unknown u : causes) {
+            if (isOther(u)) {
+                other = AVal.causes(other, Set.of(u));
+            }
+        }
+        return other;
+    }
+
+    private static boolean isOther(AVal.Unknown u) {
+        if (u.kind() == AVal.Cause.OBJECT) {
+            return !isMade(u);
+        }
+        if (u.kind() == AVal.Cause.LOOKUP || u.isNull()) {
+            return false;
+        }
+        if (u.via() == null) {
+            return true;
+        }
+        for (AVal.Unknown v : u.via()) {
+            if (isOther(v)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -608,17 +657,20 @@ final class HeapView {
             return returned;
         }
         List<Ref> receiverObjects = null;
+        boolean otherReceiver = false;
         if (receiver.mayBeThis() && !receiver.hasCreated() && receiver.params() == 0 && receiver.stored().isEmpty()) {
             receiverObjects = List.of(AVal.RECEIVER);
         } else if (!receiver.mayBeThis() && receiver.hasCreated() && receiver.params() == 0
                 && receiver.stored().isEmpty()) {
             final Set<Ref> found = new HashSet<>();
             boolean known = true;
+            siteless = mayBeOther(receiver);
             for (Ref o : receiver.objects()) {
                 known &= objectsIn(((AVal.Created) o).site(), found, method);
             }
             if (known) {
                 receiverObjects = sorted(found);
+                otherReceiver = siteless;
             }
         } else if (given != null && receiver.params() != 0) {
             final List<Integer> sites = sitesOf(receiver, method);
@@ -646,7 +698,7 @@ final class HeapView {
                         anyObject = true;
                     } else {
                         objects.addAll(receiverObjects);
-                        unknownReceiver |= receiverObjects.isEmpty();
+                        unknownReceiver |= receiverObjects.isEmpty() || otherReceiver;
                     }
                 } else if (resolvedAt(o, callee)) {
                     final Heap.Pending pending = o instanceof Row r ? new Heap.Pending(-1, r.table(), callee, r.params())
@@ -684,7 +736,8 @@ final class HeapView {
         }
         if (unknownReceiver) {
             // a field of an object nothing is known about, e.g. one a map returns: why it isn't known
-            causes = AVal.causes(causes, receiver.causes());
+            final Set<AVal.Unknown> other = otherCauses(receiver.causes());
+            causes = AVal.causes(causes, other.isEmpty() ? receiver.causes() : other);
         }
         return new AVal(returned.consts(),
                 causes.isEmpty() ? returned.completeness() : returned.completeness().max(AVal.Completeness.OPEN),
@@ -713,7 +766,8 @@ final class HeapView {
                 continue;
             }
             final Set<Ref> found = new HashSet<>();
-            all &= objectsIn(c.site(), found, method) && !found.isEmpty();
+            siteless = false;
+            all &= objectsIn(c.site(), found, method) && !found.isEmpty() && !siteless;
             for (Ref f : found) {
                 if (f instanceof Alloc a) {
                     sites.add(a.site());
@@ -977,6 +1031,7 @@ final class HeapView {
                     values.add(any);
                 }
                 for (AVal v : values) {
+                    siteless |= mayBeOther(v);
                     for (Ref o : v.objects()) {
                         // with the origins visited so far: a map may hold what a lookup in it returned
                         objects(((AVal.Created) o).site(), all, visited, null, x -> x, -2);
@@ -1009,6 +1064,7 @@ final class HeapView {
                 values.add(any);
             }
             for (AVal v : values) {
+                siteless |= mayBeOther(v);
                 for (Ref o : v.objects()) {
                     objects(((AVal.Created) o).site(), found, visited, null, x -> x, -2);
                 }

@@ -483,10 +483,9 @@ class CommonCodeTest {
     }
 
     /** The map may be the one passed, which nothing is known about: said so, not only what the other holds. */
-    @Disabled("P47 in docs/roadmap.md: a lookup doesn't say that it may be in a map that isn't known")
     @Test
     void oneOfTheMapsNotKnown() throws Exception {
-        assertAssets(List.of("SHA-256 in digest, open"), """
+        assertAssets(List.of("SHA-256 in digest", "unknown in digest, open"), """
                 public static void digest(Map<String, Md> given) throws Exception {
                     Map<String, Md> m = new HashMap<>();
                     m.put("a", new Md("SHA-256"));
@@ -503,16 +502,76 @@ class CommonCodeTest {
     }
 
     /** The object may be the one from the list, which nothing is known about: said so. */
-    @Disabled("P47 in docs/roadmap.md: a field read doesn't say that it may be of an object that isn't known")
     @Test
     void oneOfTheObjectsNotKnown() throws Exception {
-        assertAssets(List.of("SHA-256 in digest, open"), """
+        assertAssets(List.of("SHA-256 in digest", "unknown in digest, open"), """
                 static void digest(boolean b, List<Md> list) throws Exception {
                     Md m = new Md("SHA-256");
                     if (b) {
                         m = list.get(0);
                     }
                     MessageDigest.getInstance(m.alg);
+                }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
+    /** A name chosen at run time beside one a caller passes: unknown where it's chosen, and null isn't one. */
+    @Test
+    void nameReadAtRunTimeOrPassed() throws Exception {
+        assertAssets(List.of("SHA-256 in user", "SHA-512 in user", "unknown in digest, open"), """
+                static void digest(String name, boolean b) throws Exception {
+                    String n = name;
+                    if (b) {
+                        n = System.getProperty("digest");
+                    }
+                    MessageDigest.getInstance(n);
+                }
+                static void digestOrNot(String name, boolean b) throws Exception {
+                    MessageDigest.getInstance(b ? null : name);
+                }
+                static void user() throws Exception {
+                    digest("SHA-256", true);
+                    digestOrNot("SHA-512", true);
+                }
+                """);
+    }
+
+    /** What a getter gives is as open as what it's called on, also where a method chose that. */
+    @Test
+    void getterOfOneOfTheObjectsNotKnown() throws Exception {
+        assertAssets(List.of("SHA-256 in pick", "unknown in digest, open"), """
+                static void digest(boolean b, List<Md> list) throws Exception {
+                    MessageDigest.getInstance(pick(b, list).alg());
+                }
+                static Md pick(boolean b, List<Md> list) {
+                    return b ? list.get(0) : new Md("SHA-256");
+                }
+                static final class Md {
+                    private final String alg;
+                    Md(String alg) { this.alg = alg; }
+                    String alg() { return alg; }
+                }
+                """);
+    }
+
+    /** None of the JDK's empty maps is one more the lookup may be in, nor is null. */
+    @Test
+    void oneOfTheMapsEmpty() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static void digest(int i) throws Exception {
+                    Map<String, Md> m = null;
+                    switch (i) {
+                        case 0: m = Map.of(); break;
+                        case 1: m = java.util.Collections.emptyMap(); break;
+                        case 2: m = java.util.Collections.EMPTY_MAP; break;
+                        case 3: break;
+                        default: m = new HashMap<>(); m.put("a", new Md("SHA-256"));
+                    }
+                    MessageDigest.getInstance(m.get("a").alg);
                 }
                 static final class Md {
                     final String alg;
@@ -737,11 +796,12 @@ class CommonCodeTest {
 
     /**
      * One caller gives an object it knows, another one it doesn't, which may be any: no object's name
-     * is left out.
+     * is left out. What alg() gives on that one counts as unknown,
+     * though only one runs: a method that may be overridden isn't followed on an object of any class.
      */
     @Test
     void objectsPassedBesideAnyOther() throws Exception {
-        assertAssets(List.of("MD5 in weakOne", "SHA-256 in use"), """
+        assertAssets(List.of("MD5 in weakOne", "SHA-256 in use", "unknown in digest, open"), """
                 static class Conf {
                     private final String alg;
                     Conf(String alg) { this.alg = alg; }

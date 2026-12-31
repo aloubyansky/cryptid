@@ -91,7 +91,11 @@ public interface Flow {
                     gaps.add(Gap.Kind.UNKNOWN, site.method(), null, null, value.causes());
                 }
             } else if (value.completeness() != AVal.Completeness.EXACT) {
-                gaps.add(value.anyConst() ? Gap.Kind.TOO_MANY : Gap.Kind.OPEN, site.method(), null, null, value.causes());
+                // Must be unknown where all that's known is chosen elsewhere: no name at the call could be said to
+                // be open, and what else it may be would go unsaid. But null isn't another name
+                gaps.add(value.anyConst() ? Gap.Kind.TOO_MANY
+                        : value.consts().isEmpty() && !value.orOnlyNull() ? Gap.Kind.UNKNOWN : Gap.Kind.OPEN,
+                        site.method(), null, null, value.causes());
             }
             if (callers == null) {
                 return new Values(value.consts(), List.of(), gaps.list());

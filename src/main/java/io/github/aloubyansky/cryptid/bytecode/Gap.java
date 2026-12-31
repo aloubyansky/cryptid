@@ -28,8 +28,8 @@ public record Gap(Kind kind, String method, Site at, Route route, Set<AVal.Unkno
         /** Constants or sources, and something else besides: the causes say what. */
         OPEN,
         /**
-         * Nothing: no constants, nothing to ask callers; e.g. a value computed at runtime, or a
-         * method nothing analyzed calls, {@link AVal.Cause#NO_CALLERS}.
+         * Nothing: no constants there; e.g. a value computed at runtime, also where callers may pass
+         * another, or a method nothing analyzed calls, {@link AVal.Cause#NO_CALLERS}.
          */
         UNKNOWN
     }

@@ -20,6 +20,13 @@ owners:
   - java.util.concurrent.ConcurrentMap
   - java.util.concurrent.ConcurrentNavigableMap
   - java.util.concurrent.ConcurrentSkipListMap
+# what gives an empty map nothing can be put into, so a lookup finds nothing there and nothing is hidden
+empties:
+  - java/util/Collections.EMPTY_MAP
+  - java/util/Collections.emptyMap()Ljava/util/Map;
+  - java/util/Collections.emptyNavigableMap()Ljava/util/NavigableMap;
+  - java/util/Collections.emptySortedMap()Ljava/util/SortedMap;
+  - java/util/Map.of()Ljava/util/Map;
 methods:
   # returns the value stored under the key argument
   - name: get
