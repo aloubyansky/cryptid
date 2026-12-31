@@ -507,7 +507,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P31 in docs/roadmap.md: read on this at the call itself")
     void fieldOfThisAtTheCall() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static class Conf {
@@ -523,7 +522,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P31 in docs/roadmap.md: read on an object the caller passes")
     void getterOfAnObjectPassed() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), GETTERS + """
                 static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }
@@ -550,6 +548,101 @@ class CommonCodeTest {
                     l.add(c);
                     MessageDigest.getInstance(l.get(0).alg());
                 }
+                """);
+    }
+
+    /** The object read may also be one nothing is known of: any other's name may be its. */
+    @Test
+    void fieldOfAnObjectPartlyUnknown() throws Exception {
+        for (String other : List.of("s.get()", "a[0]", "l.get(0)", "kept")) {
+            for (String read : List.of("c.alg", "c.alg()")) {
+                assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), GETTERS + """
+                        static Conf kept;
+                        static void keep(Supplier<Conf> s) { kept = s.get(); }
+                        static void digest(boolean b, Supplier<Conf> s, Conf[] a, List<Conf> l) throws Exception {
+                            Conf c = new Conf();
+                            c.strong();
+                            if (b) { c = %s; }
+                            MessageDigest.getInstance(%s);
+                        }
+                        """.formatted(other, read));
+            }
+        }
+    }
+
+    /** Passed on, by several callers, or by one that doesn't know it. */
+    @Test
+    void objectsPassed() throws Exception {
+        final String digest = GETTERS + """
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }
+                static void on(Conf c) throws Exception { digest(c); }
+                static Conf strongOne() { Conf c = new Conf(); c.strong(); return c; }
+                static Conf weakOne() { Conf c = new Conf(); c.weak(); return c; }
+                """;
+        assertAssets(List.of("SHA-256 in digest"), digest + """
+                static void use() throws Exception { on(strongOne()); }
+                """);
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), digest + """
+                static void use() throws Exception { on(strongOne()); digest(weakOne()); }
+                """);
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), digest + """
+                static void use(Supplier<Conf> s) throws Exception { on(strongOne()); on(s.get()); }
+                """);
+    }
+
+    /**
+     * One caller gives an object it knows, another one it doesn't, which may be any: no object's name
+     * is left out.
+     */
+    @Test
+    void objectsPassedBesideAnyOther() throws Exception {
+        assertAssets(List.of("MD5 in weakOne", "SHA-256 in use"), """
+                static class Conf {
+                    private final String alg;
+                    Conf(String alg) { this.alg = alg; }
+                    String alg() { return alg; }
+                }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }
+                static void use(Supplier<Conf> s) throws Exception { digest(new Conf("SHA-256")); digest(s.get()); }
+                static Supplier<Conf> weakOne() { Conf c = new Conf("MD5"); return () -> c; }
+                """);
+    }
+
+    /** Its field, read directly, through a method of its own and through one of another object. */
+    @Test
+    void fieldOfAnObjectPassed() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), GETTERS + """
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg); }
+                static void use() throws Exception { Conf c = new Conf(); c.strong(); digest(c); }
+                """);
+        assertAssets(List.of("SHA-256 in digest"), GETTERS + """
+                static String nameOf(Conf c) { return c.alg(); }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(nameOf(c)); }
+                static void use() throws Exception { Conf c = new Conf(); c.strong(); digest(c); }
+                """);
+    }
+
+    /** Given by its constructor's caller. */
+    @Test
+    void constructedObjectPassed() throws Exception {
+        assertAssets(List.of("SHA-256 in use"), """
+                static class Conf {
+                    String alg;
+                    Conf(String alg) { this.alg = alg; }
+                }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg); }
+                static void use() throws Exception { digest(new Conf("SHA-256")); }
+                static void label() { System.out.println(new Conf("MD5").alg); }
+                """);
+        assertAssets(List.of("SHA-256 in use"), """
+                static class Conf {
+                    private final String alg;
+                    Conf(String alg) { this.alg = alg; }
+                    String alg() { return alg; }
+                }
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }
+                static void use() throws Exception { digest(new Conf("SHA-256")); }
+                static void label() { System.out.println(new Conf("MD5").alg()); }
                 """);
     }
 
@@ -1490,6 +1583,7 @@ class CommonCodeTest {
                 import java.util.List;
                 import java.util.Map;
                 import java.util.function.Consumer;
+                import java.util.function.Supplier;
                 import javax.crypto.*;
                 import org.lib.Names;
                 public class App {

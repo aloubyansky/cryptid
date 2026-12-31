@@ -1103,6 +1103,14 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
+     * Whether what's stored into a field may be of different objects: several constants, or one and
+     * something unknown.
+     */
+    boolean mayDifferByObject() {
+        return anyConst() || consts.size() > 1 || !consts.isEmpty() && completeness != Completeness.EXACT;
+    }
+
+    /**
      * Whether the value may be an object created at a site.
      *
      * @return {@code true} if its objects hold one

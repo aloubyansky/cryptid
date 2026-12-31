@@ -212,14 +212,15 @@ public interface CallResolver {
     }
 
     /**
-     * The calls of the artifact a site is in, if another than the asking one: an object's
-     * constructor is called where it's created.
+     * The calls of the artifact a site is in, if the asking one doesn't have them: an object's
+     * constructor is called where it's created, e.g. in a caller of the methods asking.
      *
      * @param artifact the asking artifact's path
+     * @param has whether the asking one has the calls of a method of that artifact
      * @param site the site, of an object's creation or of a call
-     * @return the calls among that artifact's methods, or {@code null} if it's the asking one
+     * @return the calls among that artifact's methods, or {@code null} if the asking one has the site's
      */
-    default ObjectCalls callsAt(String artifact, int site) {
+    default ObjectCalls callsAt(String artifact, Predicate<String> has, int site) {
         return null;
     }
 

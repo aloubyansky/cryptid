@@ -56,9 +56,9 @@ final class ObjectCalls {
         this.prefix = prefix;
     }
 
-    /** The calls of the artifact a site is in: these, or another's. */
+    /** The calls of the artifact a site is in: these, or, for a site in a method not among these, all known. */
     private ObjectCalls at(int site) {
-        final ObjectCalls other = program == null ? null : program.callsAt(path(), site);
+        final ObjectCalls other = program == null ? null : program.callsAt(path(), m -> method(m) != null, site);
         return other == null ? this : other;
     }
 

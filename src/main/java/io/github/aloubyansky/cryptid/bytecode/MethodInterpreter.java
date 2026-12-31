@@ -78,9 +78,31 @@ final class MethodInterpreter {
      *        allocation site: passed to a call, returned, or stored other than into a private field,
      *        whose readers, all in the same analysis, decide whether they leave
      * @param unknownOriginReads how many instructions read a field of objects of unknown origin
+     * @param fieldsOf the objects given to it whose fields it reads that may hold several names or
+     *        sizes, so that which objects these are may tell more
      */
     record Interpretation(List<CallSite> calls, AVal returned, Collection<Store> stores,
-            Map<Integer, Origin> origins, Set<Integer> leaving, int unknownOriginReads) {
+            Map<Integer, Origin> origins, Set<Integer> leaving, int unknownOriginReads,
+            GivenOnes fieldsOf) {
+    }
+
+    /**
+     * Some of the objects a method is given.
+     *
+     * @param self whether {@code this} is one
+     * @param params the parameters that are, one bit each
+     */
+    record GivenOnes(boolean self, long params) {
+
+        static final GivenOnes NONE = new GivenOnes(false, 0);
+
+        GivenOnes or(GivenOnes other) {
+            return new GivenOnes(self | other.self, params | other.params);
+        }
+
+        boolean none() {
+            return !self && params == 0;
+        }
     }
 
     /**
@@ -105,7 +127,7 @@ final class MethodInterpreter {
     /** The constants it's interpreted with, or {@code null}. */
     private final Constants given;
     /** The classes of the objects it's interpreted for, or {@code null}. */
-    private final GivenClasses classes;
+    private final GivenObjects classes;
     /** The method, {@code owner.name+descriptor}, and its class's source file. */
     private final String method;
     private final String source;
@@ -137,9 +159,11 @@ final class MethodInterpreter {
     /** Whether some return gives nothing yet, and whether some gives a value. */
     private boolean returnsPending;
     private boolean returnsValue;
+    /** The objects given whose fields that may differ by object were read. */
+    private GivenOnes fieldsOf;
 
     private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, Constants given,
-            GivenClasses classes) {
+            GivenObjects classes) {
         this.reads = reads;
         this.classes = classes;
         this.heap = new HeapView(reads, origins, classes);
@@ -185,7 +209,7 @@ final class MethodInterpreter {
      * @return what the method does, in its own terms
      */
     static Interpretation interpret(Reads reads, String method, String source, MethodModel mm, CodeModel code,
-            Constants given, GivenClasses classes, Recorded recorded) {
+            Constants given, GivenObjects classes, Recorded recorded) {
         final MethodInterpreter in = new MethodInterpreter(reads, method, source, mm, code, given, classes);
         final Frame entry = in.entry(mm);
         in.pass(entry);
@@ -224,6 +248,7 @@ final class MethodInterpreter {
         returned = AVal.NONE;
         returnsPending = false;
         returnsValue = false;
+        fieldsOf = GivenOnes.NONE;
         meeting.start(frames);
         queue.reset();
         queue.add(0);
@@ -252,7 +277,7 @@ final class MethodInterpreter {
         }
         // only nothing yet returned: nothing yet, not a value that's none, e.g. of a method that always throws
         return new Interpretation(new ArrayList<>(calls.values()), returnsPending && !returnsValue ? AVal.PENDING : returned,
-                stores.values(), origins, leaving, heap.unknownOriginReads());
+                stores.values(), origins, leaving, heap.unknownOriginReads(), fieldsOf);
     }
 
     /** Notes the arrays a value may be as leaving the method. */
@@ -513,6 +538,11 @@ final class MethodInterpreter {
                 final AVal receiver = frame.pop();
                 final AVal field = reads.field(key);
                 final AVal unknown = AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line));
+                if (isNameOrSize(fi) && field != null) {
+                    // what's stored from a parameter is followed up from this without it
+                    fieldsOf = fieldsOf.or(new GivenOnes(receiver.mayBeThis() && field.mayDifferByObject(),
+                            field.mayDifferByObject() || !field.stored().isEmpty() ? receiver.params() : 0));
+                }
                 final AVal read = heap.read(field, key, isNameOrSize(fi), receiver, method, index, unknown);
                 frame.push(bound(read), size);
             }
@@ -814,14 +844,14 @@ final class MethodInterpreter {
         return cs.owner.equals("java/lang/String") ? Operations.stringTest(cs.name, receiver, args) : null;
     }
 
-    /** The classes of the objects a call gives the method it runs. */
-    private GivenClasses given(AVal receiver, AVal[] args) {
+    /** The objects a call gives the method it runs. */
+    private GivenObjects given(AVal receiver, AVal[] args) {
         @SuppressWarnings("unchecked")
-        final Set<String>[] params = new Set[args.length];
+        final Map<String, Set<Integer>>[] params = new Map[args.length];
         for (int p = 0; p < params.length; p++) {
-            params[p] = heap.allocatedTypes(args[p]);
+            params[p] = heap.objectsOf(args[p]);
         }
-        return GivenClasses.of(heap.allocatedTypes(receiver), params);
+        return GivenObjects.of(heap.objectsOf(receiver), params);
     }
 
     private static long argumentDependence(AVal receiver, AVal[] args) {

@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 
 import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
@@ -43,12 +44,14 @@ final class HeapView {
     private final Reads reads;
     /** Site -> what the interpretation found of it so far: added to while it runs. */
     private final Map<Integer, Origin> own;
-    /** The classes of the objects the method is called with, or {@code null}. */
-    private final GivenClasses given;
+    /** The objects the method is called with, or {@code null}. */
+    private final GivenObjects given;
     /** The maps found so far of the lookups {@link #mapsOf} is finding them for, one within another. */
     private final Map<Integer, FoundMaps> findingMaps = new HashMap<>();
     /** The instructions reading a field of objects of unknown origin, or {@code null} if that's not counted. */
     private final Set<Integer> unknownOriginReads;
+    /** Whether following objects met some whose creating sites aren't known, see {@link #sitesOf}. */
+    private boolean siteless;
 
     /**
      * Creates the view of a method being interpreted.
@@ -60,8 +63,8 @@ final class HeapView {
         this(reads, own, null);
     }
 
-    /** As {@link #HeapView(Reads, Map)}, the method being called with objects of some classes, or {@code null}. */
-    HeapView(Reads reads, Map<Integer, Origin> own, GivenClasses given) {
+    /** As {@link #HeapView(Reads, Map)}, the method being called with some objects, or {@code null}. */
+    HeapView(Reads reads, Map<Integer, Origin> own, GivenObjects given) {
         this(reads, own, given, new HashSet<>());
     }
 
@@ -70,7 +73,7 @@ final class HeapView {
         this(reads, Map.of(), null, null);
     }
 
-    private HeapView(Reads reads, Map<Integer, Origin> own, GivenClasses given, Set<Integer> unknownOriginReads) {
+    private HeapView(Reads reads, Map<Integer, Origin> own, GivenObjects given, Set<Integer> unknownOriginReads) {
         this.reads = reads;
         this.own = own;
         this.given = given;
@@ -210,6 +213,135 @@ final class HeapView {
         return types.isEmpty() ? null : types;
     }
 
+    /**
+     * The objects a value may be, by class: what a call given it passes on.
+     *
+     * @param value the value
+     * @return as {@link GivenObjects} has it, {@code null} if not all classes are known
+     */
+    Map<String, Set<Integer>> objectsOf(AVal value) {
+        final Set<String> types = allocatedTypes(value);
+        if (types == null) {
+            return null;
+        }
+        final List<Integer> sites = sitesOf(value, null);
+        final Map<String, Set<Integer>> result = new TreeMap<>();
+        if (sites != null) {
+            for (int s : sites) {
+                // of one given, the class is known by who gives it
+                final String type = origin(s) instanceof Origin.New n ? n.type() : givenType(s);
+                if (type == null) {
+                    result.clear();
+                    break;
+                }
+                result.computeIfAbsent(type, k -> new HashSet<>()).add(s);
+            }
+        }
+        for (String t : types) {
+            result.putIfAbsent(t, GivenObjects.ANY);
+        }
+        return result;
+    }
+
+    /** The class of an object the method is given, or {@code null}. */
+    private String givenType(int site) {
+        if (given != null) {
+            final String type = typeIn(given.self(), site);
+            if (type != null) {
+                return type;
+            }
+            for (Map<String, Set<Integer>> p : given.params()) {
+                final String t = typeIn(p, site);
+                if (t != null) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String typeIn(Map<String, Set<Integer>> objects, int site) {
+        if (objects != null) {
+            for (Map.Entry<String, Set<Integer>> e : objects.entrySet()) {
+                if (e.getValue().contains(site)) {
+                    return e.getKey();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The sites creating the objects a value may be, if these are all it may be: what others hold is
+     * left out then. {@code this} and parameters count as the objects the method is given.
+     *
+     * @param value the value
+     * @param method the method it's in, or {@code null}
+     * @return the sites, at least one, or {@code null} if it may be another object
+     */
+    private List<Integer> sitesOf(AVal value, String method) {
+        // Must ask for the causes, too: an object from a parameter's array, a list or a field that isn't
+        // known is only a cause beside those created here, and may hold what's left out
+        if (!value.consts().isEmpty() || !value.stored().isEmpty() || !madeOnly(value, true)) {
+            return null;
+        }
+        final Set<Integer> sites = new HashSet<>();
+        if (value.mayBeThis() && (given == null || !addSites(given.self(), sites))) {
+            return null;
+        }
+        for (int p = 0; p < AVal.MAX_PARAMS && value.params() >>> p != 0; p++) {
+            if ((value.params() & 1L << p) != 0 && (given == null || !addSites(given.param(p), sites))) {
+                return null;
+            }
+        }
+        final Set<Ref> found = new HashSet<>();
+        final boolean outer = siteless;
+        siteless = false;
+        try {
+            for (Ref o : value.objects()) {
+                if (o == AVal.RECEIVER) {
+                    continue;
+                }
+                if (!(o instanceof AVal.Created c) || !objectsIn(c.site(), found, method) || siteless) {
+                    return null;
+                }
+            }
+        } finally {
+            siteless = outer;
+        }
+        for (Ref o : found) {
+            if (o == AVal.RECEIVER && given != null && addSites(given.self(), sites)) {
+                continue;
+            }
+            if (!(o instanceof Alloc a)) {
+                return null;
+            }
+            sites.add(a.site());
+        }
+        return sites.isEmpty() ? null : new ArrayList<>(sites);
+    }
+
+    private static List<Ref> allocated(List<Integer> sites) {
+        final Set<Ref> refs = new HashSet<>();
+        for (int s : sites) {
+            refs.add(new Alloc(s, -1));
+        }
+        return sorted(refs);
+    }
+
+    private static boolean addSites(Map<String, Set<Integer>> objects, Set<Integer> to) {
+        if (objects == null) {
+            return false;
+        }
+        for (Set<Integer> sites : objects.values()) {
+            if (sites.isEmpty()) {
+                return false;
+            }
+            to.addAll(sites);
+        }
+        return !objects.isEmpty();
+    }
+
     /** The classes of a value that may be the method's receiver or a parameter, or {@code null} if any isn't known. */
     private Set<String> givenTypes(AVal value) {
         final Set<String> types = new HashSet<>();
@@ -217,14 +349,14 @@ final class HeapView {
             if (given.self() == null) {
                 return null;
             }
-            types.addAll(given.self());
+            types.addAll(given.self().keySet());
         }
         for (int p = 0; p < AVal.MAX_PARAMS && value.params() >>> p != 0; p++) {
             if ((value.params() & 1L << p) != 0) {
                 if (given.param(p) == null) {
                     return null;
                 }
-                types.addAll(given.param(p));
+                types.addAll(given.param(p).keySet());
             }
         }
         final Set<Ref> others = new HashSet<>(value.objects());
@@ -263,9 +395,15 @@ final class HeapView {
 
     /** Whether nothing makes a value unknown but objects created by {@code new}, or the receiver. */
     private static boolean madeOnly(AVal v) {
+        return madeOnly(v, false);
+    }
+
+    /** As {@link #madeOnly(AVal)}, or {@code null}, which holds nothing. */
+    private static boolean madeOnly(AVal v, boolean orNull) {
         for (AVal.Unknown u : v.causes()) {
             if (u.kind() != AVal.Cause.OBJECT || u.detail() == null
-                    || !u.detail().startsWith("new ") && !u.detail().equals("this")) {
+                    || !u.detail().startsWith("new ") && !u.detail().equals("this")
+                            && !(orNull && u.detail().equals("null literal"))) {
                 return false;
             }
         }
@@ -371,6 +509,17 @@ final class HeapView {
      */
     AVal read(AVal stored, String field, boolean apart, AVal receiver, String method, int at, AVal unknown) {
         final AVal value = stored == null ? unknown : stored;
+        apart &= stored != null && stored != AVal.PENDING;
+        if (apart && given != null && (receiver.params() != 0 || receiver.mayBeThis())) {
+            final List<Integer> sites = sitesOf(receiver, method);
+            if (sites != null) {
+                final AVal held = reads.held(method, field, sites, value);
+                final AVal theirs = held == AVal.NONE ? unknown : held;
+                // what's stored from a parameter is followed up from the receiver, where it's this alone
+                return tag(theirs, receiver.params() == 0 && !receiver.hasCreated() ? List.of(AVal.RECEIVER)
+                        : allocated(sites));
+            }
+        }
         if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
             return value;
         }
@@ -379,7 +528,7 @@ final class HeapView {
                 return value;
             }
             final AVal ofThis = tag(value, List.of(AVal.RECEIVER));
-            return apart && stored != null && stored != AVal.PENDING ? ofThis.readFrom(field, unknown) : ofThis;
+            return apart ? ofThis.readFrom(field, unknown) : ofThis;
         }
         if (receiver.mayBeThis()) {
             return value;
@@ -401,14 +550,8 @@ final class HeapView {
             return unknown;
         }
         AVal held = value;
-        if (apart && stored != null && stored != AVal.PENDING) {
-            final List<Integer> sites = new ArrayList<>(found.size());
-            for (Ref o : found) {
-                if (!(o instanceof Alloc a)) {
-                    return tag(value, sorted(found));
-                }
-                sites.add(a.site());
-            }
+        final List<Integer> sites = apart ? sitesOf(receiver, method) : null;
+        if (sites != null) {
             held = reads.held(method, field, sites, value);
             if (held == AVal.PENDING) {
                 return held;
@@ -437,28 +580,14 @@ final class HeapView {
             return AVal.PENDING;
         }
         final AVal any = returned.withSplit(null);
-        if (receiver.params() != 0 || !receiver.stored().isEmpty() || receiver.mayBeThis() == receiver.hasCreated()) {
-            return ofAnyOnCall(any, receiver, args, callee, method, at);
-        }
-        if (receiver.mayBeThis()) {
+        final List<Integer> sites = sitesOf(receiver, method);
+        if (sites == null && receiver.mayBeThis() && receiver.params() == 0 && receiver.stored().isEmpty()
+                && !receiver.hasCreated()) {
             // the caller's own receiver: its callers know
             return ofAnyOnCall(any, receiver, args, callee, method, at)
                     .withSplit(returned.splitWith(v -> ofAnyOnCall(v, receiver, args, callee, method, at)));
         }
-        final Set<Ref> found = new HashSet<>();
-        boolean known = true;
-        for (Ref o : receiver.objects()) {
-            known &= o instanceof AVal.Created c && objectsIn(c.site(), found, method);
-        }
-        final List<Integer> sites = new ArrayList<>(found.size());
-        for (Ref o : found) {
-            if (o instanceof Alloc a) {
-                sites.add(a.site());
-            } else {
-                known = false;
-            }
-        }
-        if (!known || sites.isEmpty()) {
+        if (sites == null) {
             return ofAnyOnCall(any, receiver, args, callee, method, at);
         }
         AVal theirs = returned.split().rest();
@@ -491,6 +620,9 @@ final class HeapView {
             if (known) {
                 receiverObjects = sorted(found);
             }
+        } else if (given != null && receiver.params() != 0) {
+            final List<Integer> sites = sitesOf(receiver, method);
+            receiverObjects = sites == null ? null : allocated(sites);
         }
         Set<AVal.Unknown> keyCauses = Set.of();
         boolean unknownReceiver = false;
@@ -784,6 +916,8 @@ final class HeapView {
         if (extTypes != null) {
             if (externalTypes != null) {
                 externalTypes.addAll(extTypes);
+            } else {
+                siteless = true;
             }
             return true;
         }
@@ -792,6 +926,7 @@ final class HeapView {
             // asked for, a call whose objects' classes nothing names leaves them unknown. Its value
             // can carry no cause but an object made there ("new lib/Md", which onlyAllocations
             // lets through), so this is the one place that sees those classes aren't known.
+            siteless = true;
             return externalTypes == null;
         }
         final String callee = call.callee();

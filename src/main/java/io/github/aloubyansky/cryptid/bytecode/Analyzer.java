@@ -220,6 +220,8 @@ public final class Analyzer {
     private int cappedCount;
     /** Method -> how many of its instructions read a field of objects of unknown origin, if any do. */
     private final Map<String, Integer> unknownOriginReads = new HashMap<>();
+    /** method -> the objects it's given whose fields it reads, see {@link MethodInterpreter.Interpretation#fieldsOf} */
+    private final Map<String, MethodInterpreter.GivenOnes> fieldsOf = new HashMap<>();
 
     /** The methods whose bytecode couldn't be interpreted, as their latest interpretation finds. */
     private final Set<String> failed = new HashSet<>();
@@ -795,6 +797,7 @@ public final class Analyzer {
         fp.reading = read;
         fp.current = unit;
         unknownOriginReads.remove(method);
+        fieldsOf.remove(method);
         failed.remove(method);
         final List<CallSite> calls = new ArrayList<>();
         // a method without code returns what code outside the analysis gives
@@ -811,6 +814,9 @@ public final class Analyzer {
                     returned = in.returned();
                     if (in.unknownOriginReads() > 0) {
                         unknownOriginReads.put(method, in.unknownOriginReads());
+                    }
+                    if (!in.fieldsOf().none()) {
+                        fieldsOf.put(method, in.fieldsOf());
                     }
                     // first, as finding the arrays and maps stored into follows what its calls give
                     heap.publish(in.origins());
@@ -1105,38 +1111,42 @@ public final class Analyzer {
     }
 
     /**
-     * The classes of the objects a value of a method may be, the method itself being called with
-     * objects of some.
+     * The objects a value of a method may be, the method itself being called with some.
      *
      * @param value the value
-     * @param given the classes the method's own objects are of
-     * @return the classes, or {@code null} if not all are known
+     * @param given the objects the method is given
+     * @return the objects, by class, or {@code null} if not all classes are known
      */
-    synchronized Set<String> classesOf(AVal value, GivenClasses given) {
-        return new HeapView(settled, Map.of(), given).allocatedTypes(value);
+    synchronized Map<String, Set<Integer>> objectsOf(AVal value, GivenObjects given) {
+        return new HeapView(settled, Map.of(), given).objectsOf(value);
+    }
+
+    /** The objects a method is given whose fields it reads that may hold several names or sizes. */
+    synchronized MethodInterpreter.GivenOnes fieldsOf(String method) {
+        return fieldsOf.getOrDefault(method, MethodInterpreter.GivenOnes.NONE);
     }
 
     /**
-     * The call sites of a method interpreted for objects of some classes, as {@link
+     * The call sites of a method interpreted for objects it is given, as {@link
      * #specializedCalls} does with constants.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @param given the classes
+     * @param given the objects
      * @return its call sites, or {@code null} if it can't be interpreted
      */
-    synchronized List<CallSite> callsGiven(String method, GivenClasses given) {
+    synchronized List<CallSite> callsGiven(String method, GivenObjects given) {
         final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
         return in == null ? null : in.calls();
     }
 
     /**
-     * What a method returns interpreted for objects of some classes.
+     * What a method returns interpreted for objects it is given.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @param given the classes
+     * @param given the objects
      * @return what it returns, or {@code null} if it can't be interpreted
      */
-    synchronized AVal.Passed returnGiven(String method, GivenClasses given) {
+    synchronized AVal.Passed returnGiven(String method, GivenObjects given) {
         final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
         return in == null ? null : new HeapView(settled, in.origins()).leaving(in.returned(), method, Set.of());
     }
@@ -1355,13 +1365,13 @@ public final class Analyzer {
             return interpret(method, given.key(), settled, given, null);
         }
 
-        /** Interprets a method for objects of some classes over what the fixpoint found, once for the same ones. */
-        MethodInterpreter.Interpretation interpret(String method, GivenClasses given) {
+        /** Interprets a method for the objects given over what the fixpoint found, once for the same ones. */
+        MethodInterpreter.Interpretation interpret(String method, GivenObjects given) {
             return interpret(method, given.key(), questionReads, null, given);
         }
 
         private MethodInterpreter.Interpretation interpret(String method, String input, Reads reads, Constants given,
-                GivenClasses classes) {
+                GivenObjects classes) {
             final String key = method + input;
             if (cache.containsKey(key)) {
                 return cache.get(key);
@@ -1494,7 +1504,7 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal returnedGiven(String target, AVal summary, GivenClasses classes) {
+        public AVal returnedGiven(String target, AVal summary, GivenObjects classes) {
             if (!mayTellMore(summary, classes)) {
                 return null;
             }
@@ -1503,7 +1513,7 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal externalReturnedGiven(String target, AVal summary, GivenClasses classes) {
+        public AVal externalReturnedGiven(String target, AVal summary, GivenObjects classes) {
             if (!mayTellMore(summary, classes)) {
                 return null;
             }
@@ -1511,8 +1521,8 @@ public final class Analyzer {
             return p == null ? null : AVal.of(p);
         }
 
-        private boolean mayTellMore(AVal summary, GivenClasses classes) {
-            return classes != GivenClasses.NONE && specializer().inProgress.size() < MAX_CALLS_DOWN
+        private boolean mayTellMore(AVal summary, GivenObjects classes) {
+            return classes != GivenObjects.NONE && specializer().inProgress.size() < MAX_CALLS_DOWN
                     && GivenValues.mayTellMore(summary, analyzedClasses);
         }
 
@@ -1581,6 +1591,11 @@ public final class Analyzer {
      * reason to interpret, which is asked for.
      */
     private final class QuestionReads extends SettledReads {
+
+        @Override
+        public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
+            return externalReturns.heldOnceKnown(method, field, objects, value);
+        }
 
         @Override
         public AVal returned(String method) {

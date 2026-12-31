@@ -103,6 +103,13 @@ public final class DemandCallIndex implements CallResolver {
      * different objects: for the others, there's nothing to tell apart.
      */
     private final Set<String> worthTellingApart = ConcurrentHashMap.newKeySet();
+    /**
+     * Those of these decided once they were known to be: a question only takes such an answer, so that
+     * it's the same whatever was asked before.
+     */
+    private final Set<String> decided = ConcurrentHashMap.newKeySet();
+    /** Whether questions asked since the last round wait for a field to be told apart. */
+    private final AtomicBoolean fieldsAsked = new AtomicBoolean();
     /** Those of them it's known of what's stored into which object -> whether that's all. */
     private final Map<String, Boolean> toldApart = new ConcurrentHashMap<>();
     /** Methods interpreting was asked for to know that. */
@@ -207,6 +214,7 @@ public final class DemandCallIndex implements CallResolver {
             }
             if (!asked) {
                 final Boolean before = toldApart.put(field, all);
+                decided.add(field);
                 if (before == null || before != all || changed.contains(field)) {
                     tell.add(field);
                 }
@@ -614,7 +622,7 @@ public final class DemandCallIndex implements CallResolver {
      * @throws IOException if interpreting an artifact fails: then no question left open can be answered
      */
     public boolean round(Parallel parallel) throws IOException {
-        if (missing.isEmpty()) {
+        if (!fieldsAsked.getAndSet(false) && missing.isEmpty()) {
             return false;
         }
         final Map<String, List<String>> asked = new TreeMap<>();
@@ -721,10 +729,11 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public ObjectCalls callsAt(String artifact, int site) {
+    public ObjectCalls callsAt(String artifact, Predicate<String> has, int site) {
         final String in = siteIds.artifactOf(site);
         // asked for even if interpreted already, for what it returned: only what's asked for is kept
-        return in.equals(artifact) ? null : objectsFor(in, interpreted(in, List.of(siteIds.methodOf(site))));
+        final String method = siteIds.methodOf(site);
+        return in.equals(artifact) && has.test(method) ? null : objectsFor(in, interpreted(in, List.of(method)));
     }
 
     @Override
@@ -986,12 +995,26 @@ public final class DemandCallIndex implements CallResolver {
             if (!runs.test(artifact, method)) {
                 return value;
             }
-            if (value.anyConst() || value.consts().size() > 1
-                    || !value.consts().isEmpty() && value.completeness() != AVal.Completeness.EXACT) {
+            if (value.mayDifferByObject()) {
                 worthTellingApart.add(field);
             }
             final Boolean all = toldApart.get(field);
             return all == null ? AVal.PENDING : all ? heap.held(objects, field, value) : value;
+        }
+
+        @Override
+        public AVal heldOnceKnown(String method, String field, Collection<Integer> objects, AVal value) {
+            if (!value.mayDifferByObject() || !runs.test(artifact, method)) {
+                return value;
+            }
+            if (!decided.contains(field)) {
+                worthTellingApart.add(field);
+                readApart.add(field);
+                fieldsAsked.set(true);
+                open.get()[0] = true;
+                return value;
+            }
+            return toldApart.get(field) ? heap.held(objects, field, value) : value;
         }
 
         @Override
@@ -1018,7 +1041,7 @@ public final class DemandCallIndex implements CallResolver {
         }
 
         @Override
-        public AVal.Passed returnedGiven(String target, GivenClasses classes) {
+        public AVal.Passed returnedGiven(String target, GivenObjects classes) {
             final Node n = methodNode(artifact, target);
             final Analyzer analyzer = n == null ? null : analyzerOf(n.artifact());
             return analyzer == null ? null : analyzer.returnGiven(n.method(), classes);

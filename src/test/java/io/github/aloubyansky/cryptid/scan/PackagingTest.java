@@ -282,6 +282,43 @@ class PackagingTest {
                 "SHA-512 @ org.app/User.java:13"), conf, user);
     }
 
+    /** An object the application gives a library's method, or calls it on: its own name, not another's. */
+    @Test
+    void objectGivenToTheLibrary() throws Exception {
+        final Map<String, String> digests = Map.of(
+                "c.digest();", "public void digest() throws Exception { MessageDigest.getInstance(alg); }",
+                "Conf.digest(c);",
+                "public static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }");
+        for (Map.Entry<String, String> e : digests.entrySet()) {
+            assertDigests("org.lib/lib/1.0", List.of("SHA-256 @ org.lib/Conf.java:8"), Map.of("org/lib/Conf.java", """
+                    package org.lib;
+                    import java.security.MessageDigest;
+                    public class Conf {
+                        private String alg;
+                        public void strong() { alg = "SHA-256"; }
+                        public void weak() { alg = "MD5"; }
+                        public String alg() { return alg; }
+                        %s
+                    }
+                    """.formatted(e.getValue())), Map.of("org/app/User.java", """
+                    package org.app;
+                    import org.lib.Conf;
+                    public class User {
+                        static void use() throws Exception {
+                            Conf c = new Conf();
+                            c.strong();
+                            %s
+                        }
+                        static void label() {
+                            Conf c = new Conf();
+                            c.weak();
+                            System.out.println(c.alg());
+                        }
+                    }
+                    """.formatted(e.getKey())));
+        }
+    }
+
     @Test
     @Disabled("P16 in docs/roadmap.md: an object from a getter that could be overridden")
     void rowFromAGetterThatCouldBeOverridden() throws Exception {
@@ -623,12 +660,18 @@ class PackagingTest {
     /** Asserts the digests of a user of a library, in the same JAR and in another. */
     private void assertDigests(List<String> expected, Map<String, String> library, Map<String, String> user)
             throws IOException {
+        assertDigests("org.app/app/1.0", expected, library, user);
+    }
+
+    /** As {@link #assertDigests(List, Map, Map)}, the digests being in the JAR given where there are two. */
+    private void assertDigests(String in, List<String> expected, Map<String, String> library, Map<String, String> user)
+            throws IOException {
         final Map<String, String> all = new HashMap<>(library);
         all.putAll(user);
         final ArtifactCoordinates app = coords("org.app/app/1.0");
         final Path lib = TestJars.compile(tmp, "lib", library, null);
         assertEquals(expected, digests(app, Map.of(app, TestJars.compile(tmp, "all", all, null))), "one JAR");
-        assertEquals(expected, digests(app, Map.of(app, TestJars.compile(tmp, "app", user, lib),
+        assertEquals(expected, digests(coords(in), Map.of(app, TestJars.compile(tmp, "app", user, lib),
                 coords("org.lib/lib/1.0"), lib)), "two JARs");
     }
 

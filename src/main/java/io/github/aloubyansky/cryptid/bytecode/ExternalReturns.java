@@ -141,6 +141,15 @@ public interface ExternalReturns {
     }
 
     /**
+     * As {@link #held}, for a question: if it isn't known yet, the question has no answer until it is.
+     *
+     * @return what they hold, or the value as it is
+     */
+    default AVal heldOnceKnown(String method, String field, Collection<Integer> objects, AVal value) {
+        return value;
+    }
+
+    /**
      * Has it found out what's stored into a field of which object, {@link #held} having given it as
      * not known yet: its reader is told once it is.
      *
@@ -169,7 +178,7 @@ public interface ExternalReturns {
      * @param classes the classes
      * @return what it returns, or {@code null} if it can't be interpreted
      */
-    default AVal.Passed returnedGiven(String target, GivenClasses classes) {
+    default AVal.Passed returnedGiven(String target, GivenObjects classes) {
         return null;
     }
 

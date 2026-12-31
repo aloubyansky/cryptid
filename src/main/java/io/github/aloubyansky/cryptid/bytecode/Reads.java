@@ -144,10 +144,10 @@ interface Reads {
      * @param classes the classes
      * @return what it returns, or {@code null} for the summary
      */
-    AVal returnedGiven(String target, AVal summary, GivenClasses classes);
+    AVal returnedGiven(String target, AVal summary, GivenObjects classes);
 
     /** As {@link #returnedGiven}, for a method of another artifact. */
-    AVal externalReturnedGiven(String target, AVal summary, GivenClasses classes);
+    AVal externalReturnedGiven(String target, AVal summary, GivenObjects classes);
 
     // ---- objects
 
