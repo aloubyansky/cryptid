@@ -565,7 +565,8 @@ final class MethodInterpreter {
         if (returned == null) {
             return AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "summary " + key, method, lines[index]));
         }
-        return heap.onCall(returned, receiver, args, key, method, index).inCaller(args);
+        final AVal here = heap.onCall(returned, receiver, args, key, method, index);
+        return here == AVal.PENDING ? here : here.inCaller(args);
     }
 
     private void invoke(Frame frame, InvokeInstruction ii, int index) {
@@ -657,10 +658,14 @@ final class MethodInterpreter {
                             ? reads.evaluated(target, summary.selectors(), args, given)
                             : classes != null && summary != null ? reads.returnedGiven(target, summary, given(receiver, args))
                                     : null;
-                    result = (evaluated == null ? returnedBy(target, args, receiver, index)
-                            : heap.onCall(evaluated, receiver, args, target, method, index).inCaller(args))
-                            .withObject(new AVal.Result(id));
-                    if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
+                    result = evaluated == null ? returnedBy(target, args, receiver, index)
+                            : heap.onCall(evaluated, receiver, args, target, method, index);
+                    if (result != AVal.PENDING) {
+                        result = (evaluated == null ? result : result.inCaller(args)).withObject(new AVal.Result(id));
+                    }
+                    if (result == AVal.PENDING) {
+                        // what the receiver's fields hold isn't known yet
+                    } else if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
                         result = result.selectedBy(argumentDependence(receiver, args));
                     }
                 }
@@ -677,9 +682,11 @@ final class MethodInterpreter {
                 // before the arguments go in: only what's lost in the other artifact is reported here
                 final AVal returned = (evaluated == null ? AVal.of(extVal) : evaluated)
                         .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line);
-                result = heap.onCall(returned, receiver, args, runs.elsewhere(), method, index).inCaller(args)
-                        .withObject(new AVal.Result(id));
-                if (extVal.completeness() != AVal.Completeness.EXACT) {
+                result = heap.onCall(returned, receiver, args, runs.elsewhere(), method, index);
+                if (result != AVal.PENDING) {
+                    result = result.inCaller(args).withObject(new AVal.Result(id));
+                }
+                if (result != AVal.PENDING && extVal.completeness() != AVal.Completeness.EXACT) {
                     result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else if (union != null) {
@@ -691,7 +698,9 @@ final class MethodInterpreter {
                     final AVal summary = reads.returned(m);
                     pending |= summary == AVal.PENDING;
                     exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
-                    merged = merged.merge(returnedBy(m, args, receiver, index));
+                    final AVal of = returnedBy(m, args, receiver, index);
+                    pending |= of == AVal.PENDING;
+                    merged = merged.merge(of);
                 }
                 // a target's summary not made yet: its caller is interpreted again once it is
                 result = pending ? AVal.PENDING : merged.withObject(new AVal.Result(id));

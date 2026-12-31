@@ -98,6 +98,11 @@ public final class DemandCallIndex implements CallResolver {
     private final BiPredicate<String, String> runs;
     /** The fields read that are to be told apart by object. */
     private final Set<String> readApart = ConcurrentHashMap.newKeySet();
+    /**
+     * Those of them that hold several constants, or one and something unknown, which may be of
+     * different objects: for the others, there's nothing to tell apart.
+     */
+    private final Set<String> worthTellingApart = ConcurrentHashMap.newKeySet();
     /** Those of them it's known of what's stored into which object -> whether that's all. */
     private final Map<String, Boolean> toldApart = new ConcurrentHashMap<>();
     /** Methods interpreting was asked for to know that. */
@@ -178,6 +183,14 @@ public final class DemandCallIndex implements CallResolver {
         final Map<String, Set<String>> toAsk = new TreeMap<>();
         final List<String> tell = new ArrayList<>();
         for (String field : new TreeSet<>(readApart)) {
+            if (!worthTellingApart.contains(field)) {
+                // Must be decided here, with nothing left to interpret, not when it's read: what it holds
+                // may still grow then, and what's given for it once stays
+                if (toldApart.putIfAbsent(field, false) == null) {
+                    tell.add(field);
+                }
+                continue;
+            }
             final StoresAtCalls.Open open = storesAtCalls.open(field);
             boolean all = open.unseen().isEmpty();
             boolean asked = false;
@@ -972,6 +985,10 @@ public final class DemandCallIndex implements CallResolver {
         public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
             if (!runs.test(artifact, method)) {
                 return value;
+            }
+            if (value.anyConst() || value.consts().size() > 1
+                    || !value.consts().isEmpty() && value.completeness() != AVal.Completeness.EXACT) {
+                worthTellingApart.add(field);
             }
             final Boolean all = toldApart.get(field);
             return all == null ? AVal.PENDING : all ? heap.held(objects, field, value) : value;

@@ -249,6 +249,7 @@ class PackagingTest {
                     public String alg;
                     public void strong() { alg = "SHA-256"; }
                     public void weak() { alg = "MD5"; }
+                    public final String alg() { return alg; }
                 }
                 """);
         final Map<String, String> user = Map.of("org/app/User.java", """
@@ -266,13 +267,19 @@ class PackagingTest {
                         c.alg = "SHA-512";
                         MessageDigest.getInstance(c.alg);
                     }
+                    static void getter() throws Exception {
+                        Conf c = new Conf();
+                        c.strong();
+                        MessageDigest.getInstance(c.alg());
+                    }
                     static void label() {
                         Conf c = new Conf();
                         c.weak();
                     }
                 }
                 """);
-        assertDigests(List.of("SHA-256 @ org.app/User.java:8", "SHA-512 @ org.app/User.java:13"), conf, user);
+        assertDigests(List.of("SHA-256 @ org.app/User.java:18", "SHA-256 @ org.app/User.java:8",
+                "SHA-512 @ org.app/User.java:13"), conf, user);
     }
 
     @Test

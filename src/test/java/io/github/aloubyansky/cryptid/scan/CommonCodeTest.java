@@ -342,7 +342,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P31 in docs/roadmap.md: a constant stored into a field is any object's")
     void nameEachObjectSetsItself() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static class Conf {
@@ -474,6 +473,84 @@ class CommonCodeTest {
                             b.digest();
                         }
                         """.formatted(copied));
+    }
+
+    private static final String GETTERS = """
+            static class Conf {
+                private String alg;
+                void strong() { alg = "SHA-256"; }
+                void weak() { alg = "MD5"; }
+                private String raw() { return alg; }
+                final String alg() { return raw(); }
+                final String orDefault() { return alg == null ? "SHA-512" : alg; }
+            }
+            static void label() { Conf c = new Conf(); c.weak(); System.out.println(c.alg() + c.orDefault()); }
+            """;
+
+    /** A getter's getter reads the same object; what isn't the field's stays beside what the object holds. */
+    @Test
+    void getterOfEachObject() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), GETTERS + """
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    MessageDigest.getInstance(c.alg());
+                }
+                """);
+        assertAssets(List.of("SHA-256 in digest", "SHA-512 in digest"), GETTERS + """
+                static void digest() throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    MessageDigest.getInstance(c.orDefault());
+                }
+                """);
+    }
+
+    @Test
+    @Disabled("P31 in docs/roadmap.md: read on this at the call itself")
+    void fieldOfThisAtTheCall() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Conf {
+                    private String alg;
+                    void strong() { alg = "SHA-256"; }
+                    void weak() { alg = "MD5"; }
+                    void digest() throws Exception { MessageDigest.getInstance(alg); }
+                    void print() { System.out.println(alg); }
+                }
+                static void use() throws Exception { Conf c = new Conf(); c.strong(); c.digest(); }
+                static void label() { Conf c = new Conf(); c.weak(); c.print(); }
+                """);
+    }
+
+    @Test
+    @Disabled("P31 in docs/roadmap.md: read on an object the caller passes")
+    void getterOfAnObjectPassed() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), GETTERS + """
+                static void digest(Conf c) throws Exception { MessageDigest.getInstance(c.alg()); }
+                static void use() throws Exception { Conf c = new Conf(); c.strong(); digest(c); }
+                """);
+    }
+
+    /** One of several objects, or one that isn't known: nothing any of them may hold is left out. */
+    @Test
+    void getterOfOneOfTheObjects() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), GETTERS + """
+                static void digest(boolean b) throws Exception {
+                    Conf strong = new Conf();
+                    strong.strong();
+                    Conf weak = new Conf();
+                    weak.weak();
+                    MessageDigest.getInstance((b ? strong : weak).alg());
+                }
+                """);
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), GETTERS + """
+                static void digest(List<Conf> l) throws Exception {
+                    Conf c = new Conf();
+                    c.strong();
+                    l.add(c);
+                    MessageDigest.getInstance(l.get(0).alg());
+                }
+                """);
     }
 
     /** Never set, it's null: not what another object holds. */
@@ -772,7 +849,6 @@ class CommonCodeTest {
 
     /** Objects returned by the methods making them, each set by its caller. */
     @Test
-    @Disabled("P31 in docs/roadmap.md: a constant stored into a field is any object's")
     void nameEachObjectMadeElsewhereIsSet() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static class Conf {
@@ -794,7 +870,6 @@ class CommonCodeTest {
 
     /** Names set by constructors and written into objects directly, each object with its own. */
     @Test
-    @Disabled("P31 in docs/roadmap.md: a constant stored into a field is any object's")
     void nameEachConstructorSets() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static class Conf {

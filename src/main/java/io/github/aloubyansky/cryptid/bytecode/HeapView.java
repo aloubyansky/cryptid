@@ -375,7 +375,11 @@ final class HeapView {
             return value;
         }
         if (!receiver.hasCreated()) {
-            return receiver.mayBeThis() ? tag(value, List.of(AVal.RECEIVER)) : value;
+            if (!receiver.mayBeThis()) {
+                return value;
+            }
+            final AVal ofThis = tag(value, List.of(AVal.RECEIVER));
+            return apart && stored != null && stored != AVal.PENDING ? ofThis.readFrom(field, unknown) : ofThis;
         }
         if (receiver.mayBeThis()) {
             return value;
@@ -425,6 +429,52 @@ final class HeapView {
      * objects aren't known leaves the parameter any object's.
      */
     AVal onCall(AVal returned, AVal receiver, AVal[] args, String callee, String method, int at) {
+        if (returned.split() == null) {
+            return ofAnyOnCall(returned, receiver, args, callee, method, at);
+        }
+        if (receiver == AVal.PENDING) {
+            // Must wait: values only grow, so what any object holds would stay once the receiver is made
+            return AVal.PENDING;
+        }
+        final AVal any = returned.withSplit(null);
+        if (receiver.params() != 0 || !receiver.stored().isEmpty() || receiver.mayBeThis() == receiver.hasCreated()) {
+            return ofAnyOnCall(any, receiver, args, callee, method, at);
+        }
+        if (receiver.mayBeThis()) {
+            // the caller's own receiver: its callers know
+            return ofAnyOnCall(any, receiver, args, callee, method, at)
+                    .withSplit(returned.splitWith(v -> ofAnyOnCall(v, receiver, args, callee, method, at)));
+        }
+        final Set<Ref> found = new HashSet<>();
+        boolean known = true;
+        for (Ref o : receiver.objects()) {
+            known &= o instanceof AVal.Created c && objectsIn(c.site(), found, method);
+        }
+        final List<Integer> sites = new ArrayList<>(found.size());
+        for (Ref o : found) {
+            if (o instanceof Alloc a) {
+                sites.add(a.site());
+            } else {
+                known = false;
+            }
+        }
+        if (!known || sites.isEmpty()) {
+            return ofAnyOnCall(any, receiver, args, callee, method, at);
+        }
+        AVal theirs = returned.split().rest();
+        for (Map.Entry<String, AVal.OfThis> e : returned.split().fields().entrySet()) {
+            final AVal held = reads.held(method, e.getKey(), sites, e.getValue().value());
+            if (held == AVal.PENDING) {
+                return AVal.PENDING;
+            }
+            theirs = theirs.merge(held == AVal.NONE ? e.getValue().unknown() : held);
+        }
+        return ofAnyOnCall(new AVal(theirs.consts(), theirs.completeness(), theirs.params(), theirs.stored(),
+                returned.objects(), theirs.selectors(), theirs.causes()), receiver, args, callee, method, at);
+    }
+
+    /** As {@link #onCall}, where fields hold what any object's do, but for parameters stored into them. */
+    private AVal ofAnyOnCall(AVal returned, AVal receiver, AVal[] args, String callee, String method, int at) {
         if (returned.stored().stream().noneMatch(p -> p.objects().stream().anyMatch(o -> resolvedAt(o, callee)))) {
             return returned;
         }
@@ -597,7 +647,9 @@ final class HeapView {
         }
         return new AVal.Passed(value.consts(),
                 causes.isEmpty() ? value.completeness() : value.completeness().max(AVal.Completeness.OPEN),
-                value.params(), stored, value.selectors(), causes, objects);
+                value.params(), stored, value.selectors(), causes, objects,
+                // a lookup's key means nothing in another artifact
+                stored == value.stored() ? value.split() : null);
     }
 
     /**

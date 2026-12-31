@@ -10,7 +10,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.UnaryOperator;
 
 /**
  * Abstract value of the bytecode interpreter. It holds three kinds of fact, which follow different
@@ -61,9 +64,80 @@ import java.util.concurrent.ConcurrentHashMap;
  *        computed from
  * @param causes why it may be something nothing is known about, at most {@value #MAX_CAUSES} and
  *        {@link #TOO_MANY_CAUSES} if more were left out
+ * @param split what of it was read from which field of the enclosing method's receiver, {@code null}
+ *        if that isn't known: the value is then any object's. The other components have all of it
+ *        either way, so what doesn't know of the split takes too much, never too little
  */
 public record AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects,
-        long selectors, Set<Unknown> causes) {
+        long selectors, Set<Unknown> causes, Split split) {
+
+    /**
+     * A value by where it was read: a call on an object that's known puts in what that object's fields
+     * hold (D26).
+     *
+     * @param rest what wasn't read from a field of the receiver
+     * @param fields field, {@code owner.name} -> what was read from it on the receiver
+     */
+    public record Split(AVal rest, SortedMap<String, OfThis> fields) {
+    }
+
+    /**
+     * What was read from a field of the receiver.
+     *
+     * @param value what's stored into the field in any object, stored parameters read on the receiver
+     * @param unknown the value if nothing is stored into it, saying where it was read
+     */
+    public record OfThis(AVal value, AVal unknown) {
+    }
+
+    /** A value of which it isn't known what was read from a field of the receiver. */
+    public AVal(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, Set<Ref> objects,
+            long selectors, Set<Unknown> causes) {
+        this(consts, completeness, params, stored, objects, selectors, causes, null);
+    }
+
+    /** The value with another split, or with {@code null} without. */
+    AVal withSplit(Split other) {
+        return other == split ? this : new AVal(consts, completeness, params, stored, objects, selectors, causes, other);
+    }
+
+    /** The value, all of it read from a field of the receiver. */
+    AVal readFrom(String field, AVal unknown) {
+        return withSplit(new Split(NONE, new TreeMap<>(Map.of(field, new OfThis(withSplit(null), unknown)))));
+    }
+
+    /** The value's split with each of its values changed, or {@code null} if it has none. */
+    Split splitWith(UnaryOperator<AVal> change) {
+        if (split == null) {
+            return null;
+        }
+        final SortedMap<String, OfThis> fields = new TreeMap<>();
+        split.fields.forEach((f, v) -> fields.put(f, new OfThis(change.apply(v.value), change.apply(v.unknown))));
+        return new Split(change.apply(split.rest), fields);
+    }
+
+    /** The split of a union; {@code a}'s if {@code b} adds nothing to it. */
+    private static Split merge(AVal a, AVal b) {
+        if (a.split == null && b.split == null) {
+            return null;
+        }
+        final AVal restOfA = a.split == null ? a : a.split.rest;
+        final AVal rest = restOfA.merge(b.split == null ? b : b.split.rest);
+        boolean same = a.split != null && rest == restOfA;
+        final SortedMap<String, OfThis> fields = a.split == null ? new TreeMap<>() : new TreeMap<>(a.split.fields);
+        if (b.split != null) {
+            for (Map.Entry<String, OfThis> e : b.split.fields.entrySet()) {
+                final OfThis v = fields.get(e.getKey());
+                final OfThis o = e.getValue();
+                final OfThis merged = v == null ? o : new OfThis(v.value.merge(o.value), v.unknown.merge(o.unknown));
+                if (v == null || merged.value != v.value || merged.unknown != v.unknown) {
+                    fields.put(e.getKey(), merged);
+                    same = false;
+                }
+            }
+        }
+        return same ? a.split : new Split(rest, fields);
+    }
 
     /**
      * Normalizes the sets to {@link OrderedSet}s, so every value iterates in the same order; a
@@ -569,9 +643,16 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param causes why it may be something nothing is known about, see {@link AVal#causes()}
      * @param objects the objects created at sites it may be, a lookup's as {@link Row}; {@link
      *        #ANY_OBJECT} alone if it may be others
+     * @param split what a method returns of its receiver's fields, see {@link AVal#split()}
      */
     public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
-            Set<Unknown> causes, Set<Ref> objects) {
+            Set<Unknown> causes, Set<Ref> objects, Split split) {
+
+        /** A value of which it isn't known what was read from a field of the receiver. */
+        public Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
+                Set<Unknown> causes, Set<Ref> objects) {
+            this(consts, completeness, params, stored, selectors, causes, objects, null);
+        }
 
         /** A value without objects. */
         public Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
@@ -804,7 +885,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                         args[p].selectors, args[p].causes));
             }
         }
-        return result;
+        // what's read from fields has no parameters
+        return split == null ? result : result.withSplit(new Split(split.rest.inCaller(args), split.fields));
     }
 
     /**
@@ -865,7 +947,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             created.add(o);
         }
         return new AVal(passed.consts(), passed.completeness(), passed.params(), passed.stored(),
-                OrderedSet.copyOf(created, REF_ORDER), passed.selectors(), passed.causes());
+                OrderedSet.copyOf(created, REF_ORDER), passed.selectors(), passed.causes(), passed.split());
     }
 
     /**
@@ -932,14 +1014,15 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             }
         }
         reported.add(Unknown.of(kind, detail, method, line, lost));
-        return new AVal(consts, completeness, params, stored, objects, selectors, OrderedSet.copyOf(reported, CAUSE_ORDER));
+        return new AVal(consts, completeness, params, stored, objects, selectors, OrderedSet.copyOf(reported, CAUSE_ORDER),
+                splitWith(v -> v.reportedAt(kind, detail, method, line)));
     }
 
     AVal withObject(Ref ref) {
         return objects.contains(ref) ? this
                 : new AVal(consts, completeness, params, stored,
                         OrderedSet.union(objects, OrderedSet.of(ref, REF_ORDER), REF_ORDER, Integer.MAX_VALUE),
-                        selectors, causes);
+                        selectors, causes, split);
     }
 
     /**
@@ -953,6 +1036,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return the value, no longer in the storing method's terms
      */
     AVal storedBy(String method, boolean intoItself) {
+        if (split != null) {
+            return withSplit(null).storedBy(method, intoItself);
+        }
         if (params == 0 && stored.isEmpty() && onlyCreated()) {
             return this;
         }
@@ -1092,7 +1178,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         final boolean sameCompleteness = completeness.compareTo(o.completeness) >= 0;
         final boolean sameSelectors = (selectors | o.selectors) == selectors;
         Set<Unknown> u = causes(causes, o.causes);
-        if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness && sameSelectors && u == causes) {
+        final Split sp = merge(this, o);
+        if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness && sameSelectors && u == causes
+                && sp == split) {
             return this;
         }
         Completeness k = completeness.max(o.completeness);
@@ -1114,7 +1202,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             u = causes(u, OrderedSet.of(TOO_MANY_STORED, CAUSE_ORDER));
         }
         return new AVal(c, k, params | o.params, s, OrderedSet.union(objects, o.objects, REF_ORDER, Integer.MAX_VALUE),
-                selectors | o.selectors, u);
+                selectors | o.selectors, u, sp);
     }
 
     /**

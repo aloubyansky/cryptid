@@ -682,7 +682,12 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
    - **It waits**: such a read isn't known until what may store into the field is interpreted, asked for between rounds (`DemandCallIndex.tellApart`). Where that can't all be known, it gives the field's value for all objects, as before.
    - **Nothing is left out where something unknown is stored**: it may be what another object holds, e.g. in a copy made through a getter that could be overridden.
    - **Measured**: 18, 21 and 27 fields read so on Jenkins, Keycloak and WildFly; the CBOMs are the same. The other reads are on `this` or a parameter, step 3.
-3. Reads on `this` and parameters as "field f of this".
+3. Reads on `this` and parameters as "field f of this":
+   - **Getters: built**, for names and sizes. What a method returns says what of it was read from which field of `this`, and what wasn't (`AVal.Split`); a call on objects that are known puts in what those hold (`HeapView.onCall`), one on the caller's own `this` leaves it to the caller's callers, in any artifact.
+   - **The split is beside the value, not in place of it**: the value has what any object holds, as before, so whatever doesn't know of the split takes too much and loses nothing.
+   - **Only fields worth it are asked for** (`DemandCallIndex.worthTellingApart`): those with several constants, or one and something unknown. Asking for all took Keycloak 13% and WildFly 17% longer.
+   - **Measured** against step 2: the CBOMs are the same, Keycloak takes 6% longer, Jenkins and WildFly as long.
+   - **Left**: a field of `this` read for the crypto call itself, and an object passed as a parameter. Both follow the callers up to the objects.
 4. The notes and what works them out go.
 
 The examples of P31 in `CommonCodeTest`, above all those where nothing may be left out, are the check for steps 2 and 3.
@@ -1145,7 +1150,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
 | D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29: the program read once, methods instead of JARs as units, facts asked for in rounds; rounds and the single read measured, for it; the way there decided: in place, in six steps |
 | D25 | What a call gives, and where it's kept | 3.2 | agreed 2026-12-30: a call gives what the method gives for its input; interpreted once and filled in per call, again where the input decides, each checked against the other |
-| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes read on known objects come from them, step 2 |
+| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes read on known objects come from them, directly or through getters, steps 2 and part of 3 |
 | D27 | Whether what a method stores counts if it never runs | 3.2 | no, decided 2026-12-30: only what a method reached from an entry point stores does; all of it where reachability isn't known, or the use itself isn't reached; built with step 2 of D26, `ProgramReach.mayRun` |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.

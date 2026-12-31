@@ -1277,7 +1277,7 @@ public final class Analyzer {
     private void putReturn(String method, AVal returned) {
         heap.returned(method, returned);
         final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of(),
-                returned.selectors(), returned.causes());
+                returned.selectors(), returned.causes(), returned.split());
         final AVal prev = returns.get(method);
         final AVal merged = prev == null ? v : prev.merge(v);
         if (prev == null || merged != prev) {
