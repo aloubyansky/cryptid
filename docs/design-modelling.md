@@ -709,6 +709,24 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
    - **WildFly has 12% more methods interpreted**, 61,572 to 69,252, and takes about 1 s more; Jenkins and Keycloak have no more.
    - **Not everything goes**, as was first expected: where the object isn't known, a field's value is still what all callers of what stores it pass.
 
+###### Measured: what a method is given, once per method (2026-12-31)
+
+`GivenValues` works out what a method is given again on every way up to it, hence its limit of 3 calls. A throwaway version does it once per method and what of it matters: each caller's inputs are passed down, and again only when they grow, so that calls in a circle end. Every caller counts, and the inputs stay apart, as before.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Questions asked | 52 | 188 | 300 |
+| Answers that differ from today's, with 3 calls up | 0 | 0 | 0 |
+| Calls looked at, today with 3 calls up | 523 | 4,584 | 7,662 |
+| Calls looked at, once per method without a limit | 610 | 10,033 | 12,913 |
+| Most methods for one question | 22 | 79 | 136 |
+| Questions with more than 16 inputs; most inputs | 0; 2 | 0; 11 | 0; 12 |
+| All objects known, some, none | 1, 10, 41 | 20, 49, 119 | 43, 102, 155 |
+
+Without a limit the three CBOMs are the same, about as many methods are interpreted, and `CommonCodeTest.nameFromAnObjectPassedOnFourTimes` passes.
+
+**It doesn't replace `Callers.onReceiver`.** Asked the same questions, what's known of the objects of `this` gives the same names in every case where all are known. But of the 100 questions `onReceiver` finds names for (11, 39, 50), that's 4. For the other 96 the names come from what it does where an object isn't known: any caller of what stores the field, by class, or for a method only the JDK calls. Asking them without a limit is slow, too: one question about a getter of Jetty's `SslContextFactory` goes through 930 methods and 138 inputs at one of them, and Jenkins takes 49 s instead of 14 s.
+
 The examples of P31 in `CommonCodeTest`, above all those where nothing may be left out, are the check for steps 2 and 3.
 
 ##### Sketch: a method interpreted for what it's given (2026-12-30, first part built)

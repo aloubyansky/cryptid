@@ -1585,6 +1585,41 @@ class CommonCodeTest {
                         """);
     }
 
+    /** A name and a size kept in two objects passed together: objects of the same classes are one input. */
+    @Test
+    @Disabled("P1 in docs/roadmap.md: which objects are passed together isn't kept, only their classes")
+    void sizesOfObjectsPassedTogether() throws Exception {
+        assertAssets(List.of("AES-256 in make", "Blowfish-128 in make2", "secret-key@AES-256 in make",
+                "secret-key@Blowfish-128 in make2"),
+                """
+                        static class Name { final String alg; Name(String alg) { this.alg = alg; } }
+                        static class Size { final int bits; Size(int bits) { this.bits = bits; } }
+                        static void gen(Name n, Size s) throws Exception {
+                            KeyGenerator g = KeyGenerator.getInstance(n.alg);
+                            g.init(s.bits);
+                            g.generateKey();
+                        }
+                        static void make() throws Exception { gen(new Name("AES"), new Size(256)); }
+                        static void make2() throws Exception { gen(new Name("Blowfish"), new Size(128)); }
+                        """);
+    }
+
+    /**
+     * What a caller that never runs gives isn't told from what one that does gives (P41 in
+     * docs/roadmap.md): at run time, only SHA-256 gets to the digest.
+     */
+    @Test
+    void nameOfAnObjectGivenByWhatNeverRuns() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                interface Named { String alg(); }
+                static class Sha implements Named { public String alg() { return "SHA-256"; } }
+                static class Md implements Named { public String alg() { return "MD5"; } }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void digests() throws Exception { digest(new Sha()); }
+                static void unused() throws Exception { digest(new Md()); }
+                """);
+    }
+
     /** Settings nested three levels deep, each with a name of its own. */
     private static final String NESTED = """
             static class Md {
