@@ -622,7 +622,7 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
 
 **What a field holds** is more than the value: the CBOM reports a name where it's chosen, e.g. at `new Conf("SHA-256")`. So each value stays with the call that stored it, as `Callers.Hit` has it now.
 
-**What it replaces**: `StoredParam`, `ThisOf`, `Kept`, and what works them out. "Field f of this" is the one note left.
+**What it replaces**: what works out `StoredParam` and `Kept` for objects that are known, see step 4 below. For the others, `StoredParam` and `ThisOf` stay, beside "field f of this".
 
 **What it gives beyond P31's objects set apart**: a place for what a method stores for a class (P36), the objects kept in an object's field (part of P38), and a clone's fields (P44).
 
@@ -692,7 +692,19 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
    - **An object must be known whole**: one that may also come from a list, an array, a field or an unknown call may be any, and nothing is left out for it (`HeapView.sitesOf`). Steps 2 and 3 first missed that.
    - **A question waits** for a field to be told apart as interpreting does, for the next round (`ExternalReturns.heldOnceKnown`).
    - **Measured** against the getters alone: the CBOMs of Jenkins and Keycloak are the same; on WildFly, one wrong AES-128 and its key in CXF give way to `unknown`, as only a caller outside the program says the name; no application takes longer.
-4. The notes and what works them out go.
+4. The notes and what works them out go, as far as the heap has the answer. Proposed 2026-12-31, for review. Each was switched off in a throwaway copy, to see what needs it:
+
+   | What | Its question | Off: tests failing | Off: occurrences gone, new on Jenkins, Keycloak, WildFly | Proposed |
+   | --- | --- | --- | --- | --- |
+   | `ObjectCalls.expand` | what was passed to the constructor or setter of a known object | 27 | 0, 0; 17, 196; 8, 200 | read from `ProgramHeap` |
+   | `ObjectCalls.mayStoreElsewhere` | whether another call may set it | 2 | 0, 0; 0, 0; 2, 5 | `StoresAtCalls.open` says it |
+   | `Callers.onReceiver` | which objects callers call a method on | 6 | 9, 399; 8, 373; 8, 375 | `GivenValues` follows callers up to objects already |
+   | `AVal.ThisOf` | which class an object is of that isn't known | 5 | 0, 0; 1, 0; 1, 82 | stays |
+   | `AVal.StoredParam` | who passed a field's value, where the object isn't known | not tried | | stays, for these only |
+
+   - **The heap has the answers**: of the known objects `expand` finds names for, it holds each name, chosen at the same call, for 188 of 192 on Keycloak and 186 of 196 on WildFly. The other 14 aren't traced; they come first, as each may be a name lost.
+   - **`StoredParam` says no field**, only the method storing it and its parameter: to read the heap instead, a value has to say the field, as `AVal.Split` does.
+   - **Not everything goes**, as was first expected: where the object isn't known, a field's value is still what all callers of what stores it pass.
 
 The examples of P31 in `CommonCodeTest`, above all those where nothing may be left out, are the check for steps 2 and 3.
 
