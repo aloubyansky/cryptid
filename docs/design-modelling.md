@@ -591,6 +591,83 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 
 **Not known**: the time either way takes; whether 2 and 3 are all that's needed in WildFly; how often a method has to be interpreted again, which decides what filling in saves.
 
+##### What a method is given: `MethodInput` (agreed 2026-12-31)
+
+**The mechanisms today.** What is asked for an argument of a crypto call depends on what its method knows of it. Counted are the arguments for which each finds or changes something, reached or not:
+
+| The argument is | Example | Answered by | Jenkins, Keycloak, WildFly |
+| --- | --- | --- | --- |
+| known in the method | `getInstance("MD5")` | its interpretation | 154, 944, 1,017 |
+| a parameter | `getInstance(name)` | `Callers.Walk`, up the callers | 53, 105, 141 |
+| chosen by a parameter | `strong ? "SHA-512" : "MD5"` | the same walk, then the method interpreted with the caller's constants (`Constants`) | 7, 29, 58 |
+| a field of a known object | `conf.alg` | the heap (`ProgramHeap.given`) | 0, 25, 30 |
+| a field of `this` | `this.alg` | `Callers.onReceiver`, a walk of its own | 12, 48, 67 |
+| a field of an object that isn't known | one from a registry | whatever any caller stored, by class (`StoredParam`, `ThisOf`) | 6, 21, 39 |
+| decided by an object's class | `n.alg()`, overridden | `GivenValues`, a third walk, and the method interpreted with the objects (`GivenObjects`) | 0, 1, 7 |
+
+The three walks ask the same: what does each caller give the method? Each carries a part of the answer only, constants, objects or classes, so what one finds can't be used with what another does.
+
+**The model** follows how the JVM runs a call. A call gives its method `this` and the arguments, its `MethodInput`:
+
+```java
+void app()                        { Conf c = new Conf("SHA-256"); run(c, true); }
+void run(Conf c, boolean strong)  { if (strong) digest(c.alg); }
+void digest(String name)          { MessageDigest.getInstance(name); }
+```
+
+```
+app       ()
+run       (c = object 1, strong = true)         object 1 on the heap: {alg: SHA-256}
+digest    (name = SHA-256, chosen in app)
+```
+
+| | |
+| --- | --- |
+| `MethodInput` | what a method is given: `this` and the arguments that matter |
+| `Frame` | its variables and stack while it's interpreted, as the JVM specification has it |
+| `Interpretation` | what comes out: what it returns, stores and calls |
+| the heap | what objects hold |
+
+1. **What the code reads is what's read**: a variable, a parameter, a field of an object, a static field. There's no search from the inside out: a method doesn't see its caller's variables, and a parameter is what the call passes.
+2. **The class of the object decides which method runs.**
+3. **A lambda has the values it captured**, as the object it is at run time has: they're given to its method before the arguments.
+
+Where it has to differ from a run, it's as all runs are looked at together:
+
+- **Several values**: a method has an input for each different thing its calls give it. Calls giving the same share one, so there are as many as different inputs, not as ways to the method.
+- **What isn't known.** In place of an object that isn't, any the program creates of a class that runs the method stands, each with its own fields; for one the JDK or reflection creates, what is passed to its class's constructor. The answer then says that it's open. An object that may be another one, too, adds what that one holds; leaving this out has lost real names twice.
+- **Order**: at run time the last store counts. Here all do, but where a block says more: `n` is a `Sha` within `if (n instanceof Sha)` (P39), and a store replaces an earlier one into the same field (P31), if it's one known object and nothing between can have changed it, as a loop or another method may.
+
+**An input is a view, not a store.** It refers to values that are kept anyway: the arguments of a call in its caller's interpretation, objects by the site creating them. What an object holds stays in the heap, as it outlives the call. An input lives as long as the question asked:
+
+- only what the question depends on is in it: the parameters a value comes from or is selected by, and an object only where its class or its fields decide;
+- what's only passed through is filled in; the method is interpreted again only where what's given decides something;
+- it must cost no more time or memory than the walks it replaces.
+
+**Steps**, each keeping the three CBOMs the same or better, with time and memory measured:
+
+1. Parameters, and choices made by them: in place of `Callers.Walk` and `Constants`. Names put together from parameters (P27) come with it.
+2. Objects: in place of `GivenValues`, `GivenObjects` and `Callers.onReceiver`, and of `StoredParam` and `ThisOf` where they stand for objects that aren't known. It bears on P1, P5, P16, P40 and P41.
+3. Blocks (P31, P39), within one method.
+
+**Measured with a throwaway version (2026-12-31).** It answers the questions beside today's mechanisms, reached or not, one run each. An object that isn't known is any the program creates; `this` is followed to the direct callers only.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Arguments asked | 589 | 1,828 | 2,212 |
+| Same values at the same places, or none in both | 578 | 1,804 | 2,163 |
+| Same values, other places | 5 | 13 | 38 |
+| Values only this way | 6 | 5 | 5 |
+| More values than today | 0 | 3 | 3 |
+| Fewer values than today, or none | 0 | 3 | 3 |
+| Arguments with more than 16 inputs; most inputs | 0; 15 | 7; 63 | 10; 63 |
+| Interpreted again for an input | 3 | 109 | 162 |
+| Whole run, s: today, two runs; with this beside it | 13.3, 14.1; 14.3 | 35.2, 35.6; 39.9 | 41.1, 38.0; 42.9 |
+
+- **What's asked decides the cost.** Following every object up 3 calls made Jenkins take 41 s and WildFly 69 s: `this` goes up through very general methods, such as the protocols of JGroups. Following parameters of every type, not only `int` and objects as today, has 29,814 methods interpreted on Jenkins, not 18,940, for the direction of a few ciphers of Bouncy Castle, chosen by a `boolean`.
+- **It isn't right yet.** WebAuthn's `SignatureUtil.createSignature` loses `RSASSA-PSS` and `ed25519`, which are real, and `XMLCipher` is said to wrap keys again, which the heap had put right. Most other places are the trial's doing: it names the method that chooses, not the call giving what selects.
+- **Not measured**: memory, and the time once today's walks are gone.
+
 ##### Sketch: fields kept with their object (D26, agreed 2026-12-30)
 
 **What's wrong today.** What's known is kept where the runtime has it, but for fields:
@@ -725,7 +802,7 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
 
 Without a limit the three CBOMs are the same, about as many methods are interpreted, and `CommonCodeTest.nameFromAnObjectPassedOnFourTimes` passes.
 
-**It doesn't replace `Callers.onReceiver`.** Asked the same questions, what's known of the objects of `this` gives the same names in every case where all are known. But of the 100 questions `onReceiver` finds names for (11, 39, 50), that's 4. For the other 96 the names come from what it does where an object isn't known: any caller of what stores the field, by class, or for a method only the JDK calls. Asking them without a limit is slow, too: one question about a getter of Jetty's `SslContextFactory` goes through 930 methods and 138 inputs at one of them, and Jenkins takes 49 s instead of 14 s.
+**What callers know doesn't replace `Callers.onReceiver`**; the objects the program creates may, see [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). Asked the same questions, what's known of the objects of `this` gives the same names in every case where all are known. But of the 100 questions `onReceiver` finds names for (11, 39, 50), that's 4. For the other 96 the names come from what it does where an object isn't known: any caller of what stores the field, by class, or for a method only the JDK calls. Asking them without a limit is slow, too: one question about a getter of Jetty's `SslContextFactory` goes through 930 methods and 138 inputs at one of them, and Jenkins takes 49 s instead of 14 s.
 
 The examples of P31 in `CommonCodeTest`, above all those where nothing may be left out, are the check for steps 2 and 3.
 
