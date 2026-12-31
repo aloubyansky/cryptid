@@ -1175,7 +1175,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P27 in docs/roadmap.md: a name put together from what a caller passes")
     void namePutTogetherFromWhatACallerPasses() throws Exception {
         assertAssets(List.of("AES-CTR in encrypt", "SHA-512 in digest"), """
                 static MessageDigest of(int bits) throws Exception { return MessageDigest.getInstance("SHA-" + bits); }
@@ -1188,11 +1187,65 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P27 in docs/roadmap.md: an operation on what a caller passes")
     void nameACallerPassesInAnotherCase() throws Exception {
         assertAssets(List.of("SHA-1 in digest"), """
                 static MessageDigest of(String name) throws Exception { return MessageDigest.getInstance(name.toUpperCase()); }
                 static void digest() throws Exception { of("sha-1"); }
+                """);
+    }
+
+    /** The name is put together on the way, then passed on to the method making the call. */
+    @Test
+    void namePutTogetherAndPassedOn() throws Exception {
+        assertAssets(List.of("SHA-384 in small", "SHA-512 in digest"), """
+                static MessageDigest named(String name) throws Exception { return MessageDigest.getInstance(name); }
+                static String name(int bits) { return "SHA-" + bits; }
+                static MessageDigest of(int bits) throws Exception { return named("SHA-" + bits); }
+                static MessageDigest through(int bits) throws Exception { return MessageDigest.getInstance(name(bits)); }
+                static void digest() throws Exception { of(512); }
+                static void small() throws Exception { through(384); }
+                """);
+    }
+
+    /** One caller's name can't be told: what the others give is known all the same, and that it isn't all. */
+    @Test
+    void namePutTogetherFromWhatOnlySomeCallersKnow() throws Exception {
+        assertAssets(List.of("SHA-512 in digest", "unknown in of, open"), """
+                static MessageDigest of(String bits) throws Exception { return MessageDigest.getInstance("SHA-" + bits); }
+                static void digest() throws Exception { of("512"); }
+                static void configured() throws Exception { of(System.getProperty("bits")); }
+                """);
+    }
+
+    /** What's given comes down two ways, and each makes another choice of it. */
+    @Test
+    void nameChosenOnEachWayDown() throws Exception {
+        assertAssets(List.of("MD5 in digest", "MD5 in first", "MD5 in second", "SHA-256 in digest", "SHA-256 in first",
+                "SHA-256 in second"), """
+                        static MessageDigest of(String kind) throws Exception {
+                            return MessageDigest.getInstance(kind.equals("strong") ? "SHA-256" : "MD5");
+                        }
+                        static void first(String kind) throws Exception { of(kind.equals("a") ? "strong" : "weak"); }
+                        static void second(String kind) throws Exception { of(kind.equals("a") ? "weak" : "strong"); }
+                        static void both(String kind) throws Exception { first(kind); second(kind); }
+                        static void digest() throws Exception { both("a"); }
+                        """);
+    }
+
+    /**
+     * The method choosing calls itself, as a token asking the one it wraps for its key: it's still given what its caller
+     * passes.
+     */
+    @Test
+    void nameChosenByAMethodCallingItself() throws Exception {
+        assertAssets(List.of("MD5 in digest"), """
+                static MessageDigest of(String kind, int wrapped) throws Exception {
+                    if (wrapped > 0) {
+                        return of(kind, wrapped - 1);
+                    }
+                    return MessageDigest.getInstance(kind.equals("strong") ? "SHA-256" : "MD5");
+                }
+                static void digest(int wrapped) throws Exception { of("weak", wrapped); }
                 """);
     }
 

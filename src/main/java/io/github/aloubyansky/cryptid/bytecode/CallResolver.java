@@ -99,11 +99,12 @@ public interface CallResolver {
      * Resolves where constants selected by a method's parameters are chosen: up its callers as far
      * as the arguments passed for those parameters depend on the callers' own parameters, each
      * caller passing constants given those the call evaluates to with them, where the resolver can
-     * evaluate them (see {@link Analyzer#specializedCalls}).
+     * evaluate them (see {@link Evaluation}).
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param selectors the parameters selecting the constants, one bit per parameter index
-     * @param consts the constants
+     * @param consts the constants; none for a value only callers can tell, e.g. a name put together from
+     *        what they pass
      * @param open whether the value may also be other than the constants
      * @param call the call whose argument it is, in {@code method}
      * @param arg the argument's index

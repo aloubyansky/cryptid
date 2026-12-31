@@ -5,9 +5,11 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
@@ -435,7 +437,7 @@ public final class Callers {
      */
     static List<Hit> resolve(Calls program, Function<String, List<Site>> sitesOf, String method,
             long params, Flow.Gaps gaps) {
-        return resolve(program, sitesOf, method, params, null, gaps, new LongAdder());
+        return resolve(program, sitesOf, method, params, null, gaps, new LongAdder(), null);
     }
 
     /**
@@ -444,11 +446,12 @@ public final class Callers {
      *
      * @param on the class, see {@link Walk#mayBeOn}, or {@code null}
      * @param otherWays incremented for each other way down from a method already walked up from
+     * @param computed tells what a caller computes from what it's given, or {@code null}
      */
     static List<Hit> resolve(Calls program, Function<String, List<Site>> sitesOf, String method,
-            long params, String on, Flow.Gaps gaps, LongAdder otherWays) {
-        final Walk walk = new Walk(program, sitesOf, Walk.VALUES, gaps, otherWays);
-        walk.up(method, params, null, null, true, false, on);
+            long params, String on, Flow.Gaps gaps, LongAdder otherWays, Computed computed) {
+        final Walk walk = new Walk(program, sitesOf, new Values(computed), gaps, otherWays);
+        walk.up(method, params, null, null, false, on, null);
         return walk.hits;
     }
 
@@ -462,8 +465,10 @@ public final class Callers {
      *        itself: the parameters come into a method nothing analyzed calls
      * @param gaps where the choice is made by something nothing is known about, with why: a
      *        caller passing such a value, a method nothing analyzed calls
+     * @param all whether every caller choosing gives constants, and nothing else: for a value of which
+     *        none are known in its method, whether those found are all
      */
-    public record Selected(List<Hit> atCallers, boolean atCall, List<Flow.Gap> gaps) {
+    public record Selected(List<Hit> atCallers, boolean atCall, List<Flow.Gap> gaps, boolean all) {
 
         /**
          * Chosen at the call only, with no gaps.
@@ -471,43 +476,8 @@ public final class Callers {
          * @return the answer
          */
         static Selected atCallOnly() {
-            return new Selected(List.of(), true, List.of());
+            return new Selected(List.of(), true, List.of(), false);
         }
-    }
-
-    /**
-     * A call on the way from a caller choosing a value down to the call asked about.
-     *
-     * @param via the call site
-     * @param params the parameters of the method it calls that the value goes into
-     * @param storedIn {@code null} if the value comes into the method of {@code via} as its
-     *        parameters; otherwise read from fields there, stored from the parameters of this method,
-     *        e.g. a constructor
-     */
-    public record Link(Site via, long params, String storedIn) {
-    }
-
-    /**
-     * Constants a caller's choice gives the call asked about.
-     *
-     * @param consts the constants
-     * @param open whether the value may also be other than them
-     */
-    public record Evaluated(Set<Object> consts, boolean open) {
-    }
-
-    /** Evaluates selected constants on what a caller passes, see {@link Analyzer#specializedCalls}. */
-    public interface Evaluator {
-        /**
-         * Evaluates the value of the call asked about for what a caller passes.
-         *
-         * @param top the caller's call site
-         * @param params the parameters of the method it calls that select the value
-         * @param below the calls from that method down to the method of the call asked about, in
-         *        order; empty if it calls that method
-         * @return the constants, or {@code null} if not evaluated
-         */
-        Evaluated at(Site top, long params, List<Link> below);
     }
 
     /**
@@ -523,7 +493,7 @@ public final class Callers {
      */
     static Selected select(Calls program, Function<String, List<Site>> sitesOf, String method, long selectors,
             Set<Object> consts, boolean open) {
-        return select(program, sitesOf, method, selectors, consts, open, null, new LongAdder());
+        return select(program, sitesOf, method, selectors, consts, open, null, null);
     }
 
     /**
@@ -531,22 +501,26 @@ public final class Callers {
      * #select(Calls, Function, String, long, Set, boolean)} does, each caller passing
      * constants given what they evaluate to.
      *
-     * @param evaluator evaluates the constants on a caller's, or {@code null} for all at each
-     * @param otherWays incremented for each other way down from a method already walked up from
+     * @param consts the constants; none for a value only callers can tell, e.g. a name put together
+     *        from what they pass
+     * @param evaluation evaluates the value for what a caller gives, or {@code null} for all the
+     *        constants at each
+     * @param down the calls the value comes down through to the call asked about, {@code null} if it's
+     *        that call's own
      * @return where they're chosen
      */
     static Selected select(Calls program, Function<String, List<Site>> sitesOf, String method, long selectors,
-            Set<Object> consts, boolean open, Evaluator evaluator, LongAdder otherWays) {
+            Set<Object> consts, boolean open, Evaluation evaluation, Route down) {
         final long naming = naming(program, method, selectors);
         if (naming == 0) {
             // selected by objects' state, e.g. a message's: chosen where the mapping is
             return Selected.atCallOnly();
         }
-        final boolean[] atCall = new boolean[1];
         final Flow.Gaps gaps = new Flow.Gaps();
-        final Walk walk = new Walk(program, sitesOf, Walk.selecting(consts, open, atCall, evaluator), gaps, otherWays);
-        walk.up(method, naming, null);
-        return new Selected(walk.hits, atCall[0], gaps.list());
+        final Choices choices = new Choices(consts, open, evaluation);
+        final Walk walk = new Walk(program, sitesOf, choices, gaps, new LongAdder());
+        walk.up(method, naming, down);
+        return choices.selected(walk, gaps);
     }
 
     /**
@@ -583,6 +557,147 @@ public final class Callers {
         return info != null && "java/lang/Enum".equals(info.superclass());
     }
 
+    /** Tells what an argument is that a caller computes from what it's given itself. */
+    interface Computed {
+        /**
+         * What an argument is for what the caller's callers give it.
+         *
+         * @param site the caller's call
+         * @param arg the argument's index
+         * @param down the calls from {@code site} down to the call asked about, {@code null} if not known
+         * @return where it's chosen, or {@code null} if that can't be told
+         */
+        Selected at(Site site, int arg, Route down);
+    }
+
+    /**
+     * Values passed through: the constants a caller passes, chosen at its site, its own
+     * parameters followed further, and the callers of the method storing a field it passes.
+     */
+    private record Values(Computed computed) implements Walk.Step {
+
+        @Override
+        public long at(Walk walk, Site site, int index) {
+            final Arg a = site.args()[index];
+            final AVal.Passed v = a.value();
+            Flow.Kind gap = v.isEmpty() && a.chosen().isEmpty() ? Flow.Kind.UNKNOWN
+                    : v.completeness() == AVal.Completeness.TOO_MANY ? Flow.Kind.TOO_MANY
+                            : v.completeness() == AVal.Completeness.OPEN ? Flow.Kind.OPEN : null;
+            if (gap == Flow.Kind.UNKNOWN && v.selectors() != 0 && computed != null && !walk.inHolder) {
+                // put together there from what its own callers pass
+                final Selected s = computed.at(site, index, walk.current.from(site));
+                if (s != null && !s.atCallers().isEmpty()) {
+                    walk.hits.addAll(s.atCallers());
+                    gap = s.all() ? null : gap;
+                }
+            }
+            if (gap != null) {
+                walk.gap(gap, site.callerMethod(), site, walk.current.from(site), v.causes());
+            }
+            final boolean open = v.completeness() != AVal.Completeness.EXACT;
+            if (!v.consts().isEmpty()) {
+                final Route route = walk.current.from(site);
+                for (Object c : v.consts()) {
+                    walk.hits.add(new Hit(c, site, route, null, open));
+                }
+            }
+            for (Hit h : a.chosen()) {
+                walk.hits.add(h.row() == null ? h : h.passedBy(site, walk.current.from(site)));
+            }
+            // a field the caller passes on: from the callers of the method that stored it
+            for (AVal.StoredParam sp : v.stored()) {
+                if (Walk.keepsAnyObject(sp)) {
+                    walk.upHolder(sp, site);
+                } else {
+                    walk.upRead(sp, site);
+                }
+            }
+            return v.params();
+        }
+    }
+
+    /**
+     * Constants selected by the parameters followed: chosen at a caller passing a constant or a
+     * value computed at runtime for them, followed further where the argument depends on the
+     * caller's own parameters, both for an argument that's both; at the call itself where they
+     * come into a method nothing analyzed calls. What each caller chooses is evaluated once the walk is
+     * done, as only then all the ways down from it are known.
+     */
+    private static final class Choices implements Walk.Step {
+
+        /** A caller's site choosing, and the method it calls. */
+        private record Choice(Site site, Walk.Reached of) {
+        }
+
+        private final Set<Object> consts;
+        private final boolean open;
+        private final Evaluation evaluation;
+        private final Set<Choice> choices = new LinkedHashSet<>();
+        /** The sites whose own callers choose, too. */
+        private final Set<Site> chosenAbove = new HashSet<>();
+        private boolean atCall;
+        /** Whether something is chosen where it isn't evaluated. */
+        private boolean elsewhere;
+
+        Choices(Set<Object> consts, boolean open, Evaluation evaluation) {
+            this.consts = consts;
+            this.open = open;
+            this.evaluation = evaluation;
+        }
+
+        @Override
+        public long at(Walk walk, Site site, int index) {
+            final AVal.Passed v = site.args()[index].value();
+            final long all = v.params() | v.selectors();
+            // further up only through parameters naming the choice
+            final long dependsOn = naming(walk.program, site.callerMethod(), all);
+            if (!v.consts().isEmpty() || v.completeness() != AVal.Completeness.EXACT || dependsOn != all
+                    || dependsOn == 0 && v.stored().isEmpty()) {
+                choices.add(new Choice(site, walk.current));
+                if (!v.causes().isEmpty()) {
+                    // chosen there by what may be anything: the range, and why
+                    walk.gap(Flow.Kind.OPEN, site.callerMethod(), site, walk.current.from(site), v.causes());
+                }
+            }
+            if (dependsOn != 0) {
+                chosenAbove.add(site);
+            }
+            // chosen where the field the caller passes was stored from a parameter
+            for (AVal.StoredParam sp : v.stored()) {
+                elsewhere = true;
+                walk.upStored(sp, site);
+            }
+            return dependsOn;
+        }
+
+        @Override
+        public void noCallers(Walk walk, String method, Site via) {
+            // chosen outside the analyzed code: where the constants are
+            atCall = true;
+            Walk.Step.super.noCallers(walk, method, via);
+        }
+
+        /** What's chosen where, after the walk. */
+        Selected selected(Walk walk, Flow.Gaps gaps) {
+            boolean all = !atCall && !elsewhere;
+            for (Choice c : choices) {
+                // what the caller passes, through the calls down to the call, evaluates to
+                final Evaluation.Result e = evaluation == null ? null : evaluation.of(c.site(), c.of());
+                final boolean orOther = e == null ? open : e.open();
+                all &= e != null && !e.open() || chosenAbove.contains(c.site());
+                final Route route = c.of().from(c.site());
+                for (Object v : e == null ? consts : e.consts()) {
+                    // once, whatever other way it comes down: the first is kept
+                    if (walk.hits.stream()
+                            .noneMatch(h -> h.site() == c.site() && h.open() == orOther && h.value().equals(v))) {
+                        walk.hits.add(new Hit(v, c.site(), route, null, orOther));
+                    }
+                }
+            }
+            return new Selected(walk.hits, atCall, gaps.list(), all);
+        }
+    }
+
     /**
      * A walk up the callers of a method, from the parameters followed: each call site reaching a
      * method, through supertypes too, and the arguments it passes for them, which a {@link Step}
@@ -599,10 +714,10 @@ public final class Callers {
              *
              * @param walk the walk, collecting hits and gaps, and walking further up
              * @param site the call site
-             * @param arg its argument for a parameter followed
+             * @param index the index of its argument for a parameter followed
              * @return the caller's parameters to follow further, one bit per parameter index
              */
-            long at(Walk walk, Site site, Arg arg);
+            long at(Walk walk, Site site, int index);
 
             /**
              * A method the walk reaches that nothing analyzed calls: a gap at the site passing the
@@ -618,100 +733,14 @@ public final class Callers {
             }
         }
 
-        /**
-         * Constants selected by the parameters followed: chosen at a caller passing a constant or a
-         * value computed at runtime for them, followed further where the argument depends on the
-         * caller's own parameters, both for an argument that's both; at the call itself where they
-         * come into a method nothing analyzed calls.
-         *
-         * @param atCall set when they're chosen at the call itself
-         */
-        static Step selecting(Set<Object> consts, boolean open, boolean[] atCall, Evaluator evaluator) {
-            return new Step() {
-                @Override
-                public long at(Walk walk, Site site, Arg a) {
-                    final AVal.Passed v = a.value();
-                    final long all = v.params() | v.selectors();
-                    // further up only through parameters naming the choice
-                    final long dependsOn = naming(walk.program, site.callerMethod(), all);
-                    if (!v.consts().isEmpty() || v.completeness() != AVal.Completeness.EXACT || dependsOn != all
-                            || dependsOn == 0 && v.stored().isEmpty()) {
-                        chosenAt(walk, site);
-                        if (!v.causes().isEmpty()) {
-                            // chosen there by what may be anything: the range, and why
-                            walk.gap(Flow.Kind.OPEN, site.callerMethod(), site, walk.current.from(site), v.causes());
-                        }
-                    }
-                    // chosen where the field the caller passes was stored from a parameter
-                    for (AVal.StoredParam sp : v.stored()) {
-                        walk.upStored(sp, site);
-                    }
-                    return dependsOn;
-                }
-
-                @Override
-                public void noCallers(Walk walk, String method, Site via) {
-                    // chosen outside the analyzed code: where the constants are
-                    atCall[0] = true;
-                    walk.gap(Flow.Kind.UNKNOWN, method, via, walk.current.route(),
-                            Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)));
-                }
-
-                private void chosenAt(Walk walk, Site site) {
-                    // what the caller passes, through the calls down to the call, evaluates to
-                    final Evaluated e = evaluator == null ? null : walk.evaluate(evaluator, site);
-                    final boolean orOther = e == null ? open : e.open();
-                    final Route route = walk.current.from(site);
-                    for (Object c : e == null ? consts : e.consts()) {
-                        // once, whatever other way it comes down: the first is kept
-                        if (walk.hits.stream().noneMatch(h -> h.site() == site && h.open() == orOther && h.value().equals(c))) {
-                            walk.hits.add(new Hit(c, site, route, null, orOther));
-                        }
-                    }
-                }
-            };
-        }
-
-        /**
-         * Values passed through: the constants a caller passes, chosen at its site, its own
-         * parameters followed further, and the callers of the method storing a field it passes.
-         */
-        static final Step VALUES = (walk, site, a) -> {
-            final Flow.Kind gap = a.value().isEmpty() && a.chosen().isEmpty() ? Flow.Kind.UNKNOWN
-                    : a.value().completeness() == AVal.Completeness.TOO_MANY ? Flow.Kind.TOO_MANY
-                            : a.value().completeness() == AVal.Completeness.OPEN ? Flow.Kind.OPEN : null;
-            if (gap != null) {
-                walk.gap(gap, site.callerMethod(), site, walk.current.from(site), a.value().causes());
-            }
-            final boolean open = a.value().completeness() != AVal.Completeness.EXACT;
-            if (!a.value().consts().isEmpty()) {
-                final Route route = walk.current.from(site);
-                for (Object c : a.value().consts()) {
-                    walk.hits.add(new Hit(c, site, route, null, open));
-                }
-            }
-            for (Hit h : a.chosen()) {
-                walk.hits.add(h.row() == null ? h : h.passedBy(site, walk.current.from(site)));
-            }
-            // a field the caller passes on: from the callers of the method that stored it
-            for (AVal.StoredParam sp : a.value().stored()) {
-                if (Walk.keepsAnyObject(sp)) {
-                    walk.upHolder(sp, site);
-                } else {
-                    walk.upRead(sp, site);
-                }
-            }
-            return a.value().params();
-        };
-
         private final Calls program;
         private final Function<String, List<Site>> sitesOf;
         private final Step step;
         private final Flow.Gaps gaps;
         private final LongAdder otherWays;
-        private final Set<String> visited = new HashSet<>();
-        /** The method and parameters whose callers are being read, for {@link #evaluate} and routes. */
-        private Frame current;
+        private final Map<String, Reached> visited = new HashMap<>();
+        /** The method and parameters whose callers are being read. */
+        private Reached current;
         /** Whether what's followed is anything put into objects keeping any, see {@link #upHolder}. */
         private boolean inHolder;
         /** Whether a gap was left out there. */
@@ -720,27 +749,43 @@ public final class Callers {
         /**
          * A method and parameters the walk reached.
          *
-         * @param params the parameters followed
-         * @param via the site passing them on, in the method or, for {@code stored}, in the method
-         *        reading the fields; {@code null} for the call asked about
-         * @param below the frame of the method {@code via} calls
-         * @param passed whether the values come down to the call asked about as arguments, or
-         *        through fields stored from a method's parameters
          * @param method the method
-         * @param stored whether the values come from the method's parameters through fields read in
-         *        the method of {@code via}
-         * @param routed whether the values come down as arguments all the way, so that the calls
-         *        from the method are their route
+         * @param params the parameters followed
+         * @param below the method it was first reached from, {@code null} for that of the call asked about
+         * @param ways the ways the values come down from it, all once the walk is done; none for the
+         *        method of the call asked about
+         * @param routed whether the values come down as arguments all the way, the first way, so that
+         *        the calls from the method are their route
          * @param route those calls; {@code null} if not {@code routed}, or for the method of the call
          *        asked about
          */
-        private record Frame(long params, Site via, Frame below, boolean passed, String method, boolean stored,
-                boolean routed, Route route) {
+        record Reached(String method, long params, Reached below, List<Way> ways, boolean routed, Route route) {
 
             /** The route of a value chosen at a site calling the method, {@code null} if not known. */
             Route from(Site site) {
                 return routed ? new Route(site, route) : null;
             }
+
+            @Override
+            public boolean equals(Object o) {
+                return this == o;
+            }
+
+            @Override
+            public int hashCode() {
+                return System.identityHashCode(this);
+            }
+        }
+
+        /**
+         * A way values come down from a method.
+         *
+         * @param via the call passing them on, in the method, or, if they're {@code stored}, in the one
+         *        reading the fields
+         * @param to the method it calls
+         * @param stored whether they're in fields stored from the method's parameters
+         */
+        record Way(Site via, Reached to, boolean stored) {
         }
 
         /** What the walk found, in the order found. */
@@ -805,16 +850,16 @@ public final class Callers {
          *
          * @param method the method, {@code owner.name+descriptor}
          * @param params the parameters followed, one bit per parameter index
-         * @param via the site in {@code method} passing the values on, {@code null} for the call
-         *        asked about
+         * @param down the calls from {@code method} down to the call asked about, {@code null} for its
+         *        own method
          */
-        void up(String method, long params, Site via) {
-            up(method, params, via, null, via == null, false, null);
+        void up(String method, long params, Route down) {
+            up(method, params, null, null, false, null, down);
         }
 
         /** Walks up from the parameter of a method storing a field read before the walk's calls, see {@link #up}. */
         private void upRead(AVal.StoredParam p, Site via) {
-            up(p.method(), 1L << p.index(), via, null, false, false, p.readOn());
+            up(p.method(), 1L << p.index(), via, null, false, p.readOn(), null);
         }
 
         /**
@@ -825,27 +870,12 @@ public final class Callers {
          * @param via the site passing the field's value on
          */
         void upStored(AVal.StoredParam p, Site via) {
-            up(p.method(), 1L << p.index(), via, current, current != null && current.passed(), true, p.readOn());
+            up(p.method(), 1L << p.index(), via, current, true, p.readOn(), null);
         }
 
-        /**
-         * Evaluates the constants a caller's site gives the call asked about, through the calls
-         * from the method it calls down to it, as the walk first reached them.
-         */
-        Evaluated evaluate(Evaluator evaluator, Site top) {
-            if (current == null || !current.passed()) {
-                return null;
-            }
-            final List<Link> below = new ArrayList<>();
-            for (Frame f = current; f.via() != null; f = f.below()) {
-                below.add(new Link(f.via(), f.below().params(), f.stored() ? f.method() : null));
-            }
-            return evaluator.at(top, current.params(), below);
-        }
-
-        /** Whether a method is among those walked up from to a frame: a recursion, not another way. */
-        private static boolean walkingUpFrom(String method, Frame frame) {
-            for (Frame f = frame; f != null; f = f.below()) {
+        /** Whether a method is among those walked up from to another: a recursion, not another way. */
+        private static boolean walkingUpFrom(String method, Reached from) {
+            for (Reached f = from; f != null; f = f.below()) {
                 if (f.method().equals(method)) {
                     return true;
                 }
@@ -884,22 +914,36 @@ public final class Callers {
         }
 
         /**
+         * @param via the site passing the values on, {@code null} for the call asked about
+         * @param below the method {@code via} calls, {@code null} if what the values are evaluated for
+         *        doesn't matter
+         * @param stored whether {@code via} passes on fields stored from the method's parameters
          * @param on the class of the object the method is called on, {@code null} for any
+         * @param down the calls from the method down to the call asked about, where the walk begins there
          */
-        private void up(String method, long params, Site via, Frame below, boolean passed, boolean stored, String on) {
+        private void up(String method, long params, Site via, Reached below, boolean stored, String on, Route down) {
             // a method of an unrelated class stores into another object than its own, e.g. a builder
             // into what it builds: which one its calls are on says nothing of the object read
             final String type = on != null && program.mayBeBoth(on, ownerOf(method)) ? on : null;
             // as far up the callers as values are passed on: each method and parameter set once
-            if (!visited.add(method + (inHolder ? "#any#" : "#") + params + (type == null ? "" : "#" + type))) {
+            final String key = method + (inHolder ? "#any#" : "#") + params + (type == null ? "" : "#" + type);
+            final Reached known = visited.get(key);
+            if (known != null) {
                 if (!walkingUpFrom(method, below)) {
                     otherWays.increment();
+                }
+                if (below != null) {
+                    known.ways().add(new Way(via, below, stored));
                 }
                 return;
             }
             final boolean routed = via == null || !stored && below != null && below.routed();
-            final Frame frame = new Frame(params, via, below, passed, method, stored, routed,
-                    routed && via != null ? below.from(via) : null);
+            final Reached reached = new Reached(method, params, below, new ArrayList<>(1), routed,
+                    via == null ? down : routed ? below.from(via) : null);
+            if (below != null) {
+                reached.ways().add(new Way(via, below, stored));
+            }
+            visited.put(key, reached);
             final List<Site> sites = new ArrayList<>();
             for (String source : program.named(method)) {
                 for (Site s : sitesOf.apply(source)) {
@@ -914,7 +958,7 @@ public final class Callers {
             }
             if (sites.isEmpty()) {
                 // called from outside the analyzed code: chosen there
-                current = frame;
+                current = reached;
                 step.noCallers(this, method, via);
             }
             for (Site site : sites) {
@@ -922,14 +966,14 @@ public final class Callers {
                 for (int p = 0; p < site.args().length && p < AVal.MAX_PARAMS; p++) {
                     final Arg a = site.args()[p];
                     if (a != null && (params & (1L << p)) != 0) {
-                        current = frame;
-                        callerParams |= step.at(this, site, a);
+                        current = reached;
+                        callerParams |= step.at(this, site, p);
                     }
                 }
                 if (callerParams != 0) {
                     // a constructor calling another, or a setter, on the same object
-                    up(site.callerMethod(), callerParams, site, frame, passed, false,
-                            type != null && onItself(site) ? type : null);
+                    up(site.callerMethod(), callerParams, site, reached, false,
+                            type != null && onItself(site) ? type : null, null);
                 }
             }
         }

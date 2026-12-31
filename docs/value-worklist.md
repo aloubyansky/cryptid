@@ -50,7 +50,7 @@ stateDiagram-v2
 
 **What a worker picks next** doesn't change the result (see below), but changes how many times units are interpreted again. Picking a unit's dependencies before it, as `DependencyOrder` does, is a priority, not a rule.
 
-**Specialization stays read-only.** Re-interpreting a method with the constants a caller passes (`Analyzer.specializedCalls`, `ExternalReturns.evaluated`) freezes the heap and stores nothing; it reads the fixpoint, so it runs once what it reads is settled, as an answer does.
+**Specialization stays read-only.** Re-interpreting a method with the constants a caller passes (`Analyzer.callsGiven`, `ExternalReturns.evaluated`) freezes the heap and stores nothing; it reads the fixpoint, so it runs once what it reads is settled, as an answer does.
 
 ## Questions
 

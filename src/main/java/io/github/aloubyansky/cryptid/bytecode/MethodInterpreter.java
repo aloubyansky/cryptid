@@ -58,7 +58,7 @@ import io.smallrye.classfile.instruction.TypeCheckInstruction;
  * <p>
  * Each {@link #interpret} call makes one for a single method and runs its code over what's known
  * so far, {@link Reads}, until no frame changes. What the method does is its result, {@link
- * Interpretation}: it changes nothing else. With a caller's {@link Constants} the same is done, and
+ * Interpretation}: it changes nothing else. With a caller's {@link MethodInput} the same is done, and
  * conditions on them decide which side runs. What the code does to values is in {@link Operations},
  * the locals and the stack in {@link Frame}, and which parameters select what meets after branches in
  * {@link MeetingPoints}.
@@ -125,7 +125,7 @@ final class MethodInterpreter {
     private final HeapView heap;
     private final JarModels models;
     /** The constants it's interpreted with, or {@code null}. */
-    private final Constants given;
+    private final MethodInput given;
     /** The classes of the objects it's interpreted for, or {@code null}. */
     private final GivenObjects classes;
     /** The method, {@code owner.name+descriptor}, and its class's source file. */
@@ -162,7 +162,7 @@ final class MethodInterpreter {
     /** The objects given whose fields that may differ by object were read. */
     private GivenOnes fieldsOf;
 
-    private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, Constants given,
+    private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, MethodInput given,
             GivenObjects classes) {
         this.reads = reads;
         this.classes = classes;
@@ -209,7 +209,7 @@ final class MethodInterpreter {
      * @return what the method does, in its own terms
      */
     static Interpretation interpret(Reads reads, String method, String source, MethodModel mm, CodeModel code,
-            Constants given, GivenObjects classes, Recorded recorded) {
+            MethodInput given, GivenObjects classes, Recorded recorded) {
         final MethodInterpreter in = new MethodInterpreter(reads, method, source, mm, code, given, classes);
         final Frame entry = in.entry(mm);
         in.pass(entry);

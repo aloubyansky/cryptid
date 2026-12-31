@@ -1078,34 +1078,16 @@ public final class Analyzer {
     }
 
     /**
-     * The call sites of a method interpreted with constants for some of its parameters, without
-     * mutating fields, the heap, or return summaries.
+     * The call sites of a method interpreted with what it's given, without mutating fields, the
+     * heap, or return summaries.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @param bound per parameter index, the constant it's given, or {@code null} to leave it a
-     *        parameter
+     * @param given what it's given
      * @return its call sites, each with its {@link CallSite#index}, or {@code null} if it can't be
      *         interpreted
      */
-    public List<CallSite> specializedCalls(String method, Object[] bound) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, Constants.ofParams(bound));
-        return in == null ? null : in.calls();
-    }
-
-    /**
-     * The call sites of a method interpreted with constants given to fields stored from the
-     * parameters of {@code storedIn}.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @param bound per parameter index of {@code storedIn}, the constant it's given, or {@code null}
-     * @param storedIn the method storing the fields from its parameters
-     * @return its call sites, or {@code null} if it can't be interpreted
-     */
-    public List<CallSite> specializedCalls(String method, Object[] bound, String storedIn) {
-        if (storedIn == null) {
-            return specializedCalls(method, bound);
-        }
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, new Constants(null, storedIn, bound));
+    synchronized List<CallSite> callsGiven(String method, MethodInput given) {
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
         return in == null ? null : in.calls();
     }
 
@@ -1127,7 +1109,7 @@ public final class Analyzer {
 
     /**
      * The call sites of a method interpreted for objects it is given, as {@link
-     * #specializedCalls} does with constants.
+     * #callsGiven(String, MethodInput)} does with constants.
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param given the objects
@@ -1151,14 +1133,14 @@ public final class Analyzer {
     }
 
     /**
-     * What a method returns interpreted with constants for some of its parameters.
+     * What a method returns interpreted with what it's given.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @param bound per parameter index, the constant it's given, or {@code null}
+     * @param given what it's given
      * @return what it returns, or {@code null} if it can't be interpreted
      */
-    public AVal.Passed specializedReturn(String method, Object[] bound) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, Constants.ofParams(bound));
+    synchronized AVal.Passed returnGiven(String method, MethodInput given) {
+        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
         return in == null ? null : new HeapView(settled, in.origins()).leaving(in.returned(), method, Set.of());
     }
 
@@ -1170,9 +1152,9 @@ public final class Analyzer {
      * @param mask the parameters to bind
      * @return the combinations, or {@code null}
      */
-    public List<Object[]> combinations(AVal[] args, long mask) {
-        List<Object[]> result = new ArrayList<>();
-        result.add(new Object[args.length]);
+    List<List<Object>> combinations(AVal[] args, long mask) {
+        List<List<Object>> result = new ArrayList<>();
+        result.add(Arrays.asList(new Object[args.length]));
         boolean any = false;
         for (int p = 0; p < args.length && p < AVal.MAX_PARAMS; p++) {
             if ((mask & (1L << p)) == 0) {
@@ -1186,11 +1168,11 @@ public final class Analyzer {
             if (result.size() * consts.size() > MAX_COMBINATIONS) {
                 return null;
             }
-            final List<Object[]> next = new ArrayList<>(result.size() * consts.size());
-            for (Object[] r : result) {
+            final List<List<Object>> next = new ArrayList<>(result.size() * consts.size());
+            for (List<Object> r : result) {
                 for (Object c : consts) {
-                    final Object[] b = r.clone();
-                    b[p] = c;
+                    final List<Object> b = new ArrayList<>(r);
+                    b.set(p, c);
                     next.add(b);
                 }
             }
@@ -1302,10 +1284,14 @@ public final class Analyzer {
      * specialization or enum-ordinal inspection is requested on this artifact.
      */
     private final class Specializer {
+        /** A method, and what it's interpreted for: a {@link MethodInput}, or {@link GivenObjects#key}. */
+        private record Input(String method, Object given) {
+        }
+
         /** method and constants bound -> its interpretation specialized on them, {@code null} if it can't be */
-        private final Map<String, MethodInterpreter.Interpretation> cache = new HashMap<>();
+        private final Map<Input, MethodInterpreter.Interpretation> cache = new HashMap<>();
         /** keys being specialized on the call stack, to break cycles without storing a partial result */
-        private final Set<String> inProgress = new HashSet<>();
+        private final Set<Input> inProgress = new HashSet<>();
         /** enum class -> its constants' ordinals, by name, read from its static initializer */
         private final Map<String, Map<String, Integer>> ordinals = new HashMap<>();
         /** switch map field, {@code owner.name} -> per ordinal of the enum it maps, the case */
@@ -1360,8 +1346,8 @@ public final class Analyzer {
         }
 
         /** Interprets a method with a caller's constants over what the fixpoint found, once for the same ones. */
-        MethodInterpreter.Interpretation interpret(String method, Constants given) {
-            return interpret(method, given.key(), settled, given, null);
+        MethodInterpreter.Interpretation interpret(String method, MethodInput given) {
+            return interpret(method, given, settled, given, null);
         }
 
         /** Interprets a method for the objects given over what the fixpoint found, once for the same ones. */
@@ -1369,9 +1355,9 @@ public final class Analyzer {
             return interpret(method, given.key(), questionReads, null, given);
         }
 
-        private MethodInterpreter.Interpretation interpret(String method, String input, Reads reads, Constants given,
+        private MethodInterpreter.Interpretation interpret(String method, Object input, Reads reads, MethodInput given,
                 GivenObjects classes) {
-            final String key = method + input;
+            final Input key = new Input(method, input);
             if (cache.containsKey(key)) {
                 return cache.get(key);
             }
@@ -1495,7 +1481,7 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal evaluated(String target, long selectors, AVal[] args, Constants given) {
+        public AVal evaluated(String target, long selectors, AVal[] args, MethodInput given) {
             return forEach(combinations(args, selectors), bound -> {
                 final MethodInterpreter.Interpretation in = specializer().interpret(target, given.forCallee(bound));
                 return in == null ? null : in.returned();
@@ -1534,12 +1520,12 @@ public final class Analyzer {
         }
 
         /** What a method returns for any of the combinations, or {@code null} if that can't be told for one. */
-        private AVal forEach(List<Object[]> combinations, Function<Object[], AVal> returned) {
+        private AVal forEach(List<List<Object>> combinations, Function<List<Object>, AVal> returned) {
             if (combinations == null) {
                 return null;
             }
             AVal result = AVal.NONE;
-            for (Object[] bound : combinations) {
+            for (List<Object> bound : combinations) {
                 final AVal v = returned.apply(bound);
                 if (v == null) {
                     return null;

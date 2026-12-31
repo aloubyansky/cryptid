@@ -218,7 +218,7 @@ flowchart TB
 1. the fixpoint: units, reads, `changed`, the cap, `PENDING` handling (`Fixpoint`, `interpret`, `run`);
 2. the cross-artifact protocol: question bits (`ask`, `spread`, `questionsOf`, `questionsOfField`, `workers`);
 3. export: publishing summaries and static fields to other artifacts (`export`, `exportField`, `onExported`, `onExportedField`, `exportedSummary`);
-4. specialization: re-interpreting with bound constants (`Specializer`, `Constants`, `specializedCalls`, `specializedReturn`, `combinations`);
+4. specialization: re-interpreting with bound constants (`Specializer`, `MethodInput`, `callsGiven`, `returnGiven`, `combinations`);
 5. enum ordinals and switch maps (inside `Specializer`, used by both environments);
 6. registry reading (`readRegistry`), which belongs to the specs' registries;
 7. pass-throughs to `JarModels` (above), and the candidate search (`methodsCalling`, `closure`, `withCallers`).
@@ -646,7 +646,7 @@ Where it has to differ from a run, it's as all runs are looked at together:
 
 **Steps**, each keeping the three CBOMs the same or better, with time and memory measured:
 
-1. Parameters, and choices made by them: in place of `Callers.Walk` and `Constants`. Names put together from parameters (P27) come with it.
+1. Parameters, and choices made by them. Built 2026-12-31 for what's chosen or put together: `MethodInput` in place of `Constants`, and `Evaluation`, which passes what a caller gives down every way to the call, not the first one only. Names put together from parameters (P27) come with it. `Callers.Walk` still finds the callers, and what's only passed through: most of what it does for that is about fields of objects, so it goes with step 2. A choice by a `boolean` is still reported where it's made, not at the caller.
 2. Objects: in place of `GivenValues`, `GivenObjects` and `Callers.onReceiver`, and of `StoredParam` and `ThisOf` where they stand for objects that aren't known. It bears on P1, P5, P16, P40 and P41.
 3. Blocks (P31, P39), within one method.
 
@@ -820,7 +820,7 @@ digest(Old())            -> MD5           only if some caller passes one
 sha(512)                 -> SHA-512       P27, a name put together from what's passed
 ```
 
-It exists for constants: `DemandCallIndex.evaluate` interprets the methods on a value's way again with the constants a caller passes (`Analyzer.specializedCalls`), at most 16 combinations. New is that an input may hold **objects**, each with its class and what its constructor was given.
+It exists for constants: `Evaluation` interprets the methods on a value's way again with the constants a caller passes (`Analyzer.callsGiven`), at most 16 combinations. New is that an input may hold **objects**, each with its class and what its constructor was given.
 
 - **What matters** is found from the call asked about: the parameters its name or size depends on, by being them, selecting them, or an operation or a call on them. The rest isn't part of the input, e.g. the provider in `getInstance(name, provider)`.
 - **Where inputs come from**: (1) the callers, a few calls up; (2) where no caller says which object it is, as it comes from a registry, a list or a framework, the objects the program creates of the classes that have the method, each an input of its own, one alternative of one finding, as the rows of a table are (D17).
@@ -867,7 +867,7 @@ Asked because table lookups, choices depending on each other and arrays seemed t
 |---|---|---|
 | Table: xmlsec's `SignatureECDSA` looks its name up in `JCEMapper` by its own URI | the ten `ECDSA` rows, as objects | `ObjectCalls.expand`: the rows are made by a constructor calling another, `this(...)`, that isn't in the scan's closure, so all 72 rows are taken |
 | Table: `SignatureBaseRSA`, the same | nothing: 17 URIs are one more than `MAX_CONSTS`, and a lookup by too many keys gives nothing, without the limit among its causes | `Heap.lookupObjects` |
-| Dependent choices: Elytron's `createKeyPairCredential` sets the size in a `switch` on the algorithm | the size's constants and that the algorithm's parameter selects them (`selectors`) | the finding combines them freely. To check: whether evaluating the size for each algorithm (`Analyzer.specializedCalls`) is enough |
+| Dependent choices: Elytron's `createKeyPairCredential` sets the size in a `switch` on the algorithm | the size's constants and that the algorithm's parameter selects them (`selectors`) | the finding combines them freely. To check: whether evaluating the size for each algorithm (`Analyzer.callsGiven`) is enough |
 | cryptacular's ciphers and modes | both parsed from one string the user gives | nowhere: every combination is possible |
 | Arrays: all elements or a choice | elements by the array's creation site, so one array of two and a choice of two arrays differ | `Flow` gives their constants as one set. Read from the code, not tried |
 

@@ -2,6 +2,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -160,19 +161,19 @@ public interface ExternalReturns {
 
     /**
      * What a call returns for constants passed for some of its parameters, the called method
-     * interpreted with them in its artifact ({@link Analyzer#specializedReturn}).
+     * interpreted with them in its artifact ({@link Analyzer#returnGiven(String, MethodInput)}).
      *
      * @param call the called method, {@code owner.name+descriptor} as referenced
      * @param bound per parameter index, the constant passed, or {@code null}
      * @return what it returns, or {@code null} if it isn't evaluated
      */
-    default AVal.Passed evaluated(String call, Object[] bound) {
+    default AVal.Passed evaluated(String call, List<Object> bound) {
         return null;
     }
 
     /**
      * What a method returns called with objects of some classes, interpreted for them in its
-     * artifact ({@link Analyzer#returnGiven}).
+     * artifact ({@link Analyzer#returnGiven(String, GivenObjects)}).
      *
      * @param target the method, {@code owner.name+descriptor} as referenced
      * @param classes the classes

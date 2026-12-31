@@ -163,22 +163,28 @@ public interface Flow {
         return (site, index) -> {
             final AVal value = callers == null ? site.args()[index] : callers.given(site, index);
             final Gaps gaps = new Gaps();
+            final List<Callers.Hit> hits = new ArrayList<>();
             if (value.consts().isEmpty() && value.params() == 0 && value.stored().isEmpty() && !value.anyConst()) {
-                // nothing known here, and nothing to ask callers
-                gaps.add(Kind.UNKNOWN, site.method(), null, null, value.causes());
+                // nothing known here, unless it's put together from what callers pass
+                final Callers.Selected computed = callers == null || value.selectors() == 0 ? null
+                        : callers.select(site.method(), value.selectors(), value.consts(), true, site, index, path(prefix));
+                if (computed != null) {
+                    hits.addAll(computed.atCallers());
+                }
+                if (hits.isEmpty() || !computed.all()) {
+                    gaps.add(Kind.UNKNOWN, site.method(), null, null, value.causes());
+                }
             } else if (value.completeness() != AVal.Completeness.EXACT) {
                 gaps.add(value.anyConst() ? Kind.TOO_MANY : Kind.OPEN, site.method(), null, null, value.causes());
             }
             if (callers == null) {
                 return new Values(value.consts(), List.of(), gaps.list());
             }
-            final List<Callers.Hit> hits = new ArrayList<>();
             Set<Object> local = value.consts();
             if (value.selectors() != 0 && !local.isEmpty()) {
                 // constants selected by the method's parameters: chosen where the callers choose those
                 final Callers.Selected selected = callers.select(site.method(), value.selectors(), local,
-                        value.completeness() != AVal.Completeness.EXACT, site, index,
-                        prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1));
+                        value.completeness() != AVal.Completeness.EXACT, site, index, path(prefix));
                 hits.addAll(selected.atCallers());
                 for (Gap g : selected.gaps()) {
                     gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
@@ -228,5 +234,10 @@ public interface Flow {
             }
             return new Values(local, hits, gaps.list());
         };
+    }
+
+    /** An artifact's path, from its files' prefix. */
+    private static String path(String prefix) {
+        return prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1);
     }
 }

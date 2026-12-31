@@ -215,7 +215,7 @@ public final class CallIndex implements CallResolver {
     @Override
     public List<Hit> resolve(String method, long params, String on, Flow.Gaps gaps) {
         return Callers.resolve(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, params, on, gaps,
-                new LongAdder());
+                new LongAdder(), null);
     }
 
     @Override

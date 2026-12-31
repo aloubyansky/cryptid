@@ -130,7 +130,7 @@ interface Reads {
      * @param given the constants the calling method is interpreted with
      * @return what it returns, or {@code null} if that can't be told
      */
-    AVal evaluated(String target, long selectors, AVal[] args, Constants given);
+    AVal evaluated(String target, long selectors, AVal[] args, MethodInput given);
 
     /** As {@link #evaluated}, for a method of another artifact. */
     AVal externalEvaluated(String callee, long selectors, AVal[] args);
