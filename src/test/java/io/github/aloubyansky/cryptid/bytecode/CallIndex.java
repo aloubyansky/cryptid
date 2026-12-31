@@ -1,13 +1,16 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.Callers.Hit;
@@ -46,6 +49,10 @@ public final class CallIndex implements CallResolver {
     private final Set<String> analyzedClasses;
     private final Hierarchy hierarchy;
     private final Calls calls;
+    /** Answers for the program's objects, if there's an index of the whole program behind this one. */
+    private DemandCallIndex whole;
+    /** Else, what the objects of the artifacts recorded hold. */
+    private final StoresAtCalls stores;
     private final Map<String, List<Site>> byInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Site>> byDeclaring;
     private final Map<String, List<Callers.Call>> callsByInvoked = new ConcurrentHashMap<>();
@@ -73,6 +80,7 @@ public final class CallIndex implements CallResolver {
         this.analyzedClasses = analyzedClasses;
         this.hierarchy = hierarchy;
         this.calls = new Calls(hierarchy);
+        this.stores = new StoresAtCalls(new ProgramHeap(), calls, null, null, m -> true);
     }
 
     /**
@@ -135,6 +143,7 @@ public final class CallIndex implements CallResolver {
      * @return the artifact's methods, interpreted
      */
     public List<Analyzer.MethodResult> addAll(DemandCallIndex whole, ArtifactCoordinates artifact) {
+        this.whole = whole;
         final Analyzer analyzer = whole.analyzer(artifact.path());
         final Set<String> all = new HashSet<>();
         analyzer.models().methods(null, all::add);
@@ -159,7 +168,7 @@ public final class CallIndex implements CallResolver {
         final Map<String, List<Callers.Call>> localCalls = new HashMap<>();
         final Map<String, List<Site>> local = new HashMap<>();
         // fields of objects expanded through the calls on them in the artifact, as DemandCallIndex does
-        final ObjectCalls objects = new ObjectCalls(methods, null, artifact, prefix);
+        final ObjectCalls objects = new ObjectCalls(methods, this, artifact, prefix);
         for (Analyzer.MethodResult m : methods) {
             for (CallSite cs : m.calls()) {
                 if (!analyzedClasses.contains(cs.owner)) {
@@ -220,6 +229,49 @@ public final class CallIndex implements CallResolver {
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
         return Callers.resolveOnReceiver(calls, source -> callsByDeclaring.getOrDefault(source, List.of()), this, method,
                 stored);
+    }
+
+    /**
+     * Interprets all methods of an only artifact, its classes recorded, and records their calls and stores.
+     *
+     * @param analyzer its analysis
+     * @return its methods, interpreted
+     */
+    public List<Analyzer.MethodResult> addOnly(Analyzer analyzer) {
+        analyzer.keepLatest();
+        final List<Analyzer.MethodResult> methods = analyzer.analyze();
+        addStores(analyzer);
+        addCalls(methods, "");
+        finish();
+        return methods;
+    }
+
+    /**
+     * Records what an artifact's methods store, for questions about its objects.
+     *
+     * @param analyzer its analysis, having kept its interpretations ({@link Analyzer#keepLatest})
+     */
+    public void addStores(Analyzer analyzer) {
+        stores.add("", analyzer.objects(), analyzer.takeLatest());
+        stores.settle();
+    }
+
+    @Override
+    public Given givenTo(AVal.StoredParam stored, int object) {
+        return whole != null ? Asked.of(whole, () -> whole.givenTo(stored, object))
+                : stores.givenTo(stored, object,
+                        Comparator.comparing(ProgramHeap.Giver::method).thenComparingInt(ProgramHeap.Giver::at));
+    }
+
+    @Override
+    public ObjectCalls callsAt(String artifact, Predicate<String> has, int site) {
+        return whole == null ? null
+                : Asked.of(whole, () -> Optional.ofNullable(whole.callsAt(artifact, has, site))).orElse(null);
+    }
+
+    @Override
+    public String declared(String named) {
+        return calls.declared(named);
     }
 
     @Override

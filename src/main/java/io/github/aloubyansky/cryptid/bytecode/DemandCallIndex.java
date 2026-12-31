@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -114,6 +115,8 @@ public final class DemandCallIndex implements CallResolver {
     private final Map<String, Boolean> toldApart = new ConcurrentHashMap<>();
     /** Methods interpreting was asked for to know that. */
     private final Set<StoresAtCalls.Method> askedToTellApart = new HashSet<>();
+    /** Fields questions ask who gives their values for -> whether all that may is interpreted. */
+    private final Map<String, Boolean> asked = new ConcurrentHashMap<>();
     private int rounds;
 
     /**
@@ -220,6 +223,18 @@ public final class DemandCallIndex implements CallResolver {
                 }
             }
         }
+        for (String field : new TreeSet<>(asked.keySet())) {
+            if (!asked.get(field)) {
+                boolean waits = false;
+                for (StoresAtCalls.Method m : storesAtCalls.open(field, true).missing()) {
+                    if (askedToTellApart.add(m)) {
+                        toAsk.computeIfAbsent(m.artifact(), k -> new TreeSet<>()).add(m.name());
+                    }
+                    waits |= toAsk.getOrDefault(m.artifact(), Set.of()).contains(m.name());
+                }
+                asked.put(field, !waits);
+            }
+        }
         toAsk.forEach((artifact, methods) -> {
             final Workers.Site site = site(artifact);
             if (site != null) {
@@ -243,6 +258,20 @@ public final class DemandCallIndex implements CallResolver {
             }
         }
         return result;
+    }
+
+    @Override
+    public Given givenTo(AVal.StoredParam stored, int object) {
+        for (String field : storesAtCalls.fieldsStoring(stored.method(), stored.index())) {
+            if (!asked.computeIfAbsent(field, k -> false)) {
+                fieldsAsked.set(true);
+                open.get()[0] = true;
+            }
+        }
+        // by method first: sites are numbered as threads get to their methods
+        return storesAtCalls.givenTo(stored, object, Comparator.comparing(ProgramHeap.Giver::method)
+                .thenComparing(g -> g.at() == ProgramHeap.NOT_CHOSEN ? "" : siteIds.methodOf(g.at()))
+                .thenComparingInt(ProgramHeap.Giver::at));
     }
 
     /** What the program's objects hold, as of the last round. */
@@ -739,12 +768,6 @@ public final class DemandCallIndex implements CallResolver {
     @Override
     public List<AVal.Ref> rows(String artifact, AVal.PendingKey key) {
         return analyzer(artifact).rows(key);
-    }
-
-    @Override
-    public ObjectCalls callsOf(String artifact, String method) {
-        final Node n = methodNode(artifact, method);
-        return n == null ? null : objectsFor(n.artifact(), interpreted(n.artifact(), List.of(method)));
     }
 
     /** An {@link ObjectCalls} snapshot paired with the number of methods it was built over. */

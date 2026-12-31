@@ -135,9 +135,7 @@ class AssetBaselineTest {
         final Map<String, ClassInfo> infos = analyzer.classInfos();
         final CallIndex index = new CallIndex(infos.keySet());
         index.addClasses(infos);
-        final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        index.addCalls(methods, "");
-        index.finish();
+        final List<Analyzer.MethodResult> methods = index.addOnly(analyzer);
         final List<StatedAssets> stated = state(methods, types, Flow.of(index), catalog);
         stated.forEach(s -> add(unit, s));
         for (Path source : sources) {

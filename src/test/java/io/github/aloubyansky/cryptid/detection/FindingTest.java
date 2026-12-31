@@ -383,9 +383,7 @@ class FindingTest {
         final Map<String, ClassInfo> infos = analyzer.classInfos();
         final CallIndex callers = new CallIndex(infos.keySet());
         callers.addClasses(infos);
-        final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        callers.addCalls(methods, "");
-        callers.finish();
+        final List<Analyzer.MethodResult> methods = callers.addOnly(analyzer);
         final List<Analyzer.MethodResult> own = methods.stream()
                 .filter(m -> !others.contains(m.method().substring(m.method().indexOf('.') + 1, m.method().indexOf('('))))
                 .toList();

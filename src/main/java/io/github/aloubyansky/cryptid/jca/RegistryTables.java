@@ -90,7 +90,7 @@ public final class RegistryTables {
             fields.add(field(r.keySize()));
         }
         final Map<String, String> names = new TreeMap<>();
-        analyzer.readRegistry(field(r.map()), fields).forEach((key, row) -> {
+        analyzer.readRegistry(field(r.map()), fields, program.calls()).forEach((key, row) -> {
             final String name = single(row.get(field(r.name())));
             if (name == null || name.isEmpty()) {
                 return;

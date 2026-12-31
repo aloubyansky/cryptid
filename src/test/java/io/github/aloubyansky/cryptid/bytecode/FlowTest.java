@@ -66,9 +66,7 @@ class FlowTest {
         final Map<String, ClassInfo> infos = analyzer.classInfos();
         final CallIndex index = new CallIndex(infos.keySet());
         index.addClasses(infos);
-        final List<Analyzer.MethodResult> methods = analyzer.analyze();
-        index.addCalls(methods, "");
-        index.finish();
+        final List<Analyzer.MethodResult> methods = index.addOnly(analyzer);
         final Flow flow = Flow.of(index);
 
         final Flow.Values passed = flow.values(getInstance(methods, "digest"), 0);
@@ -157,6 +155,7 @@ class FlowTest {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(classes);
         methodsAnalyzer = analyzer;
+        analyzer.keepLatest();
         return analyzer.analyze();
     }
 
@@ -166,6 +165,7 @@ class FlowTest {
         final Map<String, ClassInfo> infos = methodsAnalyzer.classInfos();
         final CallIndex index = new CallIndex(infos.keySet());
         index.addClasses(infos);
+        index.addStores(methodsAnalyzer);
         index.addCalls(methods, "");
         index.finish();
         return Flow.of(index);

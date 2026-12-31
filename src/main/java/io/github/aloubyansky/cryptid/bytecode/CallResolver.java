@@ -225,6 +225,27 @@ public interface CallResolver {
     }
 
     /**
+     * What an object of the program is given for the fields a method stores a parameter into.
+     *
+     * @param stored the parameter
+     * @param object the site creating the object
+     * @return what's given, by who gives it; none, and that there may be more, if the resolver doesn't
+     *         have the program's objects
+     */
+    default Given givenTo(AVal.StoredParam stored, int object) {
+        return new Given(Map.of(), true);
+    }
+
+    /**
+     * What an object is given.
+     *
+     * @param values the values, by who gives them, in a stable order
+     * @param more whether it may be given others, by code that isn't known to be on it
+     */
+    record Given(Map<ProgramHeap.Giver, AVal> values, boolean more) {
+    }
+
+    /**
      * What a lookup by a method's parameters may return where no call says what they are.
      *
      * @param artifact the path of the artifact the method is in
@@ -233,17 +254,5 @@ public interface CallResolver {
      */
     default List<AVal.Ref> rows(String artifact, AVal.PendingKey key) {
         return List.of();
-    }
-
-    /**
-     * The calls of the artifact a method is in, if another than the asking one.
-     *
-     * @param artifact the asking artifact's path
-     * @param method the method, {@code owner.name+descriptor} as referenced there
-     * @return the calls among that artifact's methods, the method's included, or {@code null} if
-     *         no other analyzed artifact declares it
-     */
-    default ObjectCalls callsOf(String artifact, String method) {
-        return null;
     }
 }

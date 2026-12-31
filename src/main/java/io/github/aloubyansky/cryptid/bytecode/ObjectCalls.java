@@ -2,7 +2,6 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -11,10 +10,10 @@ import java.util.Set;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 
 /**
- * The calls on each object among one analysis's methods: its constructor call, and the calls on it
- * as receiver. Expands a field stored from a parameter and read on objects of known sites into the
- * constants those calls pass, located there. An object created in another artifact is set up there:
- * its calls are asked of that artifact ({@link CallResolver#callsAt}).
+ * Finds the constants a field holds that a method stores a parameter into, read on objects of known
+ * sites: what each object is given ({@link CallResolver#givenTo}), located at the calls choosing it,
+ * which it finds among one artifact's interpreted methods, or asks of the artifact they're in
+ * ({@link CallResolver#callsAt}).
  */
 final class ObjectCalls {
 
@@ -23,7 +22,7 @@ final class ObjectCalls {
      *
      * @param in the calls of the artifact it's in
      */
-    private record On(ObjectCalls in, Analyzer.MethodResult method, CallSite call) {
+    private record In(ObjectCalls in, Analyzer.MethodResult method, CallSite call) {
 
         /** The call's site, for the constants chosen there. */
         Callers.Site site() {
@@ -33,9 +32,8 @@ final class ObjectCalls {
 
     private final List<Analyzer.MethodResult> methods;
     // built on first use, each complete before it's published: threads asking about callers share them
-    private volatile Map<Integer, List<On>> byObject;
     private volatile Map<String, Analyzer.MethodResult> bySignature;
-    private volatile Map<Integer, On> byId;
+    private volatile Map<Integer, In> byId;
 
     private final CallResolver program;
     private final ArtifactCoordinates artifact;
@@ -45,7 +43,7 @@ final class ObjectCalls {
      * Creates the calls among methods.
      *
      * @param methods an artifact's interpreted methods
-     * @param program answers for other artifacts, {@code null} for methods alone
+     * @param program answers for the program's objects, and for other artifacts
      * @param artifact the artifact, or {@code null}
      * @param prefix the artifact's path followed by {@code /}, or empty
      */
@@ -58,7 +56,7 @@ final class ObjectCalls {
 
     /** The calls of the artifact a site is in: these, or, for a site in a method not among these, all known. */
     private ObjectCalls at(int site) {
-        final ObjectCalls other = program == null ? null : program.callsAt(path(), m -> method(m) != null, site);
+        final ObjectCalls other = program.callsAt(path(), m -> method(m) != null, site);
         return other == null ? this : other;
     }
 
@@ -66,38 +64,14 @@ final class ObjectCalls {
         return prefix.isEmpty() ? "" : prefix.substring(0, prefix.length() - 1);
     }
 
-    private List<On> on(int object) {
-        Map<Integer, List<On>> index = byObject;
-        if (index == null) {
-            index = new HashMap<>();
-            for (Analyzer.MethodResult m : methods) {
-                for (CallSite cs : m.calls()) {
-                    if (cs.name().equals("<init>")) {
-                        if (cs.created() >= 0) {
-                            index.computeIfAbsent(cs.created(), k -> new ArrayList<>()).add(new On(this, m, cs));
-                        }
-                    } else {
-                        for (AVal.Ref o : cs.receiver().objects()) {
-                            if (o instanceof AVal.Created c) {
-                                index.computeIfAbsent(c.site(), k -> new ArrayList<>()).add(new On(this, m, cs));
-                            }
-                        }
-                    }
-                }
-            }
-            byObject = index;
-        }
-        return index.getOrDefault(object, List.of());
-    }
-
     /** A call site by its id, with its method. */
-    private On call(int id) {
-        Map<Integer, On> index = byId;
+    private In call(int id) {
+        Map<Integer, In> index = byId;
         if (index == null) {
             index = new HashMap<>();
             for (Analyzer.MethodResult m : methods) {
                 for (CallSite cs : m.calls()) {
-                    index.put(cs.id(), new On(this, m, cs));
+                    index.put(cs.id(), new In(this, m, cs));
                 }
             }
             byId = index;
@@ -117,7 +91,7 @@ final class ObjectCalls {
     /** The method a call names, as the class declaring it has it, e.g. a setter called on a subclass. */
     private String called(CallSite cs) {
         final String named = cs.owner() + "." + cs.name() + cs.descriptor();
-        return program == null || cs.name().equals("<init>") ? named : program.declared(named);
+        return cs.name().equals("<init>") ? named : program.declared(named);
     }
 
     private Analyzer.MethodResult method(String signature) {
@@ -133,80 +107,8 @@ final class ObjectCalls {
     }
 
     /**
-     * A value a call gives the storing method for its parameter.
-     *
-     * @param value the value, in the terms of the method making the call
-     * @param at the call choosing its constants
-     */
-    private record Stored(AVal value, On at) {
-    }
-
-    /**
-     * The values a call on an object gives the storing method's parameter, also through calls the
-     * called method makes on its own receiver, e.g. a constructor delegating to another with
-     * {@code this(...)}. Constants such a call passes itself, e.g. {@code super("SHA-256")}, are
-     * chosen there; what it passes on, at the outer call.
-     *
-     * @param on the call
-     * @param storing the storing method
-     * @param index its parameter
-     * @return the values, one or two for each call to the storing method reached; empty if none is
-     */
-    private List<Stored> stored(On on, String storing, int index, Set<String> visited) {
-        final CallSite cs = on.call();
-        final String called = called(cs);
-        if (called.equals(storing)) {
-            return index < cs.args().length ? List.of(new Stored(cs.args()[index], on)) : List.of();
-        }
-        if (!visited.add(called)) {
-            return List.of();
-        }
-        ObjectCalls in = on.in();
-        Analyzer.MethodResult callee = in.method(called);
-        if (callee == null && program != null) {
-            // of another artifact, e.g. a library's constructor delegating to the one storing the parameter
-            in = program.callsOf(in.path(), called);
-            callee = in == null ? null : in.method(called);
-        }
-        if (callee == null) {
-            return List.of();
-        }
-        final List<Stored> result = new ArrayList<>();
-        for (CallSite inner : callee.calls()) {
-            if (!inner.receiver().mayBeThis() || inner.receiver().hasCreated() || inner.receiver().params() != 0) {
-                continue;
-            }
-            for (Stored s : stored(new On(in, callee, inner), storing, index, visited)) {
-                final AVal v = s.value();
-                if (!v.consts().isEmpty()) {
-                    // without a call argument choosing them, they'd be lost if located at the outer call
-                    result.add(
-                            new Stored(new AVal(v.consts(), v.completeness(), 0, Set.of(), Set.of(), 0, v.causes()), s.at()));
-                    if (v.params() == 0 && v.stored().isEmpty()) {
-                        continue;
-                    }
-                }
-                result.add(new Stored(new AVal(Set.of(), v.completeness(), v.params(), outOf(callee.method(), v.stored()),
-                        v.objects(), v.selectors(), v.causes()).inCaller(cs.args()), on));
-            }
-        }
-        return result;
-    }
-
-    private static Set<AVal.StoredParam> outOf(String method, Set<AVal.StoredParam> stored) {
-        if (stored.stream().noneMatch(p -> p.objects().contains(AVal.RECEIVER))) {
-            return stored;
-        }
-        final List<AVal.StoredParam> result = new ArrayList<>(stored.size());
-        for (AVal.StoredParam p : stored) {
-            result.add(p.outOf(method));
-        }
-        return AVal.ordered(result);
-    }
-
-    /**
-     * Resolves a stored parameter: through the calls of its objects to the storing method, or,
-     * for any object or objects without such calls here, through all callers of that method.
+     * Resolves a stored parameter: from what its objects are given, or, for any object, or one that
+     * isn't known to be given anything, through all callers of the storing method.
      */
     void resolve(AVal.StoredParam p, CallResolver callers, Set<AVal.StoredParam> visited, List<Callers.Hit> hits) {
         final List<AVal.Ref> rows = new ArrayList<>();
@@ -250,14 +152,14 @@ final class ObjectCalls {
      * @return all the objects the map holds
      */
     List<AVal.Ref> rows(AVal.PendingKey key) {
-        return program == null ? List.of() : program.rows(path(), key);
+        return program.rows(path(), key);
     }
 
     /**
-     * Expands a stored parameter through the calls of its objects to the storing method: the
-     * constants passed there, located at those calls, and, as stored parameters of any object, the
-     * parameters of the calling methods passed on, and the parameter itself for any object or
-     * objects such a call elsewhere may be on; for another method's receiver, the parameter as it is.
+     * Expands a stored parameter into what its objects are given: the constants, located at the calls
+     * choosing them, and, as stored parameters of any object, the parameters of the methods giving
+     * them passed on, and the parameter itself for any object, or one given nothing here that may be
+     * given it elsewhere; for another method's receiver, the parameter as it is.
      * A lookup keyed by a parameter, which no call resolved, gives all its map holds.
      *
      * @param hits the constants found
@@ -291,8 +193,8 @@ final class ObjectCalls {
                 continue;
             }
             final int from = hits.size();
-            final ObjectCalls there = at(alloc.site());
-            anyObject |= !there.expand(p, alloc, visited, hits, rest) && there.mayStoreElsewhere(p, alloc);
+            final CallResolver.Given given = program.givenTo(p, alloc.site());
+            anyObject |= !given(given.values(), alloc, visited, hits, rest) && given.more();
             if (alloc.row()) {
                 asRows(hits, from);
             }
@@ -302,116 +204,48 @@ final class ObjectCalls {
         }
     }
 
-    /**
-     * Whether a method storing a parameter, which no call here runs on an object, may run on it by
-     * another call: a constructor only if one the object's runs isn't known, as an object is
-     * constructed once; a setter if a call to it in the program may be on the object, e.g. one it's
-     * passed to. Without this, a value set in one object, e.g. a pair, would be one of all others.
-     */
-    private boolean mayStoreElsewhere(AVal.StoredParam p, AVal.Alloc alloc) {
-        final String storing = p.method();
-        if (storing.contains(".<init>(")) {
-            boolean constructed = false;
-            for (On on : on(alloc.site())) {
-                if (on.call().name().equals("<init>")) {
-                    constructed = true;
-                    if (!constructorsKnown(on, new HashSet<>())) {
-                        return true;
-                    }
-                }
-            }
-            return !constructed;
-        }
-        if (program == null) {
-            return true;
-        }
-        final AVal.StoredParam onReceiver = new AVal.StoredParam(storing, p.index(), List.of(AVal.RECEIVER));
-        for (Callers.Call c : program.callsReaching(storing)) {
-            if (c.analyzer() == null || mayBe(alloc, c.analyzer().onReceiver(onReceiver, c.call(), c.caller().method()))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Whether an object may be among those a call's receiver is, given as a parameter stored on them. */
-    private static boolean mayBe(AVal.Alloc alloc, Set<AVal.StoredParam> onReceiver) {
-        // none: what the receiver is comes from code that isn't followed
-        boolean known = false;
-        for (AVal.StoredParam p : onReceiver) {
-            for (AVal.Ref o : p.objects()) {
-                if (!(o instanceof AVal.Alloc a) || a.site() == alloc.site()) {
-                    return true;
-                }
-                known = true;
-            }
-        }
-        return !known;
-    }
-
-    /** Whether the constructors a constructor call runs, by {@code this(...)} and {@code super(...)}, are all known. */
-    private boolean constructorsKnown(On on, Set<String> visited) {
-        final String called = called(on.call());
-        if (on.call().owner().startsWith("java/") || !visited.add(called)) {
-            return true;
-        }
-        ObjectCalls in = on.in();
-        Analyzer.MethodResult callee = in.method(called);
-        if (callee == null && program != null) {
-            in = program.callsOf(in.path(), called);
-            callee = in == null ? null : in.method(called);
-        }
-        if (callee == null) {
-            return false;
-        }
-        for (CallSite inner : callee.calls()) {
-            if (inner.name().equals("<init>") && inner.created() < 0
-                    && !constructorsKnown(new On(in, callee, inner), visited)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Expands a stored parameter through the calls here on one object; whether any stores it. */
-    private boolean expand(AVal.StoredParam p, AVal.Alloc alloc, Set<AVal.StoredParam> visited, List<Callers.Hit> hits,
-            Set<AVal.StoredParam> rest) {
+    /** Expands what an object is given; whether it's given anything by a call. */
+    private boolean given(Map<ProgramHeap.Giver, AVal> values, AVal.Alloc alloc, Set<AVal.StoredParam> visited,
+            List<Callers.Hit> hits, Set<AVal.StoredParam> rest) {
         boolean found = false;
-        for (On on : on(alloc.site())) {
-            final CallSite cs = on.call();
-            for (Stored s : stored(on, p.method(), p.index(), new HashSet<>())) {
-                found = true;
-                final AVal arg = s.value();
-                final Callers.Site at = arg.consts().isEmpty() ? null : s.at().site();
-                if (at != null) {
-                    for (Object c : arg.consts()) {
-                        hits.add(new Callers.Hit(c, at, null, null, arg.completeness() != AVal.Completeness.EXACT));
-                    }
-                }
-                for (AVal.StoredParam sp : arg.stored()) {
-                    expand(sp.outOf(s.at().method().method()), visited, hits, rest);
-                }
-                // the objects one call to the method creating them returned, e.g. a factory's: its
-                // parameters are that call's arguments, chosen there
-                final On via = alloc.via() < 0 || arg.params() == 0 ? null
-                        : at(alloc.via()).call(alloc.via());
-                if (via != null && called(via.call()).equals(on.method().method())) {
-                    final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, arg.params(), Set.of(), Set.of())
-                            .inCaller(via.call().args());
-                    final Callers.Site viaAt = outer.consts().isEmpty() ? null : via.site();
-                    if (viaAt != null) {
-                        for (Object c : outer.consts()) {
-                            hits.add(
-                                    new Callers.Hit(c, viaAt, null, null, outer.completeness() != AVal.Completeness.EXACT));
+        for (Map.Entry<ProgramHeap.Giver, AVal> e : values.entrySet()) {
+            final String method = e.getKey().method();
+            final AVal v = e.getValue();
+            if (e.getKey().at() != ProgramHeap.NOT_CHOSEN) {
+                final int at = e.getKey().at();
+                final In by = at(at).call(at);
+                // what the method storing it chooses itself is in the field's value already
+                if (by != null) {
+                    found = true;
+                    final Callers.Site site = by.site();
+                    if (site != null) {
+                        for (Object c : v.consts()) {
+                            hits.add(new Callers.Hit(c, site, null, null, v.completeness() != AVal.Completeness.EXACT));
                         }
                     }
-                    params(outer.params(), via.call().method(), rest);
-                    for (AVal.StoredParam sp : outer.stored()) {
-                        expand(sp.outOf(via.call().method()), visited, hits, rest);
-                    }
-                } else {
-                    params(arg.params(), cs.method(), rest);
                 }
+                continue;
+            }
+            found = true;
+            for (AVal.StoredParam sp : v.stored()) {
+                expand(sp, visited, hits, rest);
+            }
+            final In via = alloc.via() < 0 || v.params() == 0 ? null : at(alloc.via()).call(alloc.via());
+            if (via != null && called(via.call()).equals(method)) {
+                final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, v.params(), Set.of(), Set.of())
+                        .inCaller(via.call().args());
+                final Callers.Site viaAt = outer.consts().isEmpty() ? null : via.site();
+                if (viaAt != null) {
+                    for (Object c : outer.consts()) {
+                        hits.add(new Callers.Hit(c, viaAt, null, null, outer.completeness() != AVal.Completeness.EXACT));
+                    }
+                }
+                params(outer.params(), via.call().method(), rest);
+                for (AVal.StoredParam sp : outer.stored()) {
+                    expand(sp.outOf(via.call().method()), visited, hits, rest);
+                }
+            } else {
+                params(v.params(), method, rest);
             }
         }
         return found;

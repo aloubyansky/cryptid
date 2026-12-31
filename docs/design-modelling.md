@@ -255,7 +255,7 @@ The classes follow how the analysis grew: within a method, within a JAR, over al
 | --- | --- |
 | Which methods may a call run? | six places: `JarModels` (`isExact`, `isDispatchable`, `overrides`: in one JAR), `MethodInterpreter` (`dispatch`, `externalDispatch`, `union`), `DemandCallIndex.resolveDispatch`, `Callers.dispatchSources` (from a method to its calls), `MethodSource.target` (the exact signature, for objects), `CallGraph.dispatch` (for reachability) |
 | By which calls did it come here? | five types: `Callers.Route`, `Walk.Frame`, `Callers.Link`, `CallChain`, and `AVal.Alloc.via` for one level |
-| Where does it come from, between methods? | four walks: `Callers.Walk`, `Callers.onReceiver`, `ObjectCalls.expand`, `CryptoCallIndex` |
+| Where does it come from, between methods? | four walks: `Callers.Walk`, `Callers.onReceiver`, `ObjectCalls.expand` (on the heap since step 4 of D26), `CryptoCallIndex` |
 | What changed, and who read it? | twice: `Worklist` with `Fixpoint` within a JAR, `Workers` with `Published`, subscribers and question bits between JARs |
 | What is in this class? | once since step 1 below: `Program.read`; before, each JAR's analyzer read it again, for its index |
 
@@ -696,15 +696,17 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
 
    | What | Its question | Off: tests failing | Off: occurrences gone, new on Jenkins, Keycloak, WildFly | Proposed |
    | --- | --- | --- | --- | --- |
-   | `ObjectCalls.expand` | what was passed to the constructor or setter of a known object | 27 | 0, 0; 17, 196; 8, 200 | read from `ProgramHeap` |
-   | `ObjectCalls.mayStoreElsewhere` | whether another call may set it | 2 | 0, 0; 0, 0; 2, 5 | `StoresAtCalls.open` says it |
+   | `ObjectCalls.expand` | what was passed to the constructor or setter of a known object | 27 | 0, 0; 17, 196; 8, 200 | read from `ProgramHeap`, built 2026-12-31 |
+   | `ObjectCalls.mayStoreElsewhere` | whether another call may set it | 2 | 0, 0; 0, 0; 2, 5 | whether the heap has one stored into an object that isn't known, built with it |
    | `Callers.onReceiver` | which objects callers call a method on | 6 | 9, 399; 8, 373; 8, 375 | `GivenValues` follows callers up to objects already |
    | `AVal.ThisOf` | which class an object is of that isn't known | 5 | 0, 0; 1, 0; 1, 82 | stays |
    | `AVal.StoredParam` | who passed a field's value, where the object isn't known | not tried | | stays, for these only |
 
-   - **The heap has the answers**: of the known objects `expand` finds names for, it holds each name, chosen at the same call, for 191 of 192 on Keycloak and 195 of 196 on WildFly, with what unreached code stores (D28). The other one is the same on both: xmlsec's `PKISignatureAlgorithm`, unreached, is given a name out of a table, which the heap has as a name of the table's rows: reading it takes going on to what these hold.
-   - **What unreached code stores is kept too, apart** (D28): `digest(new Conf("SHA-256"))` in a method that never runs is reported there, marked not reached, and only `expand` finds it today. So the heap has it beside what runs stores (`ProgramHeap.heldIfRun`), for names chosen in unreached code and for reads there. For what's reached, D27 stays. Nothing reads it yet. It's 16,144 more facts on Jenkins, 40,725 on Keycloak and 50,352 on WildFly, beside 2,314, 26,886 and 27,124, and up to about 1 s more a run.
-   - **`StoredParam` says no field**, only the method storing it and its parameter: to read the heap instead, a value has to say the field, as `AVal.Split` does.
+   - **What an object is given** is what's read (`ProgramHeap.given`, `CallResolver.givenTo`): each value in the terms of the method that knows the object, before that method's callers fill it in. So the callers are followed from there as before, saying where a name is chosen, and why one isn't known. A question first has all methods interpreted that may store into the field, in any artifact.
+   - **What unreached code gives counts there** (D28): `digest(new Conf("SHA-256"))` in a method that never runs is reported there, marked not reached. What an object holds (`ProgramHeap.held`) is only what reached code stores, D27.
+   - **`StoredParam` needn't say the field**: the fields its method stores the parameter into tell (`StoresAtCalls.fieldsStoring`).
+   - **What it finds that calls on the object didn't**: those on an object a factory returned, and those through an interface. So on Keycloak a `Cipher` of xmlsec's `XMLCipher.encryptData` isn't said to wrap keys any more, as only `XMLCipher`s that never get there do; and Bouncy Castle's `CCMBlockCipher` is said to encrypt, for `AES$CCMMac`. No name or place changes on Jenkins, Keycloak or WildFly.
+   - **WildFly has 12% more methods interpreted**, 61,572 to 69,252, and takes about 1 s more; Jenkins and Keycloak have no more.
    - **Not everything goes**, as was first expected: where the object isn't known, a field's value is still what all callers of what stores it pass.
 
 The examples of P31 in `CommonCodeTest`, above all those where nothing may be left out, are the check for steps 2 and 3.
@@ -1167,9 +1169,9 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
 | D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29: the program read once, methods instead of JARs as units, facts asked for in rounds; rounds and the single read measured, for it; the way there decided: in place, in six steps |
 | D25 | What a call gives, and where it's kept | 3.2 | agreed 2026-12-30: a call gives what the method gives for its input; interpreted once and filled in per call, again where the input decides, each checked against the other |
-| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes come from the objects read, directly, through getters, or as callers give them, steps 2 and 3; step 4 is left |
+| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes come from the objects read, directly, through getters, or as callers give them, steps 2 and 3; of step 4, `Callers.onReceiver` is left |
 | D27 | Whether what a method stores counts if it never runs | 3.2 | no, decided 2026-12-30: only what a method reached from an entry point stores does; all of it where reachability isn't known, or the use itself isn't reached; built with step 2 of D26, `ProgramReach.mayRun` |
-| D28 | What the heap does with what code that never runs stores | 3.2 | kept apart, decided 2026-12-31: it counts for names chosen in unreached code, reported there as not reached, and for reads there, never for what's reached; so `ObjectCalls.expand` can go in step 4 of D26 |
+| D28 | What the heap does with what code that never runs stores | 3.2 | decided 2026-12-31: it counts for what an object is given, so that names chosen in unreached code are reported there as not reached, never for what an object holds; built with step 4 of D26 |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 

@@ -109,6 +109,11 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
+        public Given givenTo(AVal.StoredParam stored, int object) {
+            return interpreter.givenTo(stored, object);
+        }
+
+        @Override
         public Hierarchy.View view(String artifact) {
             return delegate.view(artifact);
         }

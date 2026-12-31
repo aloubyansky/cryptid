@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -61,6 +62,10 @@ final class StoresAtCalls {
     private record Chosen(int at, AVal value) {
     }
 
+    /** A store into what a method is given, or of it, and whether the code doing it may run. */
+    private record Given(ProgramHeap.Stored stored, boolean runs) {
+    }
+
     /** A call of a method's latest interpretation, and whether that method may run. */
     private record Caller(Method by, CallSite call, boolean runs) {
         String method() {
@@ -82,7 +87,7 @@ final class StoresAtCalls {
     /** Method as calls name it -> the calls. */
     private final Map<String, List<Caller>> callers = new HashMap<>();
     /** Method -> what it stores depending on what it's given, by itself and through its calls, in its own terms. */
-    private final Map<String, Map<ProgramHeap.Stored, AVal>> given = new HashMap<>();
+    private final Map<String, Map<Given, AVal>> given = new HashMap<>();
     /** Method as calls name it -> the methods in {@link #given} such a call may run. */
     private final Map<String, List<String>> storing = new HashMap<>();
     /** The methods whose callers don't have what they store yet, each once. */
@@ -96,7 +101,7 @@ final class StoresAtCalls {
      * @param program which calls may run a method
      * @param graph the methods calling a method, interpreted or not
      * @param writers the methods storing into a field, {@code owner.name}, in every artifact
-     * @param runs whether a method may run: what one that doesn't stores is kept apart (D27, D28)
+     * @param runs whether a method may run: what one that doesn't stores only counts for what objects are given (D27, D28)
      */
     StoresAtCalls(ProgramHeap heap, Calls program, CallGraph graph, Function<String, Collection<Method>> writers,
             Predicate<Method> runs) {
@@ -114,12 +119,17 @@ final class StoresAtCalls {
      * @return the reasons, both empty if it holds no more
      */
     Open open(String field) {
+        return open(field, false);
+    }
+
+    /** As {@link #open(String)}, with {@code all} also for what code that never runs stores. */
+    Open open(String field, boolean all) {
         final Set<Method> missing = new TreeSet<>(Method.ORDER);
         final Set<String> unseen = new TreeSet<>();
         final Set<Method> seen = new HashSet<>(writers.apply(field));
         final Deque<Method> todo = new ArrayDeque<>(seen);
         for (Method m = todo.poll(); m != null; m = todo.poll()) {
-            if (!runs.test(m)) {
+            if (!all && !runs.test(m)) {
                 continue;
             }
             if (!called.containsKey(m)) {
@@ -132,8 +142,9 @@ final class StoresAtCalls {
             }
             boolean stores = false;
             boolean elsewhere = false;
-            for (ProgramHeap.Stored s : given.getOrDefault(m.name(), Map.of()).keySet()) {
-                if (s.runs() && s.field().equals(field)) {
+            for (Given g : given.getOrDefault(m.name(), Map.of()).keySet()) {
+                final ProgramHeap.Stored s = g.stored();
+                if ((all || g.runs()) && s.field().equals(field)) {
                     stores = true;
                     elsewhere |= s.object() != THIS;
                 }
@@ -193,10 +204,38 @@ final class StoresAtCalls {
                 if (s instanceof Store.ToField f) {
                     final List<Chosen> values = new ArrayList<>(2);
                     choose(f.value(), name, f.at(), values);
-                    store(name, targets(f.object(), method), f.field(), values, mayRun);
+                    store(name, targets(f.object(), method), f.field(), values, mayRun, true);
                 }
             }
         }
+    }
+
+    /**
+     * What an object is given for the fields a method stores a parameter into.
+     *
+     * @param p the parameter
+     * @param object the site creating the object
+     * @param order the order of the values
+     */
+    CallResolver.Given givenTo(AVal.StoredParam p, int object, Comparator<ProgramHeap.Giver> order) {
+        final Map<ProgramHeap.Giver, AVal> values = new TreeMap<>(order);
+        boolean more = false;
+        for (String field : fieldsStoring(p.method(), p.index())) {
+            heap.given(object, field).forEach((by, v) -> values.merge(by, v, AVal::merge));
+            more |= !heap.given(ProgramHeap.ANY_OBJECT, field).isEmpty();
+        }
+        return new CallResolver.Given(values, more);
+    }
+
+    /** The fields a method stores one of its parameters into, of any object. */
+    Set<String> fieldsStoring(String method, int param) {
+        final Set<String> fields = new TreeSet<>();
+        for (Map.Entry<Given, AVal> e : given.getOrDefault(method, Map.of()).entrySet()) {
+            if ((e.getValue().params() >>> param & 1) != 0) {
+                fields.add(e.getKey().stored().field());
+            }
+        }
+        return fields;
     }
 
     /** Applies what's added until every caller has what the methods it calls store. */
@@ -252,11 +291,12 @@ final class StoresAtCalls {
     /** Applies what a method stores to what a call gives it. */
     private void apply(String callee, Caller by) {
         // a method calling itself adds to what's gone through
-        for (Map.Entry<ProgramHeap.Stored, AVal> e : List.copyOf(given.get(callee).entrySet())) {
-            final ProgramHeap.Stored s = e.getKey();
+        for (Map.Entry<Given, AVal> e : List.copyOf(given.get(callee).entrySet())) {
+            final ProgramHeap.Stored s = e.getKey().stored();
+            final boolean mayRun = e.getKey().runs() && by.runs();
             final Set<Integer> targets = s.object() >= 0 || s.object() == ProgramHeap.ANY_OBJECT ? Set.of(s.object())
                     : targets(passed(s.object(), by.call()), by.by());
-            store(by.method(), targets, s.field(), fill(e.getValue(), s.at(), by), s.runs() && by.runs());
+            store(by.method(), targets, s.field(), fill(e.getValue(), s.at(), by), mayRun, s.object() < 0);
         }
     }
 
@@ -348,18 +388,30 @@ final class StoresAtCalls {
         return result;
     }
 
-    /** Adds values to a field: of an object, or, if either depends on what the method is given, in what it stores then. */
-    private void store(String method, Set<Integer> objects, String field, List<Chosen> values, boolean mayRun) {
+    /**
+     * Adds values to a field: of an object, or, if either depends on what the method is given, in what it
+     * stores then.
+     *
+     * @param here whether it's the method that knows the object, not one it calls
+     */
+    private void store(String method, Set<Integer> objects, String field, List<Chosen> values, boolean mayRun,
+            boolean here) {
         for (int object : objects) {
             for (Chosen c : values) {
                 final boolean open = object < 0 && object != ProgramHeap.ANY_OBJECT || c.value().params() != 0
                         || c.value().mayBeThis();
-                final ProgramHeap.Stored key = new ProgramHeap.Stored(object, field, c.at(), mayRun);
+                if (here && (object >= 0 || object == ProgramHeap.ANY_OBJECT)) {
+                    heap.give(object, field, new ProgramHeap.Giver(method, c.at()), c.value());
+                }
+                final ProgramHeap.Stored stored = new ProgramHeap.Stored(object, field, c.at());
                 if (!open) {
-                    heap.store(key, c.value());
+                    if (mayRun) {
+                        heap.store(stored, c.value());
+                    }
                     continue;
                 }
-                Map<ProgramHeap.Stored, AVal> stores = given.get(method);
+                final Given key = new Given(stored, mayRun);
+                Map<Given, AVal> stores = given.get(method);
                 if (stores == null) {
                     stores = new HashMap<>();
                     given.put(method, stores);

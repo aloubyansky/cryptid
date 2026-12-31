@@ -468,6 +468,50 @@ class CommonCodeTest {
                 """);
     }
 
+    /** A name set on an object a factory returns is only that one's, as the mode of an XMLCipher is. */
+    @Test
+    void nameSetOnAnObjectReturned() throws Exception {
+        assertAssets(List.of("SHA-256 in digests"), """
+                static class Conf {
+                    private String alg;
+                    void set(String alg) { this.alg = alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(alg); }
+                    void print() { System.out.println(alg); }
+                }
+                static Conf create() { return new Conf(); }
+                static Conf other() { return new Conf(); }
+                static void digests() throws Exception {
+                    Conf a = create();
+                    a.set("SHA-256");
+                    a.digest();
+                    Conf b = other();
+                    b.set("MD5");
+                    b.print();
+                }
+                """);
+    }
+
+    /** A name set through an interface is found on the object, as whether a cipher encrypts is. */
+    @Test
+    void nameSetThroughAnInterface() throws Exception {
+        assertAssets(List.of("SHA-256 in digests"), """
+                interface Settable { void set(String alg); }
+                static class Conf implements Settable {
+                    private String alg;
+                    public void set(String alg) { this.alg = alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(alg); }
+                }
+                static void digests() throws Exception {
+                    Conf a = new Conf();
+                    Settable s = a;
+                    s.set("SHA-256");
+                    a.digest();
+                    Settable b = new Conf();
+                    b.set("MD5");
+                }
+                """);
+    }
+
     /** The name passed to the constructor is chosen at the call, which says itself that it never runs. */
     @Test
     void namePassedByWhatNeverRuns() throws Exception {

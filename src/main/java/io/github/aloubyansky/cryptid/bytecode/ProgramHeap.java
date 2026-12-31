@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,8 +23,9 @@ import java.util.Set;
  * are asked.
  *
  * <p>
- * What code that never runs stores is kept apart ({@link #heldIfRun}): it isn't in the objects at run
- * time, but says which names that code itself chooses, which are reported there as not reached (D28).
+ * What an object holds, {@link #held(int, String)}, is what code that may run stores (D27). What it's
+ * {@link #given}, by whom, is of all code: a name chosen in code that never runs is reported there, as
+ * not reached (D28).
  */
 final class ProgramHeap {
 
@@ -40,15 +42,14 @@ final class ProgramHeap {
      * @param field the field, {@code owner.name}
      * @param at the site id of the call passing the value, or of the instruction storing it if it's
      *        the method's own; {@link #NOT_CHOSEN} for what a method is given, and objects
-     * @param runs whether the code storing it may run, through the calls it's given by
      */
-    record Stored(int object, String field, int at, boolean runs) {
+    record Stored(int object, String field, int at) {
     }
 
     /** Object, or {@link #ANY_OBJECT} -> field -> what it holds, by where it was chosen. */
     private final Map<Integer, Map<String, Map<Integer, AVal>>> fields = new HashMap<>();
-    /** The same for what only code that never runs stores. */
-    private final Map<Integer, Map<String, Map<Integer, AVal>>> ifRun = new HashMap<>();
+    /** Object, or {@link #ANY_OBJECT} -> field -> what's given to it, by who gives it. */
+    private final Map<Integer, Map<String, Map<Giver, AVal>>> given = new HashMap<>();
     /** The fields that hold more since {@link #takeChanged}. */
     private Set<String> changed = new HashSet<>();
 
@@ -61,17 +62,6 @@ final class ProgramHeap {
      */
     Map<Integer, AVal> held(int object, String field) {
         return Collections.unmodifiableMap(fields.getOrDefault(object, Map.of()).getOrDefault(field, Map.of()));
-    }
-
-    /**
-     * What code that never runs would store into a field of an object, besides {@link #held(int, String)}.
-     *
-     * @param object the site creating it, or {@link #ANY_OBJECT}
-     * @param field the field, {@code owner.name}
-     * @return the values, by where each was chosen, see {@link Stored#at}
-     */
-    Map<Integer, AVal> heldIfRun(int object, String field) {
-        return Collections.unmodifiableMap(ifRun.getOrDefault(object, Map.of()).getOrDefault(field, Map.of()));
     }
 
     /**
@@ -121,21 +111,40 @@ final class ProgramHeap {
                 value.objects(), value.selectors(), complete ? Set.of() : value.causes());
     }
 
+    /**
+     * Who gives an object a field's value: the method that knows the object, where the value may still
+     * depend on what that method is given itself.
+     *
+     * @param method the method, {@code owner.name+descriptor}, whose terms the value is in
+     * @param at as {@link Stored#at}
+     */
+    record Giver(String method, int at) {
+    }
+
+    /** What's given to a field of an object, before the callers of the methods giving it fill it in. */
+    Map<Giver, AVal> given(int object, String field) {
+        return Collections.unmodifiableMap(given.getOrDefault(object, Map.of()).getOrDefault(field, Map.of()));
+    }
+
+    /** Adds a value to those given to a field of an object. */
+    void give(int object, String field, Giver by, AVal value) {
+        given.computeIfAbsent(object, k -> new HashMap<>()).computeIfAbsent(field, k -> new LinkedHashMap<>(2))
+                .merge(by, value, AVal::merge);
+    }
+
     /** Adds a value to those a field holds. */
     void store(Stored field, AVal value) {
-        final Map<Integer, AVal> held = (field.runs() ? fields : ifRun).computeIfAbsent(field.object(), k -> new HashMap<>())
+        final Map<Integer, AVal> held = fields.computeIfAbsent(field.object(), k -> new HashMap<>())
                 .computeIfAbsent(field.field(), k -> new HashMap<>(2));
         final AVal before = held.get(field.at());
         final AVal merged = before == null ? value : before.merge(value);
         if (merged != before) {
             held.put(field.at(), merged);
-            if (field.runs()) {
-                changed.add(field.field());
-            }
+            changed.add(field.field());
         }
     }
 
-    /** The fields that hold more, in some object, by code that may run, since this was last called. */
+    /** The fields that hold more, in some object, since this was last called. */
     Set<String> takeChanged() {
         final Set<String> taken = changed;
         changed = new HashSet<>();

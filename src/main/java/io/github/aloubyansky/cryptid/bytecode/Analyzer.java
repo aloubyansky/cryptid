@@ -8,7 +8,6 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,6 +18,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
+import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.JarModels;
@@ -976,10 +976,11 @@ public final class Analyzer {
      *
      * @param mapField the map's field, {@code internal/Owner.field}
      * @param valueFields the fields of the stored objects, {@code internal/Owner.field}
+     * @param calls which calls may run a method
      * @return key -> field -> the constants the objects stored under the key hold in it, keys in
      *         their string order; empty if the map has no entry with a constant key
      */
-    public Map<Object, Map<String, Set<Object>>> readRegistry(String mapField, List<String> valueFields) {
+    public Map<Object, Map<String, Set<Object>>> readRegistry(String mapField, List<String> valueFields, Calls calls) {
         final Set<String> roots = new HashSet<>(models.mapPutters(mapField));
         roots.addAll(models.fieldWriters(mapField));
         for (String f : valueFields) {
@@ -994,8 +995,12 @@ public final class Analyzer {
                 }
             }
         }
-        final List<MethodResult> results = analyze(closure(roots));
-        final ObjectCalls calls = new ObjectCalls(results, null, null, "");
+        keepLatest();
+        analyze(closure(roots));
+        final ProgramHeap held = new ProgramHeap();
+        final StoresAtCalls stores = new StoresAtCalls(held, calls, null, null, m -> true);
+        stores.add("", objects, takeLatest());
+        stores.settle();
         final Map<Object, Map<String, Set<Object>>> registry = new TreeMap<>(Comparator.comparing(String::valueOf));
         final AVal map = fields.get(mapField);
         if (map == null) {
@@ -1008,14 +1013,8 @@ public final class Analyzer {
                 for (String field : valueFields) {
                     final Set<Object> consts = row.computeIfAbsent(field,
                             k -> new TreeSet<>(Comparator.comparing(String::valueOf)));
-                    final AVal value = fields.getOrDefault(field, AVal.UNKNOWN);
-                    for (AVal.StoredParam p : value.stored()) {
-                        for (int o : stored) {
-                            final List<Callers.Hit> hits = new ArrayList<>();
-                            calls.expand(new AVal.StoredParam(p.method(), p.index(), List.of(new AVal.Alloc(o))),
-                                    new HashSet<>(), hits, new LinkedHashSet<>());
-                            hits.forEach(h -> consts.add(h.value()));
-                        }
+                    for (int o : stored) {
+                        held.held(o, field).values().forEach(v -> consts.addAll(v.consts()));
                     }
                 }
             }

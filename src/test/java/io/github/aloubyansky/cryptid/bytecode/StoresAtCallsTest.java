@@ -196,22 +196,24 @@ class StoresAtCallsTest {
                 """);
     }
 
-    /** What never runs stores nothing, not even into an object that isn't known (D27); it's kept apart (D28). */
+    /**
+     * What never runs stores nothing, not even into an object that isn't known (D27); it's only said to be given by it (D28).
+     */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void neverRuns(boolean apart) throws Exception {
-        assertAlg(apart, List.of("SHA-256 in Conf.strong", "if run: any: MD5 in Conf.weak"), """
+        assertAlg(apart, List.of("SHA-256 in Conf.strong", "given by any: any: MD5 in Conf.weak"), """
                 static void main() { Conf c = new Conf(); c.strong(); }
                 static void unused(Conf c) { c.weak(); }
                 static void unused(java.util.List<Conf> l) { l.get(0).weak(); }
                 """);
     }
 
-    /** An object made by what runs, given a name by what doesn't, as Artemis' pairs of key store types. */
+    /** An object made by what runs, given a name by what doesn't: its maker's caller chooses it, as asked of the callers. */
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void nameGivenByWhatNeverRuns(boolean apart) throws Exception {
-        assertAlg(apart, List.of("SHA-1 in App.main", "if run: MD5 in App.unused"), """
+        assertAlg(apart, List.of("SHA-1 in App.main"), """
                 static void main() { main("SHA-1"); }
                 static void main(String name) { new Conf(name); }
                 static void unused() { main("MD5"); }
@@ -222,7 +224,7 @@ class StoresAtCallsTest {
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void objectOfWhatNeverRuns(boolean apart) throws Exception {
-        assertAlg(apart, List.of("if run: MD5 in App.unused", "if run: SHA-256 in Conf.strong"), """
+        assertAlg(apart, List.of("given by any: MD5 in App.unused", "given by any: SHA-256 in Conf.strong"), """
                 static void unused() { Conf c = new Conf(); c.strong(); c.set("MD5"); }
                 """);
     }
@@ -287,8 +289,8 @@ class StoresAtCallsTest {
             final TreeSet<String> held = new TreeSet<>();
             add(index, index.heap().held(site, key), "", held);
             add(index, index.heap().held(ProgramHeap.ANY_OBJECT, key), "any: ", held);
-            add(index, index.heap().heldIfRun(site, key), "if run: ", held);
-            add(index, index.heap().heldIfRun(ProgramHeap.ANY_OBJECT, key), "if run: any: ", held);
+            addGiven(index, site, key, "", held);
+            addGiven(index, ProgramHeap.ANY_OBJECT, key, "any: ", held);
             for (String m : index.storesAtCalls().open(key).unseen()) {
                 // the others are methods of Conf the example doesn't call
                 if (m.startsWith("lib/App") || held.stream().anyMatch(h -> h.endsWith("in " + shortName(m)))) {
@@ -297,6 +299,18 @@ class StoresAtCallsTest {
             }
             assertEquals(expected, List.copyOf(held));
         }
+    }
+
+    /** Adds the constants an object is given that it doesn't hold, as only code that never runs gives them. */
+    private static void addGiven(DemandCallIndex index, int object, String field, String prefix, Set<String> held) {
+        index.heap().given(object, field).forEach((by, v) -> {
+            for (Object c : v.consts()) {
+                final String at = prefix + c + " in " + shortName(index.methodOf(by.at()));
+                if (!held.contains(at)) {
+                    held.add("given by any: " + at);
+                }
+            }
+        });
     }
 
     private static void add(DemandCallIndex index, Map<Integer, AVal> stored, String prefix, Set<String> held) {
