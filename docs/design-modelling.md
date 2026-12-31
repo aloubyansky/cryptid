@@ -517,7 +517,73 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.
 6. **Following**: one `Path`, then `Origins` and `Uses`.
 
+**The rest in this order** (agreed 2026-12-31): the refactoring is finished before further improvements of what's followed, and the engine before what's built on it.
+
+| | What | Done when |
+| --- | --- | --- |
+| A | The classes answering questions apart, [below](#one-way-dependencies-the-split-proposed-2026-12-31) | dependencies go one way, the CBOMs are the same |
+| B | Step 5, one table of facts. First a throwaway version: which rules hold in one JAR only, 12 threads on one table, classes in several JARs | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime |
+| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). First the two errors of its trial: WebAuthn's lost names, `XMLCipher`'s wrong wrap | one walk up the callers; `GivenValues`, `GivenObjects` and `Callers.onReceiver` are gone |
+| D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of five types |
+
+B and C are each to leave less code than they found. Blocks (P31, P39) come after D.
+
 Not taken: a new analysis beside the old one until they agree, which is two to maintain, with nothing gained before the end. Steps 1 and 2 are backed by the trial. 5 is the largest and least known, and comes when 1 to 4 have made what it replaces smaller.
+
+##### One-way dependencies: the split (proposed 2026-12-31)
+
+Ten classes of `bytecode`, 3,372 of its 7,678 lines of code, depend on each other in a circle: `Analyzer`, `CallResolver`, `Callers`, `DemandCallIndex`, `Evaluation`, `Flow`, `GivenValues`, `ObjectCalls`, `StoresAtCalls`, `Workers`. Three things close it:
+
+- **Types are nested in the class that makes them.** Whoever names a method's result depends on `Analyzer`, whoever names a call site on `Callers`.
+- **`DemandCallIndex` is both what's asked and what answers.** `Evaluation` and `GivenValues` are made by it and ask it for facts.
+- **`Callers.Call` carries an `Analyzer` and an `ObjectCalls`**, so finding the calls to a method needs what follows objects.
+
+```mermaid
+flowchart TB
+  index["<b>DemandCallIndex</b><br/>puts the parts together, answers detection"]
+  subgraph following [Following: per question]
+    callers["Callers, GivenValues"]
+    flow["Flow"]
+    eval["Evaluation"]
+    objects["ObjectCalls"]
+    walk["<b>CallerWalk</b>"]
+    resolver["CallResolver<br/>the questions, an interface"]
+  end
+  rounds["<b>Rounds</b><br/>interprets until nothing is missing"]
+  facts["<b>Facts</b><br/>what's known, as of the last round"]
+  subgraph engine [Engine: what step B replaces]
+    analyses["<b>ArtifactAnalyses</b><br/>an analyzer per JAR, what they tell each other"]
+    apart["<b>FieldsApart</b><br/>fields told apart by object"]
+    kept["<b>KeptResults</b><br/>final results, and what's missing"]
+  end
+  analyzer["Analyzer, StoresAtCalls, ProgramHeap"]
+  index --> rounds & callers
+  callers --> eval & objects & walk & facts
+  eval --> walk & facts
+  objects --> resolver
+  flow --> resolver
+  rounds --> analyses & apart
+  facts --> analyses & apart
+  analyses --> apart & kept & analyzer
+  apart --> kept & analyzer
+```
+
+| New | Holds, from where | Lives for | Changes |
+| --- | --- | --- | --- |
+| `KeptResults` | results handed out, methods missing, whether the question a thread asks is open; from `DemandCallIndex` | the run | results only added, between rounds; missing emptied by each round |
+| `FieldsApart` | the six sets on which fields are read, decided and told apart; from `DemandCallIndex` | the run | between rounds, but for what's read |
+| `ArtifactAnalyses` | the analyzers, `SiteReturns`, `Published`, `Node`; from `DemandCallIndex` | the run | within a round |
+| `Facts` | the calls reaching a method, a call's inputs, a method's calls with an input, what an object is given; from `DemandCallIndex` and `Callers.reaching` | the run | never within a question |
+| `Rounds` | `round`, `tellApart`, `fillHeap`, `keep`; from `DemandCallIndex` | the run | |
+| `CallerWalk` | `Callers.Walk` with its steps' interface | a question | |
+| `MethodResult`; `Site`, `Hit`, `Route`, `Call` and the like, `Gap` | from `Analyzer`, `Callers` and `Flow`, types of their own | | never |
+
+- **`Call` says its artifact only**; whoever needs the analysis asks `Facts`.
+- **`ObjectCalls` and `Callers` still ask each other**, as an object's field may be a caller's value and the other way round. That's in the matter. They do so through `CallResolver`, which knows neither.
+- **What B replaces is in one place then**: `ArtifactAnalyses`, `Workers` and `ExternalReturns`, behind `Facts`.
+- **A test keeps the direction**: it reads the imports and names of the package's classes and fails on a circle. Packages for the layers come after B, as much of what they'd have to make public goes there.
+
+Steps, each compared on the three applications: (1) the types on their own, (2) `CallerWalk`, and `Call` without the analysis, (3) `DemandCallIndex` taken apart, (4) the test. The CBOMs, interpretations and run times are to stay as they are. It moves code more than it removes any.
 
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
 
@@ -1267,6 +1333,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes come from the objects read, directly, through getters, or as callers give them, steps 2 and 3; of step 4, `Callers.onReceiver` is left |
 | D27 | Whether what a method stores counts if it never runs | 3.2 | no, decided 2026-12-30: only what a method reached from an entry point stores does; all of it where reachability isn't known, or the use itself isn't reached; built with step 2 of D26, `ProgramReach.mayRun` |
 | D28 | What the heap does with what code that never runs stores | 3.2 | decided 2026-12-31: it counts for what an object is given, so that names chosen in unreached code are reported there as not reached, never for what an object holds; built with step 4 of D26 |
+| D29 | In which order the value analysis is finished | 3.2 | agreed 2026-12-31: one-way dependencies, one table of facts, one way to follow values, then objects; improvements of what's followed after that. The split for the first is proposed |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 
