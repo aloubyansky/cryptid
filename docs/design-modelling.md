@@ -588,6 +588,39 @@ flowchart TB
 
 The CBOMs of the three applications are the same, and runs take as long. `DemandCallIndex` has 314 lines, from 1,113. The package has 2% more code, as the parts now have a class each; B takes most of `ArtifactAnalyses` away.
 
+##### One table of facts: what a throwaway version says (2026-12-31)
+
+One `Analyzer` over an index of all JARs, used for every artifact, in place of one per JAR and what they exchange. Today's figures are with 12 threads.
+
+**Which rules hold in one JAR only.** Four. None is meant: a JAR says nothing about how a program runs, so they go with the analysis per JAR. A JAR matters for where a use is reported, and for which copy of a class is loaded, only.
+
+| Today | In the program | In the trial |
+|---|---|---|
+| All a method calls is interpreted with it, if in its JAR; elsewhere only what a result is read of | Only what a question needs is interpreted, in any JAR | Still by JAR. All that's called, in any JAR, took 180 s on WildFly, as Eclipse's compiler came in |
+| An overridden getter gives what all its overrides in the JAR give | All overrides in the program count | jgit's `Pkcs11Provider` gets ECDSA-SK and ED25519-SK for an `unknown`, cryptacular's `SecretKeyGenerator` 58 entries for its two `unknown` ones. Neither is reached |
+| An inherited field is read, if a class of the JAR declares it | Read wherever it's declared | Two `unknown`s of Keycloak's `TimeBasedOTP` go |
+| A value lost in another JAR is reported at the call into it | Reported where it's lost, as within a JAR | `null literal` in `ASN1.keyAlgorithmFromOid` in place of the call to `DERDecoder.decodeObjectIdentifierAsKeyAlgorithm`. 13 places on Keycloak, 40 on WildFly have another reason only |
+
+No reached use loses a name. Jenkins' CBOM is the same. Bouncy Castle's `recoverXDHSessionData` gives AES only, in place of nine ciphers: right, as both its calls pass AES. Four of Keycloak's initialization vectors, listed twice at one place, are listed once; why isn't traced.
+
+**Threads.** One thread takes 14 s for what 12 threads spend 36 to 42 s on, on Keycloak, and 19 s for 54 to 61 s on WildFly: most of that was exchange, and work done again. 95% of it is interpreting code, which only reads the table.
+
+| Detecting, seconds | Jenkins | Keycloak | WildFly |
+|---|---|---|---|
+| Today | 4.6 | 14.9 | 17.4 |
+| One table, one thread | 6.0 | 19.3 | 25.1 |
+| One table, 4 threads, one lock for applying results | 4.1 to 4.3 | 13.0 to 14.8 | 16.2 to 18.5 |
+
+12 threads aren't faster than 4: they wait for the lock. Interpreting in batches, results applied after each, is slower, as every batch waits for its longest method. Memory is about the same. The trial reads all classes a second time, 3 to 9 s, for an index of its own; that's its own doing.
+
+**Classes in several JARs.** Only Jenkins has any with different contents, 8. The trial took the first copy, and nothing changed.
+
+**The order of interpreting decides results: to be solved first.** With several threads, 5 of 11 runs gave a CBOM other than with one thread, and 5 of 8 with batches, where nothing is read while it's written, so writing at the same time can't be the only reason.
+
+- In 4 of the 5 with threads, names differ: the rows of xmlsec's table of algorithms are all given to a `Mac`, too, 210 entries more. In the fifth, and in the one run with batches looked at, only reasons do, a field said to be unknown that isn't otherwise.
+- Today's code depends on the order as well, hidden by its fixed order in each JAR: with the queue reversed, the names are the same on all three applications, but reasons differ at 5 entries on Keycloak and one place on WildFly.
+- Likely cause, not traced: an interpretation takes something for unknown that isn't there yet, and as values only grow, that stays.
+
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
 
 **The rule**: what a call gives is what the method gives for the input of that call: its receiver and its arguments, each object with its class and state. Two calls with different inputs don't see each other's.
