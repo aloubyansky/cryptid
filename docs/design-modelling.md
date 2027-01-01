@@ -523,8 +523,10 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
-| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). First the two errors of its trial: WebAuthn's lost names, `XMLCipher`'s wrong wrap | one walk up the callers; `GivenValues`, `GivenObjects` and `Callers.onReceiver` are gone |
+| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers; `GivenValues`, `GivenObjects` and `Callers.onReceiver` are gone |
 | D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
+
+C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
 
 B and C are each to leave less code than they found. Blocks (P31, P39) come after D.
 
@@ -743,23 +745,60 @@ Where it has to differ from a run, it's as all runs are looked at together:
 2. Objects: in place of `GivenValues`, `GivenObjects` and `Callers.onReceiver`, and of `StoredParam` and `ThisOf` where they stand for objects that aren't known. It bears on P1, P5, P16, P40 and P41.
 3. Blocks (P31, P39), within one method.
 
-**Measured with a throwaway version (2026-12-31).** It answers the questions beside today's mechanisms, reached or not, one run each. An object that isn't known is any the program creates; `this` is followed to the direct callers only.
+**Measured with a throwaway version (2027-01-01)**, on the one table of facts, without a limit on calls up, callers or inputs. It answers the questions beside today's mechanisms, reached or not, one run each.
 
 | | Jenkins | Keycloak | WildFly |
 | --- | --- | --- | --- |
 | Arguments asked | 589 | 1,828 | 2,212 |
-| Same values at the same places, or none in both | 578 | 1,804 | 2,163 |
-| Same values, other places | 5 | 13 | 38 |
-| Values only this way | 6 | 5 | 5 |
-| More values than today | 0 | 3 | 3 |
-| Fewer values than today, or none | 0 | 3 | 3 |
-| Arguments with more than 16 inputs; most inputs | 0; 15 | 7; 63 | 10; 63 |
-| Interpreted again for an input | 3 | 109 | 162 |
-| Whole run, s: today, two runs; with this beside it | 13.3, 14.1; 14.3 | 35.2, 35.6; 39.9 | 41.1, 38.0; 42.9 |
+| Same values at the same places, or none in both | 583 | 1,793 | 2,149 |
+| Same values, other places | 1 | 17 | 31 |
+| Values only this way | 5 | 15 | 28 |
+| More values than today | 0 | 0 | 0 |
+| Fewer values than today, or none | 0 | 3 | 4 |
+| Arguments with more than 16 inputs; most inputs | 2; 50 | 7; 63 | 10; 63 |
+| Methods interpreted, today; with this beside it | 7,040; 13,729 | 21,253; 27,220 | 30,396; 36,119 |
+| Detecting, s, today | 4.5 | 18.0 | 21.1 |
+| with this beside it, answers kept for a round | 30.2 | 26.5 | 33.2 |
+| the same, each question waiting once any does | 49.6 | 38.7 | 58.1 |
 
-- **What's asked decides the cost.** Following every object up 3 calls made Jenkins take 41 s and WildFly 69 s: `this` goes up through very general methods, such as the protocols of JGroups. Following parameters of every type, not only `int` and objects as today, has 29,814 methods interpreted on Jenkins, not 18,940, for the direction of a few ciphers of Bouncy Castle, chosen by a `boolean`.
-- **It isn't right yet.** WebAuthn's `SignatureUtil.createSignature` loses `RSASSA-PSS` and `ed25519`, which are real, and `XMLCipher` is said to wrap keys again, which the heap had put right. Most other places are the trial's doing: it names the method that chooses, not the call giving what selects.
-- **Not measured**: memory, and the time once today's walks are gone.
+The first of the last two rows gives some answers too early, the second only right ones, but waits more than needed: what waits is to be noted per input, which should come out between them.
+
+**What the two errors were**, and the rules that put them right:
+
+- **An input with an object that isn't known was taken for one giving nothing.** One caller passes WebAuthn's `createSignature` an algorithm read elsewhere, and its getter then gave nothing. The model says it already: any object the program creates stands in. P48 is the same.
+- **`this` was followed to the direct callers only**, so `XMLCipher`, whose methods call each other on `this`, had an object that isn't known, and every object's mode. It's followed as far as it's passed on, without a limit on calls.
+- **A method nothing calls gives no object.** `XMLCipher` has such overloads. What a constructor nothing calls chooses itself stays, as present: `HmacSHA1` in `TimeBasedOTP`.
+- **"Any the program creates" can be too many to say anything**: about 400 object identifiers for a Bouncy Castle helper. Beyond the limit on a value's constants it's unknown; what known callers give stays.
+
+**Only what's new is passed on.** Without this the walk seemed to need limits; it was doing the same work again:
+
+- `StoresAtCalls.settle`, in the main code, applies all a method stores to all its callers again when one entry is added. Applying what was added took the rounds on Jenkins from 32.6 to 9.2 s with the walk beside it. Alone, the three CBOMs are the same and so are the times.
+- An input is told apart by class, and the objects of it added later are followed alone. Before, a method was interpreted again with all of them for each one more.
+- Within a round, questions share what's found.
+
+**No limit by the number of callers.** Not following objects through a method more than 16 others call was tried and dropped. It made Jenkins fast and changed nothing in the three CBOMs, but it hits ordinary code: a helper `hash(Alg a, byte[] d)` with 17 callers all passing the same `Alg` would be said to use any `Alg` of the program. A limit on the different objects a method is given, at 64, 32 and 16, didn't help. If one turns out to be needed, it's on the work for one question, the answer says that it's open, and examples of ordinary code stand on the right side of it.
+
+**Values today has and this hasn't** are wrong today as far as checked: `DOMSignatureMethod.getSignature` with the P1363 names, as xmlsec's P1363 classes override it and don't call it (checked in 4.0.4); `-1` in `JceCRMFEncryptorBuilder`, which never reaches the call; and modes 2 and 4 for `XMLCipher.encryptData` on WildFly, set on objects made for decrypting (by its callers, not traced further).
+
+**Open**:
+
+- **Time.** Today's walks still run beside it, so what it costs in their place isn't known. Jenkins is the worst: Jetty's `start()` and `addBean()` lead to most of its server, for no answer that differs. More than 10% on Keycloak is agreed before merging.
+- **Other places.** Most are values chosen by something a caller passes: today they're at the choice, here at the caller. The location rule is to decide, case by case, before the CBOMs move.
+- **Limits left in it**: in place of an object that isn't known, at most 16 classes stand in, beyond which it's unknown, and a value has at most 32 constants, as today. The 16 is to be looked at with ordinary code, too: an interface with 17 implementations isn't rare.
+- **Memory** isn't measured.
+
+##### Limits (agreed 2027-01-01)
+
+A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:
+
+- **One type, `Limits`**, holds them: each has a name, a default and what it's for.
+- **Set per program**, in a file, and for a run on the command line (`--limit name=value`). A kept scan is reused only with the same limits.
+- **Reported where it matters**: an entry a limit made less precise says which, and the CBOM's metadata has the limits used.
+- **Reported at the end of a run**: which limits were reached, how often, and the most seen, to choose a value by. Where the analysis stops early, more than that may be needed.
+
+A new limit is judged by the ordinary code it would hit, not only by the programs measured, and has tests of such code on the right side of it. A limit is no excuse for doing work twice: what seemed to need one on callers didn't once that was gone.
+
+Not settings: what ends the analysis where methods keep changing each other's results (`KEEPS_AFTER`), and what follows from how values are kept (63 parameters). What isn't a limit isn't to be called one, either: `limit overrides` in a CBOM says that not all implementations of a method are known, which no setting changes.
 
 ##### Sketch: fields kept with their object (D26, agreed 2026-12-30)
 
@@ -1361,6 +1400,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D27 | Whether what a method stores counts if it never runs | 3.2 | no, decided 2026-12-30: only what a method reached from an entry point stores does; all of it where reachability isn't known, or the use itself isn't reached; built with step 2 of D26, `ProgramReach.mayRun` |
 | D28 | What the heap does with what code that never runs stores | 3.2 | decided 2026-12-31: it counts for what an object is given, so that names chosen in unreached code are reported there as not reached, never for what an object holds; built with step 4 of D26 |
 | D29 | In which order the value analysis is finished | 3.2 | agreed 2026-12-31: one-way dependencies, one table of facts, one way to follow values, then objects; improvements of what's followed after that. The first is built |
+| D30 | What limits the analysis, and who sets it | 3.2 | agreed 2027-01-01: each limit has a name, a default and a setting per program, and the CBOM and the run's summary say where one was reached, [below](#limits-agreed-2027-01-01). Defaults are to do for ordinary code, not only for the programs measured |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 
