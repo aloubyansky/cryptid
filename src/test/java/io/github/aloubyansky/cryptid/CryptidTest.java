@@ -97,6 +97,48 @@ class CryptidTest {
         assertTrue(fourth.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), fourth.artifacts().toString());
     }
 
+    /** Results made with other limits aren't reused; those reused still say which limits were reached. */
+    @Test
+    void cachedResultsAreOfTheSameLimits(@TempDir Path cache) {
+        final Cryptid cached = Cryptid.builder().cacheDirectory(cache).build();
+        cached.analyze(inputs(), PRESENCE);
+        final Limits limits = Limits.defaults().with(Limit.CONSTANTS_PER_VALUE, 64);
+        final AnalysisOptions options = AnalysisOptions.builder().reachability(false).limits(limits).build();
+        final CryptoInventory other = cached.analyze(inputs(), options);
+        assertTrue(other.artifacts().stream().allMatch(a -> a.outcome() == Outcome.ANALYZED), other.artifacts().toString());
+        assertEquals(limits, other.limits().orElseThrow());
+        final CryptoInventory again = cached.analyze(inputs(), options);
+        assertTrue(again.artifacts().stream().allMatch(a -> a.outcome() == Outcome.CACHED), again.artifacts().toString());
+        assertEquals(limits, again.limits().orElseThrow());
+    }
+
+    @Test
+    void occurrencesNameLimitsReached(@TempDir Path dir, @TempDir Path cache) throws Exception {
+        final Path jar = TestJars.compile(dir, "choice", Map.of("org/acme/app/Choice.java", """
+                package org.acme.app;
+                import java.security.MessageDigest;
+                public class Choice {
+                    public void run(int i) throws Exception {
+                        MessageDigest.getInstance(i == 0 ? "SHA-256" : i == 1 ? "SHA-384" : "SHA-512");
+                    }
+                }
+                """), null);
+        final Cryptid cached = Cryptid.builder().cacheDirectory(cache).build();
+        final AnalysisInput input = input(InputArtifact.builder(APP, jar).dependencies(List.of()).build());
+        final AnalysisOptions options = AnalysisOptions.builder().reachability(false)
+                .limits(Limits.defaults().with(Limit.CONSTANTS_PER_VALUE, 2)).build();
+        // the second time from the cache
+        for (Outcome outcome : List.of(Outcome.ANALYZED, Outcome.CACHED)) {
+            final CryptoInventory inventory = cached.analyze(input, options);
+            assertEquals(outcome, inventory.artifacts().get(0).outcome());
+            final AssetOccurrence o = occurrences(inventory).get(0);
+            assertEquals(List.of("constants-per-value"), o.limits());
+            assertEquals(List.of("limit constants-per-value"),
+                    o.unresolved().stream().map(u -> u.replaceFirst(" \\S+:\\d+$", "")).toList());
+        }
+        assertEquals(List.of(), occurrences(cached.analyze(input, PRESENCE)).get(0).limits());
+    }
+
     /** Reachability isn't kept with an artifact's result: it's computed again, also with no artifact of the application. */
     @Test
     void cachedResultsKeepReachability(@TempDir Path cache) {

@@ -25,15 +25,17 @@ final class MeetingPoints {
     private int[] ipdom;
     /** Meeting point, {@code elements.size()} for the exit -> the parameters of its branches. */
     private Map<Integer, Long> meeting;
+    private final LimitMeter limits;
     private Frame[] frames;
     private boolean returnsSeen;
     private boolean grewLate;
     /** Whether different constants met before any branch on parameters was seen, e.g. in a loop. */
     private boolean metBeforeBranches;
 
-    MeetingPoints(List<CodeElement> elements, Map<Label, Integer> labels) {
+    MeetingPoints(List<CodeElement> elements, Map<Label, Integer> labels, LimitMeter limits) {
         this.elements = elements;
         this.labels = labels;
+        this.limits = limits;
     }
 
     /** Starts a pass over the code, with the frames it fills. */
@@ -94,7 +96,7 @@ final class MeetingPoints {
      * What two values are where they meet: selected by the parameters of the branches meeting there, if their constants differ.
      */
     AVal meet(AVal met, AVal arriving, int at) {
-        final AVal merged = met.merge(arriving);
+        final AVal merged = met.merge(arriving, limits);
         if (met.consts().isEmpty() || arriving.consts().isEmpty() || met.consts().equals(arriving.consts())) {
             return merged;
         }

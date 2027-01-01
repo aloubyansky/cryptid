@@ -791,14 +791,14 @@ The first of the last two rows gives some answers too early, the second only rig
 
 A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:
 
-- **One type, `Limits`**, holds them: each has a name, a default and what it's for.
+- **One type, `Limits`**, holds them: each `Limit` has a name, a default and what it's for. A run's `LimitMeter` goes with its values and notes what's reached; nothing is global.
 - **Set per program**, in a file, and for a run on the command line (`--limit name=value`). A kept scan is reused only with the same limits.
-- **Reported where it matters**: an entry a limit made less precise says which, and the CBOM's metadata has the limits used.
+- **Reported where it matters**: an occurrence says which limits were reached on the way to it, also where it has too many names rather than too few, which doesn't make it open, and the CBOM's metadata has the limits used.
 - **Reported at the end of a run**: which limits were reached, how often, and the most seen, to choose a value by. Where the analysis stops early, more than that may be needed.
 
 A new limit is judged by the ordinary code it would hit, not only by the programs measured, and has tests of such code on the right side of it. A limit is no excuse for doing work twice: what seemed to need one on callers didn't once that was gone.
 
-Not settings: what ends the analysis where methods keep changing each other's results (`KEEPS_AFTER`), and what follows from how values are kept (63 parameters). What isn't a limit isn't to be called one, either: `limit overrides` in a CBOM says that not all implementations of a method are known, which no setting changes.
+Not settings: what ends the analysis where methods keep changing each other's results (`KEEPS_AFTER`), and what follows from how values are kept (63 parameters), and how many reasons a value keeps (8), which changes what's explained and not what's found. The limits for reading providers' registrations aren't settings yet ([C3](roadmap.md)). What isn't a limit isn't called one, either: `overrides` in a CBOM says that not all implementations of a method are known, `unfollowed` that the analysis doesn't follow something; no setting changes those.
 
 ##### Sketch: fields kept with their object (D26, agreed 2026-12-30)
 

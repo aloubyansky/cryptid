@@ -25,6 +25,7 @@ import io.github.aloubyansky.cryptid.CryptoAssetProperties.Protocol;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.ProtocolType;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.RelatedMaterial;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.jca.Served;
@@ -108,7 +109,7 @@ class InventoryMergeTest {
                 Map.of(sha, unused, md5, unused, hmac, unused, key, Map.of(at(LIB, 3), Set.of("org.acme.Used"))), List.of());
 
         final CryptoInventory merged = InventoryMerge.merge(List.of(scan), Inventories.unknownReach(),
-                new Served(Optional.of(Set.of("org.acme.Used")), Optional.of("Acme 21")));
+                new Served(Optional.of(Set.of("org.acme.Used")), Optional.of("Acme 21")), Limits.defaults());
         assertEquals(Optional.of("Acme 21"), merged.providerJdk());
         // HMAC is there only as the key names it
         assertEquals(List.of("SHA-256", "HMAC", "secret-key"), names(merged));
@@ -136,7 +137,7 @@ class InventoryMergeTest {
                         aesKey, Map.of(at(LIB, 3), Set.of("org.acme.Aes", "org.acme.Des"))),
                 List.of());
         final CryptoInventory merged = InventoryMerge.merge(List.of(scan), Inventories.unknownReach(),
-                new Served(Optional.of(Set.of("org.acme.Aes")), Optional.empty()));
+                new Served(Optional.of(Set.of("org.acme.Aes")), Optional.empty()), Limits.defaults());
         assertEquals(List.of("AES", "secret-key"), names(merged));
         assertEquals(List.of(at(LIB, 3)), locations(merged.assets().get(1)));
     }

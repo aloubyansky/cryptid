@@ -4,6 +4,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.bytecode.MethodInterpreter.GivenOnes;
 import io.github.aloubyansky.cryptid.program.Calls;
 
@@ -27,17 +29,14 @@ import io.github.aloubyansky.cryptid.program.Calls;
  */
 final class GivenValues {
 
-    /** The inputs a method is interpreted for one by one; with more, once for all their classes. */
-    static final int MAX_INPUTS = 16;
-    /** The calls up an object is followed to where its class is known. */
-    static final int MAX_CALLS_UP = 3;
-
     private final Facts facts;
+    private final LimitMeter limits;
     private final Calls calls;
     private final Set<String> analyzedClasses;
 
     GivenValues(Facts facts, Calls calls, Set<String> analyzedClasses) {
         this.facts = facts;
+        this.limits = facts.limits();
         this.calls = calls;
         this.analyzedClasses = analyzedClasses;
     }
@@ -47,9 +46,10 @@ final class GivenValues {
      *
      * @param site the call
      * @param arg the argument's index
+     * @param gaps receives the limits that made it less precise
      * @return its value for what callers give, or as the method alone has it
      */
-    AVal value(CallSite site, int arg) {
+    AVal value(CallSite site, int arg, Gaps gaps) {
         final AVal alone = site.args()[arg];
         if (site.index() < 0) {
             return alone;
@@ -64,24 +64,38 @@ final class GivenValues {
         if (used.none()) {
             return alone;
         }
-        final Collection<GivenObjects> inputs = whereAllKnown(inputs(method, used, 0, new HashSet<>()));
+        final Set<Limit> reached = EnumSet.noneOf(Limit.class);
+        final Collection<GivenObjects> inputs = whereAllKnown(inputs(method, used, 0, new HashSet<>(), reached));
         if (inputs.size() == 1 && inputs.contains(GivenObjects.NONE)) {
-            return alone;
+            return limited(alone, reached, gaps);
+        }
+        final boolean merged = inputs.size() > limits.of(Limit.INPUTS_PER_METHOD);
+        if (merged) {
+            limits.reached(Limit.INPUTS_PER_METHOD, inputs.size(), method);
+            reached.add(Limit.INPUTS_PER_METHOD);
         }
         AVal result = AVal.NONE;
-        for (GivenObjects given : inputs.size() > MAX_INPUTS ? List.of(merged(inputs)) : inputs) {
-            final AVal v = given.equals(GivenObjects.NONE) ? alone : valueGiven(site, arg, given);
+        for (GivenObjects given : merged ? List.of(merged(inputs)) : inputs) {
+            final AVal v = given.equals(GivenObjects.NONE) ? alone : valueGiven(site, arg, given, reached);
             if (v != null) {
-                result = result.merge(v);
+                result = result.merge(v, limits);
             }
         }
         // no input reaches the call: what's known of it without them stands
-        return result == AVal.NONE ? alone : result;
+        return limited(result == AVal.NONE ? alone : result, reached, gaps);
+    }
+
+    /** A value, its limits added to the gaps; not if it's one name, which more precision wouldn't change. */
+    private static AVal limited(AVal value, Set<Limit> reached, Gaps gaps) {
+        if (!reached.isEmpty() && (value.consts().size() != 1 || value.completeness() != AVal.Completeness.EXACT)) {
+            gaps.limited(reached);
+        }
+        return value;
     }
 
     /** The argument's value for an input, or {@code null} if the call isn't reached with it. */
-    private AVal valueGiven(CallSite site, int arg, GivenObjects given) {
-        final List<CallSite> found = facts.callsGiven(site.method(), given);
+    private AVal valueGiven(CallSite site, int arg, GivenObjects given, Set<Limit> reached) {
+        final List<CallSite> found = facts.callsGiven(site.method(), given, reached);
         if (found == null) {
             return site.args()[arg];
         }
@@ -118,13 +132,20 @@ final class GivenValues {
      * @param used the objects that matter
      * @param up the calls gone up already
      * @param below the methods gone up from, to end a recursion
+     * @param reached receives the limits reached
      * @return the inputs, {@link GivenObjects#NONE} among them if a call may give what isn't known
      */
-    private Collection<GivenObjects> inputs(String method, GivenOnes used, int up, Set<String> below) {
+    private Collection<GivenObjects> inputs(String method, GivenOnes used, int up, Set<String> below,
+            Set<Limit> reached) {
         // by their classes: what's found is merged in the end, so which of a class's objects goes with
         // which of another's makes no difference, and there are as many inputs as classes, not objects
         final Map<String, GivenObjects> result = new LinkedHashMap<>();
-        if (up == MAX_CALLS_UP || !below.add(method)) {
+        final boolean stops = up == limits.of(Limit.CALLS_UP);
+        if (stops && !below.contains(method) && facts.isCalled(method)) {
+            limits.reached(Limit.CALLS_UP, up + 1, method);
+            reached.add(Limit.CALLS_UP);
+        }
+        if (stops || !below.add(method)) {
             add(GivenObjects.NONE, result);
             return result.values();
         }
@@ -144,10 +165,10 @@ final class GivenValues {
             }
             // an object the caller is given itself: as its callers give it
             final Collection<GivenObjects> outer = onThis || passed != 0
-                    ? inputs(c.caller().method(), new GivenOnes(onThis, passed), up + 1, below)
+                    ? inputs(c.caller().method(), new GivenOnes(onThis, passed), up + 1, below, reached)
                     : Set.of(GivenObjects.NONE);
             for (GivenObjects o : outer) {
-                given(c, o, method, used, result);
+                given(c, o, method, used, result, reached);
             }
         }
         below.remove(method);
@@ -159,7 +180,8 @@ final class GivenValues {
     }
 
     /** Adds what a call gives a method, its caller being given some objects itself. */
-    private void given(Call c, GivenObjects outer, String method, GivenOnes used, Map<String, GivenObjects> to) {
+    private void given(Call c, GivenObjects outer, String method, GivenOnes used, Map<String, GivenObjects> to,
+            Set<Limit> reached) {
         final CallSite cs = c.call();
         Map<String, Set<Integer>> self = !used.self() || cs.isStatic() ? null : facts.objectsOf(cs.receiver(), outer);
         if (self != null && !cs.special) {
@@ -185,9 +207,9 @@ final class GivenValues {
         // each class apart, as long as they aren't too many
         List<GivenObjects> each = new ArrayList<>();
         each.add(GivenObjects.of(null, args));
-        each = apart(each, self, -1);
+        each = apart(each, self, -1, method, reached);
         for (int p = 0; each != null && p < args.length; p++) {
-            each = apart(each, args[p], p);
+            each = apart(each, args[p], p, method, reached);
         }
         if (each == null) {
             add(GivenObjects.of(self, args), to);
@@ -197,11 +219,14 @@ final class GivenValues {
     }
 
     /** Inputs with one class of an object each, or {@code null} if they're too many. */
-    private static List<GivenObjects> apart(List<GivenObjects> inputs, Map<String, Set<Integer>> objects, int param) {
+    private List<GivenObjects> apart(List<GivenObjects> inputs, Map<String, Set<Integer>> objects, int param,
+            String method, Set<Limit> reached) {
         if (objects == null) {
             return inputs;
         }
-        if (inputs.size() * objects.size() > MAX_INPUTS) {
+        if (inputs.size() * objects.size() > limits.of(Limit.INPUTS_PER_METHOD)) {
+            limits.reached(Limit.INPUTS_PER_METHOD, inputs.size() * objects.size(), method);
+            reached.add(Limit.INPUTS_PER_METHOD);
             return null;
         }
         final List<GivenObjects> result = new ArrayList<>(inputs.size() * objects.size());

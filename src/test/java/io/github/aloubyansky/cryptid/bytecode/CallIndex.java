@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
@@ -82,7 +83,7 @@ public final class CallIndex implements CallResolver {
         this.analyzedClasses = analyzedClasses;
         this.hierarchy = hierarchy;
         this.calls = new Calls(hierarchy);
-        this.stores = new StoresAtCalls(new ProgramHeap(), calls, null, null, m -> true);
+        this.stores = new StoresAtCalls(new ProgramHeap(new LimitMeter(Limits.defaults())), calls, null, null, m -> true);
     }
 
     /**

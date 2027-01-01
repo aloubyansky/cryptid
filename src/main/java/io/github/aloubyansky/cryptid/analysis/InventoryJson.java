@@ -37,7 +37,7 @@ import io.github.aloubyansky.cryptid.scan.ArtifactScan;
 final class InventoryJson {
 
     /** The format version; files of another version aren't read. */
-    static final int FORMAT = 10;
+    static final int FORMAT = 11;
 
     private static final ObjectMapper JSON = new ObjectMapper()
             .setSerializationInclusion(JsonInclude.Include.NON_NULL)
@@ -58,9 +58,10 @@ final class InventoryJson {
 
     /**
      * An occurrence: its location and role, whether a value chosen there is open, {@code null} if
-     * not, and why values there are unknown, {@code null} if not.
+     * not, why values there are unknown, and the limits reached there, {@code null} if not.
      */
-    record Occurrence(CodeLocation location, AssetOccurrence.Role role, Boolean openValues, List<String> unresolved) {
+    record Occurrence(CodeLocation location, AssetOccurrence.Role role, Boolean openValues, List<String> unresolved,
+            List<String> limits) {
     }
 
     /** An asset's properties, of one of the three asset types. */
@@ -95,7 +96,7 @@ final class InventoryJson {
             assets.add(new Asset(a.name(), properties(a.properties(), index),
                     a.occurrences().stream()
                             .map(o -> new Occurrence(o.location(), o.role(), o.openValues() ? Boolean.TRUE : null,
-                                    o.unresolved().isEmpty() ? null : o.unresolved()))
+                                    o.unresolved().isEmpty() ? null : o.unresolved(), o.limits().isEmpty() ? null : o.limits()))
                             .toList(),
                     a.dependsOn().stream().map(index::get).toList()));
         }
@@ -135,7 +136,7 @@ final class InventoryJson {
             final Asset a = doc.assets().get(i);
             for (Occurrence o : a.occurrences()) {
                 builder.occurrence(assets[i], o.location(), o.role(), new OccurrenceMarks(Boolean.TRUE.equals(o.openValues()),
-                        o.unresolved() == null ? List.of() : o.unresolved()));
+                        o.unresolved() == null ? List.of() : o.unresolved(), o.limits() == null ? List.of() : o.limits()));
             }
             for (int d : a.dependsOn()) {
                 builder.dependency(assets[i], assets[d]);

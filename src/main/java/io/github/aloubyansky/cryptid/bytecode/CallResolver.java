@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
 
@@ -34,6 +35,15 @@ public interface CallResolver {
      */
     default boolean open() {
         return false;
+    }
+
+    /**
+     * The analysis's limits.
+     *
+     * @return the limits, the defaults if not overridden
+     */
+    default LimitMeter limits() {
+        return new LimitMeter(Limits.defaults());
     }
 
     /**
@@ -128,9 +138,10 @@ public interface CallResolver {
      *
      * @param call the call
      * @param arg the argument's index
+     * @param gaps receives the limits that made the value less precise
      * @return the value; as the call's method alone has it if callers tell no more
      */
-    default AVal given(CallSite call, int arg) {
+    default AVal given(CallSite call, int arg, Gaps gaps) {
         return call.args()[arg];
     }
 

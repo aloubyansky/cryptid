@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.TestJars;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.JarModels;
@@ -197,7 +198,8 @@ class WholeProgramTest {
     void callersAreFoundInAnyJar(@TempDir Path together, @TempDir Path apart) throws Exception {
         for (boolean separate : new boolean[] { false, true }) {
             try (JarCache jars = new JarCache(); Program program = program(jars, separate ? apart : together, separate)) {
-                final DemandCallIndex index = new DemandCallIndex(program, c -> false, (a, m) -> true);
+                final DemandCallIndex index = new DemandCallIndex(program, c -> false, (a, m) -> true,
+                        new LimitMeter(Limits.defaults()));
                 final List<Hit> hits = Asked.of(index, () -> index.resolve("app/App.sink(Ljava/lang/String;)V", 1L));
                 assertEquals(1, hits.size());
                 assertEquals("AES", hits.get(0).value());

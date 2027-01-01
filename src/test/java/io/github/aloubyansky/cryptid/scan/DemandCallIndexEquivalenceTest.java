@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Asked;
 import io.github.aloubyansky.cryptid.bytecode.Call;
@@ -37,6 +38,7 @@ import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Gaps;
 import io.github.aloubyansky.cryptid.bytecode.Hit;
+import io.github.aloubyansky.cryptid.bytecode.LimitMeter;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.ObjectSetup;
 import io.github.aloubyansky.cryptid.bytecode.Selected;
@@ -189,11 +191,11 @@ class DemandCallIndexEquivalenceTest {
                     .map(e -> InputArtifact.builder(e.getKey(), e.getValue()).build()).toList());
             final Hierarchy hierarchy = program.classes();
             final DemandCallIndex demand = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS, program),
-                    (a, m) -> true);
+                    (a, m) -> true, new LimitMeter(Limits.defaults()));
             // the reference: every method of every JAR interpreted, its calls indexed, by an index of
             // its own, so that what the other one interprets is only what it's asked for
             final DemandCallIndex whole = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS, program),
-                    (a, m) -> true);
+                    (a, m) -> true, new LimitMeter(Limits.defaults()));
             final CallIndex index = new CallIndex(classes, hierarchy);
             final CryptoApiMatcher matcher = Scans.SPECS.cryptoApis();
             final RegistryTables names = Scans.names(program);

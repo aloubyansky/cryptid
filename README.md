@@ -43,12 +43,14 @@ java -jar target/cryptid.jar app.cdx.json -o cbom.json
 | `SBOM` | the input CycloneDX SBOM, JSON or XML; optional with `--distribution` |
 | `--distribution` | the distribution to analyze, e.g. a ZIP or a WAR: what it bundles is what's analyzed, and every SBOM component with a SHA-256 must be in it (default: the SBOM root component's Maven artifact, read for what it bundles) |
 | `-o`, `--output` | the CBOM to write (default: `cbom.json`) |
-| `--work-dir` | a directory to keep each artifact's result in; reusing it skips artifacts analyzed before by the same build of cryptid, with the same resolved JARs and dependencies (default: none, nothing is kept) |
+| `--work-dir` | a directory to keep each artifact's result in; reusing it skips artifacts analyzed before by the same build of cryptid, with the same resolved JARs, dependencies and limits (default: none, nothing is kept) |
 | `--rescan` | analyze artifacts again even if `--work-dir` has results for them; the new results are kept |
 | `--threads` | threads resolving and analyzing artifacts (default: the number of CPUs) |
 | `--application` | the application's own artifacts, searched for entry points, as `groupId:artifactId` with `*`, e.g. `'org.keycloak:*'`; repeatable (default: those with the SBOM metadata component's `groupId`, none if it has none) |
 | `--entry-points` | a YAML file of entry points to add to those detected, each with `method` (`class#name(descriptor)`), `kind`, and optionally `exposure`, `address`, `authenticated` and `artifact` |
 | `--no-reachability` | don't compute reachability: every finding is reported, of unknown reachability, without searching for entry points, e.g. for a set of libraries with no application; can't be combined with `--application` or `--entry-points` |
+| `--settings` | a YAML file of settings for the program, kept with it: its `limits` by name, see [Limits](#limits) |
+| `--limit` | `NAME=VALUE`, one of those limits for this run, over the settings file's; repeatable |
 | `-h`, `--help` | show the options |
 | `-Dquarkus.maven-resolver.repositories.<id>.url=<url>` | a Maven repository to resolve JARs from besides those in `~/.m2/settings.xml`, given to the JVM before `-jar`; repeatable with different ids, quoting an id with dots (see below) |
 
@@ -179,11 +181,35 @@ In Keycloak's distribution, 339 of 3937 occurrences are open, at 39 locations, a
 
 #### Values nothing is known about
 
-An algorithm nothing is known about, e.g. `Mac.getInstance(header.getAlgorithm())` on a token's header, or a name passed by a caller reading configuration, is an occurrence of an asset named `unknown` of the API's kind, where it's chosen (since 2026-12-13): an `unknown` MAC, digest, signature or key agreement; for a cipher, the kind its spec gives (a Bouncy Castle block cipher engine is a block cipher), else the primitive `unknown`. What the code fixes about the object belongs to it, e.g. the IV given to an unknown cipher. Each occurrence whose value may be something nothing is known about, an `unknown` one or one marked `cryptid:open-values`, has a `cryptid:unresolved` property per cause: its `bom-ref`, how the value was lost, what to, and where, e.g. `call org/keycloak/jose/jws/JWSHeader.getAlgorithm org/keycloak/jose/jws/crypto/HMACProvider.verify(Lorg/keycloak/jose/jws/JWSInput;[B)Z:95`, the algorithm of a token being verified. A value lost in another artifact is said where the occurrence's artifact calls the method or reads the field it comes from, the place in its own code, then `via` every place it was lost there, separated by `;` (since 2026-12-16; one cause per call, so the 8 kept are the places in the artifact's own code), e.g. `call org/wildfly/common/iteration/CodePointIterator.drainToString org/wildfly/security/sasl/otp/OTPSaslServer.evaluateMessage(I[B)[B:176 via call org/wildfly/common/iteration/CodePointIterator.drainTo org/wildfly/common/iteration/CodePointIterator.drainToString()Ljava/lang/String;:253`; the artifacts in between are left out. The kinds `call` (code the analysis doesn't follow returns it), `lookup` (a map read by a key that isn't constant), `field` (a field nothing analyzed stores into) and `no-callers` (a parameter of a method nothing analyzed calls) say it's chosen outside the analyzed code; `computed` (an operation not folded, e.g. a concatenation with a parameter, or `null literal`, the value a method gives for no algorithm), `array` (an element of an array that left the analysis), `object` (an object where a value is expected, e.g. a parameter spec the code creates, a lambda) and `limit` (a limit of the analysis: more than 32 constants, a method not interpreted, overrides beyond the leaves) that the analysis didn't follow it. A value keeps at most 8 causes, the first in a fixed order, and `limit causes` when more were left out.
+An algorithm nothing is known about, e.g. `Mac.getInstance(header.getAlgorithm())` on a token's header, or a name passed by a caller reading configuration, is an occurrence of an asset named `unknown` of the API's kind, where it's chosen (since 2026-12-13): an `unknown` MAC, digest, signature or key agreement; for a cipher, the kind its spec gives (a Bouncy Castle block cipher engine is a block cipher), else the primitive `unknown`. What the code fixes about the object belongs to it, e.g. the IV given to an unknown cipher. Each occurrence whose value may be something nothing is known about, an `unknown` one or one marked `cryptid:open-values`, has a `cryptid:unresolved` property per cause: its `bom-ref`, how the value was lost, what to, and where, e.g. `call org/keycloak/jose/jws/JWSHeader.getAlgorithm org/keycloak/jose/jws/crypto/HMACProvider.verify(Lorg/keycloak/jose/jws/JWSInput;[B)Z:95`, the algorithm of a token being verified. A value lost in another artifact is said where the occurrence's artifact calls the method or reads the field it comes from, the place in its own code, then `via` every place it was lost there, separated by `;` (since 2026-12-16; one cause per call, so the 8 kept are the places in the artifact's own code), e.g. `call org/wildfly/common/iteration/CodePointIterator.drainToString org/wildfly/security/sasl/otp/OTPSaslServer.evaluateMessage(I[B)[B:176 via call org/wildfly/common/iteration/CodePointIterator.drainTo org/wildfly/common/iteration/CodePointIterator.drainToString()Ljava/lang/String;:253`; the artifacts in between are left out. The kinds `call` (code the analysis doesn't follow returns it), `lookup` (a map read by a key that isn't constant), `field` (a field nothing analyzed stores into) and `no-callers` (a parameter of a method nothing analyzed calls) say it's chosen outside the analyzed code; `computed` (an operation not folded, e.g. a concatenation with a parameter, or `null literal`, the value a method gives for no algorithm), `array` (an element of an array that left the analysis), `object` (an object where a value is expected, e.g. a parameter spec the code creates, a lambda), `overrides` (a method whose implementations aren't all known) and `unfollowed` (e.g. a method not interpreted) that the analysis didn't follow it, whatever its limits; `limit` that one of its [limits](#limits) was reached, e.g. `limit constants-per-value`. A value keeps at most 8 causes, the first in a fixed order, and `limit causes` when more were left out.
 
 The API call also gets an `unknown` where every known name is chosen by a caller and the value may still be another one there (since 2026-12-31), e.g. `n = b ? System.getProperty("digest") : name`, or a field of an object that may be one nothing is known about: no name at the call could be marked open. `null` isn't another name, nor is an empty immutable map, `Map.of()`, another map to look in.
 
 In Keycloak's distribution, 399 occurrences are `unknown`, at 255 locations, and 771 occurrences have 981 causes, 815 of them outside the analyzed code; Jenkins 162 at 98 locations, 338 with 410 causes, 379 outside; WildFly 526 at 366 locations, 1175 with 1710 causes, 1095 outside.
+
+### Limits
+
+The analysis has limits that trade precision for time. The defaults are meant to do for ordinary code, and each can be set for a program, in the file given with `--settings`:
+
+```yaml
+limits:
+  constants-per-value: 64
+  alternatives-per-object: 40
+```
+
+| Limit | Default | What it limits |
+| --- | --- | --- |
+| `constants-per-value` | 32 | the constants one value may be; with more, it's `unknown` |
+| `sources-per-value` | 16 | the parameters, e.g. of constructors, one field's value may come from; more are left out |
+| `inputs-per-method` | 16 | the different objects callers give a method that are told apart; with more, they're taken together |
+| `calls-up` | 3 | the calls an object given to a method is followed up through, to where it's created. Higher values can take very long on large programs |
+| `calls-down` | 8 | the calls followed down from a method for the objects it's given |
+| `combinations-per-call` | 16 | the combinations of constants one call passes that a method is evaluated for |
+| `inputs-per-caller` | 256 | the inputs the methods between one caller and a crypto call are evaluated for |
+| `alternatives-per-object` | 16 | the algorithms stated for one object, over its names, sizes and parameters |
+| `interpretations-per-method` | 20 | the times a method is interpreted again as what it reads changes |
+
+Where a limit was reached on the way to what an occurrence says, its asset has a `cryptid:limited-by` property with the occurrence's `bom-ref` and the limit's name: there may be too many names, or some missing. A higher value may help, but needn't. The CBOM's metadata has each limit used as a `cryptid:limits` property, and the end of a run names the limits that matter, with the most seen. It can't tell which occurrences depend on `interpretations-per-method`, and says so.
 
 ### Limitations
 

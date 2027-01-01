@@ -18,6 +18,7 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
@@ -72,17 +73,15 @@ public final class BytecodeScanner {
     });
 
     private final LongAdder rejectedNames = new LongAdder();
-    private final LongAdder limitedFindings = new LongAdder();
     private final LongAdder unpairedFindings = new LongAdder();
 
     /**
      * What the scans so far left out of the assets, to be logged: what more precision would give.
      *
      * @param rejectedNames the names dropped as their API would reject them
-     * @param limitedFindings the findings with an object of more alternatives than are stated
      * @param unpairedFindings the findings with key sizes left out, as which algorithm each is of isn't known
      */
-    public record LeftOut(long rejectedNames, long limitedFindings, long unpairedFindings) {
+    public record LeftOut(long rejectedNames, long unpairedFindings) {
     }
 
     /**
@@ -91,7 +90,7 @@ public final class BytecodeScanner {
      * @return the counts
      */
     public LeftOut leftOut() {
-        return new LeftOut(rejectedNames.sum(), limitedFindings.sum(), unpairedFindings.sum());
+        return new LeftOut(rejectedNames.sum(), unpairedFindings.sum());
     }
 
     /**
@@ -294,14 +293,18 @@ public final class BytecodeScanner {
                     : AssetOccurrence.Role.USE;
         };
         int findings = 0;
+        final int mostAlternatives = values.limits().of(Limit.ALTERNATIVES_PER_OBJECT);
         final AlgorithmCatalog catalog = new TranslatedAlgorithms(modelers.get(), names.apply(scanned.view()));
         for (Finding f : detection.findings()) {
-            final StatedAssets stated = StatedAssets.of(f, catalog);
+            final StatedAssets stated = StatedAssets.of(f, catalog, mostAlternatives);
             rejectedNames.add(stated.rejected().size());
-            limitedFindings.add(stated.limited() ? 1 : 0);
             unpairedFindings.add(stated.unpaired() ? 1 : 0);
             if (stated.assets().isEmpty()) {
                 continue;
+            }
+            if (stated.limited()) {
+                values.limits().reached(Limit.ALTERNATIVES_PER_OBJECT, stated.alternatives(),
+                        stated.assets().get(0).places().iterator().next().at().code().method().toString());
             }
             output.add(stated, roles);
             findings++;

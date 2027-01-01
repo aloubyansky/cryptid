@@ -12,6 +12,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.aloubyansky.cryptid.Limit;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.bytecode.AVal.Completeness;
 
 /**
@@ -21,6 +23,8 @@ import io.github.aloubyansky.cryptid.bytecode.AVal.Completeness;
  * carries none of its objects.
  */
 class AValTest {
+
+    private static final LimitMeter LIMITS = new LimitMeter(Limits.defaults());
 
     /**
      * Causes are ordered by kind, detail, method (none first), then line: the order the
@@ -51,11 +55,11 @@ class AValTest {
         }
         AVal forward = AVal.constant("AES");
         for (AVal v : values) {
-            forward = forward.merge(v);
+            forward = forward.merge(v, LIMITS);
         }
         AVal backward = AVal.constant("AES");
         for (int i = values.size() - 1; i >= 0; i--) {
-            backward = backward.merge(values.get(i));
+            backward = backward.merge(values.get(i), LIMITS);
         }
         assertEquals(forward.causes(), backward.causes());
         assertEquals(AVal.MAX_CAUSES + 1, forward.causes().size());
@@ -63,7 +67,7 @@ class AValTest {
         assertEquals(Set.of("AES"), forward.consts());
         assertEquals(Completeness.OPEN, forward.completeness());
         // the first in their order are kept: a later cause can displace a kept one, one after them adds nothing
-        assertSame(forward, forward.merge(AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "x", "a.b()V", 1))));
+        assertSame(forward, forward.merge(AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "x", "a.b()V", 1)), LIMITS));
         // equal causes are one instance; a value with causes is open
         assertSame(AVal.Unknown.of(AVal.Cause.FIELD, "f", "a.b()V", 3), AVal.Unknown.of(AVal.Cause.FIELD, "f", "a.b()V", 3));
         assertEquals(Completeness.OPEN, new AVal(Set.of("AES"), Completeness.EXACT, 0, Set.of(), Set.of(), 0,
@@ -81,8 +85,8 @@ class AValTest {
     @Test
     void tooManyConstantsSaySo() {
         AVal v = AVal.NONE;
-        for (int i = 0; i <= AVal.MAX_CONSTS; i++) {
-            v = v.merge(AVal.constant("c" + i));
+        for (int i = 0; i <= Limit.CONSTANTS_PER_VALUE.defaultValue(); i++) {
+            v = v.merge(AVal.constant("c" + i), LIMITS);
         }
         assertEquals(Completeness.TOO_MANY, v.completeness());
         assertEquals(Set.of(AVal.TOO_MANY_CONSTANTS), v.causes());
@@ -90,8 +94,8 @@ class AValTest {
 
     @Test
     void constantsIterateInFixedOrder() {
-        final AVal a = AVal.constant(2048).merge(AVal.constant(-1)).merge(AVal.constant(256));
-        final AVal b = AVal.constant(256).merge(AVal.constant(2048)).merge(AVal.constant(-1));
+        final AVal a = AVal.constant(2048).merge(AVal.constant(-1), LIMITS).merge(AVal.constant(256), LIMITS);
+        final AVal b = AVal.constant(256).merge(AVal.constant(2048), LIMITS).merge(AVal.constant(-1), LIMITS);
         assertEquals(List.of(-1, 256, 2048), new ArrayList<>(a.consts()));
         assertEquals(new ArrayList<>(a.consts()), new ArrayList<>(b.consts()));
         assertEquals(a, b);
@@ -99,16 +103,17 @@ class AValTest {
 
     @Test
     void mixedConstantsOrderByTypeThenValue() {
-        final AVal v = AVal.constant("SHA-256").merge(AVal.constant(128)).merge(AVal.constant("AES"))
-                .merge(AVal.constant(64L));
+        final AVal v = AVal.constant("SHA-256").merge(AVal.constant(128), LIMITS).merge(AVal.constant("AES"), LIMITS)
+                .merge(AVal.constant(64L), LIMITS);
         assertEquals(List.of(128, 64L, "AES", "SHA-256"), new ArrayList<>(v.consts()));
     }
 
     @Test
     void objectsIterateInAscendingOrder() {
         final AVal.Unknown object = AVal.Unknown.of(AVal.Cause.OBJECT, "new a/B", "a.b()V", 1);
-        final AVal v = AVal.allocated(42, object).merge(AVal.result(7, Set.of(object))).merge(AVal.allocated(19, object))
-                .merge(AVal.SELF);
+        final AVal v = AVal.allocated(42, object).merge(AVal.result(7, Set.of(object)), LIMITS)
+                .merge(AVal.allocated(19, object), LIMITS)
+                .merge(AVal.SELF, LIMITS);
         assertEquals(List.of(AVal.RECEIVER, new AVal.Result(7), new AVal.Alloc(19), new AVal.Alloc(42)),
                 new ArrayList<>(v.objects()));
         assertEquals(List.of(7, 19, 42), new ArrayList<>(v.createdSites()));
@@ -128,8 +133,8 @@ class AValTest {
 
     @Test
     void mergingNothingNewKeepsTheValue() {
-        final AVal v = AVal.constant("AES").merge(AVal.constant("DES"));
-        assertSame(v, v.merge(AVal.constant("AES")));
+        final AVal v = AVal.constant("AES").merge(AVal.constant("DES"), LIMITS);
+        assertSame(v, v.merge(AVal.constant("AES"), LIMITS));
     }
 
     /** A constant is all a value is; a path where it's something unknown makes it open. */
@@ -137,14 +142,14 @@ class AValTest {
     void completeness() {
         assertEquals(Completeness.EXACT, AVal.constant("AES").completeness());
         assertEquals(Completeness.EXACT, AVal.param(0).completeness());
-        final AVal open = AVal.constant("AES").merge(AVal.UNKNOWN);
+        final AVal open = AVal.constant("AES").merge(AVal.UNKNOWN, LIMITS);
         assertEquals(Completeness.OPEN, open.completeness());
         assertEquals(Set.of("AES"), open.consts());
         // a parameter beyond those tracked
         assertEquals(Completeness.OPEN, AVal.param(AVal.MAX_PARAMS).completeness());
         AVal many = AVal.constant(0);
-        for (int i = 1; i <= AVal.MAX_CONSTS; i++) {
-            many = many.merge(AVal.constant(i));
+        for (int i = 1; i <= Limit.CONSTANTS_PER_VALUE.defaultValue(); i++) {
+            many = many.merge(AVal.constant(i), LIMITS);
         }
         assertEquals(Completeness.TOO_MANY, many.completeness());
         assertTrue(many.anyConst());
@@ -155,14 +160,14 @@ class AValTest {
     @Test
     void storedParametersPastTheLimitOpenTheValue() {
         AVal v = AVal.param(0);
-        for (int i = 0; i < AVal.MAX_STORED; i++) {
+        for (int i = 0; i < Limit.SOURCES_PER_VALUE.defaultValue(); i++) {
             v = v.merge(new AVal(Set.of(), Completeness.EXACT, 0,
-                    Set.of(new AVal.StoredParam("m" + (char) ('a' + i) + "()V", 0)), Set.of()));
+                    Set.of(new AVal.StoredParam("m" + (char) ('a' + i) + "()V", 0)), Set.of()), LIMITS);
         }
-        assertEquals(AVal.MAX_STORED, v.stored().size());
+        assertEquals(Limit.SOURCES_PER_VALUE.defaultValue(), v.stored().size());
         assertEquals(Completeness.EXACT, v.completeness());
-        v = v.merge(new AVal(Set.of(), Completeness.EXACT, 0, Set.of(new AVal.StoredParam("z()V", 0)), Set.of()));
-        assertEquals(AVal.MAX_STORED, v.stored().size());
+        v = v.merge(new AVal(Set.of(), Completeness.EXACT, 0, Set.of(new AVal.StoredParam("z()V", 0)), Set.of()), LIMITS);
+        assertEquals(Limit.SOURCES_PER_VALUE.defaultValue(), v.stored().size());
         assertEquals(Completeness.OPEN, v.completeness());
     }
 
@@ -193,8 +198,8 @@ class AValTest {
     @Test
     void storedValueLeavesTheMethodsTerms() {
         final AVal created = AVal.allocated(7, AVal.Unknown.of(AVal.Cause.OBJECT, "new a", "a.m()V", 1));
-        assertSame(created, created.storedBy("a.m()V", false));
-        final AVal stored = AVal.param(1).merge(AVal.SELF).merge(created).storedBy("a.set(II)V", false);
+        assertSame(created, created.storedBy("a.m()V", false, LIMITS));
+        final AVal stored = AVal.param(1).merge(AVal.SELF, LIMITS).merge(created, LIMITS).storedBy("a.set(II)V", false, LIMITS);
         assertEquals(0, stored.params());
         assertEquals(Set.of(new AVal.StoredParam("a.set(II)V", 1)), stored.stored());
         assertFalse(stored.mayBeThis());

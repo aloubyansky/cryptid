@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.program.Calls;
 
 /**
@@ -134,6 +135,12 @@ final class CallerWalk {
     }
 
     /** Adds a gap, if collected. */
+    void limited(Set<Limit> limits) {
+        if (gaps != null) {
+            gaps.limited(limits);
+        }
+    }
+
     void gap(Gap.Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
         if (inHolder) {
             leftOut = true;

@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.program.JarModels;
 import io.smallrye.classfile.ClassFile;
 
@@ -219,7 +220,7 @@ class WorklistTest {
             public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
                 return held.get();
             }
-        });
+        }, new LimitMeter(Limits.defaults()));
     }
 
     /**

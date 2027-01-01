@@ -4,6 +4,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.function.BiPredicate;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CodeLocation;
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
@@ -236,7 +238,14 @@ public final class CryptoDetector {
         final Map<CodeLocation, OccurrenceMarks> marks = new HashMap<>();
         final List<Hit> hits = new ArrayList<>(values.fromCallers());
         hits.addAll(unresolved(values, loc, IDENTIFYING.contains(arg.value().factory()), unknownHere, marks));
+        final OccurrenceMarks limited = OccurrenceMarks.limited(values.limits());
+        if (!limited.isEmpty() && (!values.local().isEmpty() || unknownHere[0])) {
+            marks.merge(loc.code(), limited, OccurrenceMarks::merge);
+        }
         for (Hit hit : hits) {
+            if (!limited.isEmpty()) {
+                marks.merge(CodeLocations.of(hit.site()), limited, OccurrenceMarks::merge);
+            }
             if (hit.open()) {
                 marks.merge(CodeLocations.of(hit.site()), new OccurrenceMarks(true, List.of()), OccurrenceMarks::merge);
             }
@@ -301,10 +310,15 @@ public final class CryptoDetector {
             final boolean marked = algorithm || g.kind() == Gap.Kind.OPEN && (g.at() != null || !values.local().isEmpty());
             if (where != null && marked && !g.causes().isEmpty()) {
                 final TreeSet<String> causes = new TreeSet<>();
+                final Set<Limit> limits = EnumSet.noneOf(Limit.class);
                 for (AVal.Unknown u : g.causes()) {
                     causes.add(render(u));
+                    if (u.kind() == AVal.Cause.LIMIT) {
+                        Limit.of(u.detail()).ifPresent(limits::add);
+                    }
                 }
-                marks.merge(where, new OccurrenceMarks(false, List.copyOf(causes)), OccurrenceMarks::merge);
+                marks.merge(where, new OccurrenceMarks(false, List.copyOf(causes)).merge(OccurrenceMarks.limited(limits)),
+                        OccurrenceMarks::merge);
             }
             if (!algorithm || !g.unresolved()) {
                 continue;

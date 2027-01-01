@@ -16,13 +16,15 @@ public final class CryptoInventory {
     private final List<CryptoAsset> assets;
     private final List<EntryPoint> entryPoints;
     private final String providerJdk;
+    private final Limits limits;
 
     private CryptoInventory(List<ArtifactAnalysis> artifacts, List<CryptoAsset> assets, List<EntryPoint> entryPoints,
-            String providerJdk) {
+            String providerJdk, Limits limits) {
         this.artifacts = List.copyOf(artifacts);
         this.assets = List.copyOf(assets);
         this.entryPoints = List.copyOf(entryPoints);
         this.providerJdk = providerJdk;
+        this.limits = limits;
     }
 
     /**
@@ -63,6 +65,16 @@ public final class CryptoInventory {
     }
 
     /**
+     * The limits the analysis kept to, which an occurrence they made less precise names, see {@link
+     * AssetOccurrence#limits()}.
+     *
+     * @return the limits; empty if not known
+     */
+    public Optional<Limits> limits() {
+        return Optional.ofNullable(limits);
+    }
+
+    /**
      * Starts an inventory.
      *
      * @return an empty builder
@@ -82,6 +94,7 @@ public final class CryptoInventory {
         private final List<ArtifactAnalysis> artifacts = new ArrayList<>();
         private final List<EntryPoint> entryPoints = new ArrayList<>();
         private String providerJdk;
+        private Limits limits;
         private final Map<CryptoAsset, CryptoAsset> assets = new LinkedHashMap<>();
         private boolean built;
 
@@ -157,7 +170,7 @@ public final class CryptoInventory {
         public Builder occurrence(CryptoAsset asset, CodeLocation location, AssetOccurrence.Role role, OccurrenceMarks marks,
                 AssetOccurrence.Reach reach, List<String> unavailable) {
             own(asset).addOccurrence(
-                    new AssetOccurrence(location, role, reach, unavailable, marks.open(), marks.causes()));
+                    new AssetOccurrence(location, role, reach, unavailable, marks));
             return this;
         }
 
@@ -211,6 +224,18 @@ public final class CryptoInventory {
         }
 
         /**
+         * Records the limits the analysis kept to.
+         *
+         * @param limits the limits
+         * @return this builder
+         */
+        public Builder limits(Limits limits) {
+            check();
+            this.limits = limits;
+            return this;
+        }
+
+        /**
          * Builds the inventory. The builder can't be used afterwards.
          *
          * @return the inventory, with the assets in the order they were first created
@@ -218,7 +243,7 @@ public final class CryptoInventory {
         public CryptoInventory build() {
             check();
             built = true;
-            return new CryptoInventory(artifacts, new ArrayList<>(assets.values()), entryPoints, providerJdk);
+            return new CryptoInventory(artifacts, new ArrayList<>(assets.values()), entryPoints, providerJdk, limits);
         }
 
         private CryptoAsset own(CryptoAsset asset) {

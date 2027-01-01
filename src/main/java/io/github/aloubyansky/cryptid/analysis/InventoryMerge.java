@@ -14,7 +14,7 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
-import io.github.aloubyansky.cryptid.OccurrenceMarks;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.jca.Served;
 import io.github.aloubyansky.cryptid.reach.ProgramReach;
 import io.github.aloubyansky.cryptid.scan.ArtifactScan;
@@ -48,11 +48,13 @@ public final class InventoryMerge {
      * @param reach what of the program can run
      * @param served the providers' classes serving the reached uses: an occurrence only a JDK
      *        callback on a provider's class reads is left out if the class is known to serve none
+     * @param limits the limits the analysis kept to
      * @return the inventory, with the analysis of every scan, the entry points and the JDK consulted
      */
-    public static CryptoInventory merge(List<ArtifactScan> scans, ProgramReach reach, Served served) {
+    public static CryptoInventory merge(List<ArtifactScan> scans, ProgramReach reach, Served served, Limits limits) {
         final InventoryMerge merge = new InventoryMerge(reach, served);
         reach.entryPoints().forEach(merge.inventory::entryPoint);
+        merge.inventory.limits(limits);
         served.jdk().ifPresent(merge.inventory::providerJdk);
         for (ArtifactScan s : scans) {
             merge.inventory.artifact(s.analysis());
@@ -85,7 +87,7 @@ public final class InventoryMerge {
             for (AssetOccurrence o : a.occurrences()) {
                 if (keeps(scan, a, o)) {
                     final Code c = code.computeIfAbsent(o.location(), this::code);
-                    inventory.occurrence(mine, o.location(), o.role(), new OccurrenceMarks(o.openValues(), o.unresolved()),
+                    inventory.occurrence(mine, o.location(), o.role(), o.marks(),
                             c.reach(), c.missing());
                 }
             }

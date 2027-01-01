@@ -17,6 +17,7 @@ import org.bouncycastle.crypto.engines.AESEngine;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
@@ -153,7 +154,7 @@ class AssetBaselineTest {
     private List<StatedAssets> state(List<MethodResult> methods, Types types, Flow flow, AlgorithmCatalog catalog) {
         final List<StatedAssets> result = new ArrayList<>();
         for (Finding f : Findings.of(new CryptoDetector(matcher, types, null, flow), MethodSource.of(methods, types))) {
-            result.add(StatedAssets.of(f, catalog));
+            result.add(StatedAssets.of(f, catalog, Limit.ALTERNATIVES_PER_OBJECT.defaultValue()));
         }
         return result;
     }

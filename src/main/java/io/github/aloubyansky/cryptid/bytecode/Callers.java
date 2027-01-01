@@ -329,6 +329,9 @@ public final class Callers {
             if (gap == Gap.Kind.UNKNOWN && v.selectors() != 0 && computed != null && !walk.inHolder()) {
                 // put together there from what its own callers pass
                 final Selected s = computed.at(site, index, walk.current().from(site));
+                if (s != null) {
+                    walk.limited(s.limits());
+                }
                 if (s != null && !s.atCallers().isEmpty()) {
                     walk.hits.addAll(s.atCallers());
                     gap = s.all() ? null : gap;
@@ -442,7 +445,8 @@ public final class Callers {
                     }
                 }
             }
-            return new Selected(walk.hits, atCall, gaps.list(), all);
+            return new Selected(walk.hits, atCall, gaps.list(), all,
+                    evaluation == null ? Set.of() : evaluation.limits());
         }
     }
 }

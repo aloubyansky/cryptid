@@ -173,7 +173,7 @@ final class ObjectCalls {
             final Call via = alloc.via() < 0 || v.params() == 0 ? null : program.callAt(alloc.via());
             if (via != null && called(via.call()).equals(method)) {
                 final AVal outer = new AVal(Set.of(), AVal.Completeness.EXACT, v.params(), Set.of(), Set.of())
-                        .inCaller(via.call().args());
+                        .inCaller(via.call().args(), program.limits());
                 final Site viaAt = outer.consts().isEmpty() ? null : Site.of(via);
                 if (viaAt != null) {
                     for (Object c : outer.consts()) {

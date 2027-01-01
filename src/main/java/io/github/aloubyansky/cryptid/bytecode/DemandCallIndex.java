@@ -42,7 +42,8 @@ public final class DemandCallIndex implements CallResolver {
     private final Analyzer analyzer;
     private final Facts facts;
     private final Rounds rounds;
-    private final ProgramHeap heap = new ProgramHeap();
+    private final LimitMeter limits;
+    private final ProgramHeap heap;
     private final StoresAtCalls stores;
     /** What callers' objects decide. */
     private final GivenValues givenValues;
@@ -59,9 +60,13 @@ public final class DemandCallIndex implements CallResolver {
      * @param runs whether a method may run, by its artifact's path and its key, {@code
      *        owner.name+descriptor}: true for all if that isn't known. What one that doesn't stores
      *        isn't taken for what an object one that does reads holds.
+     * @param limits the analysis's limits
      */
-    public DemandCallIndex(Program program, Predicate<CallSite> orderOf, BiPredicate<String, String> runs) {
+    public DemandCallIndex(Program program, Predicate<CallSite> orderOf, BiPredicate<String, String> runs,
+            LimitMeter limits) {
         this.program = program;
+        this.limits = limits;
+        this.heap = new ProgramHeap(limits);
         // in any of the artifacts having a copy of its class
         final Predicate<String> mayRun = m -> {
             for (String artifact : program.classes().artifacts(m.substring(0, m.indexOf('.')))) {
@@ -75,7 +80,7 @@ public final class DemandCallIndex implements CallResolver {
         this.kept = new KeptResults(program.classNames());
         this.stores = new StoresAtCalls(heap, program.calls(), program.graph(), models::fieldWriters, mayRun);
         final FieldsApart fields = new FieldsApart(heap, stores, kept, mayRun);
-        this.analyzer = new Analyzer(models, fields);
+        this.analyzer = new Analyzer(models, fields, limits);
         analyzer.recordOrderOf(orderOf);
         this.rounds = new Rounds(analyzer, kept, fields, stores);
         this.facts = new Facts(program, analyzer, kept, fields, stores);
@@ -141,8 +146,13 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public AVal given(CallSite call, int arg) {
-        return givenValues.value(call, arg);
+    public LimitMeter limits() {
+        return limits;
+    }
+
+    @Override
+    public AVal given(CallSite call, int arg, Gaps gaps) {
+        return givenValues.value(call, arg, gaps);
     }
 
     @Override

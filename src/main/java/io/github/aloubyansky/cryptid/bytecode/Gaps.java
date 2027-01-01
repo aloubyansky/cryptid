@@ -1,10 +1,13 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import io.github.aloubyansky.cryptid.Limit;
 
 /** Collects the gaps of an answer, each once, with the causes found for it. */
 public final class Gaps {
@@ -12,6 +15,7 @@ public final class Gaps {
     }
 
     private final Map<Key, Gap> found = new LinkedHashMap<>();
+    private final Set<Limit> limits = EnumSet.noneOf(Limit.class);
 
     /**
      * Adds a gap.
@@ -31,6 +35,16 @@ public final class Gaps {
         found.merge(new Key(gap.kind(), gap.method(), gap.at(), gap.servedClass()), gap, (a, b) -> new Gap(a.kind(),
                 a.method(), a.at(), a.route() == null ? b.route() : a.route(), AVal.causes(a.causes(), b.causes()),
                 a.servedClass()));
+    }
+
+    /** Adds limits that made the answer less precise: it may have more than is right, or more may be missing. */
+    void limited(Set<Limit> reached) {
+        limits.addAll(reached);
+    }
+
+    /** The limits that made the answer less precise. */
+    Set<Limit> limits() {
+        return limits;
     }
 
     List<Gap> list() {

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -13,8 +14,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
+import io.github.aloubyansky.cryptid.Limit;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
@@ -74,7 +78,7 @@ public final class Analyzer {
         final Set<String> pendingReturns = new HashSet<>();
         /** Writer -> fields read as pending while it wasn't interpreted yet. */
         final Map<String, Set<String>> awaitedWriters = new HashMap<>();
-        /** Units stopped at {@link #MAX_INTERPRETATIONS}. */
+        /** Units stopped at {@link Limit#INTERPRETATIONS_PER_METHOD}. */
         final Set<Integer> capped = new HashSet<>();
         /** Counts changes to what interpretations read. */
         long version;
@@ -115,20 +119,14 @@ public final class Analyzer {
         }
     }
 
-    /** Specializations evaluated for one call at most. */
-    static final int MAX_COMBINATIONS = 16;
-    /** The calls down from a method interpreted for objects' classes that are, too. */
-    private static final int MAX_CALLS_DOWN = 8;
-
-    /** Interpretations of a method in one {@link #analyze}, or for one {@link #ask}, at most. */
-    private static final int MAX_INTERPRETATIONS = 20;
     /**
      * Interpretations after which what a method gives adds to what it gave, so that methods changing
-     * each other's results back and forth come to an end.
+     * each other's results back and forth come to an end. No setting: the analysis wouldn't end.
      */
     private static final int KEEPS_AFTER = 12;
 
     private final JarModels models;
+    private final LimitMeter limits;
     private final SiteIds sites = new SiteIds();
     private final Deferred deferred;
     /** What's recorded of calls besides what they're given. */
@@ -139,7 +137,10 @@ public final class Analyzer {
     private final Map<Integer, StaticField> enumObjects = new HashMap<>();
 
     /** The objects of the analysis: allocations, what exact methods return, map entries. */
-    private final Heap heap = new Heap(new Heap.Changes() {
+    private final Heap heap;
+
+    /** Has what read something be interpreted again. */
+    private final Heap.Changes changes = new Heap.Changes() {
         @Override
         public void changed(int kind, int id) {
             fixpoint.changed(key(kind, id));
@@ -149,7 +150,7 @@ public final class Analyzer {
         public void changed(int kind, String name) {
             fixpoint.changed(fixpoint.key(kind, name));
         }
-    }, sites::methodOf);
+    };
     /** What's found, for who asks once the fixpoint is reached, and the objects as they see them. */
     private final Reads settled = new SettledReads();
     private final HeapView objects = new HeapView(settled);
@@ -205,7 +206,7 @@ public final class Analyzer {
      * @param models the classes, not used by another analyzer
      */
     public Analyzer(JarModels models) {
-        this(models, Deferred.NONE);
+        this(models, Deferred.NONE, new LimitMeter(Limits.defaults()));
     }
 
     /**
@@ -213,10 +214,18 @@ public final class Analyzer {
      *
      * @param models the classes, not used by another analyzer
      * @param deferred tells what can't be told while interpreting
+     * @param limits the analysis's limits
      */
-    Analyzer(JarModels models, Deferred deferred) {
+    Analyzer(JarModels models, Deferred deferred, LimitMeter limits) {
         this.models = models;
         this.deferred = deferred;
+        this.limits = limits;
+        this.heap = new Heap(changes, sites::methodOf, limits);
+    }
+
+    /** The analysis's limits, and which were reached. */
+    LimitMeter limits() {
+        return limits;
     }
 
     /**
@@ -358,7 +367,7 @@ public final class Analyzer {
     }
 
     /**
-     * How many times methods were stopped at the cap of {@value #MAX_INTERPRETATIONS}
+     * How many times methods were stopped at the cap of {@link Limit#INTERPRETATIONS_PER_METHOD}
      * interpretations: in the last {@link #analyze}, or over the life of an analyzer
      * driven by {@link #ask}, where a method stopped in two rounds counts twice.
      *
@@ -415,7 +424,7 @@ public final class Analyzer {
     }
 
     /**
-     * Starts an analysis: each unit interpreted {@value #MAX_INTERPRETATIONS} times at most from
+     * Starts an analysis: each unit interpreted {@link Limit#INTERPRETATIONS_PER_METHOD} times at most from
      * now on, those an earlier analysis stopped at the cap queued again first.
      */
     private void startCounting() {
@@ -428,15 +437,17 @@ public final class Analyzer {
     }
 
     /**
-     * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most
+     * Interprets the queued units until none is, each {@link Limit#INTERPRETATIONS_PER_METHOD} times at most
      * since {@link #analyze} or {@link #ask}: a unit is queued again when something its latest
      * interpretation read changes, a unit read before it's interpreted is queued first.
      */
     void runQueued() {
         final Fixpoint fp = fixpoint();
         for (int unit = fp.worklist.poll(); unit >= 0; unit = fp.worklist.poll()) {
-            if (fp.worklist.count(unit) > MAX_INTERPRETATIONS) {
+            final int times = fp.worklist.count(unit);
+            if (times > limits.of(Limit.INTERPRETATIONS_PER_METHOD)) {
                 if (fp.capped.add(unit)) {
+                    limits.reached(Limit.INTERPRETATIONS_PER_METHOD, times, fp.worklist.method(unit));
                     cappedCount++;
                 }
                 continue;
@@ -719,7 +730,7 @@ public final class Analyzer {
         }
         keepLatest();
         analyze(closure(roots));
-        final ProgramHeap held = new ProgramHeap();
+        final ProgramHeap held = new ProgramHeap(limits);
         final StoresAtCalls stores = new StoresAtCalls(held, calls, null, null, m -> true);
         stores.add(objects, takeLatest());
         stores.settle();
@@ -805,11 +816,12 @@ public final class Analyzer {
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param given what it's given
+     * @param reached receives the limits that made it less precise
      * @return its call sites, each with its {@link CallSite#index}, or {@code null} if it can't be
      *         interpreted
      */
-    synchronized List<CallSite> callsGiven(String method, MethodInput given) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
+    synchronized List<CallSite> callsGiven(String method, MethodInput given, Set<Limit> reached) {
+        final MethodInterpreter.Interpretation in = specializer().noting(reached, s -> s.interpret(method, given));
         return in == null ? null : in.calls();
     }
 
@@ -831,26 +843,29 @@ public final class Analyzer {
 
     /**
      * The call sites of a method interpreted for objects it is given, as {@link
-     * #callsGiven(String, MethodInput)} does with constants.
+     * #callsGiven(String, MethodInput, Set)} does with constants.
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param given the objects
+     * @param reached receives the limits that made it less precise
      * @return its call sites, or {@code null} if it can't be interpreted
      */
-    synchronized List<CallSite> callsGiven(String method, GivenObjects given) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
+    synchronized List<CallSite> callsGiven(String method, GivenObjects given, Set<Limit> reached) {
+        final MethodInterpreter.Interpretation in = specializer().noting(reached, s -> s.interpret(method, given));
         return in == null ? null : in.calls();
     }
 
     /**
      * The constants arguments give the parameters of a mask, each combination once, or {@code null}
-     * if none is bound or there are more than {@link #MAX_COMBINATIONS}.
+     * if none is bound or there are more than {@link Limit#COMBINATIONS_PER_CALL}.
      *
      * @param args the arguments, by parameter index
      * @param mask the parameters to bind
+     * @param method the method called, or calling, to note the limit for
+     * @param reached receives the limit if there are more
      * @return the combinations, or {@code null}
      */
-    List<List<Object>> combinations(AVal[] args, long mask) {
+    List<List<Object>> combinations(AVal[] args, long mask, String method, Set<Limit> reached) {
         List<List<Object>> result = new ArrayList<>();
         result.add(Arrays.asList(new Object[args.length]));
         boolean any = false;
@@ -863,7 +878,9 @@ public final class Analyzer {
                 continue;
             }
             any = true;
-            if (result.size() * consts.size() > MAX_COMBINATIONS) {
+            if (result.size() * consts.size() > limits.of(Limit.COMBINATIONS_PER_CALL)) {
+                limits.reached(Limit.COMBINATIONS_PER_CALL, result.size() * consts.size(), method);
+                reached.add(Limit.COMBINATIONS_PER_CALL);
                 return null;
             }
             final List<List<Object>> next = new ArrayList<>(result.size() * consts.size());
@@ -927,10 +944,10 @@ public final class Analyzer {
             } else if (store instanceof Store.ToStatic s) {
                 putField(now, s.field(), s.value(), method, false);
             } else if (store instanceof Store.ToArray a) {
-                final AVal v = a.value().storedBy(method, false);
+                final AVal v = a.value().storedBy(method, false, limits);
                 for (int array : published.arraysIn(a.array())) {
                     if (method.equals(heap.methodOf(array))) {
-                        now.merge(new Heap.Elements(array), v, AVal::merge);
+                        now.merge(new Heap.Elements(array), v, (x, y) -> x.merge(y, limits));
                     } else {
                         now.put(new Heap.Leak(array), AVal.NONE);
                     }
@@ -939,10 +956,10 @@ public final class Analyzer {
                 final AVal v = m.value().createdObjects();
                 for (int map : published.allocationsOf(m.map())) {
                     if (m.key().consts().isEmpty() || m.key().anyConst()) {
-                        now.merge(new Heap.Entry(map, null), v, AVal::merge);
+                        now.merge(new Heap.Entry(map, null), v, (x, y) -> x.merge(y, limits));
                     } else {
                         for (Object k : m.key().consts()) {
-                            now.merge(new Heap.Entry(map, k), v, AVal::merge);
+                            now.merge(new Heap.Entry(map, k), v, (x, y) -> x.merge(y, limits));
                         }
                     }
                 }
@@ -978,7 +995,7 @@ public final class Analyzer {
                 }
             }
         }
-        now.merge(new Heap.Field(key), stored.storedBy(method, intoItself), AVal::merge);
+        now.merge(new Heap.Field(key), stored.storedBy(method, intoItself, limits), (x, y) -> x.merge(y, limits));
     }
 
     private void putReturn(String method, AVal returned) {
@@ -986,7 +1003,7 @@ public final class Analyzer {
         final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of(),
                 returned.selectors(), returned.causes(), returned.split());
         final AVal prev = returns.get(method);
-        final AVal merged = prev == null || !keepsBefore() ? v : prev.merge(v);
+        final AVal merged = prev == null || !keepsBefore() ? v : prev.merge(v, limits);
         if (prev == null || !merged.equals(prev)) {
             returns.put(method, merged);
             fixpoint.changed(fixpoint.key(RETURN, method));
@@ -1002,8 +1019,15 @@ public final class Analyzer {
         private record Input(String method, Object given) {
         }
 
+        /** An interpretation, and the limits that made it, or what it's made from, less precise. */
+        private record Kept(MethodInterpreter.Interpretation in, Set<Limit> limits) {
+        }
+
+        /** The limits the interpretation under way reached so far. */
+        private Set<Limit> reached = EnumSet.noneOf(Limit.class);
+
         /** method and constants bound -> its interpretation specialized on them, {@code null} if it can't be */
-        private final Map<Input, MethodInterpreter.Interpretation> cache = new HashMap<>();
+        private final Map<Input, Kept> cache = new HashMap<>();
         /** keys being specialized on the call stack, to break cycles without storing a partial result */
         private final Set<Input> inProgress = new HashSet<>();
         /** enum class -> its constants' ordinals, by name, read from its static initializer */
@@ -1059,6 +1083,17 @@ public final class Analyzer {
             }).get(ordinal);
         }
 
+        /** Interprets what a question asks for, adding the limits that made it less precise to some. */
+        MethodInterpreter.Interpretation noting(Set<Limit> limits,
+                Function<Specializer, MethodInterpreter.Interpretation> question) {
+            reached = limits;
+            try {
+                return question.apply(this);
+            } finally {
+                reached = EnumSet.noneOf(Limit.class);
+            }
+        }
+
         /** Interprets a method with a caller's constants over what the fixpoint found, once for the same ones. */
         MethodInterpreter.Interpretation interpret(String method, MethodInput given) {
             return interpret(method, given, settled, given, null);
@@ -1072,13 +1107,17 @@ public final class Analyzer {
         private MethodInterpreter.Interpretation interpret(String method, Object input, Reads reads, MethodInput given,
                 GivenObjects classes) {
             final Input key = new Input(method, input);
-            if (cache.containsKey(key)) {
-                return cache.get(key);
+            final Kept known = cache.get(key);
+            if (known != null) {
+                reached.addAll(known.limits());
+                return known.in();
             }
             if (!inProgress.add(key)) {
                 // a cycle: its value over all paths
                 return null;
             }
+            final Set<Limit> outer = reached;
+            reached = EnumSet.noneOf(Limit.class);
             MethodInterpreter.Interpretation in = null;
             final int dot = method.indexOf('.');
             final String owner = method.substring(0, dot);
@@ -1094,9 +1133,12 @@ public final class Analyzer {
                 }
             }
             inProgress.remove(key);
+            final Set<Limit> own = reached;
+            reached = outer;
+            reached.addAll(own);
             // found without a method that isn't interpreted yet: it's asked again
             if (classes == null || !deferred.open()) {
-                cache.put(key, in);
+                cache.put(key, new Kept(in, own));
             }
             return in;
         }
@@ -1111,6 +1153,11 @@ public final class Analyzer {
         @Override
         public JarModels models() {
             return models;
+        }
+
+        @Override
+        public LimitMeter limits() {
+            return limits;
         }
 
         @Override
@@ -1167,7 +1214,7 @@ public final class Analyzer {
 
         @Override
         public AVal evaluated(String target, long selectors, AVal[] args, MethodInput given) {
-            final List<List<Object>> combinations = combinations(args, selectors);
+            final List<List<Object>> combinations = combinations(args, selectors, target, specializer().reached);
             if (combinations == null) {
                 return null;
             }
@@ -1177,23 +1224,31 @@ public final class Analyzer {
                 if (in == null) {
                     return null;
                 }
-                result = result.merge(in.returned());
+                result = result.merge(in.returned(), limits);
             }
             return result;
         }
 
         @Override
         public AVal returnedGiven(String target, AVal summary, GivenObjects classes) {
-            if (!mayTellMore(summary, classes)) {
+            if (!mayTellMore(target, summary, classes)) {
                 return null;
             }
             final MethodInterpreter.Interpretation in = specializer().interpret(target, classes);
             return in == null ? null : in.returned();
         }
 
-        private boolean mayTellMore(AVal summary, GivenObjects classes) {
-            return classes != GivenObjects.NONE && specializer().inProgress.size() < MAX_CALLS_DOWN
-                    && GivenObjects.mayTellMore(summary, models::hasClass);
+        private boolean mayTellMore(String target, AVal summary, GivenObjects classes) {
+            if (classes == GivenObjects.NONE || !GivenObjects.mayTellMore(summary, models::hasClass)) {
+                return false;
+            }
+            final int down = specializer().inProgress.size();
+            if (down >= limits.of(Limit.CALLS_DOWN)) {
+                limits.reached(Limit.CALLS_DOWN, down + 1, target);
+                specializer().reached.add(Limit.CALLS_DOWN);
+                return false;
+            }
+            return true;
         }
 
         @Override

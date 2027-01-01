@@ -52,13 +52,20 @@ import io.github.aloubyansky.cryptid.spec.CryptoApiSpecs.ObjectKind;
  *
  * @param assets the assets, each content once, in the order stated
  * @param rejected the names dropped as their API would reject them
- * @param limited whether an object had more than {@link #MAX_ALTERNATIVES}, of which the rest is left out, but no name
+ * @param alternatives the most alternatives an object has, as far as counted, if the rest beyond the limit is left
+ *        out, but no name; 0 if none is
  * @param unpaired whether key sizes were left out, as which of several algorithms or keys each is of isn't known
  */
-public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean limited, boolean unpaired) {
+public record StatedAssets(List<Asset> assets, List<Rejected> rejected, int alternatives, boolean unpaired) {
 
-    /** The most algorithms one object states, over its names, sizes, parameters and parts, unless it has more names. */
-    public static final int MAX_ALTERNATIVES = 16;
+    /**
+     * Whether alternatives of an object were left out.
+     *
+     * @return {@code true} if an object has more than the limit
+     */
+    public boolean limited() {
+        return alternatives > 0;
+    }
 
     /**
      * Where an asset occurs.
@@ -164,10 +171,11 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
      *
      * @param finding the finding
      * @param catalog says what the algorithms are
+     * @param mostAlternatives the most algorithms one object states, unless it has more names
      * @return its assets
      */
-    public static StatedAssets of(Finding finding, AlgorithmCatalog catalog) {
-        return new Stating(finding, catalog).state();
+    public static StatedAssets of(Finding finding, AlgorithmCatalog catalog, int mostAlternatives) {
+        return new Stating(finding, catalog, mostAlternatives).state();
     }
 
     /** An algorithm's name as the code gives it, or {@code null} where the API says which it is. */
@@ -202,7 +210,8 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private final AlgorithmCatalog catalog;
         private final Map<Content, Asset> assets = new LinkedHashMap<>();
         private final Set<Rejected> rejected = new LinkedHashSet<>(0);
-        private boolean limited;
+        private final int mostAlternatives;
+        private int alternatives;
         private boolean unpaired;
         /** The algorithms objects state or are for, by object. */
         private final Map<ObjectId, List<Asset>> algorithms = new HashMap<>();
@@ -214,9 +223,10 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
         private record Incoming(CryptoObject from, Link link) {
         }
 
-        Stating(Finding finding, AlgorithmCatalog catalog) {
+        Stating(Finding finding, AlgorithmCatalog catalog, int mostAlternatives) {
             this.finding = finding;
             this.catalog = catalog;
+            this.mostAlternatives = mostAlternatives;
             for (CryptoObject o : finding.objects().values()) {
                 for (Link l : o.links()) {
                     for (ObjectId to : l.to()) {
@@ -260,7 +270,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
                     given(o, stated);
                 }
             }
-            return new StatedAssets(List.copyOf(assets.values()), List.copyOf(rejected), limited, unpaired);
+            return new StatedAssets(List.copyOf(assets.values()), List.copyOf(rejected), alternatives, unpaired);
         }
 
         private boolean isPart(CryptoObject o) {
@@ -587,12 +597,12 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, boolean 
          */
         private <T> List<Candidate> combined(List<Candidate> candidates, List<T> options, Combination<T> combination) {
             final List<Candidate> result = new ArrayList<>(Math.min(candidates.size() * options.size(),
-                    candidates.size() + MAX_ALTERNATIVES));
+                    candidates.size() + mostAlternatives));
             for (Candidate c : candidates) {
                 boolean first = true;
                 for (T option : options) {
-                    if (!first && result.size() >= MAX_ALTERNATIVES) {
-                        limited = true;
+                    if (!first && result.size() >= mostAlternatives) {
+                        alternatives = Math.max(alternatives, candidates.size() * options.size());
                         break;
                     }
                     first = false;

@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Calls;
@@ -62,6 +63,16 @@ final class Facts {
     /** The calls that may run a method, see {@link CallResolver#callsReaching}. */
     List<Call> callsReaching(String method) {
         return reaching(program.calls(), calls::of, method);
+    }
+
+    /** Whether anything in the program calls a method, told without interpreting the callers. */
+    boolean isCalled(String method) {
+        for (String source : program.calls().named(method)) {
+            if (!callerKeys(source).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The calls to a method, by its declaring key, in {@link Call#ORDER}. */
@@ -206,33 +217,39 @@ final class Facts {
      *
      * @param site the call
      * @param params the parameters asked about, one bit each
+     * @param reached receives the limit on them, if they're too many
      * @return each different input, or {@code null} if it gives none of them constants, or too many
      */
-    List<List<Object>> inputs(Site site, long params) {
+    List<List<Object>> inputs(Site site, long params, Set<Limit> reached) {
         final MethodResult caller = site.index() < 0 ? null : kept.of(site.callerMethod());
         if (caller != null) {
             for (CallSite cs : caller.calls()) {
                 if (cs.index == site.index()) {
-                    return inputs(cs, params);
+                    return inputs(cs, params, reached);
                 }
             }
         }
         return null;
     }
 
-    /** {@link #inputs(Site, long)}, for a call of a method interpreted with an input. */
-    List<List<Object>> inputs(CallSite call, long params) {
-        return analyzer.combinations(call.args, params);
+    /** {@link #inputs(Site, long, Set)}, for a call of a method interpreted with an input. */
+    List<List<Object>> inputs(CallSite call, long params, Set<Limit> reached) {
+        return analyzer.combinations(call.args, params, call.method(), reached);
+    }
+
+    /** The analysis's limits. */
+    LimitMeter limits() {
+        return analyzer.limits();
     }
 
     /** The calls a method makes with an input, or {@code null} if it can't be interpreted, or isn't yet. */
-    List<CallSite> callsGiven(String method, MethodInput input) {
-        return kept.of(method) == null ? null : analyzer.callsGiven(method, input);
+    List<CallSite> callsGiven(String method, MethodInput input, Set<Limit> reached) {
+        return kept.of(method) == null ? null : analyzer.callsGiven(method, input, reached);
     }
 
     /** The calls a method makes, given objects, or {@code null} if it can't be interpreted. */
-    List<CallSite> callsGiven(String method, GivenObjects input) {
-        return analyzer.callsGiven(method, input);
+    List<CallSite> callsGiven(String method, GivenObjects input, Set<Limit> reached) {
+        return analyzer.callsGiven(method, input, reached);
     }
 
     /** The objects a value is, by class, in a method given some itself, see {@link Analyzer#objectsOf}. */

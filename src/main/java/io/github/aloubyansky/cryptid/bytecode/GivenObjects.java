@@ -134,8 +134,9 @@ record GivenObjects(Map<String, Set<Integer>> self, List<Map<String, Set<Integer
             return false;
         }
         for (AVal.Unknown u : value.causes()) {
-            if (u.detail() != null && (u.kind() == AVal.Cause.CALL || u.kind() == AVal.Cause.LIMIT)) {
-                // a call's is owner.name, a limit's says of what, then owner.name+descriptor
+            if (u.detail() != null && (u.kind() == AVal.Cause.CALL || u.kind() == AVal.Cause.OVERRIDES
+                    || u.kind() == AVal.Cause.UNFOLLOWED)) {
+                // a call's is owner.name, the others' may say of what, then have owner.name+descriptor
                 final int from = u.detail().lastIndexOf(' ') + 1;
                 final int to = u.detail().indexOf('.', from);
                 if (to > 0 && analyzed.test(u.detail().substring(from, to))) {

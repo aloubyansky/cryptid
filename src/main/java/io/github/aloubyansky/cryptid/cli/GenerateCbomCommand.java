@@ -40,6 +40,7 @@ import io.github.aloubyansky.cryptid.Cryptid;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.NoEntryPointsException;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 import io.github.aloubyansky.cryptid.util.Parallel;
@@ -111,6 +112,15 @@ public class GenerateCbomCommand implements Callable<Integer> {
             + " for entry points. Without it, a run that finds no entry point fails")
     boolean noReachability;
 
+    /** A file of settings for the program. */
+    @Option(names = "--settings", paramLabel = "FILE", description = "A YAML file of settings for the program: the analysis's limits, by name, under 'limits'")
+    Path settingsFile;
+
+    /** Limits by name, over those of the settings file. */
+    @Option(names = "--limit", paramLabel = "NAME=VALUE", description = "Sets a limit of the analysis, over the settings file's (repeatable); a run names"
+            + " the limits that made its result less precise")
+    Map<String, Integer> limitValues;
+
     /** Reads the input SBOM. */
     @Inject
     SbomReader sbomReader;
@@ -145,7 +155,7 @@ public class GenerateCbomCommand implements Callable<Integer> {
      *
      * @return {@code 0}; artifacts that can't be resolved or analyzed are logged and skipped. {@code
      *     2} if {@code --no-reachability} is given with {@code --application} or {@code
-     *     --entry-points}, {@code 1} if reachability is computed and no entry point is found
+     *     --entry-points}, or a limit isn't valid, {@code 1} if reachability is computed and no entry point is found
      * @throws Exception if the SBOM can't be read, or the work directory or CBOM can't be written
      */
     @Override
@@ -159,6 +169,14 @@ public class GenerateCbomCommand implements Callable<Integer> {
             log.error("Give an SBOM, a distribution with --distribution, or both");
             return 2;
         }
+        final Limits limits;
+        try {
+            final Limits ofProgram = settingsFile == null ? Limits.defaults() : SettingsFile.limits(settingsFile);
+            limits = limitValues == null ? ofProgram : ofProgram.with(limitValues);
+        } catch (IOException | IllegalArgumentException e) {
+            log.error(e.getMessage());
+            return 2;
+        }
         final Bom sbom = sbomFile != null ? sbomReader.read(sbomFile) : withoutSbom(distributionFile);
         final List<MavenComponent> mavenComponents = new ArrayList<>(sbomReader.mavenComponents(sbom));
         final List<SbomReader.Hashed> hashed = sbomReader.hashedComponents(sbom);
@@ -169,7 +187,7 @@ public class GenerateCbomCommand implements Callable<Integer> {
         final int threadCount = threads != null ? Math.max(1, threads) : Runtime.getRuntime().availableProcessors();
         final Path extractTo = workDir != null ? workDir.resolve("bundled") : Files.createTempDirectory("cryptid-bundled");
         try {
-            return generate(start, sbom, mavenComponents, hashed, threadCount, extractTo);
+            return generate(start, sbom, mavenComponents, hashed, threadCount, extractTo, limits);
         } finally {
             if (workDir == null) {
                 deleteRecursively(extractTo);
@@ -179,7 +197,7 @@ public class GenerateCbomCommand implements Callable<Integer> {
 
     /** Generates the CBOM once the inputs are read; bundled JARs are extracted into a directory. */
     private Integer generate(long start, Bom sbom, List<MavenComponent> mavenComponents, List<SbomReader.Hashed> hashed,
-            int threadCount, Path extractTo) throws Exception {
+            int threadCount, Path extractTo, Limits limits) throws Exception {
         // the file whose bundled JARs are what ships: the distribution, else the root component's artifact
         final Path bundling = distributionFile != null ? distributionFile : rootArtifact(sbom);
         if (distributionFile == null && bundling != null) {
@@ -324,6 +342,7 @@ public class GenerateCbomCommand implements Callable<Integer> {
                     .threads(threadCount)
                     .rescan(rescan)
                     .reachability(!noReachability)
+                    .limits(limits)
                     .build());
         } catch (NoEntryPointsException e) {
             log.errorf("%s. Name the application's artifacts with --application, supply entry points with --entry-points,"

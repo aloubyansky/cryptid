@@ -6,17 +6,19 @@ public final class AnalysisOptions {
     private final int threads;
     private final boolean rescan;
     private final boolean reachability;
+    private final Limits limits;
 
     private AnalysisOptions(Builder b) {
         this.threads = b.threads;
         this.rescan = b.rescan;
         this.reachability = b.reachability;
+        this.limits = b.limits;
     }
 
     /**
      * The default options.
      *
-     * @return one thread per available processor, results reused, reachability computed
+     * @return one thread per available processor, results reused, reachability computed, the default limits
      */
     public static AnalysisOptions defaults() {
         return builder().build();
@@ -61,12 +63,22 @@ public final class AnalysisOptions {
         return reachability;
     }
 
+    /**
+     * What the analysis keeps to, trading precision for time.
+     *
+     * @return the limits; {@link Limits#defaults} by default
+     */
+    public Limits limits() {
+        return limits;
+    }
+
     /** Builds options. */
     public static final class Builder {
 
         private int threads = Runtime.getRuntime().availableProcessors();
         private boolean rescan;
         private boolean reachability = true;
+        private Limits limits = Limits.defaults();
 
         private Builder() {
         }
@@ -102,6 +114,17 @@ public final class AnalysisOptions {
          */
         public Builder reachability(boolean reachability) {
             this.reachability = reachability;
+            return this;
+        }
+
+        /**
+         * Sets the analysis's limits.
+         *
+         * @param limits the limits
+         * @return this builder
+         */
+        public Builder limits(Limits limits) {
+            this.limits = limits;
             return this;
         }
 

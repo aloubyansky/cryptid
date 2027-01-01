@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import io.github.aloubyansky.cryptid.Limit;
+
 /**
  * The values an argument of a call may be: the question detection asks of the engine, in place of
  * reading {@link AVal}s and resolving callers itself (see {@code docs/heap-abstraction.md}).
@@ -26,8 +28,9 @@ public interface Flow {
      *        a stable order
      * @param gaps where the answer may be incomplete, in {@link Gap#ORDER}; empty if the constants
      *        found are all the value may be, as far as followed
+     * @param limits the limits that made the answer less precise
      */
-    record Values(Set<Object> local, List<Hit> fromCallers, List<Gap> gaps) {
+    record Values(Set<Object> local, List<Hit> fromCallers, List<Gap> gaps, Set<Limit> limits) {
 
         /**
          * Whether the value at the call itself may be other than its constants and sources.
@@ -64,14 +67,15 @@ public interface Flow {
     static Flow of(CallResolver callers) {
         final ObjectCalls objects = new ObjectCalls(callers);
         return (site, index) -> {
-            final AVal value = callers == null ? site.args()[index] : callers.given(site, index);
             final Gaps gaps = new Gaps();
+            final AVal value = callers == null ? site.args()[index] : callers.given(site, index, gaps);
             final List<Hit> hits = new ArrayList<>();
             if (value.consts().isEmpty() && value.params() == 0 && value.stored().isEmpty() && !value.anyConst()) {
                 // nothing known here, unless it's put together from what callers pass
                 final Selected computed = callers == null || value.selectors() == 0 ? null
                         : callers.select(site.method(), value.selectors(), value.consts(), true, site, index);
                 if (computed != null) {
+                    gaps.limited(computed.limits());
                     hits.addAll(computed.atCallers());
                 }
                 if (hits.isEmpty() || !computed.all()) {
@@ -85,13 +89,14 @@ public interface Flow {
                         site.method(), null, null, value.causes());
             }
             if (callers == null) {
-                return new Values(value.consts(), List.of(), gaps.list());
+                return new Values(value.consts(), List.of(), gaps.list(), gaps.limits());
             }
             Set<Object> local = value.consts();
             if (value.selectors() != 0 && !local.isEmpty()) {
                 // constants selected by the method's parameters: chosen where the callers choose those
                 final Selected selected = callers.select(site.method(), value.selectors(), local,
                         value.completeness() != AVal.Completeness.EXACT, site, index);
+                gaps.limited(selected.limits());
                 hits.addAll(selected.atCallers());
                 for (Gap g : selected.gaps()) {
                     gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
@@ -139,7 +144,7 @@ public interface Flow {
                 }
                 objects.resolve(p, hits, gaps, site.method());
             }
-            return new Values(local, hits, gaps.list());
+            return new Values(local, hits, gaps.list(), gaps.limits());
         };
     }
 }

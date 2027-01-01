@@ -14,6 +14,8 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
 
+import io.github.aloubyansky.cryptid.Limit;
+
 /**
  * Abstract value of the bytecode interpreter. It holds three kinds of fact, which follow different
  * rules where values leave a method:
@@ -41,7 +43,7 @@ import java.util.function.UnaryOperator;
  *
  * <p>
  * The lattice is finite, so the data-flow analysis terminates: when a value may be more than
- * {@value #MAX_CONSTS} constants, it is {@link Completeness#TOO_MANY}, which absorbs all further
+ * {@link Limit#CONSTANTS_PER_VALUE} constants, it is {@link Completeness#TOO_MANY}, which absorbs all further
  * constants. Every other limit marks the value {@link Completeness#OPEN}: nothing is dropped
  * without a mark.
  *
@@ -53,7 +55,7 @@ import java.util.function.UnaryOperator;
  *        carry it, since a caller's constant wouldn't be their value
  * @param stored parameters of other methods the value may be passed through from, by way of a
  *        field they were stored into, e.g. a constructor's parameter kept in a field; at most
- *        {@value #MAX_STORED}
+ *        {@link Limit#SOURCES_PER_VALUE}
  * @param objects the objects it may refer to: created at a site ({@link Created}), or the
  *        enclosing method's receiver ({@link #RECEIVER})
  * @param selectors bit {@code p} set = the enclosing method's parameter {@code p} chooses the
@@ -116,19 +118,20 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /** The split of a union; {@code a}'s if {@code b} adds nothing to it. */
-    private static Split merge(AVal a, AVal b) {
+    private static Split merge(AVal a, AVal b, LimitMeter limits) {
         if (a.split == null && b.split == null) {
             return null;
         }
         final AVal restOfA = a.split == null ? a : a.split.rest;
-        final AVal rest = restOfA.merge(b.split == null ? b : b.split.rest);
+        final AVal rest = restOfA.merge(b.split == null ? b : b.split.rest, limits);
         boolean same = a.split != null && rest == restOfA;
         final SortedMap<String, OfThis> fields = a.split == null ? new TreeMap<>() : new TreeMap<>(a.split.fields);
         if (b.split != null) {
             for (Map.Entry<String, OfThis> e : b.split.fields.entrySet()) {
                 final OfThis v = fields.get(e.getKey());
                 final OfThis o = e.getValue();
-                final OfThis merged = v == null ? o : new OfThis(v.value.merge(o.value), v.unknown.merge(o.unknown));
+                final OfThis merged = v == null ? o
+                        : new OfThis(v.value.merge(o.value, limits), v.unknown.merge(o.unknown, limits));
                 if (v == null || merged.value != v.value || merged.unknown != v.unknown) {
                     fields.put(e.getKey(), merged);
                     same = false;
@@ -257,7 +260,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
          * {@code this}, a caught exception; the detail says which, e.g. {@code new java/lang/String}.
          */
         OBJECT,
-        /** A limit of the analysis; the detail is which. */
+        /** Not all implementations of a method called are known; the detail is the method. */
+        OVERRIDES,
+        /** Something the analysis doesn't follow, whatever its limits; the detail is what, e.g. a primitive returned. */
+        UNFOLLOWED,
+        /** A limit of the analysis reached; the detail is which, for one that can be set its {@link Limit#label}. */
         LIMIT;
 
         /**
@@ -598,29 +605,23 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         }
     }
 
-    /**
-     * Constants beyond this count are not tracked. Above the 17 URIs xmlsec's {@code SignatureBaseRSA}
-     * looks its algorithm up by, one for each subclass: beyond it a lookup finds nothing.
-     */
-    static final int MAX_CONSTS = 32;
-
-    /** Stored parameters beyond this count are not tracked. */
-    static final int MAX_STORED = 16;
-
-    /** Parameters beyond this index aren't tracked. */
+    /** Parameters beyond this index aren't tracked: there's a bit for each. */
     static final int MAX_PARAMS = 63;
 
-    /** Causes beyond this count are not tracked: {@link #TOO_MANY_CAUSES}, kept besides, stands for them. */
+    /**
+     * Causes beyond this count are not tracked: {@link #TOO_MANY_CAUSES}, kept besides, stands for them.
+     * No setting: a value is as precise with fewer, only its explanation is shorter.
+     */
     static final int MAX_CAUSES = 8;
 
     /** What a value with more causes than tracked keeps for the rest. */
     static final Unknown TOO_MANY_CAUSES = Unknown.of(Cause.LIMIT, "causes", null, -1);
 
     /** What a value with more constants than tracked keeps for them. */
-    static final Unknown TOO_MANY_CONSTANTS = Unknown.of(Cause.LIMIT, "too-many", null, -1);
+    static final Unknown TOO_MANY_CONSTANTS = Unknown.of(Cause.LIMIT, Limit.CONSTANTS_PER_VALUE.label(), null, -1);
 
     /** What a value with more stored parameters than tracked keeps for the rest. */
-    static final Unknown TOO_MANY_STORED = Unknown.of(Cause.LIMIT, "stored", null, -1);
+    static final Unknown TOO_MANY_STORED = Unknown.of(Cause.LIMIT, Limit.SOURCES_PER_VALUE.label(), null, -1);
 
     /** Orders constants by type, then by value; consistent with {@code equals} for constant types. */
     @SuppressWarnings({ "unchecked", "rawtypes" })
@@ -656,7 +657,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * says why.
      */
     static final AVal UNKNOWN = new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), 0,
-            OrderedSet.of(Unknown.of(Cause.LIMIT, "unmodeled", null, -1), CAUSE_ORDER));
+            OrderedSet.of(Unknown.of(Cause.UNFOLLOWED, "unmodeled", null, -1), CAUSE_ORDER));
 
     /**
      * A value nothing is known about, for a cause.
@@ -787,9 +788,10 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * call's arguments, their constants, the caller's parameters and the fields they're stored from.
      *
      * @param args the call's arguments
+     * @param limits the limits
      * @return the value, without objects: a callee's objects aren't the caller's
      */
-    AVal inCaller(AVal[] args) {
+    AVal inCaller(AVal[] args, LimitMeter limits) {
         // a parameter selecting the value: what the caller's argument depends on selects it
         long s = 0;
         for (int p = 0; p < AVal.MAX_PARAMS && p < args.length && selectors >>> p != 0; p++) {
@@ -801,11 +803,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         for (int p = 0; p < AVal.MAX_PARAMS && p < args.length && params >>> p != 0; p++) {
             if ((params & (1L << p)) != 0) {
                 result = result.merge(new AVal(args[p].consts, args[p].completeness, args[p].params, args[p].stored, Set.of(),
-                        args[p].selectors, args[p].causes));
+                        args[p].selectors, args[p].causes), limits);
             }
         }
         // what's read from fields has no parameters
-        return split == null ? result : result.withSplit(new Split(split.rest.inCaller(args), split.fields));
+        return split == null ? result : result.withSplit(new Split(split.rest.inCaller(args, limits), split.fields));
     }
 
     /**
@@ -898,11 +900,12 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param method the storing method, {@code owner.name+descriptor}
      * @param intoItself whether it's stored into a field of the storing method's receiver: what's read
      *        on that is of the object the field is read on
+     * @param limits the limits
      * @return the value, no longer in the storing method's terms
      */
-    AVal storedBy(String method, boolean intoItself) {
+    AVal storedBy(String method, boolean intoItself, LimitMeter limits) {
         if (split != null) {
-            return withSplit(null).storedBy(method, intoItself);
+            return withSplit(null).storedBy(method, intoItself, limits);
         }
         if (params == 0 && stored.isEmpty() && onlyCreated()) {
             return this;
@@ -917,7 +920,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         for (StoredParam p : stored) {
             kept.add(intoItself && p.objects().contains(RECEIVER) ? p.ofAnyObject() : p.outOf(method));
         }
-        final Set<StoredParam> all = union(ordered(kept), own);
+        final Set<StoredParam> all = union(ordered(kept), own, limits);
         final boolean dropped = all.size() < kept.size() + own.size();
         return new AVal(consts, dropped ? completeness.max(Completeness.OPEN) : completeness, 0, all,
                 createdObjects().objects(),
@@ -1057,9 +1060,10 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * Merges two values.
      *
      * @param o the other value
+     * @param limits the limits
      * @return {@code this} if merging adds nothing, otherwise the union
      */
-    AVal merge(AVal o) {
+    AVal merge(AVal o, LimitMeter limits) {
         if (o == this) {
             return this;
         }
@@ -1068,11 +1072,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         final boolean sameObjects = objects.containsAll(o.objects);
         final boolean sameParams = (params | o.params) == params;
         final boolean sameStored = stored.containsAll(o.stored)
-                || stored.size() >= MAX_STORED && completeness != Completeness.EXACT;
+                || stored.size() >= limits.of(Limit.SOURCES_PER_VALUE) && completeness != Completeness.EXACT;
         final boolean sameCompleteness = completeness.compareTo(o.completeness) >= 0;
         final boolean sameSelectors = (selectors | o.selectors) == selectors;
         Set<Unknown> u = causes(causes, o.causes);
-        final Split sp = merge(this, o);
+        final Split sp = merge(this, o, limits);
         if (sameConsts && sameObjects && sameParams && sameStored && sameCompleteness && sameSelectors && u == causes
                 && sp == split) {
             return this;
@@ -1083,14 +1087,16 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
             c = Set.of();
         } else {
             c = OrderedSet.union(consts, o.consts, ORDER, Integer.MAX_VALUE);
-            if (c.size() > MAX_CONSTS) {
+            if (c.size() > limits.of(Limit.CONSTANTS_PER_VALUE)) {
+                limits.reached(Limit.CONSTANTS_PER_VALUE, c.size(), null);
                 c = Set.of();
                 k = Completeness.TOO_MANY;
                 u = causes(u, OrderedSet.of(TOO_MANY_CONSTANTS, CAUSE_ORDER));
             }
         }
-        final Set<StoredParam> s = union(stored, o.stored);
-        if (s.size() == MAX_STORED && OrderedSet.exceeds(stored, o.stored, MAX_STORED)) {
+        final Set<StoredParam> s = union(stored, o.stored, limits);
+        final int most = limits.of(Limit.SOURCES_PER_VALUE);
+        if (s.size() == most && OrderedSet.exceeds(stored, o.stored, most)) {
             // stored parameters left out: the value may be what they'd give
             k = k.max(Completeness.OPEN);
             u = causes(u, OrderedSet.of(TOO_MANY_STORED, CAUSE_ORDER));
@@ -1145,12 +1151,16 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * Unites stored parameters, keeping at most {@value #MAX_STORED}, the first in their order, so
-     * the result is the same whatever order values merge in. A caller keeping the result marks the
-     * value open when some were left out.
+     * Unites stored parameters, keeping at most {@link Limit#SOURCES_PER_VALUE}, the first in their order, so
+     * that the result is the same whatever order values merge in.
      */
-    static Set<StoredParam> union(Set<StoredParam> a, Set<StoredParam> b) {
-        return OrderedSet.union(OrderedSet.copyOf(a, STORED_ORDER), b, STORED_ORDER, MAX_STORED);
+    static Set<StoredParam> union(Set<StoredParam> a, Set<StoredParam> b, LimitMeter limits) {
+        final int most = limits.of(Limit.SOURCES_PER_VALUE);
+        final Set<StoredParam> ordered = OrderedSet.copyOf(a, STORED_ORDER);
+        if (ordered.size() + b.size() > most && OrderedSet.exceeds(ordered, b, most)) {
+            limits.reached(Limit.SOURCES_PER_VALUE, most + 1, null);
+        }
+        return OrderedSet.union(ordered, b, STORED_ORDER, most);
     }
 
     /**

@@ -90,9 +90,10 @@ final class Heap {
      * @param changes hears what changes
      * @param methodOf the method a site of the analysis is in
      */
-    Heap(Changes changes, IntFunction<String> methodOf) {
+    Heap(Changes changes, IntFunction<String> methodOf, LimitMeter limits) {
         this.changes = changes;
         this.methodOf = methodOf;
+        this.limits = limits;
     }
 
     /** Hears what changes: the methods that read it are interpreted again. */
@@ -116,6 +117,7 @@ final class Heap {
     static final int OBJECTS = 7;
 
     private final Changes changes;
+    private final LimitMeter limits;
 
     /**
      * Makes what an interpretation found of its method's sites what all see, reporting what differs
@@ -152,7 +154,7 @@ final class Heap {
     void store(String method, Map<Target, AVal> now, boolean keep) {
         final Map<Target, AVal> before = stored.getOrDefault(method, Map.of());
         if (keep) {
-            before.forEach((t, v) -> now.merge(t, v, (n, b) -> b.merge(n)));
+            before.forEach((t, v) -> now.merge(t, v, (n, b) -> b.merge(n, limits)));
         }
         stored.put(method, now);
         now.forEach((t, v) -> {
@@ -173,7 +175,7 @@ final class Heap {
     private void set(Target target) {
         AVal all = null;
         for (AVal v : storing.get(target).values()) {
-            all = all == null ? v : all.merge(v);
+            all = all == null ? v : all.merge(v, limits);
         }
         if (target instanceof Field f) {
             if (replaced(fields, f.name(), all)) {

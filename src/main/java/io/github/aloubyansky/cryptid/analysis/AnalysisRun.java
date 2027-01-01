@@ -20,6 +20,7 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
+import io.github.aloubyansky.cryptid.bytecode.LimitMeter;
 import io.github.aloubyansky.cryptid.jca.JcaUse;
 import io.github.aloubyansky.cryptid.jca.ProviderInstall;
 import io.github.aloubyansky.cryptid.jca.ProviderRegistrations;
@@ -106,6 +107,7 @@ public final class AnalysisRun {
         }
 
         final ProgramReach reach;
+        final LimitMeter limits = new LimitMeter(options.limits());
         final List<ArtifactScan> scans;
         final Served served;
         try (Program program = Program.read(artifacts, specs.entryPoints().annotationTypes(), parallel)) {
@@ -116,7 +118,7 @@ public final class AnalysisRun {
             reach = ProgramReach.of(program, input, options, specs.entryPoints(),
                     options.reachability() ? providers.creations(parallel) : List.of());
             final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(specs, program),
-                    reach::mayRun);
+                    reach::mayRun, limits);
 
             // not needed when every scan is cached, nor are the names it translates with
             final BytecodeScanner scanner = cached.size() == artifacts.size() ? null
@@ -134,9 +136,9 @@ public final class AnalysisRun {
                     unknownOrigin, withUnknownOrigin);
             if (scanner != null) {
                 final BytecodeScanner.LeftOut leftOut = scanner.leftOut();
-                log.infof("Left out in this run: %d names their API would reject, the sizes of %d findings as which of"
-                        + " several algorithms each is of isn't known, and alternatives of %d findings with too many",
-                        leftOut.rejectedNames(), leftOut.unpairedFindings(), leftOut.limitedFindings());
+                log.infof("Left out in this run: %d names their API would reject, and the sizes of %d findings as which of"
+                        + " several algorithms each is of isn't known",
+                        leftOut.rejectedNames(), leftOut.unpairedFindings());
             }
             served = resolve(providers, scans, reach);
             log.infof(
@@ -144,13 +146,11 @@ public final class AnalysisRun {
                     System.currentTimeMillis() - t1, callers.millis(), callers.methodsInterpreted(), callers.rounds());
             log.debugf("Values coming down to a call another way than the first, which is the one followed: %d",
                     callers.otherWays());
-            if (callers.cappedMethods() > 0) {
-                log.warnf("Interpretation cap reached for %d methods; affected values may depend on analysis order",
-                        callers.cappedMethods());
-            }
         }
 
-        return InventoryMerge.merge(scans, reach, served);
+        final CryptoInventory inventory = InventoryMerge.merge(scans, reach, served, options.limits());
+        LimitsSummary.of(inventory, limits).forEach(log::warn);
+        return inventory;
     }
 
     /**
@@ -252,7 +252,7 @@ public final class AnalysisRun {
 
     /**
      * The directory of this analysis's scans in the cache. Scans are reused only by an analysis
-     * with the same build of the tool, the same artifacts, JARs and dependencies, and the same entry points
+     * with the same build of the tool, the same artifacts, JARs and dependencies, the same limits, and the same entry points
      * given, see {@link CacheKey}.
      */
     private Path resultsDir() throws IOException {
@@ -262,6 +262,7 @@ public final class AnalysisRun {
                     + Files.getLastModifiedTime(a.jar()).toMillis()
                     + " " + a.dependencies().map(Object::toString).orElse("?"));
         }
+        ids.add("limits " + options.limits());
         // what may run decides whose stores an object's fields hold
         ids.add("reachability " + options.reachability());
         input.entryPoints().forEach(e -> ids.add("entry point " + e.method()));

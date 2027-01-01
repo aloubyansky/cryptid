@@ -75,7 +75,7 @@ public final class CryptoAsset {
         if (at == null) {
             occurrences.add(occurrence);
         } else {
-            occurrences.set(at, occurrences.get(at).withMarks(occurrence.openValues(), occurrence.unresolved()));
+            occurrences.set(at, occurrences.get(at).withMarks(occurrence.marks()));
         }
     }
 

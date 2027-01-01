@@ -141,10 +141,10 @@ final class HeapView {
         boolean open = !arraySites(array, sites);
         AVal v = AVal.NONE;
         for (int a : sites) {
-            v = v.merge(reads.elements(a));
+            v = v.merge(reads.elements(a), reads.limits());
             open |= method.equals(reads.methodOf(a)) ? left.contains(a) : reads.leaked(a);
         }
-        return open ? v.merge(AVal.unknown(List.of(array), cause)) : v;
+        return open ? v.merge(AVal.unknown(List.of(array), cause), reads.limits()) : v;
     }
 
     /** The arrays created at known sites a value may be, whatever else it may be. */
@@ -526,7 +526,7 @@ final class HeapView {
             for (Ref o : receiver.objects()) {
                 if (o instanceof AVal.Created c && origin(c.site()) instanceof Origin.Call l && l.lookup() != null
                         && l.lookup().key().anyConst()) {
-                    return unknown.merge(AVal.unknown(List.of(), AVal.TOO_MANY_CONSTANTS));
+                    return unknown.merge(AVal.unknown(List.of(), AVal.TOO_MANY_CONSTANTS), reads.limits());
                 }
             }
             return unknown;
@@ -546,7 +546,7 @@ final class HeapView {
         final AVal ofFound = tag(held, sorted(found));
         // Must say so here: what's given to other objects is left out, and the receiver's own causes, why
         // it may be another, stay behind with it. Constants are those of any object, so none is left out
-        return other && !held.stored().isEmpty() ? ofFound.merge(unknown) : ofFound;
+        return other && !held.stored().isEmpty() ? ofFound.merge(unknown, reads.limits()) : ofFound;
     }
 
     /**
@@ -607,7 +607,7 @@ final class HeapView {
             if (held == AVal.PENDING) {
                 return AVal.PENDING;
             }
-            theirs = theirs.merge(held == AVal.NONE ? e.getValue().unknown() : held);
+            theirs = theirs.merge(held == AVal.NONE ? e.getValue().unknown() : held, reads.limits());
         }
         return ofAnyOnCall(new AVal(theirs.consts(), theirs.completeness(), theirs.params(), theirs.stored(),
                 returned.objects(), theirs.selectors(), theirs.causes()), receiver, args, callee, method, at);
@@ -663,7 +663,7 @@ final class HeapView {
                 } else if (resolvedAt(o, callee)) {
                     final Heap.Pending pending = reads.pending((PendingKey) o);
                     final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, pending.params(), Set.of(), Set.of())
-                            .inCaller(args);
+                            .inCaller(args, reads.limits());
                     final Set<Ref> rows = new HashSet<>();
                     lookupObjects(pending.lookup(), key, rows, new HashSet<>(), method);
                     if (rows.isEmpty()) {
@@ -685,7 +685,7 @@ final class HeapView {
                 stored.add(new AVal.StoredParam(p.method(), p.index(), sorted(objects)));
             }
         }
-        final Set<AVal.StoredParam> kept = AVal.union(Set.of(), stored);
+        final Set<AVal.StoredParam> kept = AVal.union(Set.of(), stored, reads.limits());
         Set<AVal.Unknown> causes = returned.causes();
         if (kept.size() < stored.size()) {
             causes = AVal.causes(causes, Set.of(AVal.TOO_MANY_STORED));
@@ -852,7 +852,7 @@ final class HeapView {
         // returns what it's given: those objects aren't followed, its own are
         boolean known = r == null || r.params() == 0;
         final AVal[] args = call.args();
-        final UnaryOperator<AVal> inCaller = args == null ? toIn : v -> toIn.apply(v.inCaller(args));
+        final UnaryOperator<AVal> inCaller = args == null ? toIn : v -> toIn.apply(v.inCaller(args, reads.limits()));
         // none yet in this round: later rounds add them
         for (int o : new ArrayList<>(reads.returnedObjects(callee))) {
             final boolean here = callee.equals(reads.methodOf(o)); // or read from a field, see objectsIn
@@ -938,12 +938,13 @@ final class HeapView {
     }
 
     /** A field's value with its untagged stored parameters tagged with objects. */
-    private static AVal tag(AVal value, List<Ref> objects) {
+    private AVal tag(AVal value, List<Ref> objects) {
         final Set<AVal.StoredParam> tagged = new HashSet<>();
         for (AVal.StoredParam p : value.stored()) {
             tagged.add(p.anyObject() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
         }
-        return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged), value.objects(), 0,
+        return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged, reads.limits()), value.objects(),
+                0,
                 value.causes());
     }
 

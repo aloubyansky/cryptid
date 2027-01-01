@@ -124,6 +124,7 @@ final class MethodInterpreter {
     private final Reads reads;
     private final HeapView heap;
     private final JarModels models;
+    private final LimitMeter limits;
     /** The constants it's interpreted with, or {@code null}. */
     private final MethodInput given;
     /** The classes of the objects it's interpreted for, or {@code null}. */
@@ -168,6 +169,7 @@ final class MethodInterpreter {
         this.classes = classes;
         this.heap = new HeapView(reads, origins, classes);
         this.models = reads.models();
+        this.limits = reads.limits();
         this.given = given;
         this.method = method;
         this.source = source;
@@ -191,7 +193,7 @@ final class MethodInterpreter {
                 handlers.add(new int[] { labels.get(ec.tryStart()), labels.get(ec.tryEnd()), labels.get(ec.handler()) });
             }
         }
-        this.meeting = new MeetingPoints(elements, labels);
+        this.meeting = new MeetingPoints(elements, labels, limits);
         this.queue = new ElementQueue(Math.max(1, elements.size()));
     }
 
@@ -450,7 +452,7 @@ final class MethodInterpreter {
         } else {
             // a primitive's value isn't summarized, the parameters it's computed from are
             returned = returned.merge(AVal.computed(List.of(top),
-                    AVal.Unknown.of(AVal.Cause.LIMIT, "primitive", method, lines[i])));
+                    AVal.Unknown.of(AVal.Cause.UNFOLLOWED, "primitive", method, lines[i])), limits);
         }
     }
 
@@ -565,7 +567,7 @@ final class MethodInterpreter {
         AVal v = arg.hasCreated() ? heap.element(arg.createdObjects(), method, left, element) : AVal.NONE;
         if (arg.params() != 0 || !arg.stored().isEmpty() || !arg.consts().isEmpty()) {
             v = v.merge(new AVal(arg.consts(), arg.completeness(), arg.params(), arg.stored(), Set.of(), arg.selectors(),
-                    arg.causes()));
+                    arg.causes()), limits);
         } else if (!arg.hasCreated()) {
             v = AVal.unknown(List.of(arg), element);
         }
@@ -576,10 +578,10 @@ final class MethodInterpreter {
     private AVal returnedBy(String key, AVal[] args, AVal receiver, int index) {
         final AVal returned = reads.returned(key);
         if (returned == null) {
-            return AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "summary " + key, method, lines[index]));
+            return AVal.unknown(AVal.Unknown.of(AVal.Cause.UNFOLLOWED, "summary " + key, method, lines[index]));
         }
         final AVal here = heap.onCall(returned, receiver, args, key, method, index);
-        return here == AVal.PENDING ? here : here.inCaller(args);
+        return here == AVal.PENDING ? here : here.inCaller(args, limits);
     }
 
     private void invoke(Frame frame, InvokeInstruction ii, int index) {
@@ -606,10 +608,10 @@ final class MethodInterpreter {
             }
             return c;
         });
-        cs.receiver = cs.receiver.merge(receiver);
+        cs.receiver = cs.receiver.merge(receiver, limits);
         for (int p = 0; p < args.length; p++) {
             cs.args[p] = cs.args[p]
-                    .merge(t.parameterType(p).isArray() ? passedArray(args[p], line, frame.leftArrays()) : args[p]);
+                    .merge(t.parameterType(p).isArray() ? passedArray(args[p], line, frame.leftArrays()) : args[p], limits);
         }
         for (AVal arg : args) {
             leave(frame, arg);
@@ -658,7 +660,7 @@ final class MethodInterpreter {
                     : null;
             if (folded != null) {
                 result = target == null ? folded
-                        : folded.merge(returnedBy(target, args, receiver, index));
+                        : folded.merge(returnedBy(target, args, receiver, index), limits);
             } else if (target != null) {
                 final AVal summary = reads.returned(target);
                 if (summary == AVal.PENDING) {
@@ -672,7 +674,7 @@ final class MethodInterpreter {
                     result = evaluated == null ? returnedBy(target, args, receiver, index)
                             : heap.onCall(evaluated, receiver, args, target, method, index);
                     if (result != AVal.PENDING) {
-                        result = (evaluated == null ? result : result.inCaller(args)).withObject(new AVal.Result(id));
+                        result = (evaluated == null ? result : result.inCaller(args, limits)).withObject(new AVal.Result(id));
                     }
                     if (result == AVal.PENDING) {
                         // what the receiver's fields hold isn't known yet
@@ -682,7 +684,7 @@ final class MethodInterpreter {
                 }
             } else if (union != null) {
                 AVal merged = union.complete() ? AVal.NONE
-                        : AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "overrides " + callee, method, line));
+                        : AVal.unknown(AVal.Unknown.of(AVal.Cause.OVERRIDES, callee, method, line));
                 boolean exact = union.complete();
                 boolean pending = false;
                 for (String m : union.methods()) {
@@ -691,7 +693,7 @@ final class MethodInterpreter {
                     exact &= summary != null && summary.completeness() == AVal.Completeness.EXACT;
                     final AVal of = returnedBy(m, args, receiver, index);
                     pending |= of == AVal.PENDING;
-                    merged = merged.merge(of);
+                    merged = merged.merge(of, limits);
                 }
                 // a target's summary not made yet: its caller is interpreted again once it is
                 result = pending ? AVal.PENDING : merged.withObject(new AVal.Result(id));

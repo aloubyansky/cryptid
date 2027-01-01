@@ -42,12 +42,12 @@ public record Gap(Kind kind, String method, Site at, Route route, Set<AVal.Unkno
             .thenComparing(Gap::servedClass, Comparator.nullsFirst(Comparator.naturalOrder()));
 
     /**
-     * Whether nothing is known there about the value: chosen entirely at runtime as far as the
-     * analyzed code shows, or by code outside it.
+     * Whether no constant is known there: what the value may be is chosen at runtime as far as the
+     * analyzed code shows, by code outside it, or is one of more constants than are kept.
      *
-     * @return {@code true} for {@link Kind#UNKNOWN}
+     * @return {@code true} for {@link Kind#UNKNOWN} and {@link Kind#TOO_MANY}
      */
     public boolean unresolved() {
-        return kind == Kind.UNKNOWN;
+        return kind != Kind.OPEN;
     }
 }

@@ -65,25 +65,22 @@ public final class AssetOccurrence {
     private final Role role;
     private final Reach reach;
     private final List<String> unavailable;
-    private final boolean openValues;
-    private final List<String> unresolved;
+    private final OccurrenceMarks marks;
 
     AssetOccurrence(CodeLocation location, Role role) {
-        this(location, role, Reach.UNKNOWN, List.of(), false, List.of());
+        this(location, role, Reach.UNKNOWN, List.of(), OccurrenceMarks.NONE);
     }
 
     AssetOccurrence(CodeLocation location, Role role, Reach reach) {
-        this(location, role, reach, List.of(), false, List.of());
+        this(location, role, reach, List.of(), OccurrenceMarks.NONE);
     }
 
-    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable, boolean openValues,
-            List<String> unresolved) {
+    AssetOccurrence(CodeLocation location, Role role, Reach reach, List<String> unavailable, OccurrenceMarks marks) {
         this.location = Objects.requireNonNull(location, "location");
         this.role = Objects.requireNonNull(role, "role");
         this.reach = Objects.requireNonNull(reach, "reach");
         this.unavailable = List.copyOf(unavailable);
-        this.openValues = openValues;
-        this.unresolved = List.copyOf(unresolved);
+        this.marks = Objects.requireNonNull(marks, "marks");
     }
 
     /**
@@ -153,7 +150,7 @@ public final class AssetOccurrence {
      * @return {@code true} if a value chosen here is open
      */
     public boolean openValues() {
-        return openValues;
+        return marks.open();
     }
 
     /**
@@ -161,27 +158,44 @@ public final class AssetOccurrence {
      * analysis lost it, as {@code <kind> <detail> <method>:<line>}, e.g. {@code call
      * java/lang/System.getProperty org/acme/App.run()V:12}. The kinds {@code call}, {@code lookup},
      * {@code field} and {@code no-callers} say it's chosen outside the analyzed code; {@code
-     * computed}, {@code array} and {@code limit} that the analysis didn't follow it.
+     * limit} that a limit of the analysis was reached, the others that the analysis didn't follow it.
      *
      * @return the causes, in a fixed order; empty if none, or for an occurrence whose values are
      *         all known
      */
     public List<String> unresolved() {
-        return unresolved;
+        return marks.causes();
+    }
+
+    /**
+     * The limits of the analysis that made what's known at the occurrence less precise: there may be
+     * more assets than are right, or fewer. A higher value may help, see {@link Limits}.
+     *
+     * @return the limits' names, see {@link Limit#label}, sorted; empty if none did
+     */
+    public List<String> limits() {
+        return marks.limits();
+    }
+
+    /**
+     * What the occurrence's values say beyond their constants.
+     *
+     * @return the marks
+     */
+    public OccurrenceMarks marks() {
+        return marks;
     }
 
     /**
      * This occurrence with others' marks too, e.g. of another argument giving the asset at the
      * same location.
      *
-     * @param open whether the other's values are open
-     * @param causes the other's causes
-     * @return the occurrence, open if either is, with the causes of both, sorted
+     * @param others the other's marks
+     * @return the occurrence, with the marks of both
      */
-    AssetOccurrence withMarks(boolean open, List<String> causes) {
-        final OccurrenceMarks m = new OccurrenceMarks(openValues, unresolved).merge(new OccurrenceMarks(open, causes));
-        return m.open() == openValues && m.causes().equals(unresolved) ? this
-                : new AssetOccurrence(location, role, reach, unavailable, m.open(), m.causes());
+    AssetOccurrence withMarks(OccurrenceMarks others) {
+        final OccurrenceMarks m = marks.merge(others);
+        return m.equals(marks) ? this : new AssetOccurrence(location, role, reach, unavailable, m);
     }
 
     /**

@@ -193,6 +193,7 @@ final class CryptoAssetComponents {
             final List<Property> unavailable = new ArrayList<>();
             final List<Property> open = new ArrayList<>();
             final List<Property> unresolved = new ArrayList<>();
+            final List<Property> limited = new ArrayList<>();
             AssetOccurrence shortest = null;
             boolean anyKnown = false;
             for (int i = 0; i < a.occurrences().size(); i++) {
@@ -218,6 +219,9 @@ final class CryptoAssetComponents {
                 for (String cause : o.unresolved()) {
                     unresolved.add(new Property(UNRESOLVED, occurrenceRef + " " + cause));
                 }
+                for (String limit : o.limits()) {
+                    limited.add(new Property(LIMITED, occurrenceRef + " " + limit));
+                }
                 out.setLocation(location(o.location()));
                 if (o.location().line() > 0) {
                     out.setLine(o.location().line());
@@ -241,6 +245,7 @@ final class CryptoAssetComponents {
             unavailable.forEach(c::addProperty);
             open.forEach(c::addProperty);
             unresolved.forEach(c::addProperty);
+            limited.forEach(c::addProperty);
         }
         c.setCryptoProperties(properties(a, refs));
         return c;
@@ -294,6 +299,12 @@ final class CryptoAssetComponents {
      * about, one per cause: its bom-ref and the cause, see {@link AssetOccurrence#unresolved()}.
      */
     static final String UNRESOLVED = "cryptid:unresolved";
+
+    /**
+     * The asset property of an occurrence a limit of the analysis made less precise, one per limit: its
+     * bom-ref and the limit's name, whose value the metadata has, see {@link AssetOccurrence#limits()}.
+     */
+    static final String LIMITED = "cryptid:limited-by";
 
     /** The entry point an occurrence was first reached from, as {@code kind address-or-method}, or {@code runtime}. */
     private static String firstEntryPoint(AssetOccurrence o) {

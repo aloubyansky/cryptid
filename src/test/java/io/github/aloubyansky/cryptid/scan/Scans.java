@@ -12,7 +12,9 @@ import java.util.stream.IntStream;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
+import io.github.aloubyansky.cryptid.bytecode.LimitMeter;
 import io.github.aloubyansky.cryptid.jca.JdkProviders;
 import io.github.aloubyansky.cryptid.jca.ProviderRegistrations;
 import io.github.aloubyansky.cryptid.jca.Providers;
@@ -50,10 +52,17 @@ public record Scans(Program program, DemandCallIndex callers, BytecodeScanner sc
 
     /** As {@link #read(JarCache, Map)}, of a program of which it's known which methods may run. */
     static Scans read(JarCache jars, Map<ArtifactCoordinates, Path> artifacts, BiPredicate<String, String> runs) {
+        return read(jars, artifacts, runs, Limits.defaults());
+    }
+
+    /** As {@link #read(JarCache, Map, BiPredicate)}, keeping to limits. */
+    static Scans read(JarCache jars, Map<ArtifactCoordinates, Path> artifacts, BiPredicate<String, String> runs,
+            Limits limits) {
         final Program program = Programs.read(jars, artifacts.keySet().stream()
                 .sorted(Comparator.comparing(ArtifactCoordinates::path))
                 .map(c -> InputArtifact.builder(c, artifacts.get(c)).build()).toList());
-        final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(SPECS, program), runs);
+        final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(SPECS, program), runs,
+                new LimitMeter(limits));
         return new Scans(program, callers, new BytecodeScanner(SPECS, program, callers, names(program)::of));
     }
 

@@ -61,6 +61,7 @@ final class StoresAtCalls {
     }
 
     private final ProgramHeap heap;
+    private final LimitMeter limits;
     private final Calls program;
     private final CallGraph graph;
     private final Function<String, Collection<String>> writers;
@@ -79,7 +80,8 @@ final class StoresAtCalls {
     private final Map<String, List<String>> storing = new HashMap<>();
     /** The methods whose callers don't have what they store yet, each once. */
     private final Deque<String> grown = new ArrayDeque<>();
-    private final Set<String> queued = new HashSet<>();
+    /** What grew of what each of them stores. */
+    private final Map<String, Set<Given>> changed = new HashMap<>();
 
     /**
      * Creates what applies a program's stores.
@@ -93,6 +95,7 @@ final class StoresAtCalls {
     StoresAtCalls(ProgramHeap heap, Calls program, CallGraph graph, Function<String, Collection<String>> writers,
             Predicate<String> runs) {
         this.heap = heap;
+        this.limits = heap.limits();
         this.program = program;
         this.graph = graph;
         this.writers = writers;
@@ -206,7 +209,7 @@ final class StoresAtCalls {
         final Map<ProgramHeap.Giver, AVal> values = new TreeMap<>(order);
         boolean more = false;
         for (String field : fieldsStoring(p.method(), p.index())) {
-            heap.given(object, field).forEach((by, v) -> values.merge(by, v, AVal::merge));
+            heap.given(object, field).forEach((by, v) -> values.merge(by, v, (a, b) -> a.merge(b, limits)));
             more |= !heap.given(ProgramHeap.ANY_OBJECT, field).isEmpty();
         }
         return new ObjectSetup(values, more);
@@ -226,12 +229,12 @@ final class StoresAtCalls {
     /** Applies what's added until every caller has what the methods it calls store. */
     void settle() {
         for (String method = grown.poll(); method != null; method = grown.poll()) {
-            queued.remove(method);
+            final Set<Given> what = changed.remove(method);
             for (String named : program.named(method)) {
                 // a method calling itself adds none
                 for (Caller c : callers.getOrDefault(named, List.of())) {
                     if (runs(c.call(), named, method)) {
-                        apply(method, c);
+                        apply(method, c, what);
                     }
                 }
             }
@@ -258,10 +261,10 @@ final class StoresAtCalls {
             now.add(named);
             final Caller caller = new Caller(method, call, mayRun);
             callers.computeIfAbsent(named, k -> new ArrayList<>(2)).add(caller);
-            // the others are applied as they grow
+            // all it stores: only what grows is applied later
             for (String callee : List.copyOf(storing.getOrDefault(named, List.of()))) {
-                if (!queued.contains(callee) && runs(call, named, callee)) {
-                    apply(callee, caller);
+                if (runs(call, named, callee)) {
+                    apply(callee, caller, List.copyOf(given.get(callee).keySet()));
                 }
             }
         }
@@ -273,15 +276,20 @@ final class StoresAtCalls {
         return Callee.isVirtual(call) ? program.mayRun(call.receiverTypes, method) : named.equals(method);
     }
 
-    /** Applies what a method stores to what a call gives it. */
-    private void apply(String callee, Caller by) {
-        // a method calling itself adds to what's gone through
-        for (Map.Entry<Given, AVal> e : List.copyOf(given.get(callee).entrySet())) {
-            final ProgramHeap.Stored s = e.getKey().stored();
-            final boolean mayRun = e.getKey().runs() && by.runs();
+    /**
+     * Applies what a method stores to what a call gives it.
+     *
+     * @param what the stores to apply: all for a new call, otherwise those that grew. Applying all of them
+     *        each time one grows takes most of the analysis where many methods call each other
+     */
+    private void apply(String callee, Caller by, Collection<Given> what) {
+        final Map<Given, AVal> all = given.get(callee);
+        for (Given g : what) {
+            final ProgramHeap.Stored s = g.stored();
+            final boolean mayRun = g.runs() && by.runs();
             final Set<Integer> targets = s.object() >= 0 || s.object() == ProgramHeap.ANY_OBJECT ? Set.of(s.object())
                     : targets(passed(s.object(), by.call()), by.method());
-            store(by.method(), targets, s.field(), fill(e.getValue(), s.at(), by), mayRun, s.object() < 0);
+            store(by.method(), targets, s.field(), fill(all.get(g), s.at(), by), mayRun, s.object() < 0);
         }
     }
 
@@ -410,12 +418,16 @@ final class StoresAtCalls {
                     }
                 }
                 final AVal before = stores.get(key);
-                final AVal merged = before == null ? c.value() : before.merge(c.value());
+                final AVal merged = before == null ? c.value() : before.merge(c.value(), limits);
                 if (merged != before) {
                     stores.put(key, merged);
-                    if (queued.add(method)) {
+                    Set<Given> what = changed.get(method);
+                    if (what == null) {
+                        what = new LinkedHashSet<>();
+                        changed.put(method, what);
                         grown.add(method);
                     }
+                    what.add(key);
                 }
             }
         }

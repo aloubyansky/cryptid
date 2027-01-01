@@ -32,6 +32,7 @@ import io.github.aloubyansky.cryptid.BuildInfo;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.Limit;
 
 /**
  * Writes a crypto inventory as a CycloneDX CBOM.
@@ -73,6 +74,7 @@ public final class CbomWriter {
         reachabilityMetadata(inventory, bom.getMetadata());
         availabilityMetadata(inventory, bom.getMetadata());
         providerMetadata(inventory, bom.getMetadata());
+        limitsMetadata(inventory, bom.getMetadata());
         final String rootRef = metadataComponent == null ? null : metadataComponent.getBomRef();
         if (metadataComponent != null) {
             bom.getMetadata().setComponent(metadataComponent);
@@ -104,6 +106,15 @@ public final class CbomWriter {
     /** The JDK whose providers served the uses naming none, when provider resolution consulted them. */
     private static void providerMetadata(CryptoInventory inventory, Metadata metadata) {
         inventory.providerJdk().ifPresent(jdk -> metadata.addProperty(new Property("cryptid:providers:jdk", jdk)));
+    }
+
+    /** The limits the analysis kept to, each with its value: what a run is to be given to get the same CBOM. */
+    private static void limitsMetadata(CryptoInventory inventory, Metadata metadata) {
+        inventory.limits().ifPresent(limits -> {
+            for (Limit l : Limit.values()) {
+                metadata.addProperty(new Property("cryptid:limits", l.label() + " " + limits.of(l)));
+            }
+        });
     }
 
     /**

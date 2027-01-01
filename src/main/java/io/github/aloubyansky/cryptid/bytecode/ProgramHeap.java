@@ -48,10 +48,21 @@ final class ProgramHeap {
 
     /** Object, or {@link #ANY_OBJECT} -> field -> what it holds, by where it was chosen. */
     private final Map<Integer, Map<String, Map<Integer, AVal>>> fields = new HashMap<>();
+    private final LimitMeter limits;
     /** Object, or {@link #ANY_OBJECT} -> field -> what's given to it, by who gives it. */
     private final Map<Integer, Map<String, Map<Giver, AVal>>> given = new HashMap<>();
     /** The fields that hold more since {@link #takeChanged}. */
     private Set<String> changed = new HashSet<>();
+
+    /** Starts with nothing held, keeping to an analysis's limits. */
+    ProgramHeap(LimitMeter limits) {
+        this.limits = limits;
+    }
+
+    /** The analysis's limits. */
+    LimitMeter limits() {
+        return limits;
+    }
 
     /**
      * What's stored into a field of an object.
@@ -128,7 +139,7 @@ final class ProgramHeap {
     /** Adds a value to those given to a field of an object. */
     void give(int object, String field, Giver by, AVal value) {
         given.computeIfAbsent(object, k -> new HashMap<>()).computeIfAbsent(field, k -> new LinkedHashMap<>(2))
-                .merge(by, value, AVal::merge);
+                .merge(by, value, (a, b) -> a.merge(b, limits));
     }
 
     /** Adds a value to those a field holds. */
@@ -136,7 +147,7 @@ final class ProgramHeap {
         final Map<Integer, AVal> held = fields.computeIfAbsent(field.object(), k -> new HashMap<>())
                 .computeIfAbsent(field.field(), k -> new HashMap<>(2));
         final AVal before = held.get(field.at());
-        final AVal merged = before == null ? value : before.merge(value);
+        final AVal merged = before == null ? value : before.merge(value, limits);
         if (merged != before) {
             held.put(field.at(), merged);
             changed.add(field.field());

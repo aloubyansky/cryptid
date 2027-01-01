@@ -1,6 +1,9 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.List;
+import java.util.Set;
+
+import io.github.aloubyansky.cryptid.Limit;
 
 /**
  * Where constants selected by parameters of a method are chosen: up its callers as far as the
@@ -14,8 +17,9 @@ import java.util.List;
  *        caller passing such a value, a method nothing analyzed calls
  * @param all whether every caller choosing gives constants, and nothing else: for a value of which
  *        none are known in its method, whether those found are all
+ * @param limits the limits that made it less precise
  */
-public record Selected(List<Hit> atCallers, boolean atCall, List<Gap> gaps, boolean all) {
+public record Selected(List<Hit> atCallers, boolean atCall, List<Gap> gaps, boolean all, Set<Limit> limits) {
 
     /**
      * Chosen at the call only, with no gaps.
@@ -23,6 +27,6 @@ public record Selected(List<Hit> atCallers, boolean atCall, List<Gap> gaps, bool
      * @return the answer
      */
     static Selected atCallOnly() {
-        return new Selected(List.of(), true, List.of(), false);
+        return new Selected(List.of(), true, List.of(), false, Set.of());
     }
 }

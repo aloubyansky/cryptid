@@ -8,16 +8,24 @@ import java.util.List;
 
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
+import org.cyclonedx.model.Property;
 import org.cyclonedx.model.component.crypto.AlgorithmProperties;
 import org.cyclonedx.model.component.crypto.RelatedCryptographicAsset;
 import org.junit.jupiter.api.Test;
 
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Algorithm;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.MaterialType;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.Primitive;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties.RelatedMaterial;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.Limit;
+import io.github.aloubyansky.cryptid.Limits;
+import io.github.aloubyansky.cryptid.MethodId;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 
 /** The 1.7 parts of the crypto properties written: families, curves and related assets. */
 class CryptoAssetComponentsTest {
@@ -73,6 +81,30 @@ class CryptoAssetComponentsTest {
         final Component saltComponent = material(bom, "salt@");
         assertEquals("salt@" + saltComponent.getBomRef(), saltComponent.getName());
         assertNull(saltComponent.getCryptoProperties().getRelatedCryptoMaterialProperties().getRelatedCryptographicAssets());
+    }
+
+    @Test
+    void limitsAreSaidWhereReachedAndInTheMetadata() {
+        final CryptoInventory.Builder b = CryptoInventory.builder();
+        final CryptoAsset sha = b.asset("SHA-256", algorithm(Primitive.HASH, null));
+        final CodeLocation at = new CodeLocation(ArtifactCoordinates.jar("org.acme", "app", "1.0"), "org/acme/App.java",
+                new MethodId("org.acme.App", "run", "()V"), 7,
+                new MethodId("java.security.MessageDigest", "getInstance",
+                        "(Ljava/lang/String;)Ljava/security/MessageDigest;"));
+        b.occurrence(sha, at, AssetOccurrence.Role.USE, new OccurrenceMarks(false, List.of(), List.of("calls-up")));
+        b.limits(Limits.defaults().with(Limit.CALLS_UP, 5));
+        final Bom bom = CbomWriter.toBom(b.build(), c -> List.of(), null);
+
+        final Component c = algorithmComponent(bom, "SHA-256");
+        final String ref = c.getEvidence().getOccurrences().get(0).getBomRef();
+        assertEquals(List.of(ref + " calls-up"), values(c.getProperties(), "cryptid:limited-by"));
+        final List<String> used = values(bom.getMetadata().getProperties(), "cryptid:limits");
+        assertEquals(Limit.values().length, used.size());
+        assertTrue(used.contains("calls-up 5") && used.contains("calls-down 8"), used.toString());
+    }
+
+    private static List<String> values(List<Property> properties, String name) {
+        return properties.stream().filter(p -> p.getName().equals(name)).map(Property::getValue).toList();
     }
 
     @Test

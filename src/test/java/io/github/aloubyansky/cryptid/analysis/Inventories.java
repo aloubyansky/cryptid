@@ -9,6 +9,7 @@ import io.github.aloubyansky.cryptid.AnalysisInput;
 import io.github.aloubyansky.cryptid.AnalysisOptions;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.EntryPoint;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.jca.Served;
 import io.github.aloubyansky.cryptid.program.Program;
 import io.github.aloubyansky.cryptid.reach.ProgramReach;
@@ -29,7 +30,7 @@ public final class Inventories {
      * @return the inventory
      */
     public static CryptoInventory of(ArtifactScan... scans) {
-        return InventoryMerge.merge(List.of(scans), unknownReach(), Served.UNKNOWN);
+        return InventoryMerge.merge(List.of(scans), unknownReach(), Served.UNKNOWN, Limits.defaults());
     }
 
     /** What can run of a program without code, reachability turned off. */

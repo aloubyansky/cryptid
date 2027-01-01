@@ -2,10 +2,13 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+
+import io.github.aloubyansky.cryptid.Limit;
 
 /**
  * What an argument of a call is for what a caller gives: the caller's constants are passed down
@@ -13,9 +16,6 @@ import java.util.Set;
  * the same.
  */
 final class Evaluation {
-
-    /** The inputs the methods on the ways down are interpreted for, for one caller; with more, it isn't evaluated. */
-    private static final int MAX_INPUTS = 256;
 
     /**
      * What the argument is.
@@ -33,6 +33,7 @@ final class Evaluation {
     private final Facts facts;
     private final CallSite call;
     private final int arg;
+    private final Set<Limit> limits = EnumSet.noneOf(Limit.class);
 
     /**
      * @param facts interprets the methods
@@ -45,6 +46,11 @@ final class Evaluation {
         this.arg = arg;
     }
 
+    /** The limits that made what was evaluated so far less precise. */
+    Set<Limit> limits() {
+        return limits;
+    }
+
     /**
      * Evaluates the argument for what a caller gives.
      *
@@ -54,7 +60,7 @@ final class Evaluation {
      *         more than constants, a method can't be interpreted, or there are too many inputs
      */
     Result of(Site top, CallerWalk.Reached of) {
-        final List<List<Object>> given = facts.inputs(top, of.params());
+        final List<List<Object>> given = facts.inputs(top, of.params(), limits);
         if (given == null) {
             return null;
         }
@@ -67,13 +73,15 @@ final class Evaluation {
         boolean open = false;
         boolean reached = false;
         while (!todo.isEmpty()) {
-            if (seen.size() > MAX_INPUTS) {
+            if (seen.size() > facts.limits().of(Limit.INPUTS_PER_CALLER)) {
+                facts.limits().reached(Limit.INPUTS_PER_CALLER, seen.size(), call.method());
+                limits.add(Limit.INPUTS_PER_CALLER);
                 return null;
             }
             final Given g = todo.poll();
             if (g.method().below() == null) {
                 // the call's own method: it may have ways down, too, calling itself
-                final List<CallSite> calls = facts.callsGiven(call.method(), MethodInput.ofParams(g.input()));
+                final List<CallSite> calls = facts.callsGiven(call.method(), MethodInput.ofParams(g.input()), limits);
                 if (calls == null) {
                     return null;
                 }
@@ -90,7 +98,8 @@ final class Evaluation {
                     return null;
                 }
                 final List<CallSite> calls = facts.callsGiven(way.via().callerMethod(),
-                        way.stored() ? MethodInput.ofFields(g.method().method(), g.input()) : MethodInput.ofParams(g.input()));
+                        way.stored() ? MethodInput.ofFields(g.method().method(), g.input()) : MethodInput.ofParams(g.input()),
+                        limits);
                 if (calls == null) {
                     return null;
                 }
@@ -99,7 +108,7 @@ final class Evaluation {
                     // not reached with these constants
                     continue;
                 }
-                final List<List<Object>> next = facts.inputs(cs, way.to().params());
+                final List<List<Object>> next = facts.inputs(cs, way.to().params(), limits);
                 if (next == null) {
                     return null;
                 }

@@ -20,6 +20,9 @@ interface Reads {
     /** The classes being analyzed. */
     JarModels models();
 
+    /** The analysis's limits. */
+    LimitMeter limits();
+
     /**
      * The ordinals of an enum's constants, by constant name.
      *

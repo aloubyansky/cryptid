@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.TestJars;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Program;
@@ -245,7 +246,8 @@ class StoresAtCallsTest {
                     TestJars.compile(tmp, "app", Map.of("lib/App.java", app, "lib/Conf.java", CONF), null)).build());
         }
         try (JarCache jars = new JarCache(); Program program = Programs.read(jars, inputs)) {
-            final DemandCallIndex index = new DemandCallIndex(program, c -> false, (a, m) -> !m.contains(".unused("));
+            final DemandCallIndex index = new DemandCallIndex(program, c -> false, (a, m) -> !m.contains(".unused("),
+                    new LimitMeter(Limits.defaults()));
             final String key = "lib/Conf." + field;
             // the methods storing into the field, those calling them, and so on
             for (;;) {

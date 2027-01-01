@@ -1,0 +1,221 @@
+package io.github.aloubyansky.cryptid.scan;
+
+import static io.github.aloubyansky.cryptid.scan.BytecodeScannerTest.coords;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.AssetOccurrence;
+import io.github.aloubyansky.cryptid.CryptoAsset;
+import io.github.aloubyansky.cryptid.Limit;
+import io.github.aloubyansky.cryptid.Limits;
+import io.github.aloubyansky.cryptid.TestJars;
+import io.github.aloubyansky.cryptid.program.JarCache;
+
+/**
+ * Each limit of the analysis, reached by a short example: the occurrences it makes less precise say so,
+ * and a higher value makes them precise. And ordinary code the defaults are to do for.
+ */
+class LimitsTest {
+
+    private static final String NAMED = """
+            interface Named { String alg(); }
+            static class Sha implements Named { public String alg() { return "SHA-256"; } }
+            static class Md implements Named { public String alg() { return "MD5"; } }
+            static class Sha3 implements Named { public String alg() { return "SHA3-256"; } }
+            static void label() { System.out.println(new Md().alg() + new Sha3().alg()); }
+            """;
+
+    @TempDir
+    Path tmp;
+
+    @Test
+    void constantsPerValue() throws Exception {
+        final String code = """
+                static void digest(int i) throws Exception {
+                    MessageDigest.getInstance(i == 0 ? "SHA-256" : i == 1 ? "SHA-384" : "SHA-512");
+                }
+                """;
+        assertAssets(List.of("SHA-256 in digest", "SHA-384 in digest", "SHA-512 in digest"), Limits.defaults(), code);
+        assertAssets(List.of("unknown in digest, constants-per-value"), with(Limit.CONSTANTS_PER_VALUE, 2), code);
+    }
+
+    @Test
+    void callsUp() throws Exception {
+        final String code = NAMED + """
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void d2(Named n) throws Exception { digest(n); }
+                static void d3(Named n) throws Exception { d2(n); }
+                static void d4(Named n) throws Exception { d3(n); }
+                static void make() throws Exception { d4(new Sha()); }
+                """;
+        assertAssets(List.of("SHA-256 in digest"), with(Limit.CALLS_UP, 4), code);
+        final List<String> limited = assets(Limits.defaults(), code);
+        assertTrue(!limited.isEmpty() && limited.stream().allMatch(a -> a.endsWith(", calls-up")), limited.toString());
+    }
+
+    @Test
+    void callsUpOfAMethodNobodyCalls() throws Exception {
+        // there's nothing further up: a higher limit wouldn't help, so it isn't said to
+        final List<String> assets = assets(with(Limit.CALLS_UP, 1), NAMED + """
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void top(Named n) throws Exception { digest(n); }
+                """);
+        assertTrue(assets.stream().noneMatch(a -> a.contains("calls-up")), assets.toString());
+    }
+
+    @Test
+    void inputsPerMethod() throws Exception {
+        final String code = NAMED + """
+                static void digest(Named n, boolean b) throws Exception {
+                    MessageDigest.getInstance(b ? n.alg() : "SHA-512");
+                }
+                static void sha() throws Exception { digest(new Sha(), true); }
+                static void md() throws Exception { digest(new Md(), true); }
+                """;
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest", "SHA-512 in digest"), Limits.defaults(), code);
+        // their classes are taken together, which gives the same here, but it isn't known to
+        assertAssets(List.of("MD5 in digest, inputs-per-method", "SHA-256 in digest, inputs-per-method",
+                "SHA-512 in digest, inputs-per-method"), with(Limit.INPUTS_PER_METHOD, 1), code);
+    }
+
+    @Test
+    void alternativesPerObject() throws Exception {
+        final String code = """
+                static void key(int i) throws Exception {
+                    KeyGenerator g = KeyGenerator.getInstance("AES");
+                    g.init(i == 0 ? 128 : i == 1 ? 192 : 256);
+                    g.generateKey();
+                }
+                """;
+        final List<String> all = assets(Limits.defaults(), code);
+        assertTrue(all.stream().noneMatch(a -> a.contains(",")), all.toString());
+        final List<String> limited = assets(with(Limit.ALTERNATIVES_PER_OBJECT, 2), code);
+        assertTrue(limited.size() < all.size(), limited.toString());
+        assertTrue(limited.stream().allMatch(a -> a.endsWith(", alternatives-per-object")), limited.toString());
+    }
+
+    @Test
+    void constantsPerValueACallerPasses() throws Exception {
+        // said where they're chosen, and nothing of the other caller's is lost
+        assertAssets(List.of("MD5 in one", "unknown in many, constants-per-value"), with(Limit.CONSTANTS_PER_VALUE, 2), """
+                static void digest(String alg) throws Exception { MessageDigest.getInstance(alg); }
+                static void many(int i) throws Exception {
+                    digest(i == 0 ? "SHA-256" : i == 1 ? "SHA-384" : "SHA-512");
+                }
+                static void one() throws Exception { digest("MD5"); }
+                """);
+    }
+
+    @Test
+    void combinationsPerCall() throws Exception {
+        final String code = """
+                static String name(String family, String size) { return family + size; }
+                static void digest(String family, boolean b) throws Exception {
+                    MessageDigest.getInstance(name(family, b ? "-256" : "-512"));
+                }
+                static void make(boolean b) throws Exception { digest("SHA", b); }
+                """;
+        assertAssets(List.of("SHA-256 in make", "SHA-512 in make"), Limits.defaults(), code);
+        final List<String> limited = assets(with(Limit.COMBINATIONS_PER_CALL, 1), code);
+        assertTrue(!limited.isEmpty() && limited.stream().allMatch(a -> a.endsWith(", combinations-per-call")),
+                limited.toString());
+    }
+
+    @Test
+    void inputsPerCaller() throws Exception {
+        final String code = """
+                static void digest(String family, String size) throws Exception { MessageDigest.getInstance(family + size); }
+                static void sized(String family) throws Exception { digest(family, "-256"); digest(family, "-512"); }
+                static void make() throws Exception { sized("SHA"); }
+                """;
+        assertAssets(List.of("SHA-256 in make", "SHA-512 in make"), Limits.defaults(), code);
+        final List<String> limited = assets(with(Limit.INPUTS_PER_CALLER, 1), code);
+        assertTrue(!limited.isEmpty() && limited.stream().allMatch(a -> a.contains("inputs-per-caller")), limited.toString());
+    }
+
+    @Test
+    void sourcesPerValue() throws Exception {
+        final String code = """
+                static abstract class Base { String alg; }
+                static class A extends Base { A(String a) { alg = a; } }
+                static class B extends Base { B(String b) { alg = b; } }
+                static void digest(Base b) throws Exception { MessageDigest.getInstance(b.alg); }
+                static void make(Base any) throws Exception { digest(any); new A("SHA-256"); new B("SHA-512"); }
+                """;
+        final List<String> all = assets(Limits.defaults(), code);
+        assertTrue(all.size() >= 2 && all.stream().noneMatch(a -> a.contains(",")), all.toString());
+        final List<String> limited = assets(with(Limit.SOURCES_PER_VALUE, 1), code);
+        assertTrue(limited.stream().anyMatch(a -> a.contains("sources-per-value")), limited.toString());
+    }
+
+    @Test
+    void callsDown() throws Exception {
+        final String code = NAMED + """
+                static String g1(Named n) { return n.alg(); }
+                static String g2(Named n) { return g1(n); }
+                static String g3(Named n) { return g2(n); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(g3(n)); }
+                static void make() throws Exception { digest(new Sha()); }
+                """;
+        assertAssets(List.of("SHA-256 in digest"), Limits.defaults(), code);
+        final List<String> limited = assets(with(Limit.CALLS_DOWN, 1), code);
+        assertTrue(!limited.isEmpty() && limited.stream().allMatch(a -> a.endsWith(", calls-down")), limited.toString());
+    }
+
+    /** A helper of many callers, as any program has: no limit is on those. */
+    @Test
+    void aHelperOfManyCallers() throws Exception {
+        final String callers = IntStream.range(0, 100).mapToObj(i -> """
+                static void c%d() throws Exception { digest("SHA-%s"); }
+                """.formatted(i, i % 2 == 0 ? "256" : "512")).collect(Collectors.joining());
+        final List<String> assets = assets(Limits.defaults(), """
+                static void digest(String alg) throws Exception { MessageDigest.getInstance(alg); }
+                """ + callers);
+        assertEquals(100, assets.size(), assets.toString());
+        assertTrue(assets.stream().noneMatch(a -> a.contains(",")), assets.toString());
+    }
+
+    private static Limits with(Limit limit, int value) {
+        return Limits.defaults().with(limit, value);
+    }
+
+    private void assertAssets(List<String> expected, Limits limits, String members) throws IOException {
+        assertEquals(expected, assets(limits, members));
+    }
+
+    /** The assets found, each as {@code <name> in <method>} with the limits that made it less precise. */
+    private List<String> assets(Limits limits, String members) throws IOException {
+        final Path app = TestJars.compile(tmp, "app", Map.of("org/app/App.java", """
+                package org.app;
+                import java.security.*;
+                import javax.crypto.*;
+                public class App {
+                %s
+                }
+                """.formatted(members)), null);
+        final ArtifactCoordinates artifact = coords("org.app/app/1.0");
+        final List<String> result = new ArrayList<>();
+        try (JarCache jars = new JarCache()) {
+            for (CryptoAsset a : Scans.read(jars, Map.of(artifact, app), (x, m) -> true, limits).scan(artifact).assets()) {
+                for (AssetOccurrence o : a.occurrences()) {
+                    result.add(a.name() + " in " + o.location().method().name()
+                            + (o.limits().isEmpty() ? "" : ", " + String.join(", ", o.limits())));
+                }
+            }
+        }
+        result.sort(null);
+        return result;
+    }
+}

@@ -15,6 +15,8 @@ import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoAsset;
 import io.github.aloubyansky.cryptid.CryptoAssetProperties;
 import io.github.aloubyansky.cryptid.CryptoInventory;
+import io.github.aloubyansky.cryptid.Limit;
+import io.github.aloubyansky.cryptid.OccurrenceMarks;
 import io.github.aloubyansky.cryptid.model.StatedAssets;
 
 /**
@@ -55,6 +57,8 @@ public final class AssetCollector {
      */
     public void add(StatedAssets finding, Function<CodeLocation, AssetOccurrence.Role> roles) {
         final Map<StatedAssets.Asset, CryptoAsset> added = new IdentityHashMap<>();
+        final OccurrenceMarks limited = OccurrenceMarks
+                .limited(finding.limited() ? List.of(Limit.ALTERNATIVES_PER_OBJECT) : List.of());
         for (StatedAssets.Asset a : finding.assets()) {
             final CryptoAsset asset = asset(a, added);
             for (StatedAssets.Place p : a.places()) {
@@ -62,7 +66,7 @@ public final class AssetCollector {
                 if (location == null) {
                     throw new IllegalStateException("No code location for occurrence " + p.at() + " of " + asset);
                 }
-                inventory.occurrence(asset, location, roles.apply(location), p.at().marks());
+                inventory.occurrence(asset, location, roles.apply(location), p.at().marks().merge(limited));
                 // a value only the JDK's callback on a registered class reads: reported where a
                 // reached use resolves to that class, unless it's there without one, said by none
                 final Map<CodeLocation, Set<String>> classes = served.computeIfAbsent(asset, k -> new HashMap<>(4));

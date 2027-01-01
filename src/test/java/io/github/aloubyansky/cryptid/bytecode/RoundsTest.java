@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
+import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Programs;
 
@@ -53,7 +54,7 @@ class RoundsTest {
         }
         return new DemandCallIndex(Programs.read(cache,
                 List.of(InputArtifact.builder(new ArtifactCoordinates("g", "app", null, "jar", "1"), jar).build())), c -> false,
-                (a, m) -> true);
+                (a, m) -> true, new LimitMeter(Limits.defaults()));
     }
 
     private static Supplier<List<Object>> valuesOf(DemandCallIndex index, String method) {
