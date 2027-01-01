@@ -1486,6 +1486,77 @@ class CommonCodeTest {
                 """);
     }
 
+    /** A name chosen by a boolean: the caller decides it. */
+    @Test
+    @Disabled("P51 in docs/roadmap.md: booleans callers pass aren't followed")
+    void nameChosenByABoolean() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static void of(boolean strong) throws Exception { MessageDigest.getInstance(strong ? "SHA-256" : "MD5"); }
+                static void digest() throws Exception { of(true); }
+                """);
+    }
+
+    /** A row of a table picked by the key a caller passes. */
+    @Test
+    @Disabled("P52 in docs/roadmap.md: a caller's key picks any row")
+    void rowOfACallersKey() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Md { final String alg; Md(String a) { alg = a; } }
+                static final Map<String, Md> TABLE = new HashMap<>();
+                static void fill() { TABLE.put("u1", new Md("SHA-256")); TABLE.put("u2", new Md("MD5")); }
+                static void of(String uri) throws Exception { MessageDigest.getInstance(TABLE.get(uri).alg); }
+                static void digest() throws Exception { of("u1"); }
+                """);
+    }
+
+    /** The name an object gives, passed on to a helper: only the objects given count. */
+    @Test
+    @Disabled("P53 in docs/roadmap.md: what a call passes isn't valued for the objects its method is given")
+    void nameOfAnObjectPassedToAHelper() throws Exception {
+        assertAssets(List.of("SHA-256 in use"), """
+                interface Conf { String alg(); }
+                static class Sha implements Conf { public String alg() { return "SHA-256"; } }
+                static class Md implements Conf { public String alg() { return "MD5"; } }
+                static void of(String name) throws Exception { MessageDigest.getInstance(name); }
+                static void use(Conf c) throws Exception { of(c.alg()); }
+                static void digest() throws Exception { use(new Sha()); }
+                static Conf other() { return new Md(); }
+                """);
+    }
+
+    /** As nameOfAnObjectPassedToAHelper, of a method subclasses implement. */
+    @Test
+    @Disabled("P53 in docs/roadmap.md: what a call passes isn't valued for the objects its method is given")
+    void nameOfThisPassedToAHelper() throws Exception {
+        assertAssets(List.of("SHA-256 in hash"), """
+                static abstract class Hash {
+                    abstract String alg();
+                    void hash() throws Exception { of(alg()); }
+                    static void of(String name) throws Exception { MessageDigest.getInstance(name); }
+                }
+                static class Sha extends Hash { String alg() { return "SHA-256"; } }
+                static class Md extends Hash { String alg() { return "MD5"; } }
+                static void digest() throws Exception { new Sha().hash(); }
+                static Hash other() { return new Md(); }
+                """);
+    }
+
+    /** An object used for one of two kinds only, given with the kind. */
+    @Test
+    @Disabled("P54 in docs/roadmap.md: which constant is given with which object isn't kept")
+    void objectAndConstantGivenTogether() throws Exception {
+        assertAssets(List.of("SHA-1 in digest2", "SHA-256 in digest"), """
+                interface Conf { String alg(); }
+                static class Sha implements Conf { public String alg() { return "SHA-256"; } }
+                static class Md implements Conf { public String alg() { return "MD5"; } }
+                static void of(Conf c, String kind) throws Exception {
+                    MessageDigest.getInstance(kind.equals("own") ? c.alg() : "SHA-1");
+                }
+                static void digest() throws Exception { of(new Sha(), "own"); }
+                static void digest2() throws Exception { of(new Md(), "default"); }
+                """);
+    }
+
     /**
      * A method calling itself with a longer name each time: how often isn't known, so neither are the names after the first.
      */

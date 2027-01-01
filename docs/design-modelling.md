@@ -808,6 +808,17 @@ The first of the last two rows gives some answers too early, the second only rig
 
 **Places (D31, agreed 2027-01-01).** A caller that passes a constant it chose by what it's given itself is no place, its caller is: by the location rule only the one deciding is. Where several values decide, as for a name put together from parts chosen in two places, it's the outermost caller choosing one of them, where the whole name is settled: a place on the way down from another is none. Where neither is a caller of the other, both are.
 
+**Constants and objects together, tried (2027-01-01)** in a scratch copy, by four examples of ordinary code and on the three applications:
+
+| | Examples | Jenkins, Keycloak and WildFly |
+| --- | --- | --- |
+| Which constant goes with which object (P54) | wrong names without it | no name changes: each call whose name a constant decides was interpreted with every object its callers give, and none gave another name for another object |
+| `boolean`s as constants (P51) | followed | 74, 74 and 98 entries move to the caller deciding, none reached; same time |
+| The row a caller's key picks (P52) | not followed | 2 of 14 such calls on Keycloak and 11 of 31 on WildFly have callers with known keys |
+| A name an object gives, passed to a helper (P53) | right with the objects callers give used for every call's arguments | that takes 38 s of detecting instead of 18 on Keycloak, 65 instead of 20 on WildFly, and about 200 `unknown`s more on each |
+
+So giving both together isn't what's missing most. Proposed: P51 and P52 complete C, as both are about constants and need no walk of their own; P53 and P54 go with D, one walk for objects and constants.
+
 ##### Limits (agreed 2027-01-01)
 
 A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:
