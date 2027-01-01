@@ -821,6 +821,29 @@ So giving both together isn't what's missing most. `boolean`s and keys callers p
 
 **A row a caller's key picks** is reported at the caller passing the key, as chosen there (`CallResolver.selectRows`). Callers whose keys aren't known have a finding of their own, with every row as an alternative and what they do with it: a caller decrypting with any row isn't part of what the one encrypting with a known row does. What's unknown about the rows, e.g. one read from a file, is said of that finding.
 
+##### One walk for objects and constants, tried (2027-01-01)
+
+P53 in a scratch copy: where `ConstantInputResolver` reaches an argument, it's valued for the objects callers give the calling method, as a crypto call's own arguments are. Why that was slow when first tried, by cause:
+
+| Cause | Effect | What to do |
+| --- | --- | --- |
+| Every argument of every call was valued | twice the time | only those a question reaches, once each |
+| An object some caller doesn't know gave what any of its class holds, e.g. `new ASN1ObjectIdentifier(oid.getId())`, which every copy passed on | 198 `unknown`s on Keycloak, and most of the time | what relies on an object that isn't known isn't taken: the value stays as it was |
+| A call was another `Site` each time its arguments were valued, and places are told apart by it | inputs of methods calling each other never ended, on WildFly | one `Site` for a call. `ConstantInputResolver` makes them anew already where constants decide; none of ten examples made it go on forever |
+| Values nothing is known of were asked about, too: which objects a method is given takes its callers interpreted | 32,900 methods instead of 22,300 on Keycloak, 6 s, for no name; 14 `unknown`s more | see below |
+
+Detecting, in seconds, and what changes:
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Before | 4.3 | 18.3 | 19.9 |
+| Asked where there may be names of other objects | 4.3-4.4 | 18.6-18.7 | 20.0-21.0 |
+| Entries gone, new | 1, 0 | 7, 0 | 1, 0 |
+| Asked where nothing is known, too | 4.4-4.7 | 25.0 | 25.4-25.7 |
+| Entries gone, new | 1, 0 | 8, 14 | 14, 47 |
+
+Agreed: asked only where there may be names of other objects. What nothing is known of stays `unknown`, so nothing is hidden. Both make the examples of P53 right. Which constant goes with which object (P54) takes the inputs of both from one walk.
+
 ##### Limits (agreed 2027-01-01)
 
 A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:

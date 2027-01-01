@@ -1590,6 +1590,16 @@ class CommonCodeTest {
                 """);
     }
 
+    /** A boolean a caller passes says whether the name is the one it passes, too, or a constant. */
+    @Disabled("P55 in docs/roadmap.md: what selects a value isn't kept where one of the choices is a parameter")
+    @Test
+    void givenNameOrConstantChosenByABoolean() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static void of(String name, boolean own) throws Exception { MessageDigest.getInstance(own ? name : "MD5"); }
+                static void digest() throws Exception { of("SHA-256", true); }
+                """);
+    }
+
     /** The name an object gives, passed on to a helper: only the objects given count. */
     @Test
     @Disabled("P53 in docs/roadmap.md: what a call passes isn't valued for the objects its method is given")
