@@ -1788,7 +1788,6 @@ class CommonCodeTest {
 
     /** An object used for one of two kinds only, given with the kind. */
     @Test
-    @Disabled("P54 in docs/roadmap.md: which constant is given with which object isn't kept")
     void objectAndConstantGivenTogether() throws Exception {
         assertAssets(List.of("SHA-1 in digest2", "SHA-256 in digest"), """
                 interface Conf { String alg(); }
@@ -1799,6 +1798,24 @@ class CommonCodeTest {
                 }
                 static void digest() throws Exception { of(new Sha(), "own"); }
                 static void digest2() throws Exception { of(new Md(), "default"); }
+                """);
+    }
+
+    /** The JDK may call one of a helper's callers with an object of its own: nothing calls that in the program. */
+    @Test
+    void objectPassedOnByAMethodTheJdkCalls() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                interface Conf { String alg(); }
+                static class Sha implements Conf { public String alg() { return "SHA-256"; } }
+                static class Md implements Conf { public String alg() { return "MD5"; } }
+                static class Each implements java.util.function.Consumer<Conf> {
+                    public void accept(Conf c) { digest(c); }
+                }
+                static void digest(Conf c) {
+                    try { MessageDigest.getInstance(c.alg()); } catch (Exception e) { throw new RuntimeException(e); }
+                }
+                static void sha() { digest(new Sha()); }
+                static void each(List<Conf> all) { all.forEach(new Each()); }
                 """);
     }
 

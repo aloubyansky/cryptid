@@ -39,7 +39,7 @@ class DependencyDirectionTest {
             Set.of("Frame", "MeetingPoints"));
 
     /** What follows values between methods, per question. */
-    private static final Set<String> FOLLOWING = Set.of("CallResolver", "Callers", "ConstantInputResolver",
+    private static final Set<String> FOLLOWING = Set.of("CallResolver", "Callers",
             "DemandCallIndex", "Flow", "GivenValues", "MethodInputResolver", "ObjectCalls");
 
     /** What's asked by it, and works that out. */

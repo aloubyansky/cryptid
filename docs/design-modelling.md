@@ -523,8 +523,8 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
-| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects (`MethodInputResolver`), and one for constants (`ConstantInputResolver`); `GivenObjects`, `CallerWalk` and `Evaluation` are gone. `boolean`s and keys of tables callers pass are followed, too. Giving a method both together goes with D |
-| D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
+| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects, and one for constants; `GivenObjects`, `CallerWalk` and `Evaluation` are gone. `boolean`s and keys of tables callers pass are followed, too. Giving a method both together goes with D |
+| D | Step 6 for objects: what's called on them, and where they go. Built 2027-01-01: [one walk up the callers](#one-class-for-both-walks-tried-2027-01-01) for constants and objects, `MethodInputResolver`, given to a method together. Left: how a way through the calls is kept | one `Path` in place of four types |
 
 C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
 
@@ -546,10 +546,9 @@ flowchart TB
   subgraph following [Following: per question]
     callers["Callers"]
     given["GivenValues"]
-    inputs["MethodInputResolver"]
+    inputs["MethodInputResolver<br/>two instances"]
     flow["Flow"]
     objects["ObjectCalls"]
-    constants["ConstantInputResolver"]
     resolver["CallResolver<br/>the questions, an interface"]
   end
   rounds["<b>Rounds</b><br/>interprets until nothing is missing"]
@@ -559,11 +558,10 @@ flowchart TB
     kept["<b>KeptResults</b><br/>final results, and what's missing"]
   end
   analyzer["<b>Analyzer</b>, with StoresAtCalls, ProgramHeap"]
-  index --> rounds & callers & given & constants
+  index --> rounds & callers & given & inputs
   callers --> objects
   given --> inputs
-  inputs --> facts
-  constants --> callers & objects & facts
+  inputs --> callers & objects & facts
   objects --> resolver
   flow --> resolver
   rounds --> analyzer & apart & kept
@@ -578,7 +576,7 @@ flowchart TB
 | `Analyzer` | one for the program: the queue, the heap, what each method's latest result says | the run | within a round |
 | `Facts` | the calls reaching a method, a call's inputs, a method's calls with an input, what an object is given; from `DemandCallIndex` and `Callers.reaching` | the run | never within a question |
 | `Rounds` | `round`, `tellApart`, `fillHeap`, `keep`; from `DemandCallIndex` | the run | |
-| `ConstantInputResolver` | the constants callers give a method, with where they're chosen; in place of `CallerWalk` and `Evaluation` (step C) | a round | |
+| `MethodInputResolver` | what callers give a method: constants, with where they're chosen, and objects; in place of `CallerWalk` and `Evaluation` (step C), and of a walk of its own for objects (step D) | a round | |
 | `MethodResult`; `Site`, `Hit`, `Route`, `Call` and the like, `Gap` | from `Analyzer`, `Callers` and `Flow`, types of their own | | never |
 
 - **`Call` says its artifact only**; whoever needs the analysis asks `Facts`, or `CallResolver.inCaller`.
@@ -694,7 +692,7 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 | The argument is | Example | Answered by | Jenkins, Keycloak, WildFly |
 | --- | --- | --- | --- |
 | known in the method | `getInstance("MD5")` | its interpretation | 154, 944, 1,017 |
-| a parameter | `getInstance(name)` | `ConstantInputResolver`, up the callers | 53, 105, 141 |
+| a parameter | `getInstance(name)` | `MethodInputResolver`, up the callers | 53, 105, 141 |
 | chosen by a parameter | `strong ? "SHA-512" : "MD5"` | the same walk, then the method interpreted with the caller's constants (`Constants`) | 7, 29, 58 |
 | a field of a known object | `conf.alg` | the heap (`ProgramHeap.given`) | 0, 25, 30 |
 | a field of `this` | `this.alg` | `MethodInputResolver` since 2027-01-01, before that a walk of its own | 12, 48, 67 |
@@ -742,14 +740,14 @@ Where it has to differ from a run, it's as all runs are looked at together:
 
 **Steps**, each keeping the three CBOMs the same or better, with time and memory measured:
 
-1. Parameters, and choices made by them, names put together from them (P27) among these. Built 2027-01-01: `ConstantInputResolver` is the one walk up the callers for constants. A choice by a `boolean` is still reported where it's made, not at the caller.
+1. Parameters, and choices made by them, names put together from them (P27) among these. Built 2027-01-01: `ConstantInputResolver`, now `MethodInputResolver`, is the one walk up the callers for constants. A choice by a `boolean` is still reported where it's made, not at the caller.
 2. Objects. Built 2027-01-01 for who gives them: `MethodInputResolver` is the one walk up the callers for the objects a method is given, `this` and arguments, for choices by an object's class (`GivenValues`) and for fields of `this` (in place of `Callers.onReceiver`), without a limit on the calls up:
    - a method's inputs are found once for all questions of a round, and only what's new of a caller's is passed on, so that calls in a circle end;
    - a method nothing calls gives no object (D27), but what it chooses itself beside that stays;
    - asked for all objects of `this`, it stops at the first that isn't known, as nothing found further up changes the answer. Without that, WildFly took 73 s detecting instead of 20;
    - for fields, an object keeps which call of a factory returned it, and whether it's a row looked up.
 
-   `MethodInput` has both constants and objects, and a method is interpreted with one (built 2027-01-01, `GivenObjects` is gone). Nothing gives both together yet: `ConstantInputResolver` gives constants, `GivenValues` objects.
+   `MethodInput` has both constants and objects, and a method is interpreted with one (built 2027-01-01, `GivenObjects` is gone). `MethodInputResolver` gives both together since step D.
 
    **Left**: giving both at once; `StoredParam` and `ThisOf` where they stand for objects that aren't known; the program's own objects standing in for one that isn't known (P48), with the trial's limit of 16 classes to be looked at. It bears on P1, P5, P16 and P41.
 3. Blocks (P31, P39), within one method.
@@ -865,6 +863,15 @@ The last isn't to be taken: an object's field read with the object given is a co
 - 10 reached entries of Keycloak's SAML encryption say that they may be others (`open-values`) where they didn't, not traced.
 
 It takes about 100 lines less than the two classes.
+
+**Built (2027-01-01).** `MethodInputResolver` is the one walk up the callers, in place of both classes. The CBOMs of Jenkins, Keycloak and WildFly are the same as before in every detail. Other than in the trial:
+
+- An input is its constants, each with where it's chosen, and a `MethodInput` with the objects, kept apart. So each has its own limit, and a parameter may be asked about for both.
+- `inputs-per-method` holds for each method on the way. Beyond it, objects given with the same constants are one input; those given with other constants stay apart.
+- An object a method passes on that the JDK may call isn't known, also if nothing in the program calls that method. The trial took it for none, which would have left names out.
+- The 10 entries of SAML encryption: where only the objects a caller gives are known, not the constants, they leave names out, and whether it may be another name stays as it was.
+
+There are two instances a round: one follows constants, and asks what objects hold, which the other answers.
 
 ##### Limits (agreed 2027-01-01)
 

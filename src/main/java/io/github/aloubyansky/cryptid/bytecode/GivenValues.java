@@ -1,17 +1,15 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import java.lang.constant.ClassDesc;
-import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.bytecode.MethodInterpreter.GivenOnes;
-import io.github.aloubyansky.cryptid.program.Calls;
 
 /**
  * What an argument of a call may be, for the objects the callers of its method give: where a method
@@ -28,22 +26,29 @@ final class GivenValues {
 
     private final Facts facts;
     private final LimitMeter limits;
-    private final Calls calls;
     private final Set<String> analyzedClasses;
-    /** What callers give, as of the last round. */
+    private final Supplier<MethodInputResolver> fresh;
+    /** The objects callers give, as of the last round. */
     private volatile MethodInputResolver inputs;
 
-    GivenValues(Facts facts, Calls calls, Set<String> analyzedClasses) {
+    /**
+     * Starts with nothing known.
+     *
+     * @param facts the program's methods
+     * @param analyzedClasses internal names of the program's classes
+     * @param fresh makes what finds the objects callers give, for a round
+     */
+    GivenValues(Facts facts, Set<String> analyzedClasses, Supplier<MethodInputResolver> fresh) {
         this.facts = facts;
         this.limits = facts.limits();
-        this.calls = calls;
+        this.fresh = fresh;
         this.analyzedClasses = analyzedClasses;
         nextRound();
     }
 
     /** Forgets what callers give: what's interpreted since may give more. */
     void nextRound() {
-        inputs = new MethodInputResolver(facts, calls);
+        inputs = fresh.get();
     }
 
     /**
@@ -76,7 +81,7 @@ final class GivenValues {
         if (fields.none() && !ofAnyObject && !MethodInput.objectsMayTellMore(alone, analyzedClasses::contains)) {
             return alone;
         }
-        final GivenOnes used = used(facts.result(method)).or(fields);
+        final GivenOnes used = facts.objectsCallsUse(method).or(fields);
         if (used.none()) {
             return alone;
         }
@@ -122,25 +127,6 @@ final class GivenValues {
         return null;
     }
 
-    /** The objects given to a method that its calls into analyzed code are on, or pass on. */
-    private GivenOnes used(MethodResult method) {
-        boolean self = false;
-        long params = 0;
-        for (CallSite cs : method == null ? List.<CallSite> of() : method.calls()) {
-            // what's asked about comes from what a call returns
-            if (cs.descriptor.endsWith(")V") || !analyzedClasses.contains(cs.owner)) {
-                continue;
-            }
-            self |= !cs.isStatic && cs.receiver.mayBeThis();
-            params |= cs.isStatic ? 0 : cs.receiver.params();
-            for (AVal a : cs.args) {
-                self |= a.mayBeThis();
-                params |= a.params();
-            }
-        }
-        return new GivenOnes(self, params == 0 ? 0 : params & objects(method.method()));
-    }
-
     /**
      * The inputs with the objects only where every call says which it gives. One that doesn't may give
      * any of the class, so what any of them holds is a value the argument may have: leaving out what those
@@ -174,19 +160,6 @@ final class GivenValues {
             }
             result.add(
                     in == MethodInput.NONE ? in : MethodInput.ofObjects(self ? in.self() : MethodInput.ofAny(in.self()), of));
-        }
-        return result;
-    }
-
-    /** The parameters of a method objects with methods of their own are passed for, one bit each. */
-    private static long objects(String method) {
-        long result = 0;
-        final List<ClassDesc> types = MethodTypeDesc.ofDescriptor(method.substring(method.indexOf('('))).parameterList();
-        for (int p = 0; p < types.size() && p < AVal.MAX_PARAMS; p++) {
-            final ClassDesc t = types.get(p);
-            if (t.isClassOrInterface() && !t.descriptorString().equals("Ljava/lang/String;")) {
-                result |= 1L << p;
-            }
         }
         return result;
     }

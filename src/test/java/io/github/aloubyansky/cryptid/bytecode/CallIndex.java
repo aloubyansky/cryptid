@@ -24,7 +24,7 @@ import io.github.aloubyansky.cryptid.program.JarModels;
  * analyzed classes of all artifacts, filled by interpreting every method of every artifact, as
  * phase A did before detection-driven analysis (docs/foundation.md). Resolves values passed into
  * a method from its callers, within an artifact and across artifacts, through {@link
- * ConstantInputResolver}.
+ * MethodInputResolver}.
  *
  * <p>
  * It records, for every call to a method of an analyzed class, the constants and parameter
@@ -72,6 +72,21 @@ public final class CallIndex implements CallResolver {
         }
 
         @Override
+        public MethodInterpreter.GivenOnes objectsUsed(String method) {
+            return MethodInterpreter.GivenOnes.NONE;
+        }
+
+        @Override
+        public Map<String, Set<AVal.Alloc>> objectsOf(AVal value, MethodInput given) {
+            return null;
+        }
+
+        @Override
+        public Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, MethodInput given) {
+            return null;
+        }
+
+        @Override
         public Set<Object> constantsOf(AVal value) {
             return value.exactConsts();
         }
@@ -86,7 +101,7 @@ public final class CallIndex implements CallResolver {
     private final StoresAtCalls stores;
     private final Map<String, List<Site>> byInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Site>> byDeclaring;
-    private ConstantInputResolver constants;
+    private MethodInputResolver constants;
     private int round = -1;
     private final Map<String, List<Call>> callsByInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Call>> callsByDeclaring;
@@ -240,12 +255,12 @@ public final class CallIndex implements CallResolver {
         constants = constantsOf(whole == null ? NOTHING_INTERPRETED : whole.interpreted());
     }
 
-    private ConstantInputResolver constantsOf(Interpreted methods) {
-        return new ConstantInputResolver(methods, calls, this, source -> byDeclaring.getOrDefault(source, List.of()));
+    private MethodInputResolver constantsOf(Interpreted methods) {
+        return new MethodInputResolver(methods, calls, this, source -> byDeclaring.getOrDefault(source, List.of()));
     }
 
     /** What callers pass, as of the last round of the index behind this one. */
-    private synchronized ConstantInputResolver constants() {
+    private synchronized MethodInputResolver constants() {
         if (round != whole.rounds()) {
             round = whole.rounds();
             constants = constantsOf(whole.interpreted());

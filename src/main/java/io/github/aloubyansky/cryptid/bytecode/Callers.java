@@ -103,13 +103,14 @@ public final class Callers {
      *
      * @param objects the calls on objects in the caller's artifact, or {@code null} to leave fields
      *        of objects to resolve through all callers of the storing methods
-     * @return the site, or {@code null} if no argument is of a type values are resolved for
+     * @return the site
      */
     static Site site(Call c, ObjectCalls objects) {
-        final Site site = Site.of(c);
-        if (site == null) {
-            return null;
-        }
+        final Site some = Site.of(c);
+        // one passing nothing but this, or what values aren't resolved for, calls the method, too
+        final Site site = some != null ? some
+                : new Site(c.caller(), c.call(), c.artifact(), c.prefix() + c.caller().sourceFile(),
+                        new Arg[c.call().args.length]);
         for (int p = 0; p < site.args().length; p++) {
             final AVal a = c.call().args[p];
             if (site.args()[p] == null || a.stored().stream().allMatch(AVal.StoredParam::anyObject)) {

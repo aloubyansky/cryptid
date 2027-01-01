@@ -66,6 +66,40 @@ class LimitsTest {
                 "SHA-512 in digest, inputs-per-method"), with(Limit.INPUTS_PER_METHOD, 1), code);
     }
 
+    /** The limit is each method's on the way, or those given to several parameters multiply with each call in between. */
+    @Test
+    void inputsPerMethodInBetween() throws Exception {
+        final String code = NAMED + """
+                static void digest(Named n) throws Exception {
+                    MessageDigest.getInstance(System.nanoTime() > 0 ? n.alg() : "SHA-512");
+                }
+                static void either(Named a, Named b) throws Exception { digest(a); digest(b); }
+                static void sha() throws Exception { either(new Sha(), new Sha()); either(new Md(), new Sha()); }
+                static void md() throws Exception { either(new Md(), new Md()); either(new Sha(), new Md()); }
+                """;
+        // digest is given no more than two, and either, which is asked about one of its parameters at a time, too
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest", "SHA-512 in digest"), with(Limit.INPUTS_PER_METHOD, 2),
+                code);
+        assertAssets(List.of("MD5 in digest, inputs-per-method", "SHA-256 in digest, inputs-per-method",
+                "SHA-512 in digest, inputs-per-method"), with(Limit.INPUTS_PER_METHOD, 1), code);
+    }
+
+    /** Objects taken together are still told apart by the constants given with them. */
+    @Test
+    void inputsPerMethodWithConstants() throws Exception {
+        final String code = NAMED + """
+                static void of(Named n, String kind) throws Exception {
+                    MessageDigest.getInstance(kind.equals("own") ? n.alg() : "SHA-1");
+                }
+                static void sha() throws Exception { of(new Sha(), "own"); }
+                static void md() throws Exception { of(new Md(), "default"); }
+                """;
+        assertAssets(List.of("SHA-1 in md", "SHA-256 in sha"), Limits.defaults(), code);
+        // the same, but it isn't known to be
+        assertAssets(List.of("SHA-1 in md, inputs-per-method", "SHA-256 in sha, inputs-per-method"),
+                with(Limit.INPUTS_PER_METHOD, 1), code);
+    }
+
     @Test
     void alternativesPerObject() throws Exception {
         final String code = """

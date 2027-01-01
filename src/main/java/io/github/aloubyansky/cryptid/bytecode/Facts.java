@@ -1,5 +1,7 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -13,6 +15,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.Limit;
+import io.github.aloubyansky.cryptid.bytecode.MethodInterpreter.GivenOnes;
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Calls;
@@ -229,17 +232,19 @@ final class Facts implements Interpreted {
     }
 
     /** The objects a value is, by class, in a method given some itself, see {@link Analyzer#objectsOf}. */
-    Map<String, Set<AVal.Alloc>> objectsOf(AVal value, MethodInput given) {
+    @Override
+    public Map<String, Set<AVal.Alloc>> objectsOf(AVal value, MethodInput given) {
         return analyzer.objectsOf(value, given);
     }
 
     /** The objects a value is, each as it was returned and looked up, see {@link HeapView#eachOf}. */
-    Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, MethodInput given) {
+    @Override
+    public Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, MethodInput given) {
         return analyzer.eachOf(value, method, given);
     }
 
     /** Whose fields a method reads, see {@link Analyzer#fieldsOf}. */
-    MethodInterpreter.GivenOnes fieldsOf(String method) {
+    GivenOnes fieldsOf(String method) {
         return analyzer.fieldsOf(method);
     }
 
@@ -268,5 +273,43 @@ final class Facts implements Interpreted {
         synchronized (models) {
             return models.methodsCalling(tests);
         }
+    }
+
+    @Override
+    public GivenOnes objectsUsed(String method) {
+        return objectsCallsUse(method).or(fieldsOf(method));
+    }
+
+    /** The objects given to a method that its calls into analyzed code are on, or pass on. */
+    GivenOnes objectsCallsUse(String method) {
+        final MethodResult result = result(method);
+        boolean self = false;
+        long params = 0;
+        for (CallSite cs : result == null ? List.<CallSite> of() : result.calls()) {
+            // what's asked about comes from what a call returns
+            if (cs.descriptor.endsWith(")V") || !analyzedClasses.contains(cs.owner)) {
+                continue;
+            }
+            self |= !cs.isStatic && cs.receiver.mayBeThis();
+            params |= cs.isStatic ? 0 : cs.receiver.params();
+            for (AVal a : cs.args) {
+                self |= a.mayBeThis();
+                params |= a.params();
+            }
+        }
+        return new GivenOnes(self, params == 0 ? 0 : params & objectParameters(method));
+    }
+
+    /** The parameters of a method objects with methods of their own are passed for, one bit each. */
+    private static long objectParameters(String method) {
+        long result = 0;
+        final List<ClassDesc> types = MethodTypeDesc.ofDescriptor(method.substring(method.indexOf('('))).parameterList();
+        for (int p = 0; p < types.size() && p < AVal.MAX_PARAMS; p++) {
+            final ClassDesc t = types.get(p);
+            if (t.isClassOrInterface() && !t.descriptorString().equals("Ljava/lang/String;")) {
+                result |= 1L << p;
+            }
+        }
+        return result;
     }
 }

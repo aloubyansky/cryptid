@@ -28,7 +28,7 @@ import io.github.aloubyansky.cryptid.program.Program;
  *
  * <p>
  * It puts the parts together: {@link Rounds} has the {@link Analyzer} interpret, {@link Facts} is
- * what's known then, {@link Callers}, {@link GivenValues} and {@link ConstantInputResolver} follow values over it.
+ * what's known then, {@link Callers}, {@link GivenValues} and {@link MethodInputResolver} follow values over it.
  *
  * <p>
  * Thread-safe, for questions asked by several threads; interpreting is done by one. Interpretations are
@@ -48,8 +48,10 @@ public final class DemandCallIndex implements CallResolver {
     private final GivenValues givenValues;
     /** declaring method key -> the call sites reaching it, in {@link Site#ORDER} */
     private final KeptResults.Answers<List<Site>> sites;
-    /** What callers pass, as of the last round. */
-    private volatile ConstantInputResolver constants;
+    /**
+     * The constants callers pass, as of the last round: not the one {@link GivenValues} has, see {@link MethodInputResolver}.
+     */
+    private volatile MethodInputResolver constants;
 
     /**
      * Creates an index over a program.
@@ -84,9 +86,9 @@ public final class DemandCallIndex implements CallResolver {
         analyzer.recordOrderOf(orderOf);
         this.rounds = new Rounds(analyzer, kept, fields, stores);
         this.facts = new Facts(program, analyzer, kept, fields, stores);
-        this.givenValues = new GivenValues(facts, program.calls(), program.classNames());
         this.sites = kept.answers(this::findSites);
-        this.constants = constants();
+        this.givenValues = new GivenValues(facts, program.classNames(), this::inputs);
+        this.constants = inputs();
     }
 
     @Override
@@ -110,7 +112,7 @@ public final class DemandCallIndex implements CallResolver {
         final boolean more = rounds.next();
         if (more) {
             givenValues.nextRound();
-            constants = constants();
+            constants = inputs();
         }
         return more;
     }
@@ -215,18 +217,15 @@ public final class DemandCallIndex implements CallResolver {
         return program.artifact(artifact).view();
     }
 
-    private ConstantInputResolver constants() {
-        return new ConstantInputResolver(facts, program.calls(), this, sites::of);
+    private MethodInputResolver inputs() {
+        return new MethodInputResolver(facts, program.calls(), this, sites::of);
     }
 
     /** The call sites reaching a method, by its declaring key: those of the calls reaching it. */
     private List<Site> findSites(String source) {
         final List<Site> result = new ArrayList<>();
         for (Call c : facts.callsTo(source)) {
-            final Site site = Callers.site(c, new ObjectCalls(this));
-            if (site != null) {
-                result.add(site);
-            }
+            result.add(Callers.site(c, new ObjectCalls(this)));
         }
         result.sort(Site.ORDER);
         return List.copyOf(result);

@@ -53,6 +53,37 @@ record MethodInput(Map<String, Set<AVal.Alloc>> self, List<Map<String, Set<AVal.
         return ofObjects(self, Arrays.asList(objects));
     }
 
+    /** These objects, with constants for parameters. */
+    MethodInput with(List<Object> constants) {
+        return new MethodInput(self, objects, constants);
+    }
+
+    /** The same objects as inputs with one class of each only. */
+    List<MethodInput> eachClassApart() {
+        List<MethodInput> result = List.of(this);
+        for (int p = -1; p < objects.size(); p++) {
+            final Map<String, Set<AVal.Alloc>> of = p < 0 ? self : objects.get(p);
+            if (of == null || of.size() < 2) {
+                continue;
+            }
+            final List<MethodInput> apart = new ArrayList<>(result.size() * of.size());
+            for (MethodInput in : result) {
+                for (Map.Entry<String, Set<AVal.Alloc>> e : of.entrySet()) {
+                    final Map<String, Set<AVal.Alloc>> one = Map.of(e.getKey(), e.getValue());
+                    if (p < 0) {
+                        apart.add(ofObjects(one, in.objects));
+                    } else {
+                        final List<Map<String, Set<AVal.Alloc>>> params = new ArrayList<>(in.objects);
+                        params.set(p, one);
+                        apart.add(ofObjects(in.self, params));
+                    }
+                }
+            }
+            result = apart;
+        }
+        return result;
+    }
+
     /** What a method nothing calls is given: no object at all, for {@code this} and each parameter. */
     static MethodInput nobody(String method) {
         final int params = MethodTypeDesc.ofDescriptor(method.substring(method.indexOf('('))).parameterCount();
