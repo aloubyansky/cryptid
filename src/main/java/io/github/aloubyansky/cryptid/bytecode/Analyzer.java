@@ -599,7 +599,7 @@ public final class Analyzer {
             if (mm.code().isPresent()) {
                 try {
                     final MethodInterpreter.Interpretation in = MethodInterpreter.interpret(
-                            reads, method, source, mm, mm.code().get(), null, null, recorded);
+                            reads, method, source, mm, mm.code().get(), MethodInput.NONE, recorded);
                     calls.addAll(in.calls());
                     returned = in.returned();
                     if (in.unknownOriginReads() > 0) {
@@ -818,32 +818,18 @@ public final class Analyzer {
      * @param given the objects the method is given
      * @return the objects, by class, or {@code null} if not all classes are known
      */
-    synchronized Map<String, Set<AVal.Alloc>> objectsOf(AVal value, GivenObjects given) {
+    synchronized Map<String, Set<AVal.Alloc>> objectsOf(AVal value, MethodInput given) {
         return new HeapView(settled, Map.of(), given).objectsOf(value);
     }
 
     /** The objects a value of a method may be, each as it was returned and looked up, see {@link HeapView#eachOf}. */
-    synchronized Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, GivenObjects given) {
+    synchronized Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, MethodInput given) {
         return new HeapView(settled, Map.of(), given).eachOf(value, method);
     }
 
     /** The objects a method is given whose fields it reads that may hold several names or sizes. */
     synchronized MethodInterpreter.GivenOnes fieldsOf(String method) {
         return fieldsOf.getOrDefault(method, MethodInterpreter.GivenOnes.NONE);
-    }
-
-    /**
-     * The call sites of a method interpreted for objects it is given, as {@link
-     * #callsGiven(String, MethodInput, Set)} does with constants.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @param given the objects
-     * @param reached receives the limits that made it less precise
-     * @return its call sites, or {@code null} if it can't be interpreted
-     */
-    synchronized List<CallSite> callsGiven(String method, GivenObjects given, Set<Limit> reached) {
-        final MethodInterpreter.Interpretation in = specializer().noting(reached, s -> s.interpret(method, given));
-        return in == null ? null : in.calls();
     }
 
     /**
@@ -1006,8 +992,8 @@ public final class Analyzer {
      * specialization or enum-ordinal inspection is requested.
      */
     private final class Specializer {
-        /** A method, and what it's interpreted for: a {@link MethodInput}, or {@link GivenObjects#key}. */
-        private record Input(String method, Object given) {
+        /** A method, and what it's interpreted for. */
+        private record Input(String method, MethodInput given) {
         }
 
         /** An interpretation, and the limits that made it, or what it's made from, less precise. */
@@ -1085,19 +1071,9 @@ public final class Analyzer {
             }
         }
 
-        /** Interprets a method with a caller's constants over what the fixpoint found, once for the same ones. */
+        /** Interprets a method with what it's given over what the fixpoint found, once for the same. */
         MethodInterpreter.Interpretation interpret(String method, MethodInput given) {
-            return interpret(method, given, settled, given, null);
-        }
-
-        /** Interprets a method for the objects given over what the fixpoint found, once for the same ones. */
-        MethodInterpreter.Interpretation interpret(String method, GivenObjects given) {
-            return interpret(method, given.key(), questionReads, null, given);
-        }
-
-        private MethodInterpreter.Interpretation interpret(String method, Object input, Reads reads, MethodInput given,
-                GivenObjects classes) {
-            final Input key = new Input(method, input);
+            final Input key = new Input(method, given);
             final Kept known = cache.get(key);
             if (known != null) {
                 reached.addAll(known.limits());
@@ -1117,8 +1093,10 @@ public final class Analyzer {
             final MethodModel mm = models.findMethod(owner, member);
             if (cm != null && mm != null && mm.code().isPresent()) {
                 try {
-                    in = MethodInterpreter.interpret(reads, method, JarModels.sourceFile(cm, owner), mm, mm.code().get(),
-                            given, classes, recorded);
+                    // for objects, a class's override may be one the fixpoint had no reason to interpret
+                    in = MethodInterpreter.interpret(given.hasObjects() ? questionReads : settled, method,
+                            JarModels.sourceFile(cm, owner), mm, mm.code().get(),
+                            given, recorded);
                 } catch (RuntimeException e) {
                     in = null;
                 }
@@ -1128,7 +1106,7 @@ public final class Analyzer {
             reached = outer;
             reached.addAll(own);
             // found without a method that isn't interpreted yet: it's asked again
-            if (classes == null || !deferred.open()) {
+            if (!given.hasObjects() || !deferred.open()) {
                 cache.put(key, new Kept(in, own));
             }
             return in;
@@ -1221,7 +1199,7 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal returnedGiven(String target, AVal summary, GivenObjects classes) {
+        public AVal returnedGiven(String target, AVal summary, MethodInput classes) {
             if (!mayTellMore(target, summary, classes)) {
                 return null;
             }
@@ -1229,8 +1207,8 @@ public final class Analyzer {
             return in == null ? null : in.returned();
         }
 
-        private boolean mayTellMore(String target, AVal summary, GivenObjects classes) {
-            if (classes == GivenObjects.NONE || !GivenObjects.mayTellMore(summary, models::hasClass)) {
+        private boolean mayTellMore(String target, AVal summary, MethodInput classes) {
+            if (!classes.hasObjects() || !MethodInput.objectsMayTellMore(summary, models::hasClass)) {
                 return false;
             }
             final int down = specializer().inProgress.size();

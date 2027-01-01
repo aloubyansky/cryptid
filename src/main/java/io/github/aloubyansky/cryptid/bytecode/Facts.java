@@ -249,18 +249,13 @@ final class Facts {
         return kept.of(method) == null ? null : analyzer.callsGiven(method, input, reached);
     }
 
-    /** The calls a method makes, given objects, or {@code null} if it can't be interpreted. */
-    List<CallSite> callsGiven(String method, GivenObjects input, Set<Limit> reached) {
-        return analyzer.callsGiven(method, input, reached);
-    }
-
     /** The objects a value is, by class, in a method given some itself, see {@link Analyzer#objectsOf}. */
-    Map<String, Set<AVal.Alloc>> objectsOf(AVal value, GivenObjects given) {
+    Map<String, Set<AVal.Alloc>> objectsOf(AVal value, MethodInput given) {
         return analyzer.objectsOf(value, given);
     }
 
     /** The objects a value is, each as it was returned and looked up, see {@link HeapView#eachOf}. */
-    Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, GivenObjects given) {
+    Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, MethodInput given) {
         return analyzer.eachOf(value, method, given);
     }
 

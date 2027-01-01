@@ -523,7 +523,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
-| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers: built for objects (`MethodInputResolver`), `CallerWalk` is left for plain values; `GivenObjects` is part of `MethodInput` |
+| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers: built for objects (`MethodInputResolver`), `CallerWalk` is left for plain values; `GivenObjects` is gone |
 | D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
 
 C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
@@ -700,7 +700,7 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 | a field of a known object | `conf.alg` | the heap (`ProgramHeap.given`) | 0, 25, 30 |
 | a field of `this` | `this.alg` | `MethodInputResolver` since 2027-01-01, before that a walk of its own | 12, 48, 67 |
 | a field of an object that isn't known | one from a registry | whatever any caller stored, by class (`StoredParam`, `ThisOf`) | 6, 21, 39 |
-| decided by an object's class | `n.alg()`, overridden | `MethodInputResolver`, too, and the method interpreted with the objects (`GivenValues`, `GivenObjects`) | 0, 1, 7 |
+| decided by an object's class | `n.alg()`, overridden | `MethodInputResolver`, too, and the method interpreted with the objects (`GivenValues`, `MethodInput`) | 0, 1, 7 |
 
 The three walks ask the same: what does each caller give the method? Each carries a part of the answer only, constants, objects or classes, so what one finds can't be used with what another does.
 
@@ -750,7 +750,9 @@ Where it has to differ from a run, it's as all runs are looked at together:
    - asked for all objects of `this`, it stops at the first that isn't known, as nothing found further up changes the answer. Without that, WildFly took 73 s detecting instead of 20;
    - for fields, an object keeps which call of a factory returned it, and whether it's a row looked up.
 
-   **Left**: `GivenObjects` becoming part of `MethodInput`, so that a method is interpreted for constants and objects at once; `StoredParam` and `ThisOf` where they stand for objects that aren't known; the program's own objects standing in for one that isn't known (P48), with the trial's limit of 16 classes to be looked at. It bears on P1, P5, P16 and P41.
+   `MethodInput` has both constants and objects, and a method is interpreted with one (built 2027-01-01, `GivenObjects` is gone). Nothing gives both together yet: `Evaluation` gives constants, `GivenValues` objects.
+
+   **Left**: giving both at once; `StoredParam` and `ThisOf` where they stand for objects that aren't known; the program's own objects standing in for one that isn't known (P48), with the trial's limit of 16 classes to be looked at. It bears on P1, P5, P16 and P41.
 3. Blocks (P31, P39), within one method.
 
 **Measured with a throwaway version (2027-01-01)**, on the one table of facts, without a limit on calls up, callers or inputs. It answers the questions beside today's mechanisms, reached or not, one run each.
@@ -816,7 +818,7 @@ Not settings: what ends the analysis where methods keep changing each other's re
 | --- | --- | --- |
 | Class | the object | the site creating it, `Origin.New` |
 | Array elements, map entries | the array, the map | the same, by the site creating it |
-| Arguments, `this` | the call | merged over all callers; classes, and the objects of each, also per input, `GivenObjects` |
+| Arguments, `this` | the call | merged over all callers; classes, and the objects of each, also per input, `MethodInput` |
 | Field value | the object | the field's name: one value for all objects of the program |
 
 So a value read from a field carries notes to find out afterwards whose it is: who stored it, into what, read on what. `StoredParam` does so for parameters, `Kept` for constants (built on the branch `stored-in-one-object`, not merged), and `ThisOf`, `Callers.onReceiver`, `ObjectCalls.expand`, `mayStoreElsewhere` and `HeldConstants` work the notes out.
@@ -904,7 +906,7 @@ It's the scoping rule applied to stores: local to the object, or global if nobod
    - **The split is beside the value, not in place of it**: the value has what any object holds, as before, so whatever doesn't know of the split takes too much and loses nothing.
    - **Only fields worth it are asked for** (`FieldsApart.worthTellingApart`): those with several constants, or one and something unknown. Asking for all took Keycloak 13% and WildFly 17% longer.
    - **Measured** against step 2: the CBOMs are the same, Keycloak takes 6% longer, Jenkins and WildFly as long.
-   - **A field of `this` read for the crypto call itself, and an object passed as a parameter**: the callers are followed up to the objects they give, as for classes, and the method is interpreted again with these (`GivenValues`, `GivenObjects`). Objects of one class are one input, since what's found is merged in the end. What a constructor or setter was passed is followed from these objects, too.
+   - **A field of `this` read for the crypto call itself, and an object passed as a parameter**: the callers are followed up to the objects they give, as for classes, and the method is interpreted again with these (`GivenValues`, `MethodInput`). Objects of one class are one input, since what's found is merged in the end. What a constructor or setter was passed is followed from these objects, too.
    - **Only where every caller knows its object**: one that doesn't may give any, so nothing any holds is left out then. Without this, 28 occurrences on Keycloak were lost, WebAuthn's RSA-PSS and Ed25519 among them, which come from a table.
    - **An object must be known whole**: one that may also come from a list, an array, a field or an unknown call may be any, and nothing is left out for it (`HeapView.sitesOf`). Steps 2 and 3 first missed that.
    - **A question waits** for a field to be told apart as interpreting does, for the next round (`ExternalReturns.heldOnceKnown`).
@@ -973,7 +975,7 @@ It exists for constants: `Evaluation` interprets the methods on a value's way ag
 
 **Built** (2026-12-30): the classes of the objects given, from callers, source (1). `GivenValues` is asked where a value following an argument isn't known, or has several constants, because of a call into the program's code on `this` or a parameter:
 
-- It takes the classes each caller passes, following the caller's own `this` and parameters as far up as they're passed on (`MethodInputResolver`, since 2027-01-01; 3 calls before), and interprets the method for each (`GivenObjects`, with the objects of each class since step 3 of D26). Beyond 16 inputs their classes are merged into one.
+- It takes the classes each caller passes, following the caller's own `this` and parameters as far up as they're passed on (`MethodInputResolver`, since 2027-01-01; 3 calls before), and interprets the method for each (`MethodInput`, with the objects of each class since step 3 of D26). Beyond 16 inputs their classes are merged into one.
 - The method starts from nothing for its calls, not from what's known for all callers, and what it calls is interpreted for the classes it passes on, up to 8 calls down, in any JAR.
 - A caller that doesn't know its object adds what's known for all callers.
 - What's stored isn't applied (P36). The objects' state isn't part of the input yet, and source (2) isn't built.

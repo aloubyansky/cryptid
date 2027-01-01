@@ -125,10 +125,8 @@ final class MethodInterpreter {
     private final HeapView heap;
     private final JarModels models;
     private final LimitMeter limits;
-    /** The constants it's interpreted with, or {@code null}. */
+    /** What it's interpreted with, {@link MethodInput#NONE} for all callers. */
     private final MethodInput given;
-    /** The classes of the objects it's interpreted for, or {@code null}. */
-    private final GivenObjects classes;
     /** The method, {@code owner.name+descriptor}, and its class's source file. */
     private final String method;
     private final String source;
@@ -163,11 +161,9 @@ final class MethodInterpreter {
     /** The objects given whose fields that may differ by object were read. */
     private GivenOnes fieldsOf;
 
-    private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, MethodInput given,
-            GivenObjects classes) {
+    private MethodInterpreter(Reads reads, String method, String source, MethodModel mm, CodeModel code, MethodInput given) {
         this.reads = reads;
-        this.classes = classes;
-        this.heap = new HeapView(reads, origins, classes);
+        this.heap = new HeapView(reads, origins, given);
         this.models = reads.models();
         this.limits = reads.limits();
         this.given = given;
@@ -205,14 +201,13 @@ final class MethodInterpreter {
      * @param source the class's source file, with its package path
      * @param mm the method model
      * @param code the method's code model
-     * @param given the constants a caller gives it, or {@code null} for what holds for all callers
-     * @param classes the classes of the objects a caller gives it, or {@code null}, too
+     * @param given what a caller gives it, {@link MethodInput#NONE} for what holds for all callers
      * @param recorded what's recorded of its calls
      * @return what the method does, in its own terms
      */
     static Interpretation interpret(Reads reads, String method, String source, MethodModel mm, CodeModel code,
-            MethodInput given, GivenObjects classes, Recorded recorded) {
-        final MethodInterpreter in = new MethodInterpreter(reads, method, source, mm, code, given, classes);
+            MethodInput given, Recorded recorded) {
+        final MethodInterpreter in = new MethodInterpreter(reads, method, source, mm, code, given);
         final Frame entry = in.entry(mm);
         in.pass(entry);
         // once it's known where the sides of branches on parameters meet, a pass that merged before
@@ -232,7 +227,7 @@ final class MethodInterpreter {
             entry.store(0, AVal.SELF);
         }
         for (int p = 0; p < type.parameterCount(); p++) {
-            final Object constant = given == null ? null : given.param(p);
+            final Object constant = given.constant(p);
             entry.store(slot, constant == null ? AVal.param(p) : boundValue(constant));
             slot += TypeKind.from(type.parameterType(p)).slotSize();
         }
@@ -400,7 +395,7 @@ final class MethodInterpreter {
     }
 
     private void arrayLoad(Frame frame, ArrayLoadInstruction al, int i) {
-        final AVal switched = given != null ? switchCase(frame) : null;
+        final AVal switched = given.hasConstants() ? switchCase(frame) : null;
         if (switched != null) {
             frame.pop();
             frame.pop();
@@ -421,7 +416,7 @@ final class MethodInterpreter {
     private boolean branch(Frame frame, BranchInstruction bi, int i) {
         final Opcode op = bi.opcode();
         // interpreted with constants, a condition on them decides the side taken
-        final Boolean taken = given != null ? Operations.taken(op, frame.peek(1), frame.peek(0)) : null;
+        final Boolean taken = given.hasConstants() ? Operations.taken(op, frame.peek(1), frame.peek(0)) : null;
         switch (op) {
             case GOTO, GOTO_W -> {
             }
@@ -497,10 +492,10 @@ final class MethodInterpreter {
         switch (fi.opcode()) {
             case GETSTATIC -> {
                 final AVal v = reads.field(key);
-                if (given != null && fieldName.startsWith("$SwitchMap$")
+                if (given.hasConstants() && fieldName.startsWith("$SwitchMap$")
                         && fi.typeSymbol().descriptorString().equals("[I")) {
                     frame.push(AVal.constant(new SwitchMap(owner, fieldName)));
-                } else if (given != null && models.isEnumConstantField(key)) {
+                } else if (given.hasConstants() && models.isEnumConstantField(key)) {
                     frame.push(enumConstant(new StaticField(owner, fieldName)), size);
                 } else if (v != null) {
                     frame.push(v, size);
@@ -647,12 +642,12 @@ final class MethodInterpreter {
                     target != null ? cs.args.clone() : null, returnsReceiver ? cs.receiver : null,
                     lookup ? new Origin.Lookup(cs.receiver, cs.args[contract.key()]) : null);
             // on other paths; and before, unless it's for some classes, not what the call gives for any
-            origins.put(id, call.after(classes == null && reads.keepsBefore() ? heap.origin(id) : origins.get(id)));
+            origins.put(id, call.after(!given.hasObjects() && reads.keepsBefore() ? heap.origin(id) : origins.get(id)));
             if (!lookup && contract != null && contract.value() != null && contract.value() < args.length) {
                 stores.put(index, new Store.ToMap(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]));
             }
             AVal folded = owner.equals("java/lang/String") ? Operations.stringMethod(name, receiver, args) : null;
-            if (folded == null && given != null) {
+            if (folded == null && given.hasConstants()) {
                 folded = constantTest(cs, receiver, args);
             }
             final JarModels.Overrides union = folded == null && target == null
@@ -667,9 +662,10 @@ final class MethodInterpreter {
                     // its caller is interpreted again once its summary is made
                     result = AVal.PENDING;
                 } else {
-                    final AVal evaluated = given != null && summary != null && summary.selectors() != 0
+                    final AVal evaluated = given.hasConstants() && summary != null && summary.selectors() != 0
                             ? reads.evaluated(target, summary.selectors(), args, given)
-                            : classes != null && summary != null ? reads.returnedGiven(target, summary, given(receiver, args))
+                            : given.hasObjects() && summary != null
+                                    ? reads.returnedGiven(target, summary, given(receiver, args))
                                     : null;
                     result = evaluated == null ? returnedBy(target, args, receiver, index)
                             : heap.onCall(evaluated, receiver, args, target, method, index);
@@ -745,7 +741,7 @@ final class MethodInterpreter {
 
     /** A value read with the constants given in place of what fields hold. */
     private AVal bound(AVal value) {
-        return given == null ? value : given.bind(value);
+        return given.bind(value);
     }
 
     private AVal boundValue(Object constant) {
@@ -770,7 +766,7 @@ final class MethodInterpreter {
     }
 
     private void switchOn(Frame frame, Label defaultTarget, List<SwitchCase> cases, int i) {
-        final Integer key = given != null ? Operations.exactInt(frame.peek(0)) : null;
+        final Integer key = given.hasConstants() ? Operations.exactInt(frame.peek(0)) : null;
         meeting.branchOn(i, frame.pop().dependsOn());
         if (key != null) {
             final int k = key;
@@ -808,13 +804,13 @@ final class MethodInterpreter {
     }
 
     /** The objects a call gives the method it runs. */
-    private GivenObjects given(AVal receiver, AVal[] args) {
+    private MethodInput given(AVal receiver, AVal[] args) {
         @SuppressWarnings("unchecked")
         final Map<String, Set<AVal.Alloc>>[] params = new Map[args.length];
         for (int p = 0; p < params.length; p++) {
             params[p] = heap.objectsOf(args[p]);
         }
-        return GivenObjects.of(heap.objectsOf(receiver), params);
+        return MethodInput.ofObjects(heap.objectsOf(receiver), params);
     }
 
     private static long argumentDependence(AVal receiver, AVal[] args) {

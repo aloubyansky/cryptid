@@ -17,11 +17,11 @@ import io.github.aloubyansky.cryptid.program.Calls;
  * What an argument of a call may be, for the objects the callers of its method give: where a method
  * called on one of these decides it, the class of the object says which runs, and where a field of one
  * does, the object says what it holds. The method is interpreted for the objects callers give, as {@link
- * GivenObjects}, once for those of the same classes, and what's found is merged, so that one caller's
+ * MethodInput}, once for those of the same classes, and what's found is merged, so that one caller's
  * object never goes with what another's runs.
  *
  * <p>
- * Asked only where that may tell more, see {@link GivenObjects#mayTellMore}. A caller that doesn't know the object
+ * Asked only where that may tell more, see {@link MethodInput#objectsMayTellMore}. A caller that doesn't know the object
  * leaves the value as it is without callers.
  */
 final class GivenValues {
@@ -50,7 +50,7 @@ final class GivenValues {
      * The objects a method is called on.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @return the sites creating them, by class, {@link GivenObjects#ANY} where not known; empty if nothing calls
+     * @return the sites creating them, by class, {@link MethodInput#ANY} where not known; empty if nothing calls
      *         it on any; {@code null} if their classes aren't known
      */
     Map<String, Set<AVal.Alloc>> objectsOfThis(String method) {
@@ -73,7 +73,7 @@ final class GivenValues {
         final String method = site.method();
         final boolean ofAnyObject = alone.stored().stream().anyMatch(AVal.StoredParam::anyObject);
         final GivenOnes fields = ofAnyObject || alone.mayDifferByObject() ? facts.fieldsOf(method) : GivenOnes.NONE;
-        if (fields.none() && !ofAnyObject && !GivenObjects.mayTellMore(alone, analyzedClasses::contains)) {
+        if (fields.none() && !ofAnyObject && !MethodInput.objectsMayTellMore(alone, analyzedClasses::contains)) {
             return alone;
         }
         final GivenOnes used = used(facts.result(method)).or(fields);
@@ -85,13 +85,13 @@ final class GivenValues {
         if (found.limited()) {
             reached.add(Limit.INPUTS_PER_METHOD);
         }
-        final Collection<GivenObjects> inputs = whereAllKnown(found.inputs());
-        if (inputs.size() == 1 && inputs.contains(GivenObjects.NONE)) {
+        final Collection<MethodInput> inputs = whereAllKnown(found.inputs());
+        if (inputs.size() == 1 && inputs.contains(MethodInput.NONE)) {
             return limited(alone, reached, gaps);
         }
         AVal result = AVal.NONE;
-        for (GivenObjects given : inputs) {
-            final AVal v = given.equals(GivenObjects.NONE) ? alone : valueGiven(site, arg, given, reached);
+        for (MethodInput given : inputs) {
+            final AVal v = given.equals(MethodInput.NONE) ? alone : valueGiven(site, arg, given, reached);
             if (v != null) {
                 result = result.merge(v, limits);
             }
@@ -109,7 +109,7 @@ final class GivenValues {
     }
 
     /** The argument's value for an input, or {@code null} if the call isn't reached with it. */
-    private AVal valueGiven(CallSite site, int arg, GivenObjects given, Set<Limit> reached) {
+    private AVal valueGiven(CallSite site, int arg, MethodInput given, Set<Limit> reached) {
         final List<CallSite> found = facts.callsGiven(site.method(), given, reached);
         if (found == null) {
             return site.args()[arg];
@@ -147,32 +147,33 @@ final class GivenValues {
      * known don't hold would leave out real ones, e.g. the rows of a table looked up by a key that isn't
      * known, given beside objects that are.
      */
-    private static Collection<GivenObjects> whereAllKnown(Collection<GivenObjects> inputs) {
+    private static Collection<MethodInput> whereAllKnown(Collection<MethodInput> inputs) {
         boolean self = true;
         int params = 0;
-        for (GivenObjects in : inputs) {
+        for (MethodInput in : inputs) {
             self &= in.self() != null;
-            params = Math.max(params, in.params().size());
+            params = Math.max(params, in.objects().size());
         }
         boolean all = self;
         final boolean[] known = new boolean[params];
         for (int p = 0; p < params; p++) {
             known[p] = true;
-            for (GivenObjects in : inputs) {
-                known[p] &= in.param(p) != null;
+            for (MethodInput in : inputs) {
+                known[p] &= in.objects(p) != null;
             }
             all &= known[p];
         }
         if (all) {
             return inputs;
         }
-        final List<GivenObjects> result = new ArrayList<>(inputs.size());
-        for (GivenObjects in : inputs) {
-            final List<Map<String, Set<AVal.Alloc>>> of = new ArrayList<>(in.params().size());
-            for (int p = 0; p < in.params().size(); p++) {
-                of.add(known[p] ? in.param(p) : GivenObjects.ofAny(in.param(p)));
+        final List<MethodInput> result = new ArrayList<>(inputs.size());
+        for (MethodInput in : inputs) {
+            final List<Map<String, Set<AVal.Alloc>>> of = new ArrayList<>(in.objects().size());
+            for (int p = 0; p < in.objects().size(); p++) {
+                of.add(known[p] ? in.objects(p) : MethodInput.ofAny(in.objects(p)));
             }
-            result.add(in == GivenObjects.NONE ? in : new GivenObjects(self ? in.self() : GivenObjects.ofAny(in.self()), of));
+            result.add(
+                    in == MethodInput.NONE ? in : MethodInput.ofObjects(self ? in.self() : MethodInput.ofAny(in.self()), of));
         }
         return result;
     }

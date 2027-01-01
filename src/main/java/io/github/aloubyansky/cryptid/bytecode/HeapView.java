@@ -42,7 +42,7 @@ final class HeapView {
     /** Site -> what the interpretation found of it so far: added to while it runs. */
     private final Map<Integer, Origin> own;
     /** The objects the method is called with, or {@code null}. */
-    private final GivenObjects given;
+    private final MethodInput given;
     /** The maps found so far of the lookups {@link #mapsOf} is finding them for, one within another. */
     private final Map<Integer, FoundMaps> findingMaps = new HashMap<>();
     /** The instructions reading a field of objects of unknown origin, or {@code null} if that's not counted. */
@@ -58,22 +58,18 @@ final class HeapView {
      *
      * @param reads what's known so far
      * @param own what comes before that, by site
+     * @param given what the method is given, {@link MethodInput#NONE} for all callers
      */
-    HeapView(Reads reads, Map<Integer, Origin> own) {
-        this(reads, own, null);
-    }
-
-    /** As {@link #HeapView(Reads, Map)}, the method being called with some objects, or {@code null}. */
-    HeapView(Reads reads, Map<Integer, Origin> own, GivenObjects given) {
+    HeapView(Reads reads, Map<Integer, Origin> own, MethodInput given) {
         this(reads, own, given, new HashSet<>());
     }
 
     /** Creates the view of whoever asks about the objects from outside any method: what's published. */
     HeapView(Reads reads) {
-        this(reads, Map.of(), null, null);
+        this(reads, Map.of(), MethodInput.NONE, null);
     }
 
-    private HeapView(Reads reads, Map<Integer, Origin> own, GivenObjects given, Set<Integer> unknownOriginReads) {
+    private HeapView(Reads reads, Map<Integer, Origin> own, MethodInput given, Set<Integer> unknownOriginReads) {
         this.reads = reads;
         this.own = own;
         this.given = given;
@@ -190,7 +186,7 @@ final class HeapView {
      * @return the allocated classes, or {@code null} if any of its objects isn't known
      */
     Set<String> allocatedTypes(AVal receiver) {
-        if (given != null && (receiver.mayBeThis() || receiver.params() != 0)) {
+        if (receiver.mayBeThis() || receiver.params() != 0) {
             return givenTypes(receiver);
         }
         if (receiver.mayBeThis() || !receiver.hasCreated() || !onlyAllocations(receiver)) {
@@ -217,7 +213,7 @@ final class HeapView {
      * The objects a value may be, by class: what a call given it passes on.
      *
      * @param value the value
-     * @return as {@link GivenObjects} has it, {@code null} if not all classes are known, each object however it was
+     * @return as {@link MethodInput} has it, {@code null} if not all classes are known, each object however it was
      *         returned and looked up
      */
     Map<String, Set<Alloc>> objectsOf(AVal value) {
@@ -239,7 +235,7 @@ final class HeapView {
             }
         }
         for (String t : types) {
-            result.putIfAbsent(t, GivenObjects.ANY);
+            result.putIfAbsent(t, MethodInput.ANY);
         }
         return result;
     }
@@ -272,7 +268,7 @@ final class HeapView {
         }
         final Map<String, Set<Alloc>> result = new TreeMap<>();
         for (int p = 0; p < AVal.MAX_PARAMS && value.params() >>> p != 0; p++) {
-            if ((value.params() & 1L << p) != 0 && !addAll(given.param(p), result)) {
+            if ((value.params() & 1L << p) != 0 && !addAll(given.objects(p), result)) {
                 return null;
             }
         }
@@ -301,7 +297,7 @@ final class HeapView {
 
     private static boolean addAll(Map<String, Set<Alloc>> objects, Map<String, Set<Alloc>> to) {
         if (objects != null) {
-            objects.forEach((type, of) -> to.merge(type, of, GivenObjects::eitherSites));
+            objects.forEach((type, of) -> to.merge(type, of, MethodInput::eitherSites));
         }
         return objects != null;
     }
@@ -310,22 +306,20 @@ final class HeapView {
         if (!(o instanceof Alloc a) || !(origin(a.site()) instanceof Origin.New n)) {
             return false;
         }
-        to.merge(n.type(), Set.of(a), GivenObjects::eitherSites);
+        to.merge(n.type(), Set.of(a), MethodInput::eitherSites);
         return true;
     }
 
     /** The class of an object the method is given, or {@code null}. */
     private String givenType(int site) {
-        if (given != null) {
-            final String type = typeIn(given.self(), site);
-            if (type != null) {
-                return type;
-            }
-            for (Map<String, Set<Alloc>> p : given.params()) {
-                final String t = typeIn(p, site);
-                if (t != null) {
-                    return t;
-                }
+        final String type = typeIn(given.self(), site);
+        if (type != null) {
+            return type;
+        }
+        for (Map<String, Set<Alloc>> p : given.objects()) {
+            final String t = typeIn(p, site);
+            if (t != null) {
+                return t;
             }
         }
         return null;
@@ -359,11 +353,11 @@ final class HeapView {
             return null;
         }
         final Set<Integer> sites = new HashSet<>();
-        if (value.mayBeThis() && (given == null || !addSites(given.self(), sites))) {
+        if (value.mayBeThis() && !addSites(given.self(), sites)) {
             return null;
         }
         for (int p = 0; p < AVal.MAX_PARAMS && value.params() >>> p != 0; p++) {
-            if ((value.params() & 1L << p) != 0 && (given == null || !addSites(given.param(p), sites))) {
+            if ((value.params() & 1L << p) != 0 && !addSites(given.objects(p), sites)) {
                 return null;
             }
         }
@@ -383,7 +377,7 @@ final class HeapView {
             siteless = outer;
         }
         for (Ref o : found) {
-            if (o == AVal.RECEIVER && given != null && addSites(given.self(), sites)) {
+            if (o == AVal.RECEIVER && addSites(given.self(), sites)) {
                 continue;
             }
             if (!(o instanceof Alloc a)) {
@@ -428,10 +422,10 @@ final class HeapView {
         }
         for (int p = 0; p < AVal.MAX_PARAMS && value.params() >>> p != 0; p++) {
             if ((value.params() & 1L << p) != 0) {
-                if (given.param(p) == null) {
+                if (given.objects(p) == null) {
                     return null;
                 }
-                types.addAll(given.param(p).keySet());
+                types.addAll(given.objects(p).keySet());
             }
         }
         final Set<Ref> others = new HashSet<>(value.objects());
@@ -560,7 +554,7 @@ final class HeapView {
     AVal read(AVal stored, String field, boolean apart, AVal receiver, String method, int at, AVal unknown) {
         final AVal value = stored == null ? unknown : stored;
         apart &= stored != null && stored != AVal.PENDING;
-        if (apart && given != null && (receiver.params() != 0 || receiver.mayBeThis())) {
+        if (apart && (receiver.params() != 0 || receiver.mayBeThis())) {
             final List<Integer> sites = sitesOf(receiver, method);
             if (sites != null) {
                 final AVal held = reads.held(method, field, sites, value);
@@ -709,7 +703,7 @@ final class HeapView {
                 receiverObjects = sorted(found);
                 otherReceiver = siteless;
             }
-        } else if (given != null && receiver.params() != 0) {
+        } else if (receiver.params() != 0) {
             final List<Integer> sites = sitesOf(receiver, method);
             receiverObjects = sites == null ? null : allocated(sites);
         }

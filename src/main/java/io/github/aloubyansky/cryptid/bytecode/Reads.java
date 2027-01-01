@@ -114,7 +114,7 @@ interface Reads {
      * @param classes the classes
      * @return what it returns, or {@code null} for the summary
      */
-    AVal returnedGiven(String target, AVal summary, GivenObjects classes);
+    AVal returnedGiven(String target, AVal summary, MethodInput classes);
 
     // ---- objects
 

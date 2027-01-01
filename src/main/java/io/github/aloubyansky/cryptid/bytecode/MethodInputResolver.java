@@ -44,7 +44,7 @@ final class MethodInputResolver {
     private static final class Node {
         final Key key;
         /** The classes given -> the objects. */
-        final Map<List<Set<String>>, GivenObjects> inputs = new LinkedHashMap<>();
+        final Map<List<Set<String>>, MethodInput> inputs = new LinkedHashMap<>();
         /** The calls giving them, {@code null} until looked for. */
         List<Edge> calls;
         /** Those this one's inputs are filled in for. */
@@ -69,7 +69,7 @@ final class MethodInputResolver {
         final Call call;
         /** The caller's inputs, {@code null} if the call passes on nothing the caller is given. */
         final Node caller;
-        final Map<List<Set<String>>, GivenObjects> seen;
+        final Map<List<Set<String>>, MethodInput> seen;
 
         Edge(Call call, Node caller) {
             this.call = call;
@@ -99,11 +99,11 @@ final class MethodInputResolver {
     /**
      * What a method is given.
      *
-     * @param inputs the different inputs, {@link GivenObjects#NONE} among them where a call may give what
+     * @param inputs the different inputs, {@link MethodInput#NONE} among them where a call may give what
      *        isn't known; none if nothing analyzed calls the method with any object
      * @param limited whether some were too many to tell apart
      */
-    record Inputs(Collection<GivenObjects> inputs, boolean limited) {
+    record Inputs(Collection<MethodInput> inputs, boolean limited) {
     }
 
     /**
@@ -119,9 +119,9 @@ final class MethodInputResolver {
         if (n.waits) {
             facts.leaveOpen();
         }
-        final List<GivenObjects> inputs = new ArrayList<>(n.inputs.size());
-        for (GivenObjects in : n.inputs.values()) {
-            if (!in.none()) {
+        final List<MethodInput> inputs = new ArrayList<>(n.inputs.size());
+        for (MethodInput in : n.inputs.values()) {
+            if (!in.isNobodys()) {
                 inputs.add(in);
             }
         }
@@ -132,7 +132,7 @@ final class MethodInputResolver {
      * The objects a method is called on, by class. The question asked is open if that isn't known yet.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @return the sites creating them, {@link GivenObjects#ANY} where not known; empty if nothing calls
+     * @return the sites creating them, {@link MethodInput#ANY} where not known; empty if nothing calls
      *         it on any; {@code null} if one may be of any class
      */
     synchronized Map<String, Set<AVal.Alloc>> objectsOfThis(String method) {
@@ -145,8 +145,8 @@ final class MethodInputResolver {
             facts.leaveOpen();
         }
         Map<String, Set<AVal.Alloc>> result = Map.of();
-        for (GivenObjects in : n.inputs.values()) {
-            result = GivenObjects.either(result, in.self());
+        for (MethodInput in : n.inputs.values()) {
+            result = MethodInput.either(result, in.self());
         }
         return result;
     }
@@ -209,10 +209,10 @@ final class MethodInputResolver {
         final String method = n.key.method();
         final GivenOnes used = n.key.used();
         final List<Call> reaching = facts.callsReaching(method);
-        boolean grown = calls.jdkMayCall(method) && add(n, GivenObjects.NONE);
+        boolean grown = calls.jdkMayCall(method) && add(n, MethodInput.NONE);
         if (!grown && reaching.isEmpty()) {
             // nobody gives it anything: what its calls pass on of it is no object, what they choose beside it stays
-            grown = add(n, GivenObjects.nobody(method));
+            grown = add(n, MethodInput.nobody(method));
         }
         for (Call c : reaching) {
             if (n.unknown) {
@@ -228,7 +228,7 @@ final class MethodInputResolver {
                 }
             }
             if (!onThis && passed == 0) {
-                grown |= give(n, c, GivenObjects.NONE);
+                grown |= give(n, c, MethodInput.NONE);
             } else {
                 final Node caller = node(new Key(c.caller().method(), new GivenOnes(onThis, passed), n.key.all()));
                 caller.readers.add(n);
@@ -242,8 +242,8 @@ final class MethodInputResolver {
     private boolean fillIn(Node n, Edge e) {
         boolean grown = false;
         // a method calling itself is given what it passes on
-        for (Map.Entry<List<Set<String>>, GivenObjects> in : List.copyOf(e.caller.inputs.entrySet())) {
-            final GivenObjects now = in.getValue();
+        for (Map.Entry<List<Set<String>>, MethodInput> in : List.copyOf(e.caller.inputs.entrySet())) {
+            final MethodInput now = in.getValue();
             if (!now.equals(e.seen.put(in.getKey(), now))) {
                 grown |= give(n, e.call, now);
             }
@@ -252,19 +252,19 @@ final class MethodInputResolver {
     }
 
     /** Adds an input; whether anything of it is new. */
-    private boolean add(Node n, GivenObjects given) {
+    private boolean add(Node n, MethodInput given) {
         if (n.key.all() && !n.unknown && lacks(given, n.key.used())) {
             n.unknown = true;
             n.inputs.clear();
-            n.inputs.put(GivenObjects.NONE.classes(), GivenObjects.NONE);
+            n.inputs.put(MethodInput.NONE.classes(), MethodInput.NONE);
             return true;
         }
         if (n.unknown) {
             return false;
         }
         if ((n.merged || n.key.all()) && !n.inputs.isEmpty()) {
-            final GivenObjects one = n.inputs.values().iterator().next();
-            final GivenObjects all = one.or(given);
+            final MethodInput one = n.inputs.values().iterator().next();
+            final MethodInput all = one.or(given);
             if (all.equals(one)) {
                 return false;
             }
@@ -273,8 +273,8 @@ final class MethodInputResolver {
             return true;
         }
         final List<Set<String>> classes = given.classes();
-        final GivenObjects before = n.inputs.get(classes);
-        final GivenObjects all = before == null ? given : before.or(given);
+        final MethodInput before = n.inputs.get(classes);
+        final MethodInput all = before == null ? given : before.or(given);
         if (all.equals(before)) {
             return false;
         }
@@ -285,10 +285,10 @@ final class MethodInputResolver {
         return true;
     }
 
-    private static boolean lacks(GivenObjects given, GivenOnes used) {
+    private static boolean lacks(MethodInput given, GivenOnes used) {
         boolean lacks = used.self() && given.self() == null;
         for (int p = 0; !lacks && p < AVal.MAX_PARAMS && used.params() >>> p != 0; p++) {
-            lacks = (used.params() & 1L << p) != 0 && given.param(p) == null;
+            lacks = (used.params() & 1L << p) != 0 && given.objects(p) == null;
         }
         return lacks;
     }
@@ -297,13 +297,13 @@ final class MethodInputResolver {
         limits.reached(Limit.INPUTS_PER_METHOD, count, n.key.method());
         n.merged = true;
         n.limited = true;
-        final GivenObjects all = n.inputs.values().stream().reduce(GivenObjects::or).orElseThrow();
+        final MethodInput all = n.inputs.values().stream().reduce(MethodInput::or).orElseThrow();
         n.inputs.clear();
         n.inputs.put(all.classes(), all);
     }
 
     /** Adds what a call gives a method, its caller being given some objects itself; whether anything of it is new. */
-    private boolean give(Node n, Call c, GivenObjects outer) {
+    private boolean give(Node n, Call c, MethodInput outer) {
         final CallSite cs = c.call();
         final GivenOnes used = n.key.used();
         Map<String, Set<AVal.Alloc>> self = !used.self() || cs.isStatic() ? null : objects(n, c, cs.receiver(), outer);
@@ -331,10 +331,10 @@ final class MethodInputResolver {
         }
         if (!any) {
             // only what a method nothing calls is given
-            return add(n, GivenObjects.nobody(n.key.method()));
+            return add(n, MethodInput.nobody(n.key.method()));
         }
         if (n.key.all()) {
-            return add(n, GivenObjects.of(self, args));
+            return add(n, MethodInput.ofObjects(self, args));
         }
         self = self != null && self.isEmpty() ? null : self;
         long count = self == null ? 1 : self.size();
@@ -345,44 +345,44 @@ final class MethodInputResolver {
             count = args[p] == null ? count : Math.min(Integer.MAX_VALUE, count * args[p].size());
         }
         if (count > limits.of(Limit.INPUTS_PER_METHOD)) {
-            final boolean grown = add(n, GivenObjects.of(self, args));
+            final boolean grown = add(n, MethodInput.ofObjects(self, args));
             if (!n.merged) {
                 merge(n, (int) count);
             }
             return grown;
         }
         // each class apart
-        List<GivenObjects> each = List.of(GivenObjects.of(null, args));
+        List<MethodInput> each = List.of(MethodInput.ofObjects(null, args));
         each = apart(each, self, -1);
         for (int p = 0; p < args.length; p++) {
             each = apart(each, args[p], p);
         }
         boolean grown = false;
-        for (GivenObjects g : each) {
+        for (MethodInput g : each) {
             grown |= add(n, g);
         }
         return grown;
     }
 
-    private Map<String, Set<AVal.Alloc>> objects(Node n, Call c, AVal value, GivenObjects outer) {
+    private Map<String, Set<AVal.Alloc>> objects(Node n, Call c, AVal value, MethodInput outer) {
         return n.key.all() ? facts.eachOf(value, c.caller().method(), outer) : facts.objectsOf(value, outer);
     }
 
     /** MethodInputResolver with one class of an object each. */
-    private static List<GivenObjects> apart(List<GivenObjects> inputs, Map<String, Set<AVal.Alloc>> objects, int param) {
+    private static List<MethodInput> apart(List<MethodInput> inputs, Map<String, Set<AVal.Alloc>> objects, int param) {
         if (objects == null || objects.size() == 1 && param >= 0) {
             return inputs;
         }
-        final List<GivenObjects> result = new ArrayList<>(inputs.size() * objects.size());
-        for (GivenObjects in : inputs) {
+        final List<MethodInput> result = new ArrayList<>(inputs.size() * objects.size());
+        for (MethodInput in : inputs) {
             for (Map.Entry<String, Set<AVal.Alloc>> e : objects.entrySet()) {
                 final Map<String, Set<AVal.Alloc>> one = Map.of(e.getKey(), e.getValue());
                 if (param < 0) {
-                    result.add(new GivenObjects(one, in.params()));
+                    result.add(MethodInput.ofObjects(one, in.objects()));
                 } else {
-                    final List<Map<String, Set<AVal.Alloc>>> params = new ArrayList<>(in.params());
+                    final List<Map<String, Set<AVal.Alloc>>> params = new ArrayList<>(in.objects());
                     params.set(param, one);
-                    result.add(new GivenObjects(in.self(), params));
+                    result.add(MethodInput.ofObjects(in.self(), params));
                 }
             }
         }

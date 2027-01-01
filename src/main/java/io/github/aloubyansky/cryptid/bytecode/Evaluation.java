@@ -81,7 +81,7 @@ final class Evaluation {
             final Given g = todo.poll();
             if (g.method().below() == null) {
                 // the call's own method: it may have ways down, too, calling itself
-                final List<CallSite> calls = facts.callsGiven(call.method(), MethodInput.ofParams(g.input()), limits);
+                final List<CallSite> calls = facts.callsGiven(call.method(), MethodInput.ofConstants(g.input()), limits);
                 if (calls == null) {
                     return null;
                 }
@@ -98,7 +98,8 @@ final class Evaluation {
                     return null;
                 }
                 final List<CallSite> calls = facts.callsGiven(way.via().callerMethod(),
-                        way.stored() ? MethodInput.ofFields(g.method().method(), g.input()) : MethodInput.ofParams(g.input()),
+                        way.stored() ? MethodInput.ofFields(g.method().method(), g.input())
+                                : MethodInput.ofConstants(g.input()),
                         limits);
                 if (calls == null) {
                     return null;

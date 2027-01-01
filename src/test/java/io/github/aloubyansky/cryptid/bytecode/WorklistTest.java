@@ -291,7 +291,7 @@ class WorklistTest {
         analyzer.analyze(analyzer.closure(List.of(c)));
         final CallSite call = analyzer.result(c).calls().stream().filter(s -> s.name.equals("alg")).findFirst().orElseThrow();
         assertEquals(0, analyzer.closureResults(List.of(c), models).unknownOriginReads());
-        assertNull(analyzer.eachOf(call.receiver(), c, GivenObjects.NONE));
+        assertNull(analyzer.eachOf(call.receiver(), c, MethodInput.NONE));
         assertEquals(0, analyzer.closureResults(List.of(c), models).unknownOriginReads());
     }
 }
