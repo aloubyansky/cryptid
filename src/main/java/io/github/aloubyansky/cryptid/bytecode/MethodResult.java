@@ -1,6 +1,7 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * A method's call sites and what it may return.
@@ -19,9 +20,10 @@ public record MethodResult(String className, String method, String sourceFile, L
      * these methods only, whatever else was interpreted in the artifact for other questions.
      *
      * @param methods the interpreted methods, in the order of the artifact's classes
+     * @param names the methods asked for and all theirs may depend on, interpreted or not
      * @param failedMethods the number of them whose bytecode couldn't be interpreted
      * @param unknownOriginReads the field reads in them on objects of unknown origin, which give nothing
      */
-    public record Closure(List<MethodResult> methods, int failedMethods, int unknownOriginReads) {
+    public record Closure(List<MethodResult> methods, Set<String> names, int failedMethods, int unknownOriginReads) {
     }
 }

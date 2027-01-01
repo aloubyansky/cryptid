@@ -77,6 +77,20 @@ public final class CallSite implements CalledMethod {
         this.receiver = AVal.UNKNOWN;
     }
 
+    /** The same call in another JAR's copy of the class: calls are told apart by identity. */
+    CallSite copy() {
+        final CallSite c = new CallSite(id, method, sourceFile, owner, name, descriptor, isStatic, line, args.length);
+        c.receiver = receiver;
+        c.receiverTypes = receiverTypes;
+        c.args = args;
+        c.created = created;
+        c.index = index;
+        c.special = special;
+        c.followedBy = followedBy;
+        c.guards = guards;
+        return c;
+    }
+
     /**
      * The call site's id, unique within its {@code Analyzer}; also the origin of the object a
      * call returning one creates.

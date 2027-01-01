@@ -195,6 +195,11 @@ final class Worklist {
         return counts[unit];
     }
 
+    /** The interpretations of a unit since {@link #resetCounts}. */
+    int counted(int unit) {
+        return counts[unit];
+    }
+
     /** Starts counting interpretations anew, e.g. for an analysis. */
     void resetCounts() {
         for (int i = 0; i < countedSize; i++) {

@@ -15,6 +15,7 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.JarModels;
 
 /**
  * The reference for {@link DemandCallIndex}, in the tests only: the index of the calls into the
@@ -140,16 +141,16 @@ public final class CallIndex implements CallResolver {
      * Records the calls of all methods of an artifact, interpreted by an index of its own.
      *
      * @param whole interprets the methods; asked for all of every artifact, not used for questions
+     * @param models the classes of the artifact
      * @param artifact the artifact
      * @return the artifact's methods, interpreted
      */
-    public List<MethodResult> addAll(DemandCallIndex whole, ArtifactCoordinates artifact) {
+    public List<MethodResult> addAll(DemandCallIndex whole, JarModels models, ArtifactCoordinates artifact) {
         this.whole = whole;
-        final Analyzer analyzer = whole.facts().analyzer(artifact.path());
         final Set<String> all = new HashSet<>();
-        analyzer.models().methods(null, all::add);
+        models.methods(null, all::add);
         final List<MethodResult> methods = Asked.of(whole, () -> whole.closure(artifact.path(), all)).methods();
-        addCalls(methods, artifact, artifact.path(), analyzer);
+        addCalls(methods, artifact, artifact.path());
         return methods;
     }
 
@@ -169,7 +170,7 @@ public final class CallIndex implements CallResolver {
         final Map<String, List<Call>> localCalls = new HashMap<>();
         final Map<String, List<Site>> local = new HashMap<>();
         // fields of objects expanded through the calls on them in the artifact, as DemandCallIndex does
-        final ObjectCalls objects = new ObjectCalls(this, locationPrefix);
+        final ObjectCalls objects = new ObjectCalls(this);
         if (analyzer != null) {
             analyzers.put(locationPrefix, analyzer);
         }
@@ -230,8 +231,7 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
-    public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
-            String artifact) {
+    public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg) {
         return Callers.select(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts,
                 open);
     }
@@ -243,6 +243,9 @@ public final class CallIndex implements CallResolver {
 
     @Override
     public Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
+        if (whole != null) {
+            return Asked.of(whole, () -> Optional.ofNullable(whole.inCaller(stored, call))).orElse(null);
+        }
         final Analyzer analyzer = analyzers.get(call.path());
         return analyzer == null ? null : analyzer.onReceiver(stored, call.call(), call.caller().method());
     }
@@ -268,7 +271,7 @@ public final class CallIndex implements CallResolver {
      * @param analyzer its analysis, having kept its interpretations ({@link Analyzer#keepLatest})
      */
     public void addStores(Analyzer analyzer) {
-        stores.add("", analyzer.objects(), analyzer.takeLatest());
+        stores.add(analyzer.objects(), analyzer.takeLatest());
         stores.settle();
     }
 

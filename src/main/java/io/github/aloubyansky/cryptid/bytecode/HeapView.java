@@ -2,7 +2,6 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -14,8 +13,6 @@ import java.util.function.UnaryOperator;
 import io.github.aloubyansky.cryptid.bytecode.AVal.Alloc;
 import io.github.aloubyansky.cryptid.bytecode.AVal.PendingKey;
 import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
-import io.github.aloubyansky.cryptid.bytecode.AVal.Row;
-import io.github.aloubyansky.cryptid.bytecode.AVal.Table;
 
 /**
  * The objects of an analysis as a method being interpreted sees them: where its own calls and
@@ -202,7 +199,7 @@ final class HeapView {
         final Set<Ref> found = new HashSet<>();
         final Set<String> types = new HashSet<>();
         for (Ref o : receiver.objects()) {
-            if (!objects(((AVal.Created) o).site(), found, new HashSet<>(), null, v -> v, -1, types)) {
+            if (!objects(((AVal.Created) o).site(), found, new HashSet<>(), null, v -> v, -1, true)) {
                 return null;
             }
         }
@@ -416,35 +413,6 @@ final class HeapView {
     }
 
     /**
-     * The allocated classes of the objects an exact method returns, when every returned object has
-     * a known allocated class; empty otherwise.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @return the internal class names, sorted, or empty if unknown
-     */
-    Set<String> returnedTypes(String method) {
-        final Set<Integer> objs = reads.returnedObjects(method);
-        if (objs.isEmpty()) {
-            return Set.of();
-        }
-        final Set<Ref> found = new HashSet<>();
-        final Set<String> types = new HashSet<>();
-        for (int o : new ArrayList<>(objs)) {
-            if (!objects(o, found, new HashSet<>(), null, v -> v, -1, types)) {
-                return Set.of();
-            }
-        }
-        for (Ref o : found) {
-            final String t = o instanceof Alloc a && origin(a.site()) instanceof Origin.New n ? n.type() : null;
-            if (t == null) {
-                return Set.of();
-            }
-            types.add(t);
-        }
-        return types.isEmpty() ? Set.of() : OrderedSet.copyOf(types, Comparator.naturalOrder());
-    }
-
-    /**
      * The allocation sites a value's objects created at sites may be, as far as followed.
      *
      * @param value the value
@@ -527,6 +495,11 @@ final class HeapView {
                         : allocated(sites));
             }
         }
+        if (receiver == AVal.PENDING) {
+            // Must wait: what any object holds, given for now, would be used before the receiver is known, and
+            // may be much more than it holds, e.g. all names of a table one is looked up in
+            return AVal.PENDING;
+        }
         if (receiver.params() != 0 || !receiver.stored().isEmpty()) {
             return value;
         }
@@ -599,18 +572,7 @@ final class HeapView {
         if (u.kind() == AVal.Cause.OBJECT) {
             return !isMade(u);
         }
-        if (u.kind() == AVal.Cause.LOOKUP || u.isNull()) {
-            return false;
-        }
-        if (u.via() == null) {
-            return true;
-        }
-        for (AVal.Unknown v : u.via()) {
-            if (isOther(v)) {
-                return true;
-            }
-        }
-        return false;
+        return u.kind() != AVal.Cause.LOOKUP && !u.isNull();
     }
 
     /**
@@ -625,7 +587,7 @@ final class HeapView {
             return ofAnyOnCall(returned, receiver, args, callee, method, at);
         }
         if (receiver == AVal.PENDING) {
-            // Must wait: values only grow, so what any object holds would stay once the receiver is made
+            // Must wait, see read
             return AVal.PENDING;
         }
         final AVal any = returned.withSplit(null);
@@ -690,9 +652,7 @@ final class HeapView {
             for (Ref o : p.objects()) {
                 if (o instanceof AVal.Receiver) {
                     if (receiver == AVal.PENDING) {
-                        // Must not be any object's here, even for now: values only grow, so it would
-                        // stay once the receiver is made, e.g. by a method of another artifact, and
-                        // this method is interpreted again (getterOfAnObjectMadeLater)
+                        // Must not be any object's here, even for now, see read (getterOfAnObjectMadeLater)
                         pendingReceiver = true;
                     } else if (receiverObjects == null) {
                         anyObject = true;
@@ -701,12 +661,11 @@ final class HeapView {
                         unknownReceiver |= receiverObjects.isEmpty() || otherReceiver;
                     }
                 } else if (resolvedAt(o, callee)) {
-                    final Heap.Pending pending = o instanceof Row r ? new Heap.Pending(-1, r.table(), callee, r.params())
-                            : reads.pending((PendingKey) o);
+                    final Heap.Pending pending = reads.pending((PendingKey) o);
                     final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, pending.params(), Set.of(), Set.of())
                             .inCaller(args);
                     final Set<Ref> rows = new HashSet<>();
-                    lookupObjects(pending.lookup(), pending.table(), key, rows, new HashSet<>(), method);
+                    lookupObjects(pending.lookup(), key, rows, new HashSet<>(), method);
                     if (rows.isEmpty()) {
                         // nothing is known to be in the map: said, or the value would be lost unsaid
                         keyCauses = AVal.causes(keyCauses, unknownKey(key));
@@ -795,82 +754,9 @@ final class HeapView {
     /** A lookup by a key passed in, which no call resolves here. */
     static final AVal.Unknown UNRESOLVED_KEY = AVal.Unknown.of(AVal.Cause.LOOKUP, "by a key passed in", null, -1);
 
-    /**
-     * What of a value may leave the analysis, for a reader in another artifact: a lookup keyed by
-     * the method's parameters with what its map holds, so that the reader's calls choose the row.
-     *
-     * @param value what a method returns or a static field holds
-     * @param method the method, or {@code null} for a field
-     * @param objects the objects it is, {@link #leavingObjects}
-     * @return the value
-     */
-    AVal.Passed leaving(AVal value, String method, Set<Ref> objects) {
-        Set<AVal.StoredParam> stored = value.stored();
-        Set<AVal.Unknown> causes = value.causes();
-        if (stored.stream().anyMatch(p -> p.objects().stream().anyMatch(PendingKey.class::isInstance))) {
-            final List<AVal.StoredParam> left = new ArrayList<>(stored.size());
-            for (AVal.StoredParam p : stored) {
-                final Set<Ref> readOn = new HashSet<>();
-                for (Ref o : p.objects()) {
-                    if (!(o instanceof PendingKey k)) {
-                        readOn.add(o);
-                        continue;
-                    }
-                    final Heap.Pending pending = reads.pending(k);
-                    if (pending.method().equals(method)) {
-                        readOn.add(new Row(pending.params(),
-                                tableOf(pending)));
-                    } else {
-                        // another method's parameters, e.g. of the one storing the field: no call of the reader's is its
-                        causes = AVal.causes(causes, Set.of(UNRESOLVED_KEY));
-                    }
-                }
-                if (!readOn.isEmpty()) {
-                    left.add(new AVal.StoredParam(p.method(), p.index(), sorted(readOn)));
-                }
-            }
-            stored = AVal.ordered(left);
-        }
-        return new AVal.Passed(value.consts(),
-                causes.isEmpty() ? value.completeness() : value.completeness().max(AVal.Completeness.OPEN),
-                value.params(), stored, value.selectors(), causes, objects,
-                // a lookup's key means nothing in another artifact
-                stored == value.stored() ? value.split() : null);
-    }
-
-    /**
-     * The objects created at sites a value may be, for a reader in another artifact.
-     *
-     * @param value what a method returns or a static field holds
-     * @param method the method, or {@code null} for a field
-     * @return the objects, see {@link AVal.Passed#objects}
-     */
-    Set<Ref> leavingObjects(AVal value, String method) {
-        if (!value.hasCreated()) {
-            return value.params() == 0 ? Set.of() : Set.of(AVal.ANY_OBJECT);
-        }
-        final Set<Ref> found = new HashSet<>();
-        boolean known = value.params() == 0;
-        for (Ref o : value.objects()) {
-            known = known && o instanceof AVal.Created c && objectsIn(c.site(), found, method);
-        }
-        final Set<Ref> result = new HashSet<>();
-        for (Ref o : found) {
-            if (o instanceof Alloc) {
-                result.add(o);
-            } else if (o instanceof PendingKey k && reads.pending(k).method().equals(method)) {
-                final Heap.Pending pending = reads.pending(k);
-                result.add(new Row(pending.params(), tableOf(pending)));
-            } else {
-                known = false;
-            }
-        }
-        return known ? result : Set.of(AVal.ANY_OBJECT);
-    }
-
     /** Whether a call to a method resolves a tag: the receiver, or a key pending on its parameters. */
     private boolean resolvedAt(Ref o, String callee) {
-        return o instanceof AVal.Receiver || o instanceof Row
+        return o instanceof AVal.Receiver
                 || (o instanceof PendingKey k && reads.pending(k).method().equals(callee));
     }
 
@@ -891,7 +777,7 @@ final class HeapView {
      */
     private boolean objects(int origin, Set<Ref> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn,
             int via) {
-        return objects(origin, found, visited, in, toIn, via, null);
+        return objects(origin, found, visited, in, toIn, via, false);
     }
 
     /**
@@ -904,8 +790,7 @@ final class HeapView {
     }
 
     /**
-     * Collects the objects an origin may be, optionally also collecting known allocated class names
-     * returned by calls into other artifacts.
+     * Collects the objects an origin may be, possibly asked for their classes.
      *
      * @param origin the origin's site id
      * @param found allocation sites, and pending keys
@@ -913,16 +798,17 @@ final class HeapView {
      * @param in the method whose parameters values are in terms of, after {@code toIn}
      * @param toIn turns a value of the method the origin is in into one of {@code in}
      * @param via the exact call returning the origin, -1 for none yet, -2 for no context
-     * @param externalTypes if non-null, receives known class names returned by external calls
+     * @param ofClass whether all must be of known classes: a call nothing is known to return from leaves these
+     *        unknown
      * @return {@code false} if the origin's objects aren't known
      */
     private boolean objects(int origin, Set<Ref> found, Set<Integer> visited, String in, UnaryOperator<AVal> toIn,
-            int via, Set<String> externalTypes) {
+            int via, boolean ofClass) {
         if (!visited.add(origin)) {
             return true;
         }
         final Origin from = origin(origin);
-        if (from instanceof Origin.New || !reads.owns(origin)) {
+        if (from instanceof Origin.New) {
             // never changes, so not noted as read
             found.add(new Alloc(origin, via >= 0 ? via : -1));
             return true;
@@ -941,47 +827,22 @@ final class HeapView {
             for (Ref o : receiver.objects()) {
                 if (o == AVal.RECEIVER) {
                     found.add(AVal.RECEIVER);
-                } else if (!objects(((AVal.Created) o).site(), found, visited, in, toIn, via, externalTypes)) {
+                } else if (!objects(((AVal.Created) o).site(), found, visited, in, toIn, via, ofClass)) {
                     return false;
                 }
             }
             return true;
         }
         if (call.lookup() != null) {
-            lookupObjects(origin, null, toIn.apply(call.lookup().key()), found, visited, in);
-            return true;
-        }
-        final Set<Ref> external = externalTypes == null ? call.externalObjects() : null;
-        if (external != null) {
-            for (Ref o : external) {
-                if (o instanceof Alloc a) {
-                    found.add(new Alloc(a.site(), via == -1 ? origin : -1, a.row()));
-                } else if (o instanceof Row r) {
-                    final AVal key = new AVal(Set.of(), AVal.Completeness.EXACT, r.params(), Set.of(), Set.of())
-                            .inCaller(call.args());
-                    lookupObjects(-1, r.table(), toIn.apply(key), found, visited, in);
-                } else {
-                    return false;
-                }
-            }
-            return true;
-        }
-        final Set<String> extTypes = call.externalTypes();
-        if (extTypes != null) {
-            if (externalTypes != null) {
-                externalTypes.addAll(extTypes);
-            } else {
-                siteless = true;
-            }
+            lookupObjects(origin, toIn.apply(call.lookup().key()), found, visited, in);
             return true;
         }
         if (call.opaque()) {
-            // Must be here, after the classes another artifact's summary names: when classes are
-            // asked for, a call whose objects' classes nothing names leaves them unknown. Its value
-            // can carry no cause but an object made there ("new lib/Md", which onlyAllocations
-            // lets through), so this is the one place that sees those classes aren't known.
+            // Must be here: a call whose objects' classes nothing names leaves them unknown. Its value can carry
+            // no cause but an object made there ("new lib/Md", which onlyAllocations lets through), so this is the
+            // one place that sees those classes aren't known.
             siteless = true;
-            return externalTypes == null;
+            return !ofClass;
         }
         final String callee = call.callee();
         if (callee == null) {
@@ -996,7 +857,7 @@ final class HeapView {
         for (int o : new ArrayList<>(reads.returnedObjects(callee))) {
             final boolean here = callee.equals(reads.methodOf(o)); // or read from a field, see objectsIn
             known &= objects(o, found, visited, here ? in : null, here ? inCaller : v -> v, via == -1 ? origin : -2,
-                    externalTypes);
+                    ofClass);
         }
         return known;
     }
@@ -1006,37 +867,18 @@ final class HeapView {
      * under keys that aren't known; a pending key for its parameters; for a key that isn't known,
      * all the map holds, each marked as one of them ({@link Alloc#row}).
      *
-     * @param lookup the lookup, -1 for one in another artifact
-     * @param table what the map of a lookup in another artifact holds, else {@code null}
+     * @param lookup the lookup
      */
-    private void lookupObjects(int lookup, Table table, AVal key, Set<Ref> found, Set<Integer> visited, String in) {
+    private void lookupObjects(int lookup, AVal key, Set<Ref> found, Set<Integer> visited, String in) {
         if (key.params() != 0 && in != null) {
-            if (table == null) {
-                // Must be read here, though not used, by the interpretation making the key pending: it's interpreted,
-                // and what it returns published, again when the map grows, and readers elsewhere get the rows from it.
-                tableOf(lookup);
-            }
-            found.add(reads.pendingKey(new Heap.Pending(lookup, table, in, key.params())));
+            found.add(reads.pendingKey(new Heap.Pending(lookup, in, key.params())));
         }
         if (openKey(key, in)) {
-            if (table != null) {
-                found.addAll(rows(table));
-                return;
-            }
             final Set<Ref> all = new HashSet<>();
             for (int map : mapsOf(lookup)) {
-                final List<AVal> values = new ArrayList<>(reads.entries(map).values());
-                final AVal any = reads.anyKey(map); // read with its entries, above
-                if (any != null) {
-                    values.add(any);
-                }
-                for (AVal v : values) {
-                    siteless |= mayBeOther(v);
-                    for (Ref o : v.objects()) {
-                        // with the origins visited so far: a map may hold what a lookup in it returned
-                        objects(((AVal.Created) o).site(), all, visited, null, x -> x, -2);
-                    }
-                }
+                // with the origins visited so far: a map may hold what a lookup in it returned
+                reads.entries(map).values().forEach(v -> stored(v, all, visited));
+                stored(reads.anyKey(map), all, visited); // read with its entries, above
             }
             addRows(all, found);
             return;
@@ -1044,30 +886,20 @@ final class HeapView {
         if (key.consts().isEmpty()) {
             return; // no value yet, or the pending key only
         }
-        if (table != null) {
-            for (Object k : key.consts()) {
-                found.addAll(table.rows().getOrDefault(k, List.of()));
-            }
-            found.addAll(table.anyKey());
-            return;
-        }
         for (int map : mapsOf(lookup)) {
-            final List<AVal> values = new ArrayList<>();
             for (Object k : key.consts()) {
-                final AVal v = reads.entries(map).get(k);
-                if (v != null) {
-                    values.add(v);
-                }
+                stored(reads.entries(map).get(k), found, visited);
             }
-            final AVal any = reads.anyKey(map); // read with its entries, above
-            if (any != null) {
-                values.add(any);
-            }
-            for (AVal v : values) {
-                siteless |= mayBeOther(v);
-                for (Ref o : v.objects()) {
-                    objects(((AVal.Created) o).site(), found, visited, null, x -> x, -2);
-                }
+            stored(reads.anyKey(map), found, visited); // read with its entries, above
+        }
+    }
+
+    /** Collects the objects a value stored in a map may be, {@code null} if nothing is. */
+    private void stored(AVal value, Set<Ref> found, Set<Integer> visited) {
+        if (value != null) {
+            siteless |= mayBeOther(value);
+            for (Ref o : value.objects()) {
+                objects(((AVal.Created) o).site(), found, visited, null, x -> x, -2);
             }
         }
     }
@@ -1079,16 +911,6 @@ final class HeapView {
     private static boolean openKey(AVal key, String in) {
         return key.anyConst() || key.completeness() != AVal.Completeness.EXACT || !key.stored().isEmpty()
                 || !key.objects().isEmpty() || (key.params() != 0 && in == null);
-    }
-
-    /** All the objects a map holds, as rows. */
-    private static Set<Ref> rows(Table table) {
-        final Set<Ref> result = new HashSet<>();
-        for (List<Ref> row : table.rows().values()) {
-            addRows(row, result);
-        }
-        addRows(table.anyKey(), result);
-        return result;
     }
 
     private static void addRows(Collection<Ref> objects, Set<Ref> rows) {
@@ -1105,36 +927,14 @@ final class HeapView {
      * @return all the objects its map holds, ascending
      */
     List<Ref> rows(PendingKey key) {
-        final Heap.Pending pending = reads.pending(key);
-        return sorted(rows(tableOf(pending)));
-    }
-
-    /** What the map of a pending lookup holds. */
-    private Table tableOf(Heap.Pending pending) {
-        return pending.table() != null ? pending.table() : tableOf(pending.lookup());
-    }
-
-    /** All a lookup's map holds, by key. */
-    private Table tableOf(int lookup) {
-        final Map<Object, Set<Ref>> rows = new HashMap<>();
-        final Set<Ref> anyKey = new HashSet<>();
-        for (int map : mapsOf(lookup)) {
-            reads.entries(map).forEach((k, v) -> created(v, rows.computeIfAbsent(k, x -> new HashSet<>())));
-            final AVal any = reads.anyKey(map); // read with its entries, above
-            if (any != null) {
-                created(any, anyKey);
-            }
+        final Set<Ref> held = new HashSet<>();
+        for (int map : mapsOf(reads.pending(key).lookup())) {
+            reads.entries(map).values().forEach(v -> stored(v, held, new HashSet<>()));
+            stored(reads.anyKey(map), held, new HashSet<>()); // read with its entries, above
         }
-        final Map<Object, List<Ref>> sorted = new HashMap<>(rows.size() * 2);
-        rows.forEach((k, v) -> sorted.put(k, sorted(v)));
-        return new Table(sorted, sorted(anyKey));
-    }
-
-    /** Collects the objects created at sites a value stored in a map may be. */
-    private void created(AVal stored, Set<Ref> found) {
-        for (Ref o : stored.objects()) {
-            objects(((AVal.Created) o).site(), found, new HashSet<>(), null, x -> x, -2);
-        }
+        final Set<Ref> rows = new HashSet<>();
+        addRows(held, rows);
+        return sorted(rows);
     }
 
     /** A field's value with its untagged stored parameters tagged with objects. */

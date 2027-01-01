@@ -1,31 +1,24 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiPredicate;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.Hierarchy;
+import io.github.aloubyansky.cryptid.program.JarModels;
 import io.github.aloubyansky.cryptid.program.Program;
-import io.github.aloubyansky.cryptid.util.Parallel;
 
 /**
  * Resolves the values of a method's parameters from its callers, finding the callers in the call
- * graph and interpreting them on demand: in each artifact containing a caller's class, the
- * closure of the callers asked about there ({@link Analyzer#closure}), which gives them the values
- * interpreting the whole artifact would. The call sites found are those interpreting every method
- * of every artifact gives, which the tests check against an index of them; but only the callers
- * asked about are interpreted.
+ * graph and interpreting them on demand, with what they read, in any artifact.
  *
  * <p>
  * Asking and interpreting take turns. A question ({@link #ask}) is answered from what is
@@ -35,18 +28,18 @@ import io.github.aloubyansky.cryptid.util.Parallel;
  * and the same whatever else is asked.
  *
  * <p>
- * It puts the parts together: {@link Rounds} interprets, {@link Facts} is what's known then, {@link
- * Callers}, {@link GivenValues} and {@link Evaluation} follow values over it.
+ * It puts the parts together: {@link Rounds} has the {@link Analyzer} interpret, {@link Facts} is
+ * what's known then, {@link Callers}, {@link GivenValues} and {@link Evaluation} follow values over it.
  *
  * <p>
- * Thread-safe, for questions asked by several threads. Interpretations, and the classes of the
- * artifacts interpreted in, are kept for the life of the index.
+ * Thread-safe, for questions asked by several threads; interpreting is done by one. Interpretations are
+ * kept for the life of the index.
  */
 public final class DemandCallIndex implements CallResolver {
 
     private final Program program;
     private final KeptResults kept;
-    private final ArtifactAnalyses analyses;
+    private final Analyzer analyzer;
     private final Facts facts;
     private final Rounds rounds;
     private final ProgramHeap heap = new ProgramHeap();
@@ -62,36 +55,32 @@ public final class DemandCallIndex implements CallResolver {
      *
      * @param program the program, open for as long as the index is asked
      * @param orderOf the calls whose order in their method is recorded ({@link CallSite#ordered}),
-     *        as an artifact sees them; {@code null} for an artifact for none. Asked once per
-     *        artifact, and what it gives by one thread at a time.
+     *        asked by one thread at a time
      * @param runs whether a method may run, by its artifact's path and its key, {@code
      *        owner.name+descriptor}: true for all if that isn't known. What one that doesn't stores
      *        isn't taken for what an object one that does reads holds.
      */
-    public DemandCallIndex(Program program, Function<Program.Artifact, Predicate<CallSite>> orderOf,
-            BiPredicate<String, String> runs) {
+    public DemandCallIndex(Program program, Predicate<CallSite> orderOf, BiPredicate<String, String> runs) {
         this.program = program;
-        final SiteIds siteIds = new SiteIds();
-        this.kept = new KeptResults(program);
-        this.stores = new StoresAtCalls(heap, program.calls(), program.graph(), this::fieldWriters,
-                m -> runs.test(m.artifact(), m.name()));
-        final FieldsApart fields = new FieldsApart(heap, stores, kept, runs);
-        this.analyses = new ArtifactAnalyses(program, kept, fields, siteIds, orderOf);
-        this.rounds = new Rounds(analyses, kept, fields, stores);
-        this.facts = new Facts(program, analyses, kept, fields, stores, siteIds);
+        // in any of the artifacts having a copy of its class
+        final Predicate<String> mayRun = m -> {
+            for (String artifact : program.classes().artifacts(m.substring(0, m.indexOf('.')))) {
+                if (runs.test(artifact, m)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        final JarModels models = program.models();
+        this.kept = new KeptResults(program.classNames());
+        this.stores = new StoresAtCalls(heap, program.calls(), program.graph(), models::fieldWriters, mayRun);
+        final FieldsApart fields = new FieldsApart(heap, stores, kept, mayRun);
+        this.analyzer = new Analyzer(models, fields);
+        analyzer.recordOrderOf(orderOf);
+        this.rounds = new Rounds(analyzer, kept, fields, stores);
+        this.facts = new Facts(program, analyzer, kept, fields, stores);
         this.givenValues = new GivenValues(facts, program.calls(), program.classNames());
         this.sites = kept.answers(this::findSites);
-    }
-
-    /** The methods storing into a field, in every artifact. */
-    private List<StoresAtCalls.Method> fieldWriters(String field) {
-        final List<StoresAtCalls.Method> result = new ArrayList<>();
-        for (Program.Artifact a : program.artifacts()) {
-            for (String m : program.models(a.jar()).fieldWriters(field)) {
-                result.add(new StoresAtCalls.Method(a.path(), m));
-            }
-        }
-        return result;
     }
 
     @Override
@@ -106,20 +95,23 @@ public final class DemandCallIndex implements CallResolver {
 
     /**
      * Interprets the methods questions asked since the last round needed and that weren't
-     * interpreted, with what they depend on in any artifact, until nothing is left to interpret. No
-     * question may be asked meanwhile.
+     * interpreted, with what they depend on, until nothing is left to interpret. No question may be
+     * asked meanwhile.
      *
-     * @param parallel the threads to interpret with
      * @return {@code false} if there were none: no question asked since the last round is open
-     * @throws IOException if interpreting an artifact fails: then no question left open can be answered
      */
-    public boolean round(Parallel parallel) throws IOException {
-        return rounds.next(parallel);
+    public boolean round() {
+        return rounds.next();
     }
 
     @Override
     public <K> Map<K, Set<String>> methodsCalling(String artifact, Map<K, Predicate<CalledMethod>> tests) {
         return facts.methodsCalling(artifact, tests);
+    }
+
+    @Override
+    public MethodResult method(String artifact, String method) {
+        return facts.method(artifact, method);
     }
 
     @Override
@@ -133,27 +125,24 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
-            String artifact) {
+    public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg) {
         if (call.index < 0) {
             return Callers.select(program.calls(), sites::of, method, selectors, consts, open);
         }
         return Callers.select(program.calls(), sites::of, method, selectors, consts, open,
-                new Evaluation(facts, artifact, call, arg), null);
+                new Evaluation(facts, call, arg), null);
     }
 
     /** What an argument is that a caller computes from what it's given itself. */
     private Selected computed(Site site, int arg, Route down) {
-        final String artifact = facts.pathOf(site);
-        return artifact == null || site.index() < 0 || down == null ? null
+        return site.index() < 0 || down == null ? null
                 : Callers.select(program.calls(), sites::of, site.callerMethod(), site.args()[arg].value().selectors(),
-                        Set.of(), true, new Evaluation(facts, artifact, site.call(), arg), down);
+                        Set.of(), true, new Evaluation(facts, site.call(), arg), down);
     }
 
     @Override
     public AVal given(CallSite call, int arg) {
-        final String artifact = facts.artifactOf(call);
-        return artifact == null ? call.args()[arg] : facts.oneAtATime(() -> givenValues.value(artifact, call, arg));
+        return givenValues.value(call, arg);
     }
 
     @Override
@@ -177,8 +166,8 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public List<AVal.Ref> rows(String artifact, AVal.PendingKey key) {
-        return facts.rows(artifact, key);
+    public List<AVal.Ref> rows(AVal.PendingKey key) {
+        return facts.rows(key);
     }
 
     /**
@@ -215,7 +204,7 @@ public final class DemandCallIndex implements CallResolver {
     private List<Site> findSites(String source) {
         final List<Site> result = new ArrayList<>();
         for (Call c : facts.callsTo(source)) {
-            final Site site = Callers.site(c, new ObjectCalls(this, c.path()));
+            final Site site = Callers.site(c, new ObjectCalls(this));
             if (site != null) {
                 result.add(site);
             }
@@ -224,9 +213,9 @@ public final class DemandCallIndex implements CallResolver {
         return List.copyOf(result);
     }
 
-    /** What the parts know, for tests. */
-    Facts facts() {
-        return facts;
+    /** The method a site is in, for tests. */
+    String methodOf(int site) {
+        return analyzer.methodOf(site);
     }
 
     /** What the program's objects hold, as of the last round. */
@@ -242,10 +231,10 @@ public final class DemandCallIndex implements CallResolver {
     /**
      * The number of methods interpreted so far, for logging.
      *
-     * @return the methods, counted once per artifact interpreting them
+     * @return the methods
      */
     public long methodsInterpreted() {
-        return analyses.interpretations();
+        return analyzer.interpreted();
     }
 
     /**
@@ -259,21 +248,12 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     /**
-     * The number of distinct artifacts interpreted in, for logging.
+     * The time spent interpreting methods so far, for logging.
      *
-     * @return the artifacts
-     */
-    public int artifactsInterpreted() {
-        return kept.artifacts();
-    }
-
-    /**
-     * The time spent reading artifacts and interpreting methods so far, for logging.
-     *
-     * @return milliseconds, summed over threads
+     * @return milliseconds
      */
     public long millis() {
-        return analyses.millis();
+        return rounds.millis();
     }
 
     /**
@@ -286,29 +266,11 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     /**
-     * The number of methods of other artifacts summarized for their callers, for logging.
+     * The number of methods stopped at the interpretation cap, for logging.
      *
      * @return the methods
      */
-    public long methodsSummarized() {
-        return analyses.summarized();
-    }
-
-    /**
-     * The number of methods stopped at the interpretation cap, for logging.
-     *
-     * @return artifact path -> its capped methods, for the artifacts with any
-     */
-    public Map<String, Integer> cappedMethods() {
-        final Map<String, Integer> result = new TreeMap<>();
-        for (String artifact : analyses.artifacts()) {
-            final Analyzer analyzer = analyses.of(artifact);
-            synchronized (analyzer) {
-                if (analyzer.cappedMethods() > 0) {
-                    result.put(artifact, analyzer.cappedMethods());
-                }
-            }
-        }
-        return result;
+    public int cappedMethods() {
+        return analyzer.cappedMethods();
     }
 }

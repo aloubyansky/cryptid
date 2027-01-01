@@ -25,13 +25,14 @@ import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.instruction.InvokeDynamicInstruction;
 
 /**
- * The classes of a JAR for interpreting their methods: what decides which to interpret and what a
+ * The classes of a JAR, or of all JARs of a program, for interpreting their methods: what decides which to interpret and what a
  * call may run, answered from what one walk over all code recorded ({@link JarIndex}), and the
  * classes themselves, each read when one of its methods is asked for and kept as long as this is.
  *
  * <p>
- * A {@link Program} records the index of each JAR as it reads it; whoever interprets in the JAR has
- * models of its own over it ({@link Program#models}). Models can also start empty and have class
+ * A {@link Program} records the index of each JAR as it reads it; whoever interprets has models of
+ * their own over one ({@link Program#models(Path)}) or all ({@link Program#models()}). Models can also start empty and have
+ * class
  * files added, whose bytes they keep. Not thread-safe.
  */
 public final class JarModels {
@@ -50,9 +51,9 @@ public final class JarModels {
     public record Overrides(List<String> methods, boolean complete) {
     }
 
-    /** Gives a class file by the JAR entry of its class, without {@code .class}. */
+    /** Gives the class file of a class by its position in the index. */
     private interface ClassFiles {
-        byte[] read(String entry);
+        byte[] read(JarIndex index, int c);
     }
 
     private final Names names;
@@ -76,22 +77,22 @@ public final class JarModels {
     public JarModels() {
         names = new Names();
         added = new HashMap<>();
-        classFiles = added::get;
+        classFiles = (ix, c) -> added.get(ix.entry(c));
         builder = new JarIndex.Builder(names);
     }
 
     /**
-     * Creates models of a JAR already indexed.
+     * Creates models of JARs already indexed.
      *
-     * @param index the JAR's index
-     * @param jar the JAR
+     * @param index the index, of one JAR or {@link JarIndex#of of several}
+     * @param from the JARs, in the order of the indexes
      * @param jars the JAR cache, open for as long as the models are used
      * @param program which method a call runs, over the classes of all JARs
      */
-    JarModels(JarIndex index, Path jar, JarCache jars, Calls program) {
+    JarModels(JarIndex index, List<Path> from, JarCache jars, Calls program) {
         names = index.names();
         added = null;
-        classFiles = entry -> jars.read(jar, entry);
+        classFiles = (ix, c) -> jars.read(from.get(ix.part(c)), ix.entry(c));
         builder = null;
         this.index = index;
         this.program = program;
@@ -176,7 +177,7 @@ public final class JarModels {
         if (c < 0) {
             return null;
         }
-        final ClassModel cm = parse(classFiles.read(index().entry(c)));
+        final ClassModel cm = parse(classFiles.read(index(), c));
         read.put(internalName, cm);
         return cm;
     }
@@ -382,16 +383,7 @@ public final class JarModels {
         }
         final JarIndex.Rows reads = ix.fieldsRead();
         for (int i = reads.start()[m]; i < reads.start()[m + 1]; i++) {
-            final int field = reads.values()[i];
-            final int[] writers = ix.fieldWriters(field);
-            giveAll(writers, to);
-            giveDelegating(writers, to);
-            // an array in a private field is followed if none of its readers lets it leave
-            if (ix.isPrivateArrayField(field)) {
-                giveAll(ix.arrayFieldReaders(field), to);
-            }
-            // a map in the field gets its entries from the methods putting into it
-            giveAll(ix.mapPutters(field), to);
+            storing(reads.values()[i], to);
         }
         final JarIndex.Rows calls = ix.called();
         for (int i = calls.start()[m]; i < calls.start()[m + 1]; i++) {
@@ -420,6 +412,30 @@ public final class JarModels {
                 o.methods().forEach(to);
             }
         }
+    }
+
+    /**
+     * Gives the methods what a field holds depends on, as {@link #dependencies} does for each field a
+     * method reads. One may be given more than once.
+     *
+     * @param field the field, {@code owner.name}, named by the class declaring it
+     * @param to takes the methods
+     */
+    public void storing(String field, Consumer<String> to) {
+        storing(names.find(field), to);
+    }
+
+    private void storing(int field, Consumer<String> to) {
+        final JarIndex ix = index();
+        final int[] writers = ix.fieldWriters(field);
+        giveAll(writers, to);
+        giveDelegating(writers, to);
+        // an array in a private field is followed if none of its readers lets it leave
+        if (ix.isPrivateArrayField(field)) {
+            giveAll(ix.arrayFieldReaders(field), to);
+        }
+        // a map in the field gets its entries from the methods putting into it
+        giveAll(ix.mapPutters(field), to);
     }
 
     /**

@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -104,6 +105,71 @@ class JarIndexTest {
             assertFalse(models.hasClass("BOOT-INF/classes/org/acme/Table"));
             assertNotNull(models.findMethod("org/acme/Table", "name()Ljava/lang/String;"));
         }
+    }
+
+    /** All classes of a program in one, of a class in two JARs the first one's, each read from where it is. */
+    @Test
+    void oneIndexOfAllJars() throws Exception {
+        final Path first = TestJars.compile(dir, "first", Map.of("org/acme/Both.java",
+                "package org.acme; public class Both { static String alg; static void first() { alg = \"AES\"; } }"), null);
+        final Path second = TestJars.compile(dir, "second", Map.of("org/acme/Both.java",
+                "package org.acme; public class Both { static String alg; static void second() { alg = \"DES\"; } }",
+                "org/acme/Table.java", SOURCE), null);
+        try (FileSystem fs = FileSystems.newFileSystem(second)) {
+            Files.createDirectories(fs.getPath("BOOT-INF/classes/org/acme"));
+            Files.move(fs.getPath("org/acme/Table.class"), fs.getPath("BOOT-INF/classes/org/acme/Table.class"));
+        }
+        try (Program program = Program.read(
+                List.of(InputArtifact.builder(ArtifactCoordinates.jar("org.acme", "first", "1.0"), first).build(),
+                        InputArtifact.builder(ArtifactCoordinates.jar("org.acme", "second", "1.0"), second).build()),
+                Set.of(), new Parallel(1))) {
+            final JarModels models = program.models();
+            final List<String> methods = new ArrayList<>();
+            models.methods(Set.of("org/acme/Both"), methods::add);
+            assertEquals(List.of("org/acme/Both.<init>()V", "org/acme/Both.first()V"), methods);
+            assertEquals(List.of("org/acme/Both.first()V"), models.fieldWriters("org/acme/Both.alg"));
+            assertNotNull(models.findMethod("org/acme/Both", "first()V"));
+            assertNotNull(models.findMethod("org/acme/Table", "name()Ljava/lang/String;"));
+            assertTrue(models.subclassOf("org/acme/Table$Sub", "org/acme/Table"));
+        }
+    }
+
+    /** A method putting into a map isn't taken to put into one it only compares, or into one nothing can be put into. */
+    @Test
+    void mapsPutInto() throws Exception {
+        final Path jar = TestJars.compile(dir, "maps", Map.of("org/acme/Maps.java", """
+                package org.acme;
+                import java.util.Collections;
+                import java.util.HashMap;
+                import java.util.Map;
+                class Maps {
+                    static Map<String, Object> compared;
+                    static Map<String, Object> filled;
+                    static void compares(Map<String, Object> m) {
+                        if (m == compared) { m = new HashMap<>(); }
+                        m.put("a", "b");
+                    }
+                    static void checks() { if (compared != null) { filled.put("a", "b"); } }
+                    static void fills() { filled.put("a", "b"); }
+                    static void startsEmpty(boolean b) {
+                        Map<String, Object> m = Collections.EMPTY_MAP;
+                        if (b) { m = new HashMap<>(); }
+                        m.put("a", "b");
+                    }
+                }
+                """), null);
+        try (Program program = read(jar)) {
+            final JarModels models = program.models();
+            assertEquals(Set.of(), storing(models, "org/acme/Maps.compared"));
+            assertEquals(Set.of("org/acme/Maps.checks()V", "org/acme/Maps.fills()V"), storing(models, "org/acme/Maps.filled"));
+            assertEquals(Set.of(), storing(models, "java/util/Collections.EMPTY_MAP"));
+        }
+    }
+
+    private static Set<String> storing(JarModels models, String field) {
+        final Set<String> result = new TreeSet<>();
+        models.storing(field, result::add);
+        return result;
     }
 
     @Test

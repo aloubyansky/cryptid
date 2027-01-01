@@ -1,45 +1,39 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The numbers of a program's allocation and call sites: an object created at a site is the same
- * wherever a value refers to it, whatever artifact creates it. Analyzers take numbers in ranges, so
- * that they don't wait for each other.
+ * wherever a value refers to it.
+ *
+ * <p>
+ * Numbers are given by one thread at a time; the method of a number given is found by any.
  */
 final class SiteIds {
 
-    private static final int RANGE_BITS = 10;
-    private static final int RANGE = 1 << RANGE_BITS;
-
-    /** Consecutive sites of an artifact: the method of each. */
-    private record Range(String artifact, String[] methods) {
-    }
-
-    private final AtomicInteger next = new AtomicInteger();
-    private final Map<Integer, Range> ranges = new ConcurrentHashMap<>();
+    /** Method -> index of an instruction in its code -> the site's number. */
+    private final Map<String, Map<Integer, Integer>> sites = new HashMap<>();
+    /** By number, the method the site is in. */
+    private volatile String[] methods = new String[1024];
+    private int count;
 
     /**
-     * The numbers of an artifact's sites, given by one thread at a time.
+     * The number of a site, the same each time.
      *
-     * @param artifact the artifact's path, or {@code null} for classes analyzed alone
-     * @return the numbers
+     * @param method the method it's in, {@code owner.name+descriptor}
+     * @param index the instruction's index in the method's code elements
+     * @return the number
      */
-    Numbering of(String artifact) {
-        return new Numbering(artifact);
-    }
-
-    /**
-     * The artifact a site is in.
-     *
-     * @param site the site's number
-     * @return its path, or {@code null} if analyzed alone
-     */
-    String artifactOf(int site) {
-        return ranges.get(site >> RANGE_BITS).artifact();
+    int id(String method, int index) {
+        return sites.computeIfAbsent(method, k -> new HashMap<>()).computeIfAbsent(index, k -> {
+            if (count == methods.length) {
+                methods = Arrays.copyOf(methods, count * 2);
+            }
+            methods[count] = method;
+            return count++;
+        });
     }
 
     /**
@@ -49,40 +43,13 @@ final class SiteIds {
      * @return the method, {@code owner.name+descriptor}
      */
     String methodOf(int site) {
-        return ranges.get(site >> RANGE_BITS).methods()[site & (RANGE - 1)];
+        return methods[site];
     }
 
-    /** Numbers an artifact's sites. */
-    final class Numbering {
-        private final String artifact;
-        private Range range;
-        private int id;
-
-        private Numbering(String artifact) {
-            this.artifact = artifact;
-        }
-
-        /** Whether a site is one of the artifact's. */
-        boolean owns(int site) {
-            final Range r = ranges.get(site >> RANGE_BITS);
-            return r != null && Objects.equals(r.artifact(), artifact);
-        }
-
-        /** The method a site is in, whatever artifact's. */
-        String methodOf(int site) {
-            return SiteIds.this.methodOf(site);
-        }
-
-        /** The number of another site of a method. */
-        int next(String method) {
-            if ((id & (RANGE - 1)) == 0) {
-                final int number = next.getAndIncrement();
-                range = new Range(artifact, new String[RANGE]);
-                ranges.put(number, range);
-                id = number << RANGE_BITS;
-            }
-            range.methods()[id & (RANGE - 1)] = method;
-            return id++;
-        }
+    /** Where the sites are, for comparing interpretations: {@code method#index} by number. */
+    Map<Integer, String> keys() {
+        final Map<Integer, String> result = new HashMap<>();
+        sites.forEach((method, ids) -> ids.forEach((index, id) -> result.put(id, method + "#" + index)));
+        return result;
     }
 }

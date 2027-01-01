@@ -1,29 +1,27 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
-import java.io.IOException;
 import java.util.List;
-import java.util.Map;
-
-import io.github.aloubyansky.cryptid.util.Parallel;
 
 /**
- * Interprets what questions need, in rounds: the methods noted, with what they depend on, then
- * what the program's objects hold by them, which may need more, until nothing is left. Then what was
- * noted is kept. No question may be asked meanwhile.
+ * Interprets what questions need, in rounds: the methods noted, with what they read, then what the
+ * program's objects hold by them, which may need more, until nothing is left. Then what was noted
+ * is kept. No question may be asked meanwhile.
  */
 final class Rounds {
 
-    private final ArtifactAnalyses analyses;
+    private final Analyzer analyzer;
     private final KeptResults kept;
     private final FieldsApart fields;
     private final StoresAtCalls stores;
     private int count;
+    private long nanos;
 
-    Rounds(ArtifactAnalyses analyses, KeptResults kept, FieldsApart fields, StoresAtCalls stores) {
-        this.analyses = analyses;
+    Rounds(Analyzer analyzer, KeptResults kept, FieldsApart fields, StoresAtCalls stores) {
+        this.analyzer = analyzer;
         this.kept = kept;
         this.fields = fields;
         this.stores = stores;
+        analyzer.keepLatest();
     }
 
     /**
@@ -31,25 +29,23 @@ final class Rounds {
      *
      * @return {@code false} if there was nothing: none of them is open
      */
-    boolean next(Parallel parallel) throws IOException {
+    boolean next() {
         if (!fields.takeAsked() && !kept.anyMissing()) {
             return false;
         }
-        final Map<String, List<String>> asked = kept.takeMissing();
-        final List<String> artifacts = List.copyOf(asked.keySet());
-        parallel.apply(artifacts, a -> {
-            analyses.ask(a, asked.get(a));
-            return null;
-        });
+        final long start = System.nanoTime();
+        final List<String> asked = kept.takeMissing();
+        analyzer.ask(asked);
         do {
-            analyses.interpret(parallel);
-            fillHeap();
+            analyzer.runQueued();
+            stores.add(analyzer.objects(), analyzer.takeLatest());
+            stores.settle();
         } while (tellApart());
-        parallel.apply(artifacts, a -> {
-            keep(a, asked.get(a));
-            return null;
-        });
+        for (String m : asked) {
+            kept.keep(m, analyzer.result(m));
+        }
         count++;
+        nanos += System.nanoTime() - start;
         return true;
     }
 
@@ -58,40 +54,16 @@ final class Rounds {
         return count;
     }
 
-    /** Has the program's objects hold what the methods interpreted store. */
-    private void fillHeap() {
-        for (String a : analyses.artifacts()) {
-            final Analyzer analyzer = analyses.of(a);
-            stores.add(a, analyzer.objects(), analyzer.takeLatest());
-        }
-        stores.settle();
+    /** The time they took. */
+    long millis() {
+        return nanos / 1_000_000;
     }
 
     /** Goes on with the fields told apart by object; whether there's something to interpret again. */
     private boolean tellApart() {
         final FieldsApart.Next next = fields.next();
-        next.toAsk().forEach(analyses::ask);
-        if (!next.told().isEmpty()) {
-            analyses.heldChanged(next.told());
-        }
+        analyzer.ask(next.toAsk());
+        analyzer.heldChanged(next.told());
         return !next.none();
-    }
-
-    /** Keeps the interpretations of methods a round was for. */
-    private void keep(String artifact, List<String> methods) {
-        final Analyzer analyzer = analyses.of(artifact);
-        synchronized (analyzer) {
-            for (String m : methods) {
-                kept.keep(artifact, m, analyzer.result(m));
-            }
-            // and the closure's, final too: what's kept doesn't depend on what other rounds
-            // interpret, e.g. the calls setting up objects (ObjectCalls)
-            for (String m : analyzer.closure(methods)) {
-                final MethodResult r = analyzer.result(m);
-                if (r != null) {
-                    kept.keep(artifact, m, r);
-                }
-            }
-        }
     }
 }

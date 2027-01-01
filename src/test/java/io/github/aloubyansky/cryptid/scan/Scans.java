@@ -53,7 +53,7 @@ public record Scans(Program program, DemandCallIndex callers, BytecodeScanner sc
         final Program program = Programs.read(jars, artifacts.keySet().stream()
                 .sorted(Comparator.comparing(ArtifactCoordinates::path))
                 .map(c -> InputArtifact.builder(c, artifacts.get(c)).build()).toList());
-        final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(SPECS), runs);
+        final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(SPECS, program), runs);
         return new Scans(program, callers, new BytecodeScanner(SPECS, program, callers, names(program)::of));
     }
 
@@ -88,7 +88,7 @@ public record Scans(Program program, DemandCallIndex callers, BytecodeScanner sc
                     return List.of(done);
                 }
                 parallel.apply(open, i -> done[i] = scans.get(i).proceed().orElse(null));
-                if (Arrays.asList(done).contains(null) && !callers.round(parallel)) {
+                if (Arrays.asList(done).contains(null) && !callers.round()) {
                     throw new AssertionError("Open with nothing to interpret");
                 }
             }

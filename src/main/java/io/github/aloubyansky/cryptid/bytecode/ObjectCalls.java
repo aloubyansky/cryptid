@@ -15,17 +15,14 @@ import java.util.Set;
 final class ObjectCalls {
 
     private final CallResolver program;
-    private final String artifact;
 
     /**
-     * Follows objects one artifact's methods know.
+     * Follows the program's objects.
      *
-     * @param program answers for the program's objects
-     * @param artifact the artifact's path
+     * @param program answers for them
      */
-    ObjectCalls(CallResolver program, String artifact) {
+    ObjectCalls(CallResolver program) {
         this.program = program;
-        this.artifact = artifact;
     }
 
     /** The parameters of a method a value is passed through from, to resolve through its callers. */
@@ -88,11 +85,11 @@ final class ObjectCalls {
     /**
      * What a lookup by a method's parameters may return, where no call says what they are.
      *
-     * @param key the lookup's pending key, of the artifact
+     * @param key the lookup's pending key
      * @return all the objects the map holds
      */
     List<AVal.Ref> rows(AVal.PendingKey key) {
-        return program.rows(artifact, key);
+        return program.rows(key);
     }
 
     /**

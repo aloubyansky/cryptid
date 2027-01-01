@@ -23,21 +23,15 @@ import io.github.aloubyansky.cryptid.bytecode.AVal.Completeness;
 class AValTest {
 
     /**
-     * Causes are ordered by kind, detail, method (none first), line, then what they were lost
-     * through (none first), place by place, a set ahead of a longer one it starts: the order the
+     * Causes are ordered by kind, detail, method (none first), then line: the order the
      * CBOM lists them in and keeps the first 8 by.
      */
     @Test
-    void causesOrderByKindDetailMethodLineThenVia() {
-        final AVal.Unknown inner = AVal.Unknown.of(AVal.Cause.CALL, "x/Y.z", "x/Y.a()V", 3);
-        final AVal.Unknown inner2 = AVal.Unknown.of(AVal.Cause.CALL, "x/Y.z", "x/Y.a()V", 4);
+    void causesOrderByKindDetailMethodLine() {
         final List<AVal.Unknown> expected = List.of(
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", null, -1),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 1),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2),
-                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, Set.of(inner)),
-                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, Set.of(inner, inner2)),
-                AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.m()V", 2, Set.of(inner2)),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.c", "a/A.n()V", 1),
                 AVal.Unknown.of(AVal.Cause.CALL, "a/B.d", null, -1),
                 AVal.Unknown.of(AVal.Cause.FIELD, "a/B.c", null, -1));
@@ -76,7 +70,6 @@ class AValTest {
                 Set.of(AVal.Unknown.of(AVal.Cause.CALL, "m", "a.b()V", 0))).completeness());
         // causes leave the analysis with the value
         assertEquals(forward.causes(), forward.passed().causes());
-        assertEquals(forward.causes(), AVal.of(forward.passed()).causes());
     }
 
     @Test

@@ -13,8 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.Predicate;
 
 import io.github.aloubyansky.cryptid.program.CalledMethod;
@@ -33,26 +31,28 @@ import io.smallrye.classfile.instruction.InvokeInstruction;
 import io.smallrye.classfile.instruction.NewObjectInstruction;
 
 /**
- * Coordinates fixpoint bytecode analysis of a set of classes over {@link AVal}s, delegating
- * intraprocedural interpretation to {@link MethodInterpreter} through {@link Reads} and
- * classfile storage/indexing to {@link JarModels}.
+ * Interprets methods until what they give no longer changes: what's known is what the methods'
+ * latest interpretations say. {@link MethodInterpreter} interprets one, reading what's known so far
+ * ({@link Reads}); what it finds replaces what the method gave before ({@link Heap}), and what read any
+ * of that is interpreted again.
  *
  * <p>
- * Field values are analyzed flow-insensitively: a field's value is the union of all values
- * stored into it anywhere, computed to a fixpoint over all classes. That resolves constants held
- * in fields, including assignment cycles between fields.
+ * A method is interpreted when it's asked for, or when one being interpreted reads what it returns
+ * or a field it stores into, and nothing ahead. Until it is, what it gives is nothing yet
+ * ({@link AVal#PENDING}), never a guess. So which method is interpreted first makes no difference to
+ * what's found.
  *
  * <p>
- * A field read on objects of known allocation sites keeps which objects it was read from: the
- * parameters stored into the field are tagged with those sites ({@link AVal.StoredParam#objects}),
- * so that they resolve through the calls that created and set up those objects, not through every
- * caller of the storing method. A read on objects that only calls to opaque methods return, e.g. a
- * {@code Map.get}, gives nothing, and is counted ({@link MethodResult.Closure#unknownOriginReads}). Reads on other
+ * Field values are flow-insensitive: a field holds the union of all values stored into it anywhere. A
+ * field read on objects of known allocation sites keeps which objects it was read from: the parameters
+ * stored into the field are tagged with those sites ({@link AVal.StoredParam#objects}), so that they
+ * resolve through the calls that created and set up those objects, not through every caller of the
+ * storing method. A read on objects that only calls to opaque methods return, e.g. a {@code Map.get},
+ * gives nothing, and is counted ({@link MethodResult.Closure#unknownOriginReads}). Reads on other
  * receivers, e.g. a parameter, get the field's value over all objects.
  *
  * <p>
- * Constants a method returns reach its call sites the same way, in the same fixpoint, where the
- * call can only run that method: static, private and final methods, and methods of final classes.
+ * What a method returns reaches its call sites the same way, where the call can only run that method.
  * A method returning its parameter returns the caller's argument.
  */
 public final class Analyzer {
@@ -84,11 +84,6 @@ public final class Analyzer {
         final Map<String, Integer> names = new HashMap<>();
         /** The names by their ids in {@link #names}. */
         final List<String> nameList = new ArrayList<>();
-        /** Methods other artifacts read the summaries of. */
-        final Set<String> exported = new HashSet<>();
-        /** Static fields other artifacts read, and their writer methods -> fields. */
-        final Set<String> exportedFields = new HashSet<>();
-        final Map<String, Set<String>> exportedFieldWriters = new HashMap<>();
 
         /** Encodes a named dependency key of the given kind. */
         long key(int kind, String name) {
@@ -125,17 +120,19 @@ public final class Analyzer {
     /** The calls down from a method interpreted for objects' classes that are, too. */
     private static final int MAX_CALLS_DOWN = 8;
 
-    /** Interpretations of a method in one {@link #analyze}, at most. */
+    /** Interpretations of a method in one {@link #analyze}, or for one {@link #ask}, at most. */
     private static final int MAX_INTERPRETATIONS = 20;
+    /**
+     * Interpretations after which what a method gives adds to what it gave, so that methods changing
+     * each other's results back and forth come to an end.
+     */
+    private static final int KEEPS_AFTER = 12;
 
     private final JarModels models;
-    private final Map<String, AVal> fields = new HashMap<>();
+    private final SiteIds sites = new SiteIds();
+    private final Deferred deferred;
     /** What's recorded of calls besides what they're given. */
     private MethodInterpreter.Recorded recorded = MethodInterpreter.Recorded.NOTHING;
-    /** What methods of other artifacts return. */
-    private ExternalReturns externalReturns = ExternalReturns.NONE;
-    /** The classes of all artifacts, see {@link #analyzedClasses(Set)}. */
-    private Set<String> analyzedClasses = Set.of();
     /** Constant-bound specialization caches and enum/switch tables, created lazily on first use. */
     private Specializer specializer;
     /** allocation site -> the enum constant its object is, stored into its field by the enum's static initializer */
@@ -152,7 +149,7 @@ public final class Analyzer {
         public void changed(int kind, String name) {
             fixpoint.changed(fixpoint.key(kind, name));
         }
-    }, site -> this.numbering.methodOf(site));
+    }, sites::methodOf);
     /** What's found, for who asks once the fixpoint is reached, and the objects as they see them. */
     private final Reads settled = new SettledReads();
     private final HeapView objects = new HeapView(settled);
@@ -168,40 +165,21 @@ public final class Analyzer {
     private final HeapView published = new HeapView(reads);
     /** method -> the constants it may return, and the parameters it may return unchanged */
     private final Map<String, AVal> returns = new HashMap<>();
-    /** method -> the objects it returns, for callers in other artifacts, see {@link AVal.Passed#objects} */
-    private final Map<String, Set<AVal.Ref>> returnedObjects = new HashMap<>();
     /** Methods returning their receiver, as interpreted, e.g. a builder's setters. */
     private final Set<String> returnsReceiver = new HashSet<>();
-    /** Static fields the interpretation under way stored objects into. */
-    private final Set<String> storedStatics = new HashSet<>();
     /** Per method, its latest settled interpretation result. */
     private final Map<String, MethodResult> results = new HashMap<>();
     /**
-     * Fixpoint-only state (worklist, read-dependency tables, version maps, export listeners),
+     * Fixpoint-only state (worklist, read-dependency tables, version maps),
      * created lazily when settling begins.
      */
     private Fixpoint fixpoint;
-    /**
-     * Configuration, kept out of {@link Fixpoint}: who's told when a method other artifacts read is
-     * interpreted, or a static field they read settles.
-     */
-    private Consumer<String> onExported;
-    private Consumer<String> onExportedField;
-    /** Kinds of what interpretations read, besides the heap's ({@link Heap#ORIGIN} and on). */
-    private static final int FIELD = 1;
+    /** Kinds of what interpretations read, besides the heap's ({@link Heap#FIELD}, {@link Heap#ORIGIN} and on). */
     private static final int RETURN = 2;
     private static final int RETURNS_RECEIVER = 3;
-    /** What a method of another artifact returns; {@link Heap}'s kinds follow {@link #RETURNS_RECEIVER}. */
-    private static final int EXTERNAL = 8;
-    /** What a static field of another artifact holds. */
-    private static final int EXTERNAL_FIELD = 9;
     /** What a field holds in which object. */
-    private static final int HELD = 10;
+    private static final int HELD = 8;
 
-    /** Numbers new sites: alone, unless told the program's ({@link #siteIds(SiteIds.Numbering)}). */
-    private SiteIds.Numbering numbering = new SiteIds().of(null);
-    /** Stable ids for allocation and call sites, by method and element index. */
-    private final Map<String, Integer> siteIds = new HashMap<>();
     /** Interpretations again by the last {@link #analyze}, and whether it reached its fixpoint. */
     private int rounds;
     private int cappedCount;
@@ -213,8 +191,8 @@ public final class Analyzer {
     /** The methods whose bytecode couldn't be interpreted, as their latest interpretation finds. */
     private final Set<String> failed = new HashSet<>();
 
-    /** Interpretations of methods by {@link #analyze}, each counted. */
-    public long interpretations;
+    /** Fields all that may store into is interpreted. */
+    private final Set<String> written = new HashSet<>();
 
     /** Creates an analyzer with an empty {@link JarModels}. */
     public Analyzer() {
@@ -227,16 +205,18 @@ public final class Analyzer {
      * @param models the classes, not used by another analyzer
      */
     public Analyzer(JarModels models) {
-        this.models = models;
+        this(models, Deferred.NONE);
     }
 
     /**
-     * Numbers the sites of the artifact among those of its program, before anything is interpreted.
+     * Creates an analyzer over the classes of a program.
      *
-     * @param numbering the artifact's numbers
+     * @param models the classes, not used by another analyzer
+     * @param deferred tells what can't be told while interpreting
      */
-    void siteIds(SiteIds.Numbering numbering) {
-        this.numbering = numbering;
+    Analyzer(JarModels models, Deferred deferred) {
+        this.models = models;
+        this.deferred = deferred;
     }
 
     /**
@@ -280,62 +260,14 @@ public final class Analyzer {
     }
 
     /**
-     * Has calls to methods of other artifacts that a call runs exactly return what their summaries
-     * there say, instead of nothing known: a summary not made yet gives no value yet, and its
-     * readers are interpreted again when it changes ({@link #externalChanged}).
-     *
-     * @param returns the summaries
-     */
-    public void externalReturns(ExternalReturns returns) {
-        this.externalReturns = returns;
-    }
-
-    /**
-     * What a method a call runs exactly returns, as its interpretation by {@link #analyze} left
-     * it, for callers in other artifacts.
+     * What a method a call runs exactly returns, as its latest interpretation left it, without the
+     * objects.
      *
      * @param method the method, {@code owner.name+descriptor}
-     * @return its summary, or {@code null} if no call runs it exactly or it wasn't interpreted
+     * @return the value, or {@code null} if no call runs it exactly or it wasn't interpreted
      */
-    AVal.Passed returnSummary(String method) {
-        final AVal returned = models.isExact(method) ? returns.get(method) : null;
-        return returned == null ? null
-                : objects.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of()));
-    }
-
-    /**
-     * What an exact or dispatchable method returns, for publishing to callers in other artifacts.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @return its summary, or {@code null} if it wasn't summarized
-     */
-    ExternalReturns.Summary exportedSummary(String method) {
-        if (!models.isExact(method) && !models.isDispatchable(method)) {
-            return null;
-        }
-        final AVal returned = returns.get(method);
-        if (returned == null) {
-            return null;
-        }
-        final boolean recv = returnsReceiver.contains(method);
-        final Set<String> types = !recv && HeapView.onlyAllocations(returned)
-                ? objects.returnedTypes(method)
-                : Set.of();
-        return new ExternalReturns.Summary(
-                objects.leaving(returned, method, returnedObjects.getOrDefault(method, Set.of())),
-                recv, types);
-    }
-
-    /**
-     * What a static field holds, as its writers' interpretations left it, for readers in other
-     * artifacts.
-     *
-     * @param field the field, {@code owner.name}
-     * @return its value, or {@code null} if nothing was stored into it
-     */
-    public AVal.Passed fieldSummary(String field) {
-        final AVal v = fields.get(field);
-        return v == null ? null : objects.leaving(v, null, objects.leavingObjects(v, null));
+    AVal returned(String method) {
+        return models.isExact(method) ? returns.get(method) : null;
     }
 
     /**
@@ -417,7 +349,7 @@ public final class Analyzer {
 
     /**
      * The interpretations of methods again by the last {@link #analyze}, after their first: 0 if each
-     * method was interpreted once, after what it depends on.
+     * method was interpreted once.
      *
      * @return the interpretations again
      */
@@ -427,8 +359,8 @@ public final class Analyzer {
 
     /**
      * How many times methods were stopped at the cap of {@value #MAX_INTERPRETATIONS}
-     * interpretations: in the last {@link #analyze}, or over the life of a site driven by
-     * {@link #ask}, where a method stopped in two rounds counts twice.
+     * interpretations: in the last {@link #analyze}, or over the life of an analyzer
+     * driven by {@link #ask}, where a method stopped in two rounds counts twice.
      *
      * @return the methods stopped at the cap
      */
@@ -464,19 +396,14 @@ public final class Analyzer {
         final Fixpoint fp = fixpoint();
         rounds = 0;
         final List<String> keys = new ArrayList<>();
-        final List<String> fresh = new ArrayList<>();
-        final List<Integer> freshUnits = new ArrayList<>();
         models.methods(null, method -> {
             if (methods == null || methods.contains(method)) {
                 keys.add(method);
-                final int unit = unitOf(method);
-                if (!results.containsKey(method) && !fp.worklist.queued(unit)) {
-                    fresh.add(method);
-                    freshUnits.add(unit);
+                if (!results.containsKey(method)) {
+                    fp.worklist.addLast(unitOf(method));
                 }
             }
         });
-        queueInOrder(fresh, freshUnits);
         cappedCount = 0;
         startCounting();
         runQueued();
@@ -485,20 +412,6 @@ public final class Analyzer {
             out.add(results.get(method));
         }
         return out;
-    }
-
-    /**
-     * Queues methods not interpreted yet, in the order of their dependencies, groups depending on
-     * each other together: values only grow, so a method interpreted after what it depends on is
-     * interpreted once.
-     */
-    private void queueInOrder(List<String> fresh, List<Integer> freshUnits) {
-        final Worklist worklist = fixpoint().worklist;
-        DependencyOrder.visit(fresh, models, (group, from, to) -> {
-            for (int i = from; i < to; i++) {
-                worklist.addLast(freshUnits.get(group[i]));
-            }
-        });
     }
 
     /**
@@ -516,19 +429,10 @@ public final class Analyzer {
 
     /**
      * Interprets the queued units until none is, each {@value #MAX_INTERPRETATIONS} times at most
-     * in the analysis: since {@link #analyze} started, or since {@link #ask} brought methods not
-     * asked for before, not counting anew for each message, so summaries changing each other across
-     * artifacts stop at the cap.
-     */
-    void runQueued() {
-        run();
-    }
-
-    /**
-     * Interprets the queued units until none is: a unit is queued again when something its latest
+     * since {@link #analyze} or {@link #ask}: a unit is queued again when something its latest
      * interpretation read changes, a unit read before it's interpreted is queued first.
      */
-    private void run() {
+    void runQueued() {
         final Fixpoint fp = fixpoint();
         for (int unit = fp.worklist.poll(); unit >= 0; unit = fp.worklist.poll()) {
             if (fp.worklist.count(unit) > MAX_INTERPRETATIONS) {
@@ -562,42 +466,32 @@ public final class Analyzer {
     }
 
     /**
-     * Queues methods with what they depend on not interpreted yet, as {@link #analyze} does,
-     * without interpreting them: {@link #runQueued} does.
+     * Queues methods not interpreted yet, without interpreting them: {@link #runQueued} does.
      *
-     * @param methods the methods, {@code owner.name+descriptor}
-     * @return the methods there's nothing to interpret for, e.g. not of the parsed classes
+     * @param methods the methods, {@code owner.name+descriptor}; those of no class here are left out
      */
-    List<String> ask(Collection<String> methods) {
+    void ask(Collection<String> methods) {
         final Fixpoint fp = fixpoint();
-        final List<String> fresh = new ArrayList<>();
-        final List<Integer> freshUnits = new ArrayList<>();
-        for (String method : models.closure(methods)) {
-            final int unit = unitOf(method);
-            if (unit >= 0 && !results.containsKey(method) && !fp.worklist.queued(unit)) {
-                fresh.add(method);
-                freshUnits.add(unit);
-            }
-        }
-        queueInOrder(fresh, freshUnits);
-        // Counting for the cap starts anew here, where methods are asked for that weren't before
-        // (a round asks for each once, and DemandCallIndex.request for each summary once), and not
-        // for each batch of messages the site handles. Counting anew per batch let summaries
-        // changing each other across artifacts go on without end; counting over the site's life
-        // instead (worklist-improvements, 563f5a0) stopped a method read in many rounds at its
-        // 20th interpretation for good, later rounds getting its old summary as final
-        // (ExternalOrderTest.manyRoundsEachGetFinalValue and changesWithoutEndStopAtTheCap).
-        startCounting();
-        List<String> missing = List.of();
         for (String method : methods) {
-            if (fp.worklist.id(method) < 0) {
-                if (missing.isEmpty()) {
-                    missing = new ArrayList<>();
-                }
-                missing.add(method);
+            final int unit = results.containsKey(method) ? -1 : unitOf(method);
+            if (unit >= 0) {
+                fp.worklist.addLast(unit);
             }
         }
-        return missing;
+        // Counting for the cap starts anew here, once per round, and not over the analyzer's life: that
+        // stopped a method read in many rounds at its 20th interpretation for good, later rounds getting
+        // its old result as final (WorklistTest.manyRoundsEachGetFinalValue).
+        startCounting();
+    }
+
+    /** The method a site is in, {@code owner.name+descriptor}; for any thread. */
+    String methodOf(int site) {
+        return sites.methodOf(site);
+    }
+
+    /** The number of methods interpreted. */
+    int interpreted() {
+        return results.size();
     }
 
     /**
@@ -614,9 +508,10 @@ public final class Analyzer {
      * The interpretations of methods with those of the methods they depend on, all interpreted.
      *
      * @param methods the methods, {@code owner.name+descriptor}
+     * @param models the classes those asked for may be in
      * @return the interpretations, in the order of the classes, and what's counted of them
      */
-    MethodResult.Closure closureResults(Collection<String> methods) {
+    MethodResult.Closure closureResults(Collection<String> methods, JarModels models) {
         final Set<String> closure = models.closure(methods);
         final Set<String> owners = new HashSet<>();
         for (String m : closure) {
@@ -639,7 +534,7 @@ public final class Analyzer {
                 unknownOrigin += unknownOriginReads.getOrDefault(method, 0);
             }
         }
-        return new MethodResult.Closure(interpreted, failures, unknownOrigin);
+        return new MethodResult.Closure(interpreted, closure, failures, unknownOrigin);
     }
 
     /**
@@ -650,108 +545,6 @@ public final class Analyzer {
      */
     boolean failed(String method) {
         return failed.contains(method);
-    }
-
-    /**
-     * Has a listener told when a method other artifacts read the summary of is interpreted.
-     *
-     * @param listener takes the method, {@code owner.name+descriptor}
-     */
-    void onExported(Consumer<String> listener) {
-        onExported = listener;
-    }
-
-    /**
-     * Tells the {@link #onExported} listener each time a method is interpreted from now on, to a
-     * summary rather than nothing yet.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @return {@code true} if it's interpreted already, to a summary
-     */
-    boolean export(String method) {
-        final Fixpoint fp = fixpoint();
-        fp.exported.add(method);
-        return results.containsKey(method) && !fp.pendingReturns.contains(method);
-    }
-
-    /**
-     * Queues the readers of what methods of other artifacts return, their summaries having changed.
-     *
-     * @param calls the called methods, {@code owner.name+descriptor} as referenced
-     */
-    public void externalChanged(Collection<String> calls) {
-        final Fixpoint fp = fixpoint();
-        for (String call : calls) {
-            fp.changed(fp.key(EXTERNAL, call));
-        }
-    }
-
-    /**
-     * Sets the classes of the whole program, whose methods are interpreted for the objects a
-     * question is about.
-     *
-     * @param classes the classes, internal names
-     */
-    void analyzedClasses(Set<String> classes) {
-        analyzedClasses = classes;
-    }
-
-    /**
-     * Has a listener told when a static field other artifacts read is written or all its writers
-     * have been interpreted.
-     *
-     * @param listener takes the field, {@code owner.name}
-     */
-    void onExportedField(Consumer<String> listener) {
-        onExportedField = listener;
-    }
-
-    /**
-     * Queues a static field's writers, as {@link #ask} does methods.
-     *
-     * @param field the field, {@code owner.name}
-     * @return {@code true} if the field has no writers in this artifact
-     */
-    boolean askField(String field) {
-        final List<String> writers = models.fieldWriters(field);
-        if (writers.isEmpty()) {
-            return true;
-        }
-        ask(writers);
-        return false;
-    }
-
-    /**
-     * Tells the {@link #onExportedField} listener when a static field's value is written or all
-     * its writers have finished interpreting.
-     *
-     * @param field the field, {@code owner.name}
-     * @return {@code true} if the field already has a value or all its writers are interpreted
-     */
-    boolean exportField(String field) {
-        final Fixpoint fp = fixpoint();
-        fp.exportedFields.add(field);
-        final List<String> writers = models.fieldWriters(field);
-        boolean allInterpreted = true;
-        for (String w : writers) {
-            fp.exportedFieldWriters.computeIfAbsent(w, k -> new HashSet<>()).add(field);
-            if (!results.containsKey(w)) {
-                allInterpreted = false;
-            }
-        }
-        return fields.containsKey(field) || allInterpreted;
-    }
-
-    /**
-     * Queues the readers of static fields of other artifacts, their values having changed.
-     *
-     * @param fields the fields, {@code owner.name}
-     */
-    public void externalFieldsChanged(Collection<String> fields) {
-        final Fixpoint fp = fixpoint();
-        for (String field : fields) {
-            fp.changed(fp.key(EXTERNAL_FIELD, field));
-        }
     }
 
     /**
@@ -789,7 +582,6 @@ public final class Analyzer {
         final List<CallSite> calls = new ArrayList<>();
         // a method without code returns what code outside the analysis gives
         AVal returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.CALL, method, method, -1));
-        interpretations++;
         final long[] readKeys;
         final long[] readBefore;
         try {
@@ -816,16 +608,6 @@ public final class Analyzer {
                     returned = AVal.unknown(AVal.Unknown.of(AVal.Cause.LIMIT, "failed", method, -1));
                 }
             }
-            if (returned != AVal.PENDING && (models.isExact(method) || models.isDispatchable(method))) {
-                // Must be here: what it reads makes the method interpreted, and its summary published, again
-                // when the objects change, e.g. a method it returns the result of returns another; and after
-                // its origins are published, or they would count as such a change.
-                returnedObjects.put(method, published.leavingObjects(returned, method));
-            }
-            for (String field : storedStatics) {
-                published.leavingObjects(fields.get(field), null);
-            }
-            storedStatics.clear();
             if (read.isEmpty()) {
                 readKeys = NO_READS;
             } else {
@@ -840,7 +622,6 @@ public final class Analyzer {
             results.put(method, new MethodResult(className, method, source, calls, returned));
         } finally {
             fp.reading = null;
-            fp.current = -1;
         }
         if (returned == AVal.PENDING) {
             // not a summary that's no value: its readers keep reading nothing yet
@@ -851,31 +632,19 @@ public final class Analyzer {
                 putReturn(method, returned);
             }
         }
-        if (returned.mayBeThis() && returnsReceiver.add(method)) {
+        if (returned.mayBeThis() ? returnsReceiver.add(method) : !keepsBefore() && returnsReceiver.remove(method)) {
             fp.changed(fp.key(RETURNS_RECEIVER, method));
         }
         // fields read as nothing yet, waiting for it, that it stored nothing into: read again
         final Set<String> awaited = fp.awaitedWriters.remove(method);
         if (awaited != null) {
             for (String field : awaited) {
-                if (!fields.containsKey(field)) {
-                    fp.changed(fp.key(FIELD, field));
+                if (heap.field(field) == null) {
+                    fp.changed(fp.key(Heap.FIELD, field));
                 }
             }
         }
-        if (onExported != null && fp.exported.contains(method) && !fp.pendingReturns.contains(method)) {
-            onExported.accept(method);
-        }
-        if (onExportedField != null) {
-            final Set<String> expFields = fp.exportedFieldWriters.get(method);
-            if (expFields != null) {
-                for (String field : expFields) {
-                    if (fields.containsKey(field) || allWritersInterpreted(field)) {
-                        onExportedField.accept(field);
-                    }
-                }
-            }
-        }
+        fp.current = -1;
         fp.worklist.reads(unit, readBefore == null ? NO_READS : readBefore, readKeys);
         // what it read and changed after reading it, itself included, makes it stale at once
         for (Map.Entry<Long, Long> e : read.entrySet()) {
@@ -886,61 +655,27 @@ public final class Analyzer {
         }
     }
 
-    /** Whether every writer of a field in this artifact has been interpreted at least once. */
-    private boolean allWritersInterpreted(String field) {
-        for (String w : models.fieldWriters(field)) {
-            if (!results.containsKey(w)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private static final long[] NO_READS = {};
 
     /**
      * Whether a method read during an interpretation hasn't been interpreted yet, queuing it to be
-     * interpreted next, after its dependencies not interpreted yet: what it gives counts as nothing
-     * yet, and its reader is queued again once it's interpreted, through what it read.
+     * interpreted next: what it gives counts as nothing yet, and its reader is queued again once it's
+     * interpreted, through what it read.
      *
      * @param method the method, {@code owner.name+descriptor}
      * @return {@code true} if it's queued, or is the method being interpreted
      */
     private boolean awaited(String method) {
         final Fixpoint fp = fixpoint;
+        if (results.containsKey(method)) {
+            return false;
+        }
         final int unit = unitOf(method);
         if (unit < 0) {
             return false;
         }
-        if (results.containsKey(method)) {
-            return false;
-        }
-        if (unit == fp.current || fp.worklist.queued(unit)) {
-            return true;
-        }
-        // it and its dependencies not interpreted yet, these first
-        final List<String> found = new ArrayList<>();
-        final Set<String> seen = new HashSet<>();
-        found.add(method);
-        seen.add(method);
-        for (int i = 0; i < found.size(); i++) {
-            models.dependencies(found.get(i), dep -> {
-                if (!results.containsKey(dep) && seen.add(dep) && unitOf(dep) >= 0) {
-                    found.add(dep);
-                }
-            });
-        }
-        final int[] order = new int[found.size()];
-        final int[] n = { 0 };
-        DependencyOrder.visit(found, models, (group, from, to) -> {
-            for (int i = from; i < to; i++) {
-                order[n[0]++] = fp.worklist.id(found.get(group[i]));
-            }
-        });
-        for (int i = n[0] - 1; i >= 0; i--) {
-            if (order[i] != fp.current) {
-                fp.worklist.addFirst(order[i]);
-            }
+        if (unit != fp.current && !fp.worklist.queued(unit)) {
+            fp.worklist.addFirst(unit);
         }
         return true;
     }
@@ -986,10 +721,10 @@ public final class Analyzer {
         analyze(closure(roots));
         final ProgramHeap held = new ProgramHeap();
         final StoresAtCalls stores = new StoresAtCalls(held, calls, null, null, m -> true);
-        stores.add("", objects, takeLatest());
+        stores.add(objects, takeLatest());
         stores.settle();
         final Map<Object, Map<String, Set<Object>>> registry = new TreeMap<>(Comparator.comparing(String::valueOf));
-        final AVal map = fields.get(mapField);
+        final AVal map = heap.field(mapField);
         if (map == null) {
             return registry;
         }
@@ -1108,30 +843,6 @@ public final class Analyzer {
     }
 
     /**
-     * What a method returns interpreted for objects it is given.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @param given the objects
-     * @return what it returns, or {@code null} if it can't be interpreted
-     */
-    synchronized AVal.Passed returnGiven(String method, GivenObjects given) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
-        return in == null ? null : new HeapView(settled, in.origins()).leaving(in.returned(), method, Set.of());
-    }
-
-    /**
-     * What a method returns interpreted with what it's given.
-     *
-     * @param method the method, {@code owner.name+descriptor}
-     * @param given what it's given
-     * @return what it returns, or {@code null} if it can't be interpreted
-     */
-    synchronized AVal.Passed returnGiven(String method, MethodInput given) {
-        final MethodInterpreter.Interpretation in = specializer().interpret(method, given);
-        return in == null ? null : new HeapView(settled, in.origins()).leaving(in.returned(), method, Set.of());
-    }
-
-    /**
      * The constants arguments give the parameters of a mask, each combination once, or {@code null}
      * if none is bound or there are more than {@link #MAX_COMBINATIONS}.
      *
@@ -1174,9 +885,7 @@ public final class Analyzer {
      * @return {@code method#element index} by site id
      */
     Map<Integer, String> siteKeys() {
-        final Map<Integer, String> result = new HashMap<>();
-        siteIds.forEach((key, id) -> result.put(id, key));
-        return result;
+        return sites.keys();
     }
 
     // ---- fixpoint state and dependency tracking ----
@@ -1185,16 +894,22 @@ public final class Analyzer {
         return (long) kind << 40 | (id & 0xFFFFFFFFL);
     }
 
-    /** Whether some of a field's writers in this JAR aren't interpreted yet, queuing them. */
-    private boolean writersPending(String key) {
-        boolean any = false;
-        for (String writer : models.fieldWriters(key)) {
-            if (awaited(writer)) {
-                any = true;
-                fixpoint.awaitedWriters.computeIfAbsent(writer, k -> new HashSet<>()).add(key);
-            }
+    /** Queues what may store into a field that isn't interpreted yet; whether some isn't. */
+    private boolean awaitsWriters(String field) {
+        if (written.contains(field)) {
+            return false;
         }
-        return any;
+        final boolean[] any = { false };
+        models.storing(field, m -> {
+            if (awaited(m)) {
+                any[0] = true;
+                fixpoint.awaitedWriters.computeIfAbsent(m, k -> new HashSet<>()).add(field);
+            }
+        });
+        if (!any[0]) {
+            written.add(field);
+        }
+        return any[0];
     }
 
     /**
@@ -1205,21 +920,43 @@ public final class Analyzer {
         if (latest != null) {
             latest.put(method, in);
         }
+        final Map<Heap.Target, AVal> now = new HashMap<>();
         for (Store store : in.stores()) {
             if (store instanceof Store.ToField f) {
-                putField(f.field(), f.value(), method, isItself(f.object()));
+                putField(now, f.field(), f.value(), method, isItself(f.object()));
             } else if (store instanceof Store.ToStatic s) {
-                putField(s.field(), s.value(), method, false);
-                if (s.value().hasCreated()) {
-                    storedStatics.add(s.field());
-                }
+                putField(now, s.field(), s.value(), method, false);
             } else if (store instanceof Store.ToArray a) {
-                heap.arrayStore(published.arraysIn(a.array()), a.value().storedBy(method, false), method);
+                final AVal v = a.value().storedBy(method, false);
+                for (int array : published.arraysIn(a.array())) {
+                    if (method.equals(heap.methodOf(array))) {
+                        now.merge(new Heap.Elements(array), v, AVal::merge);
+                    } else {
+                        now.put(new Heap.Leak(array), AVal.NONE);
+                    }
+                }
             } else if (store instanceof Store.ToMap m && m.value().hasCreated()) {
-                heap.put(published.allocationsOf(m.map()), m.key(), m.value().createdObjects());
+                final AVal v = m.value().createdObjects();
+                for (int map : published.allocationsOf(m.map())) {
+                    if (m.key().consts().isEmpty() || m.key().anyConst()) {
+                        now.merge(new Heap.Entry(map, null), v, AVal::merge);
+                    } else {
+                        for (Object k : m.key().consts()) {
+                            now.merge(new Heap.Entry(map, k), v, AVal::merge);
+                        }
+                    }
+                }
             }
         }
-        heap.leaked(in.leaving());
+        for (int array : in.leaving()) {
+            now.put(new Heap.Leak(array), AVal.NONE);
+        }
+        heap.store(method, now, keepsBefore());
+    }
+
+    /** Whether the method being interpreted was so often that what it gave before stays, for an end. */
+    private boolean keepsBefore() {
+        return fixpoint.worklist.counted(fixpoint.current) > KEEPS_AFTER;
     }
 
     /** Whether an object is the method's receiver and nothing else. */
@@ -1227,7 +964,7 @@ public final class Analyzer {
         return object.mayBeThis() && !object.hasCreated() && object.params() == 0 && object.stored().isEmpty();
     }
 
-    private void putField(String key, AVal stored, String method, boolean intoItself) {
+    private void putField(Map<Heap.Target, AVal> now, String key, AVal stored, String method, boolean intoItself) {
         if (models.isEnumConstantField(key)) {
             final int dot = key.indexOf('.');
             if (method.length() == dot + ".<clinit>()V".length()
@@ -1241,34 +978,24 @@ public final class Analyzer {
                 }
             }
         }
-        final AVal v = stored.storedBy(method, intoItself);
-        final AVal prev = fields.get(key);
-        final AVal merged = prev == null ? v : prev.merge(v);
-        if (prev == null || merged != prev) {
-            fields.put(key, merged);
-            if (fixpoint != null) {
-                fixpoint.changed(fixpoint.key(FIELD, key));
-            }
-        }
+        now.merge(new Heap.Field(key), stored.storedBy(method, intoItself), AVal::merge);
     }
 
     private void putReturn(String method, AVal returned) {
-        heap.returned(method, returned);
+        heap.returned(method, returned, keepsBefore());
         final AVal v = new AVal(returned.consts(), returned.completeness(), returned.params(), returned.stored(), Set.of(),
                 returned.selectors(), returned.causes(), returned.split());
         final AVal prev = returns.get(method);
-        final AVal merged = prev == null ? v : prev.merge(v);
-        if (prev == null || merged != prev) {
+        final AVal merged = prev == null || !keepsBefore() ? v : prev.merge(v);
+        if (prev == null || !merged.equals(prev)) {
             returns.put(method, merged);
-            if (fixpoint != null) {
-                fixpoint.changed(fixpoint.key(RETURN, method));
-            }
+            fixpoint.changed(fixpoint.key(RETURN, method));
         }
     }
 
     /**
      * Lazy constant-bound specialization cache and enum/switch lookup tables, allocated only when
-     * specialization or enum-ordinal inspection is requested on this artifact.
+     * specialization or enum-ordinal inspection is requested.
      */
     private final class Specializer {
         /** A method, and what it's interpreted for: a {@link MethodInput}, or {@link GivenObjects#key}. */
@@ -1368,7 +1095,7 @@ public final class Analyzer {
             }
             inProgress.remove(key);
             // found without a method that isn't interpreted yet: it's asked again
-            if (classes == null || !externalReturns.open()) {
+            if (classes == null || !deferred.open()) {
                 cache.put(key, in);
             }
             return in;
@@ -1387,11 +1114,6 @@ public final class Analyzer {
         }
 
         @Override
-        public ExternalReturns externalReturns() {
-            return externalReturns;
-        }
-
-        @Override
         public Map<String, Integer> enumOrdinals(String enumOwner) {
             return specializer().enumOrdinals(enumOwner);
         }
@@ -1403,17 +1125,12 @@ public final class Analyzer {
 
         @Override
         public int siteId(String method, int index) {
-            return siteIds.computeIfAbsent(method + "#" + index, k -> numbering.next(method));
-        }
-
-        @Override
-        public boolean owns(int site) {
-            return numbering.owns(site);
+            return sites.id(method, index);
         }
 
         @Override
         public String methodOf(int site) {
-            return numbering.methodOf(site);
+            return sites.methodOf(site);
         }
 
         @Override
@@ -1428,13 +1145,13 @@ public final class Analyzer {
 
         @Override
         public AVal field(String field) {
-            return fields.get(field);
+            return heap.field(field);
         }
 
         /** Not known by now, it isn't waited for: any object's. */
         @Override
         public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
-            final AVal held = externalReturns.held(method, field, objects, value);
+            final AVal held = deferred.held(method, field, objects, value);
             return held == AVal.PENDING ? value : held;
         }
 
@@ -1448,31 +1165,21 @@ public final class Analyzer {
             return returnsReceiver.contains(method);
         }
 
-        /** A summary not made by now isn't waited for: nothing is known of it. */
-        @Override
-        public ExternalReturns.Summary externalReturned(String callee) {
-            final ExternalReturns.Summary s = externalReturns.returned(callee);
-            return s == ExternalReturns.PENDING_SUMMARY ? null : s;
-        }
-
-        @Override
-        public ExternalReturns.Summary externalDispatched(String target) {
-            final ExternalReturns.Summary s = externalReturns.dispatched(target);
-            return s == ExternalReturns.PENDING_SUMMARY ? null : s;
-        }
-
-        @Override
-        public AVal.Passed externalField(String field) {
-            final AVal.Passed p = externalReturns.field(field);
-            return p == ExternalReturns.PENDING ? null : p;
-        }
-
         @Override
         public AVal evaluated(String target, long selectors, AVal[] args, MethodInput given) {
-            return forEach(combinations(args, selectors), bound -> {
+            final List<List<Object>> combinations = combinations(args, selectors);
+            if (combinations == null) {
+                return null;
+            }
+            AVal result = AVal.NONE;
+            for (List<Object> bound : combinations) {
                 final MethodInterpreter.Interpretation in = specializer().interpret(target, given.forCallee(bound));
-                return in == null ? null : in.returned();
-            });
+                if (in == null) {
+                    return null;
+                }
+                result = result.merge(in.returned());
+            }
+            return result;
         }
 
         @Override
@@ -1484,47 +1191,19 @@ public final class Analyzer {
             return in == null ? null : in.returned();
         }
 
-        @Override
-        public AVal externalReturnedGiven(String target, AVal summary, GivenObjects classes) {
-            if (!mayTellMore(summary, classes)) {
-                return null;
-            }
-            final AVal.Passed p = externalReturns.returnedGiven(target, classes);
-            return p == null ? null : AVal.of(p);
-        }
-
         private boolean mayTellMore(AVal summary, GivenObjects classes) {
             return classes != GivenObjects.NONE && specializer().inProgress.size() < MAX_CALLS_DOWN
-                    && GivenObjects.mayTellMore(summary, analyzedClasses);
-        }
-
-        @Override
-        public AVal externalEvaluated(String callee, long selectors, AVal[] args) {
-            return forEach(combinations(args, selectors), bound -> {
-                final AVal.Passed p = externalReturns.evaluated(callee, bound);
-                return p == null ? null : AVal.of(p);
-            });
-        }
-
-        /** What a method returns for any of the combinations, or {@code null} if that can't be told for one. */
-        private AVal forEach(List<List<Object>> combinations, Function<List<Object>, AVal> returned) {
-            if (combinations == null) {
-                return null;
-            }
-            AVal result = AVal.NONE;
-            for (List<Object> bound : combinations) {
-                final AVal v = returned.apply(bound);
-                if (v == null) {
-                    return null;
-                }
-                result = result.merge(v);
-            }
-            return result;
+                    && GivenObjects.mayTellMore(summary, models::hasClass);
         }
 
         @Override
         public Origin origin(int site) {
             return heap.origin(site);
+        }
+
+        @Override
+        public boolean keepsBefore() {
+            return false;
         }
 
         @Override
@@ -1566,7 +1245,7 @@ public final class Analyzer {
 
         @Override
         public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
-            return externalReturns.heldOnceKnown(method, field, objects, value);
+            return deferred.heldOnceKnown(method, field, objects, value);
         }
 
         @Override
@@ -1574,27 +1253,9 @@ public final class Analyzer {
             final AVal returned = super.returned(method);
             if (returned == null && !results.containsKey(method)
                     && (models.isExact(method) || models.isDispatchable(method))) {
-                externalReturns.need(method);
+                deferred.need(method);
             }
             return returned;
-        }
-
-        @Override
-        public ExternalReturns.Summary externalReturned(String callee) {
-            return needed(externalReturns.returned(callee), callee);
-        }
-
-        @Override
-        public ExternalReturns.Summary externalDispatched(String target) {
-            return needed(externalReturns.dispatched(target), target);
-        }
-
-        private ExternalReturns.Summary needed(ExternalReturns.Summary summary, String method) {
-            if (summary != ExternalReturns.PENDING_SUMMARY) {
-                return summary;
-            }
-            externalReturns.need(method);
-            return null;
         }
     }
 
@@ -1607,18 +1268,19 @@ public final class Analyzer {
 
         @Override
         public AVal field(String field) {
-            fixpoint.read(FIELD, field);
+            fixpoint.read(Heap.FIELD, field);
+            final boolean awaits = awaitsWriters(field);
             final AVal v = super.field(field);
             // nothing stored yet by writers not interpreted yet: nothing yet, rather than open
-            return v == null && writersPending(field) ? AVal.PENDING : v;
+            return v == null && awaits ? AVal.PENDING : v;
         }
 
         @Override
         public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
             fixpoint.read(HELD, field);
-            final AVal held = externalReturns.held(method, field, objects, value);
+            final AVal held = deferred.held(method, field, objects, value);
             if (held == AVal.PENDING) {
-                externalReturns.requestHeld(field);
+                deferred.requestHeld(field);
             }
             return held;
         }
@@ -1645,33 +1307,8 @@ public final class Analyzer {
         }
 
         @Override
-        public ExternalReturns.Summary externalReturned(String callee) {
-            fixpoint.read(EXTERNAL, callee);
-            return requested(externalReturns.returned(callee), callee);
-        }
-
-        @Override
-        public ExternalReturns.Summary externalDispatched(String target) {
-            fixpoint.read(EXTERNAL, target);
-            return requested(externalReturns.dispatched(target), target);
-        }
-
-        /** Asks for a summary not made yet. */
-        private ExternalReturns.Summary requested(ExternalReturns.Summary summary, String method) {
-            if (summary == ExternalReturns.PENDING_SUMMARY) {
-                externalReturns.request(method);
-            }
-            return summary;
-        }
-
-        @Override
-        public AVal.Passed externalField(String field) {
-            fixpoint.read(EXTERNAL_FIELD, field);
-            final AVal.Passed held = externalReturns.field(field);
-            if (held == ExternalReturns.PENDING) {
-                externalReturns.requestField(field);
-            }
-            return held;
+        public boolean keepsBefore() {
+            return Analyzer.this.keepsBefore();
         }
 
         @Override

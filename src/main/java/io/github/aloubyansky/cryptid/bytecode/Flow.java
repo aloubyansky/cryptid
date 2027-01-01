@@ -62,20 +62,7 @@ public interface Flow {
      * @return the flow
      */
     static Flow of(CallResolver callers) {
-        return of(callers, "");
-    }
-
-    /**
-     * The engine over analyzed methods: as {@link #of(CallResolver)}, except that a parameter stored
-     * into a field of objects of known allocation sites resolves through the calls on those objects
-     * among the methods, e.g. the constructor call after their {@code new}, located there.
-     *
-     * @param callers resolves values passed in from callers; {@code null} for within methods only
-     * @param artifact the path of the methods' artifact, or empty
-     * @return the flow
-     */
-    static Flow of(CallResolver callers, String artifact) {
-        final ObjectCalls objects = new ObjectCalls(callers, artifact);
+        final ObjectCalls objects = new ObjectCalls(callers);
         return (site, index) -> {
             final AVal value = callers == null ? site.args()[index] : callers.given(site, index);
             final Gaps gaps = new Gaps();
@@ -83,7 +70,7 @@ public interface Flow {
             if (value.consts().isEmpty() && value.params() == 0 && value.stored().isEmpty() && !value.anyConst()) {
                 // nothing known here, unless it's put together from what callers pass
                 final Selected computed = callers == null || value.selectors() == 0 ? null
-                        : callers.select(site.method(), value.selectors(), value.consts(), true, site, index, artifact);
+                        : callers.select(site.method(), value.selectors(), value.consts(), true, site, index);
                 if (computed != null) {
                     hits.addAll(computed.atCallers());
                 }
@@ -104,7 +91,7 @@ public interface Flow {
             if (value.selectors() != 0 && !local.isEmpty()) {
                 // constants selected by the method's parameters: chosen where the callers choose those
                 final Selected selected = callers.select(site.method(), value.selectors(), local,
-                        value.completeness() != AVal.Completeness.EXACT, site, index, artifact);
+                        value.completeness() != AVal.Completeness.EXACT, site, index);
                 hits.addAll(selected.atCallers());
                 for (Gap g : selected.gaps()) {
                     gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());

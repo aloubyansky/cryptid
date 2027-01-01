@@ -21,8 +21,7 @@ public final class Findings {
         }
 
         @Override
-        public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
-                String artifact) {
+        public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg) {
             throw new UnsupportedOperationException();
         }
     };

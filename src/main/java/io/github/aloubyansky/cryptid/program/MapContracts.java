@@ -18,9 +18,11 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
  * @param methods the methods
  * @param empties what gives an empty map nothing can be put into: static methods, {@code
  *        owner.name+descriptor}, and static fields, {@code owner.name}, of internal owners
+ * @param constants static fields holding a map with entries nothing can be put into, named as {@code
+ *        empties} are
  */
 public record MapContracts(int specVersion, List<String> owners, List<Method> methods,
-        Set<String> empties) {
+        Set<String> empties, Set<String> constants) {
 
     /** The format version this code reads. */
     static final int VERSION = 1;
@@ -52,6 +54,17 @@ public record MapContracts(int specVersion, List<String> owners, List<Method> me
         owners = owners == null ? List.of() : owners.stream().map(o -> o.replace('.', '/')).toList();
         methods = methods == null ? List.of() : List.copyOf(methods);
         empties = empties == null ? Set.of() : Set.copyOf(empties);
+        constants = constants == null ? Set.of() : Set.copyOf(constants);
+    }
+
+    /**
+     * Whether nothing can be put into the map a field holds, whatever the methods reading it put into.
+     *
+     * @param field the field, {@code owner.name}
+     * @return {@code true} if the map is immutable
+     */
+    boolean isImmutable(String field) {
+        return empties.contains(field) || constants.contains(field);
     }
 
     /**

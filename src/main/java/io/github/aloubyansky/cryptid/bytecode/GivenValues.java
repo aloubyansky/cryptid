@@ -45,23 +45,22 @@ final class GivenValues {
     /**
      * The value of an argument.
      *
-     * @param artifact the path of the artifact the call is in
      * @param site the call
      * @param arg the argument's index
      * @return its value for what callers give, or as the method alone has it
      */
-    AVal value(String artifact, CallSite site, int arg) {
+    AVal value(CallSite site, int arg) {
         final AVal alone = site.args()[arg];
         if (site.index() < 0) {
             return alone;
         }
         final String method = site.method();
         final boolean ofAnyObject = alone.stored().stream().anyMatch(AVal.StoredParam::anyObject);
-        final GivenOnes fields = ofAnyObject || alone.mayDifferByObject() ? facts.fieldsOf(artifact, method) : GivenOnes.NONE;
-        if (fields.none() && !ofAnyObject && !GivenObjects.mayTellMore(alone, analyzedClasses)) {
+        final GivenOnes fields = ofAnyObject || alone.mayDifferByObject() ? facts.fieldsOf(method) : GivenOnes.NONE;
+        if (fields.none() && !ofAnyObject && !GivenObjects.mayTellMore(alone, analyzedClasses::contains)) {
             return alone;
         }
-        final GivenOnes used = used(facts.result(artifact, method)).or(fields);
+        final GivenOnes used = used(facts.result(method)).or(fields);
         if (used.none()) {
             return alone;
         }
@@ -71,7 +70,7 @@ final class GivenValues {
         }
         AVal result = AVal.NONE;
         for (GivenObjects given : inputs.size() > MAX_INPUTS ? List.of(merged(inputs)) : inputs) {
-            final AVal v = given.equals(GivenObjects.NONE) ? alone : valueGiven(artifact, site, arg, given);
+            final AVal v = given.equals(GivenObjects.NONE) ? alone : valueGiven(site, arg, given);
             if (v != null) {
                 result = result.merge(v);
             }
@@ -81,8 +80,8 @@ final class GivenValues {
     }
 
     /** The argument's value for an input, or {@code null} if the call isn't reached with it. */
-    private AVal valueGiven(String artifact, CallSite site, int arg, GivenObjects given) {
-        final List<CallSite> found = facts.callsGiven(artifact, site.method(), given);
+    private AVal valueGiven(CallSite site, int arg, GivenObjects given) {
+        final List<CallSite> found = facts.callsGiven(site.method(), given);
         if (found == null) {
             return site.args()[arg];
         }
@@ -162,7 +161,7 @@ final class GivenValues {
     /** Adds what a call gives a method, its caller being given some objects itself. */
     private void given(Call c, GivenObjects outer, String method, GivenOnes used, Map<String, GivenObjects> to) {
         final CallSite cs = c.call();
-        Map<String, Set<Integer>> self = !used.self() || cs.isStatic() ? null : facts.objectsOf(c.path(), cs.receiver(), outer);
+        Map<String, Set<Integer>> self = !used.self() || cs.isStatic() ? null : facts.objectsOf(cs.receiver(), outer);
         if (self != null && !cs.special) {
             // an object whose class overrides the method doesn't get here
             final Map<String, Set<Integer>> running = new TreeMap<>();
@@ -180,7 +179,7 @@ final class GivenValues {
         final Map<String, Set<Integer>>[] args = new Map[cs.args.length];
         for (int p = 0; p < args.length && p < AVal.MAX_PARAMS; p++) {
             if ((used.params() & 1L << p) != 0) {
-                args[p] = facts.objectsOf(c.path(), cs.args[p], outer);
+                args[p] = facts.objectsOf(cs.args[p], outer);
             }
         }
         // each class apart, as long as they aren't too many

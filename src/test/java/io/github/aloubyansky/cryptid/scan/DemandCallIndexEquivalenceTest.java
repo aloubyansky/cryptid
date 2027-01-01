@@ -103,9 +103,8 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
-        public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
-                String artifact) {
-            return delegate.select(method, selectors, consts, open, call, arg, artifact);
+        public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg) {
+            return delegate.select(method, selectors, consts, open, call, arg);
         }
 
         @Override
@@ -126,6 +125,26 @@ class DemandCallIndexEquivalenceTest {
         @Override
         public <K> Map<K, Set<String>> methodsCalling(String artifact, Map<K, Predicate<CalledMethod>> tests) {
             return interpreter.methodsCalling(artifact, tests);
+        }
+
+        @Override
+        public Call callAt(int site) {
+            return interpreter.callAt(site);
+        }
+
+        @Override
+        public List<AVal.Ref> rows(AVal.PendingKey key) {
+            return interpreter.rows(key);
+        }
+
+        @Override
+        public Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
+            return interpreter.inCaller(stored, call);
+        }
+
+        @Override
+        public MethodResult method(String artifact, String method) {
+            return interpreter.method(artifact, method);
         }
 
         @Override
@@ -169,17 +188,19 @@ class DemandCallIndexEquivalenceTest {
             final Program program = Programs.read(cache, readable.entrySet().stream()
                     .map(e -> InputArtifact.builder(e.getKey(), e.getValue()).build()).toList());
             final Hierarchy hierarchy = program.classes();
-            final DemandCallIndex demand = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS), (a, m) -> true);
+            final DemandCallIndex demand = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS, program),
+                    (a, m) -> true);
             // the reference: every method of every JAR interpreted, its calls indexed, by an index of
             // its own, so that what the other one interprets is only what it's asked for
-            final DemandCallIndex whole = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS), (a, m) -> true);
+            final DemandCallIndex whole = new DemandCallIndex(program, BytecodeScanner.orderOf(Scans.SPECS, program),
+                    (a, m) -> true);
             final CallIndex index = new CallIndex(classes, hierarchy);
             final CryptoApiMatcher matcher = Scans.SPECS.cryptoApis();
             final RegistryTables names = Scans.names(program);
             final BytecodeScanner withDemandIndex = new BytecodeScanner(Scans.SPECS, program, demand, names::of);
             for (Map.Entry<ArtifactCoordinates, Path> e : readable.entrySet()) {
                 final ArtifactCoordinates c = e.getKey();
-                final List<MethodResult> all = index.addAll(whole, c);
+                final List<MethodResult> all = index.addAll(whole, program.models(e.getValue()), c);
                 // the candidates prepare finds, interpreting only closures, are those of the whole JAR
                 final CryptoDetector screen = new CryptoDetector(matcher, types(hierarchy, c), null, Flow.of(null));
                 final List<String> expected = all.stream().filter(screen::mayDetect).map(MethodResult::method)
@@ -195,11 +216,11 @@ class DemandCallIndexEquivalenceTest {
 
             final Set<String> questions = ConcurrentHashMap.newKeySet();
             final BytecodeScanner withWholeIndex = new BytecodeScanner(Scans.SPECS, program,
-                    new Recording(index, demand, questions), names::of);
+                    new Recording(index, whole, questions), names::of);
             long hits = 0;
             for (Map.Entry<ArtifactCoordinates, Path> e : readable.entrySet()) {
                 final ArtifactCoordinates c = e.getKey();
-                final ArtifactScan withIndex = scan(demand, withWholeIndex, program, c);
+                final ArtifactScan withIndex = scan(whole, withWholeIndex, program, c);
                 final ArtifactScan withDemand = scan(demand, withDemandIndex, program, c);
                 final String a = describe(withIndex.assets());
                 final String b = describe(withDemand.assets());
@@ -209,7 +230,7 @@ class DemandCallIndexEquivalenceTest {
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "index.txt"), a);
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "demand.txt"), b);
                         Files.writeString(Path.of(System.getProperty("dump.dir"), "index2.txt"),
-                                describe(scan(demand, withWholeIndex, program, c).assets()));
+                                describe(scan(whole, withWholeIndex, program, c).assets()));
                     }
                 }
             }

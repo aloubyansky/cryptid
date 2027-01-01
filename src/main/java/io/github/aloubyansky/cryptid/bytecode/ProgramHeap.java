@@ -98,12 +98,11 @@ final class ProgramHeap {
             return value;
         }
         if (value.stored().isEmpty()) {
-            // also what other artifacts store into theirs, which the value doesn't have (P32)
             return new AVal(consts, AVal.Completeness.EXACT, value.params(), value.stored(), value.objects(),
                     value.selectors(), Set.of());
         }
-        // Constants the value doesn't have are what callers passed, found by following these, or stored by
-        // another artifact, which nothing else says: must not be taken for all then
+        // Constants the value doesn't have are what callers passed, found by following these: must not be taken for
+        // all then
         final boolean complete = value.consts().containsAll(consts);
         final Set<Object> kept = new HashSet<>(value.consts());
         kept.retainAll(consts);

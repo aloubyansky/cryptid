@@ -2,14 +2,14 @@ package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.IntFunction;
 
 import io.github.aloubyansky.cryptid.bytecode.AVal.PendingKey;
 import io.github.aloubyansky.cryptid.bytecode.AVal.Ref;
-import io.github.aloubyansky.cryptid.bytecode.AVal.Table;
 
 /**
  * The objects of one analysis, as the interpretations of its methods gave them: where they come
@@ -29,14 +29,41 @@ final class Heap {
     /**
      * A lookup whose key is a method's parameters, resolved where the method is called.
      *
-     * @param lookup the lookup's site id, -1 for one in another artifact
-     * @param table what the map of a lookup in another artifact holds, else {@code null}
+     * @param lookup the lookup's site id
+     * @param method the method it's in
+     * @param params the parameters the key is, one bit each
      */
-    record Pending(int lookup, Table table, String method, long params) {
+    record Pending(int lookup, String method, long params) {
+    }
+
+    /** What a method stores into, as all its readers see it. */
+    sealed interface Target {
+    }
+
+    /** A field, of any object or static. */
+    record Field(String name) implements Target {
+    }
+
+    /** An array's elements, as the method creating it stores them. */
+    record Elements(int array) implements Target {
+    }
+
+    /** An array other code than the method creating it may write. */
+    record Leak(int array) implements Target {
+    }
+
+    /** A map's entry, {@code null} for a key that isn't known. */
+    record Entry(int map, Object key) implements Target {
     }
 
     private static final int FIRST_PENDING = -2;
 
+    /** Method -> what its latest interpretation stores. */
+    private final Map<String, Map<Target, AVal>> stored = new HashMap<>();
+    /** The same, by what's stored into: what that holds is all of these, whatever order they came in. */
+    private final Map<Target, Map<String, AVal>> storing = new HashMap<>();
+    /** Field, {@code owner.name} -> what it holds, over all objects. */
+    private final Map<String, AVal> fields = new HashMap<>();
     /** Site -> what the latest interpretation of its method gave of it. */
     private final Map<Integer, Origin> origins = new HashMap<>();
     /** Exact method -> the origins of the objects it may return, in its own and callees' terms. */
@@ -77,6 +104,8 @@ final class Heap {
         void changed(int kind, String name);
     }
 
+    /** What a field holds. */
+    static final int FIELD = 1;
     /** What's recorded about an origin, by its site id: an allocation, a call's result, a lookup. */
     static final int ORIGIN = 4;
     /** A map's entries, by its allocation site. */
@@ -107,29 +136,73 @@ final class Heap {
         return origins.get(site);
     }
 
+    /** The method a site is in. */
+    String methodOf(int site) {
+        return methodOf.apply(site);
+    }
+
     /**
-     * Records a store into arrays. What the creating method stores is their
-     * elements' value; a store by another method makes them leaked, see {@link HeapView#element}.
+     * Makes what a method's latest interpretation stores what all see, in place of what the one before
+     * stored: what was stored knowing less is gone, unless other methods store it, too.
      *
-     * @param arrays the arrays it may be into, by allocation site
-     * @param element what is stored, parameters as stored
-     * @param method the storing method
+     * @param method the method
+     * @param now what it stores
+     * @param keep whether what it stored before stays, too
      */
-    void arrayStore(Set<Integer> arrays, AVal element, String method) {
-        for (int a : arrays) {
-            if (method.equals(methodOf.apply(a)) ? merge(elements, a, element) : leaked.add(a)) {
-                changes.changed(ARRAY, a);
+    void store(String method, Map<Target, AVal> now, boolean keep) {
+        final Map<Target, AVal> before = stored.getOrDefault(method, Map.of());
+        if (keep) {
+            before.forEach((t, v) -> now.merge(t, v, (n, b) -> b.merge(n)));
+        }
+        stored.put(method, now);
+        now.forEach((t, v) -> {
+            if (!v.equals(before.get(t))) {
+                storing.computeIfAbsent(t, k -> new TreeMap<>()).put(method, v);
+                set(t);
+            }
+        });
+        for (Target t : before.keySet()) {
+            if (!now.containsKey(t)) {
+                storing.get(t).remove(method);
+                set(t);
             }
         }
     }
 
-    /** Records arrays that left a method for where code outside the analysis may write their elements. */
-    void leaked(Set<Integer> arrays) {
-        for (int a : arrays) {
-            if (leaked.add(a)) {
-                changes.changed(ARRAY, a);
+    /** Has something hold what the methods store into it. */
+    private void set(Target target) {
+        AVal all = null;
+        for (AVal v : storing.get(target).values()) {
+            all = all == null ? v : all.merge(v);
+        }
+        if (target instanceof Field f) {
+            if (replaced(fields, f.name(), all)) {
+                changes.changed(FIELD, f.name());
+            }
+        } else if (target instanceof Elements e) {
+            if (replaced(elements, e.array(), all)) {
+                changes.changed(ARRAY, e.array());
+            }
+        } else if (target instanceof Leak l) {
+            if (all == null ? leaked.remove(l.array()) : leaked.add(l.array())) {
+                changes.changed(ARRAY, l.array());
+            }
+        } else if (target instanceof Entry e) {
+            if (e.key() == null ? replaced(mapAnyKey, e.map(), all)
+                    : replaced(mapEntries.computeIfAbsent(e.map(), k -> new HashMap<>()), e.key(), all)) {
+                changes.changed(MAP, e.map());
             }
         }
+    }
+
+    /** Sets a value, {@code null} for none; whether it's another than before. */
+    private static <K> boolean replaced(Map<K, AVal> values, K key, AVal value) {
+        return !Objects.equals(value, value == null ? values.remove(key) : values.put(key, value));
+    }
+
+    /** What's stored into a field in any object, {@code null} if nothing is. */
+    AVal field(String field) {
+        return fields.get(field);
     }
 
     /** What an array's creating method stored into its elements. */
@@ -143,40 +216,29 @@ final class Heap {
     }
 
     /**
-     * Records a put into maps: objects under each constant of the key, or under any key if the key
-     * isn't known.
+     * Records the objects an exact method returns, in place of those it returned before.
      *
-     * @param maps the maps it may be into, by allocation site
-     * @param key the key
-     * @param stored the objects
+     * @param method the method
+     * @param returned what it returns
+     * @param keep whether those it returned before stay, too
      */
-    void put(List<Integer> maps, AVal key, AVal stored) {
-        for (int map : maps) {
-            boolean changed = false;
-            if (key.consts().isEmpty() || key.anyConst()) {
-                changed = merge(mapAnyKey, map, stored);
-            } else {
-                final Map<Object, AVal> entries = mapEntries.computeIfAbsent(map, k -> new HashMap<>());
-                for (Object k : key.consts()) {
-                    changed |= merge(entries, k, stored);
-                }
-            }
-            if (changed) {
-                changes.changed(MAP, map);
-            }
-        }
-    }
-
-    /** Records the objects an exact method returns. */
-    void returned(String method, AVal returned) {
-        if (!returned.hasCreated()) {
+    void returned(String method, AVal returned, boolean keep) {
+        final Set<Integer> before = returnedObjects.getOrDefault(method, Set.of());
+        if (before.isEmpty() && !returned.hasCreated()) {
             return;
         }
-        final Set<Integer> objects = returnedObjects.computeIfAbsent(method, k -> new HashSet<>());
+        final Set<Integer> now = new HashSet<>();
         for (Ref o : returned.objects()) {
-            if (o instanceof AVal.Created c && objects.add(c.site())) {
-                changes.changed(OBJECTS, method);
+            if (o instanceof AVal.Created c) {
+                now.add(c.site());
             }
+        }
+        if (keep) {
+            now.addAll(before);
+        }
+        if (!now.equals(before)) {
+            returnedObjects.put(method, now);
+            changes.changed(OBJECTS, method);
         }
     }
 
@@ -213,13 +275,4 @@ final class Heap {
         return pendings.get(key.id());
     }
 
-    private static <K> boolean merge(Map<K, AVal> map, K key, AVal value) {
-        final AVal prev = map.get(key);
-        final AVal merged = prev == null ? value : prev.merge(value);
-        if (prev == null || merged != prev) {
-            map.put(key, merged);
-            return true;
-        }
-        return false;
-    }
 }

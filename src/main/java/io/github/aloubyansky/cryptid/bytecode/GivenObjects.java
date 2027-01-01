@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * The objects a call gives a method, for interpreting it with them: their classes decide which
@@ -125,7 +126,7 @@ record GivenObjects(Map<String, Set<Integer>> self, List<Map<String, Set<Integer
      * because of a call into analyzed code, or it's one of several constants, e.g. those of a getter's
      * overrides.
      */
-    static boolean mayTellMore(AVal value, Set<String> analyzedClasses) {
+    static boolean mayTellMore(AVal value, Predicate<String> analyzed) {
         if (value.consts().size() > 1) {
             return true;
         }
@@ -137,7 +138,7 @@ record GivenObjects(Map<String, Set<Integer>> self, List<Map<String, Set<Integer
                 // a call's is owner.name, a limit's says of what, then owner.name+descriptor
                 final int from = u.detail().lastIndexOf(' ') + 1;
                 final int to = u.detail().indexOf('.', from);
-                if (to > 0 && analyzedClasses.contains(u.detail().substring(from, to))) {
+                if (to > 0 && analyzed.test(u.detail().substring(from, to))) {
                     return true;
                 }
             }

@@ -19,7 +19,6 @@ import io.github.aloubyansky.cryptid.AssetOccurrence;
 import io.github.aloubyansky.cryptid.CodeLocation;
 import io.github.aloubyansky.cryptid.CryptoInventory;
 import io.github.aloubyansky.cryptid.MethodId;
-import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
@@ -120,12 +119,12 @@ public final class BytecodeScanner {
      * the specified APIs, for the resolver of callers' values, which interprets the methods.
      *
      * @param specs the specs
-     * @return for an artifact, whether a call is of a specified API as the artifact sees the
-     *         classes; for one thread at a time
+     * @param program the program
+     * @return whether a call is of a specified API; for one thread at a time
      */
-    public static Function<Program.Artifact, Predicate<CallSite>> orderOf(Specs specs) {
-        // types of its own: the artifact's are used by the thread scanning it meanwhile
-        return a -> screen(specs.cryptoApis(), Types.of(a.view()))::mayDetect;
+    public static Predicate<CallSite> orderOf(Specs specs, Program program) {
+        // types of its own: the artifacts' are used by the threads scanning them
+        return screen(specs.cryptoApis(), Types.of(program.classes().view(List.of())))::mayDetect;
     }
 
     /** A detector only telling the calls of specified APIs. */
@@ -199,14 +198,13 @@ public final class BytecodeScanner {
      *        analysis order
      * @param failedMethods the number of methods whose bytecode couldn't be interpreted
      * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
-     * @param closure all methods interpreted with the candidates, e.g. the static initializer
-     *        creating the objects whose fields they read: where values stored into fields are chosen,
-     *        and the helpers objects are passed through
+     * @param followed the candidates and all methods their values may depend on, interpreted or not, e.g. helpers
+     *        objects are passed through
      * @param installs the methods installing a security provider, {@code internal/Owner.name+descriptor}
      *        -> whether one of their installs inserts, rather than appends
      */
     record CandidateMethods(List<MethodResult> methods, int failedMethods, int unknownOriginReads,
-            List<MethodResult> closure, Map<String, Boolean> installs) {
+            Set<String> followed, Map<String, Boolean> installs) {
     }
 
     /**
@@ -223,9 +221,8 @@ public final class BytecodeScanner {
     }
 
     /**
-     * An artifact's candidate methods, those calling a specified API, interpreted with the methods
-     * their values depend on ({@link Analyzer#closure}) and what methods of other artifacts called
-     * exactly return, without interpreting the rest of it. The candidates are found from the
+     * An artifact's candidate methods, those calling a specified API, interpreted with what they
+     * read, in any artifact, without interpreting the rest of it. The candidates are found from the
      * instructions and kept if their interpretation confirms them, so they are those interpreting
      * the whole JAR would give.
      *
@@ -240,7 +237,7 @@ public final class BytecodeScanner {
         final List<MethodResult> methods = closure.methods().stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
-        return new CandidateMethods(methods, closure.failedMethods(), closure.unknownOriginReads(), closure.methods(),
+        return new CandidateMethods(methods, closure.failedMethods(), closure.unknownOriginReads(), closure.names(),
                 installs(calling));
     }
 
@@ -267,15 +264,14 @@ public final class BytecodeScanner {
         final Types types = scanned.types();
         // the asking thread's modeler: a scan may go on in another than it was started in
         final CryptoDetector detector = new CryptoDetector(matcher, types, artifact,
-                Flow.of(values, artifact.path()), names.apply(scanned.view()),
+                Flow.of(values), names.apply(scanned.view()),
                 (spec, value) -> modelers.get().understood(spec, value));
         // all methods at once, so that crypto objects are followed between them
-        // all methods interpreted, not the candidates alone: an object is lost at a helper passing it
-        // on that calls no specified API itself, and with it what is called on the object further
-        // down, e.g. the key size given to a generator. Objects returned to callers in other JARs
-        // are followed there
-        return detector.detect(new JarMethods(candidates.methods(), candidates.closure(), types, artifact.path(),
-                values::callsReaching, values::open, a -> Types.of(values.view(a))));
+        // an object is also followed through helpers passing it on that call no specified API themselves, or
+        // what is called on it further down would be lost, e.g. the key size given to a generator
+        return detector.detect(new JarMethods(candidates.methods(), candidates.followed(), types,
+                artifact.path(), m -> values.method(artifact.path(), m), values::callsReaching, values::open,
+                a -> Types.of(values.view(a))));
     }
 
     /** States the findings of a detection as assets. */

@@ -5,22 +5,22 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Calls;
+import io.github.aloubyansky.cryptid.program.JarModels;
 import io.github.aloubyansky.cryptid.program.Program;
 
 /**
  * What is known of the program as of the last round: the methods interpreted, the calls reaching a
  * method, what they give it, and what objects are given. Following values asks here, and doesn't
- * see that artifacts are analyzed apart, nor in rounds: what isn't known yet leaves the question
- * open ({@link KeptResults}).
+ * see that the program is interpreted in rounds: what isn't known yet leaves the question open
+ * ({@link KeptResults}).
  *
  * <p>
  * Thread-safe; nothing is interpreted meanwhile, but for a method with an input, which changes nothing
@@ -31,26 +31,31 @@ final class Facts {
     private final Program program;
     private final Set<String> analyzedClasses;
     private final CallGraph graph;
-    private final ArtifactAnalyses analyses;
+    private final Analyzer analyzer;
     private final KeptResults kept;
     private final FieldsApart fields;
     private final StoresAtCalls stores;
-    private final SiteIds siteIds;
     /** method, by its declaring key -> the calls reaching it, in {@link Call#ORDER} */
     private final KeptResults.Answers<List<Call>> calls;
-    /** Held by one interpretation with an input at a time: it may go on in several artifacts, holding their locks. */
-    private final Object evaluations = new Object();
+    /** Methods of classes several JARs have, for each JAR but the first. */
+    private final Map<CopyKey, Copy> copies = new ConcurrentHashMap<>();
 
-    Facts(Program program, ArtifactAnalyses analyses, KeptResults kept, FieldsApart fields, StoresAtCalls stores,
-            SiteIds siteIds) {
+    /** A method, {@code owner.name+descriptor}, in an artifact's copy of its class. */
+    private record CopyKey(String artifact, String method) {
+    }
+
+    /** The interpretation of a method, and the same for another JAR's copy of it. */
+    private record Copy(MethodResult of, MethodResult result) {
+    }
+
+    Facts(Program program, Analyzer analyzer, KeptResults kept, FieldsApart fields, StoresAtCalls stores) {
         this.program = program;
         this.analyzedClasses = program.classNames();
         this.graph = program.graph();
-        this.analyses = analyses;
+        this.analyzer = analyzer;
         this.kept = kept;
         this.fields = fields;
         this.stores = stores;
-        this.siteIds = siteIds;
         this.calls = kept.answers(this::findCalls);
     }
 
@@ -86,83 +91,113 @@ final class Facts {
         return result;
     }
 
-    /** The calls to a method in every analyzed artifact, each with its caller's interpretation there. */
+    /** The calls to a method, one in a class with several copies in each artifact that has one. */
     private List<Call> findCalls(String source) {
         final List<Call> found = new ArrayList<>();
-        callerKeysByArtifact(source).forEach((artifact, callers) -> {
-            final Program.Artifact src = program.artifact(artifact);
-            final Map<String, MethodResult> results = kept.of(artifact, callers);
-            if (analyses.known(artifact) == null) {
-                return;
+        final Set<String> callers = callerKeys(source);
+        final Map<String, MethodResult> results = kept.of(callers);
+        for (String key : callers) {
+            final MethodResult m = results.get(key);
+            if (m == null) {
+                continue;
             }
-            for (String key : callers) {
-                final MethodResult m = results.get(key);
-                if (m == null) {
-                    continue;
-                }
-                for (CallSite cs : m.calls()) {
-                    if (analyzedClasses.contains(cs.owner)
-                            && program.calls().declared(cs.owner + "." + cs.name + cs.descriptor).equals(source)) {
-                        found.add(new Call(m, cs, src == null ? null : src.coordinates(),
-                                artifact.isEmpty() ? "" : artifact + "/"));
+            List<String> artifacts = null;
+            for (int i = 0; i < m.calls().size(); i++) {
+                final CallSite cs = m.calls().get(i);
+                if (analyzedClasses.contains(cs.owner)
+                        && program.calls().declared(cs.owner + "." + cs.name + cs.descriptor).equals(source)) {
+                    if (artifacts == null) {
+                        artifacts = program.classes().artifacts(owner(key));
+                    }
+                    for (String artifact : artifacts) {
+                        final MethodResult in = in(artifact, artifacts, m);
+                        found.add(call(in, in.calls().get(i), artifact));
                     }
                 }
             }
-        });
+        }
         found.sort(Call.ORDER);
         return List.copyOf(found);
     }
 
-    /** The methods calling every copy of a method, by the artifacts containing their class, in the class table's order. */
-    private Map<String, List<String>> callerKeysByArtifact(String source) {
-        final Set<String> callerKeys = new TreeSet<>();
+    /**
+     * A method as an artifact has it. Must be one of its own where several have the class: following objects tells calls apart
+     * by identity, so what's done in one JAR's copy would be taken for done in another's, and be reported for one only.
+     *
+     * @param artifacts those having the method's class
+     */
+    private MethodResult in(String artifact, List<String> artifacts, MethodResult m) {
+        if (artifacts.size() < 2 || artifacts.get(0).equals(artifact)) {
+            return m;
+        }
+        return copies.compute(new CopyKey(artifact, m.method()), (k, known) -> known != null && known.of() == m ? known
+                : new Copy(m, new MethodResult(m.className(), m.method(), m.sourceFile(),
+                        m.calls().stream().map(CallSite::copy).toList(), m.returned())))
+                .result();
+    }
+
+    private Call call(MethodResult caller, CallSite call, String artifact) {
+        final Program.Artifact a = program.artifact(artifact);
+        return new Call(caller, call, a == null ? null : a.coordinates(), artifact.isEmpty() ? "" : artifact + "/");
+    }
+
+    private static String owner(String method) {
+        return method.substring(0, method.indexOf('.'));
+    }
+
+    /** The methods calling a method, sorted. */
+    private Set<String> callerKeys(String source) {
+        final Set<String> keys = new TreeSet<>();
         for (int id : graph.methods(source)) {
             for (int caller : graph.callers(id)) {
-                callerKeys.add(graph.methodKey(caller));
+                keys.add(graph.methodKey(caller));
             }
         }
-        final Map<String, List<String>> byArtifact = new TreeMap<>(program.classes()::compare);
-        for (String key : callerKeys) {
-            for (String artifact : program.classes().artifacts(key.substring(0, key.indexOf('.')))) {
-                byArtifact.computeIfAbsent(artifact, k -> new ArrayList<>()).add(key);
-            }
-        }
-        return byArtifact;
+        return keys;
     }
 
     /** A call by its site, see {@link CallResolver#callAt}. */
     Call callAt(int site) {
-        final String artifact = siteIds.artifactOf(site);
         // asked for even if interpreted already, for what it returned: only what's asked for is kept
-        final String method = siteIds.methodOf(site);
-        final MethodResult m = kept.of(artifact, List.of(method)).get(method);
+        final String method = analyzer.methodOf(site);
+        final MethodResult m = kept.of(method);
         if (m != null) {
             for (CallSite cs : m.calls()) {
                 if (cs.id() == site) {
-                    return new Call(m, cs, program.artifact(artifact).coordinates(), artifact + "/");
+                    return call(m, cs, program.classes().artifacts(owner(method)).get(0));
                 }
             }
         }
         return null;
     }
 
+    /** A method, see {@link CallResolver#method}. */
+    MethodResult method(String artifact, String method) {
+        final MethodResult m = kept.of(method);
+        return m == null || m.method().isEmpty() ? null : in(artifact, program.classes().artifacts(owner(method)), m);
+    }
+
     /** Methods with those their values depend on, see {@link CallResolver#closure}. */
     MethodResult.Closure closure(String artifact, Set<String> methods) {
-        final Map<String, MethodResult> done = kept.of(artifact, methods);
-        if (!done.keySet().containsAll(methods)) {
-            return new MethodResult.Closure(List.of(), 0, 0);
+        if (!kept.of(methods).keySet().containsAll(methods)) {
+            return new MethodResult.Closure(List.of(), Set.of(), 0, 0);
         }
-        final Analyzer analyzer = analyses.of(artifact);
+        final JarModels models = models(artifact);
         final MethodResult.Closure closure;
-        synchronized (analyzer) {
-            closure = analyzer.closureResults(methods);
+        synchronized (models) {
+            closure = analyzer.closureResults(methods, models);
         }
         // the interpretations callers are found in
         final List<MethodResult> found = new ArrayList<>(closure.methods().size());
         for (MethodResult m : closure.methods()) {
-            found.add(kept.kept(artifact, m));
+            found.add(in(artifact, program.classes().artifacts(owner(m.method())), kept.kept(m)));
         }
-        return new MethodResult.Closure(found, closure.failedMethods(), closure.unknownOriginReads());
+        return new MethodResult.Closure(found, closure.names(), closure.failedMethods(), closure.unknownOriginReads());
+    }
+
+    /** An artifact's classes, to be used by one thread at a time. */
+    private JarModels models(String artifact) {
+        return program.models(program.artifact(artifact).jar());
     }
 
     /**
@@ -174,124 +209,71 @@ final class Facts {
      * @return each different input, or {@code null} if it gives none of them constants, or too many
      */
     List<List<Object>> inputs(Site site, long params) {
-        final String artifact = pathOf(site);
-        final MethodResult caller = artifact == null || site.index() < 0 ? null
-                : kept.of(artifact, List.of(site.callerMethod())).get(site.callerMethod());
+        final MethodResult caller = site.index() < 0 ? null : kept.of(site.callerMethod());
         if (caller != null) {
             for (CallSite cs : caller.calls()) {
                 if (cs.index == site.index()) {
-                    return inputs(artifact, cs, params);
+                    return inputs(cs, params);
                 }
             }
         }
         return null;
     }
 
-    /** {@link #inputs(Site, long)}, for a call of an artifact's method interpreted with an input. */
-    List<List<Object>> inputs(String artifact, CallSite call, long params) {
-        final Analyzer analyzer = analyses.known(artifact);
-        if (analyzer == null) {
-            return null;
-        }
-        synchronized (evaluations) {
-            synchronized (analyzer) {
-                return analyzer.combinations(call.args, params);
-            }
-        }
+    /** {@link #inputs(Site, long)}, for a call of a method interpreted with an input. */
+    List<List<Object>> inputs(CallSite call, long params) {
+        return analyzer.combinations(call.args, params);
     }
 
-    /**
-     * The calls a method makes with an input. One at a time, since it may go on in several artifacts,
-     * holding their locks.
-     *
-     * @return the calls, or {@code null} if it can't be interpreted, or isn't yet
-     */
-    List<CallSite> callsGiven(String artifact, String method, MethodInput input) {
-        if (!kept.of(artifact, List.of(method)).containsKey(method)) {
-            return null;
-        }
-        final Analyzer analyzer = analyses.known(artifact);
-        if (analyzer == null) {
-            return null;
-        }
-        synchronized (evaluations) {
-            return analyzer.callsGiven(method, input);
-        }
-    }
-
-    /** The path of a site's artifact, or {@code null} if it isn't analyzed. */
-    String pathOf(Site site) {
-        final Program.Artifact a = site.artifact() == null ? null : program.artifact(site.artifact().path());
-        return a == null ? null : a.path();
+    /** The calls a method makes with an input, or {@code null} if it can't be interpreted, or isn't yet. */
+    List<CallSite> callsGiven(String method, MethodInput input) {
+        return kept.of(method) == null ? null : analyzer.callsGiven(method, input);
     }
 
     /** The calls a method makes, given objects, or {@code null} if it can't be interpreted. */
-    List<CallSite> callsGiven(String artifact, String method, GivenObjects input) {
-        return analyses.of(artifact).callsGiven(method, input);
+    List<CallSite> callsGiven(String method, GivenObjects input) {
+        return analyzer.callsGiven(method, input);
     }
 
     /** The objects a value is, by class, in a method given some itself, see {@link Analyzer#objectsOf}. */
-    Map<String, Set<Integer>> objectsOf(String artifact, AVal value, GivenObjects given) {
-        return analyses.of(artifact).objectsOf(value, given);
+    Map<String, Set<Integer>> objectsOf(AVal value, GivenObjects given) {
+        return analyzer.objectsOf(value, given);
     }
 
     /** Whose fields a method reads, see {@link Analyzer#fieldsOf}. */
-    MethodInterpreter.GivenOnes fieldsOf(String artifact, String method) {
-        return analyses.of(artifact).fieldsOf(method);
+    MethodInterpreter.GivenOnes fieldsOf(String method) {
+        return analyzer.fieldsOf(method);
     }
 
     /** A method as last interpreted. */
-    MethodResult result(String artifact, String method) {
-        return analyses.of(artifact).result(method);
-    }
-
-    /** The artifact a call is in, or {@code null} if it isn't analyzed. */
-    String artifactOf(CallSite call) {
-        final String artifact = siteIds.artifactOf(call.id());
-        return analyses.known(artifact) == null ? null : artifact;
-    }
-
-    /** Asks what interprets methods with inputs, one thread at a time. */
-    <T> T oneAtATime(Supplier<T> question) {
-        synchronized (evaluations) {
-            return question.get();
-        }
+    MethodResult result(String method) {
+        return analyzer.result(method);
     }
 
     /** A field read on a method's receiver, as a call to it sees it, see {@link CallResolver#inCaller}. */
     Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
-        return analyses.of(call.path()).onReceiver(stored, call.call(), call.caller().method());
+        return analyzer.onReceiver(stored, call.call(), call.caller().method());
     }
 
     /** What an object is given, see {@link CallResolver#givenTo}. */
     ObjectSetup givenTo(AVal.StoredParam stored, int object) {
         fields.needGivers(stored);
-        // by method first: sites are numbered as threads get to their methods
+        // by method first: sites are numbered as their methods are interpreted
         return stores.givenTo(stored, object, Comparator.comparing(ProgramHeap.Giver::method)
-                .thenComparing(g -> g.at() == ProgramHeap.NOT_CHOSEN ? "" : siteIds.methodOf(g.at()))
+                .thenComparing(g -> g.at() == ProgramHeap.NOT_CHOSEN ? "" : analyzer.methodOf(g.at()))
                 .thenComparingInt(ProgramHeap.Giver::at));
     }
 
     /** What a map looked up by a key that isn't known may give, see {@link CallResolver#rows}. */
-    List<AVal.Ref> rows(String artifact, AVal.PendingKey key) {
-        return analyses.of(artifact).rows(key);
+    List<AVal.Ref> rows(AVal.PendingKey key) {
+        return analyzer.rows(key);
     }
 
     /** The methods making calls, see {@link CallResolver#methodsCalling}. */
     <K> Map<K, Set<String>> methodsCalling(String artifact, Map<K, Predicate<CalledMethod>> tests) {
-        final Analyzer analyzer = analyses.of(artifact);
-        synchronized (analyzer) {
-            return analyzer.methodsCalling(tests);
+        final JarModels models = models(artifact);
+        synchronized (models) {
+            return models.methodsCalling(tests);
         }
-    }
-
-    /** The analyzer of an artifact of the program, its classes read if they aren't yet. */
-    Analyzer analyzer(String artifact) {
-        return analyses.of(artifact);
-    }
-
-    /** The method a site is in, {@code owner.name+descriptor}. */
-    String methodOf(int site) {
-        return siteIds.methodOf(site);
     }
 }

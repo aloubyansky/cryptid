@@ -27,6 +27,10 @@ empties:
   - java/util/Collections.emptyNavigableMap()Ljava/util/NavigableMap;
   - java/util/Collections.emptySortedMap()Ljava/util/SortedMap;
   - java/util/Map.of()Ljava/util/Map;
+# the JDK's other constants nothing can be put into: a method reading one and putting into a map puts
+# into another
+constants:
+  - java/time/ZoneId.SHORT_IDS
 methods:
   # returns the value stored under the key argument
   - name: get

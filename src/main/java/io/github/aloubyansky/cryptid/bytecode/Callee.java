@@ -14,19 +14,15 @@ import io.github.aloubyansky.cryptid.program.JarModels;
  * <li>the method named, or the one the class named inherits, if no other can run: it can't be
  * overridden, or it's called as {@code super.m()};</li>
  * <li>the one method all classes the receiver is an object of run;</li>
- * <li>the method named, of another artifact;</li>
  * <li>on {@code this} only, the one method that all classes of the program the object may be of
  * run;</li>
- * <li>any of the JAR's overrides, see {@link #overrides}.</li>
+ * <li>any of the overrides, see {@link #overrides}.</li>
  * </ol>
  *
- * @param here the one method of the JAR it runs, or {@code null}
- * @param elsewhere the method of another artifact it runs, or names if the JAR doesn't have the
- *        class, or {@code null}
- * @param found whether {@code elsewhere} is known to be what runs, not only what the call names
+ * @param method the one method it runs, or {@code null}
  * @param types the classes the receiver is an object of, or {@code null} if not known or not looked at
  */
-record Callee(String here, String elsewhere, boolean found, Set<String> types) {
+record Callee(String method, Set<String> types) {
 
     /**
      * Finds what a call runs.
@@ -40,40 +36,26 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
     static Callee of(Reads reads, HeapView heap, CallSite call, String named, AVal receiver) {
         final JarModels models = reads.models();
         if (models.isExact(named)) {
-            return new Callee(named, null, false, null);
+            return new Callee(named, null);
         }
-        final boolean special = call.special;
         final String inherited = models.inherited(named);
-        if (inherited != null) {
-            if (models.isExact(inherited) || special && models.isDispatchable(inherited)) {
-                return new Callee(inherited, null, false, null);
-            }
-        } else {
-            final String elsewhere = reads.externalReturns().inheritedTarget(named, special);
-            if (elsewhere != null) {
-                return new Callee(null, elsewhere, true, null);
-            }
+        if (inherited != null && (models.isExact(inherited) || call.special && models.isDispatchable(inherited))) {
+            return new Callee(inherited, null);
         }
         final Set<String> types = isVirtual(call) ? heap.allocatedTypes(receiver) : null;
         if (types != null) {
             final String member = call.name + call.descriptor;
-            final String here = same(types, t -> models.implementation(t, member));
-            if (here != null && (models.isDispatchable(here) || models.isExact(here))) {
-                return new Callee(here, null, false, types);
+            final String same = same(types, t -> models.implementation(t, member));
+            if (same != null && (models.isDispatchable(same) || models.isExact(same))) {
+                return new Callee(same, types);
             }
-            final String elsewhere = same(types, t -> reads.externalReturns().dispatchTarget(t, member));
-            if (elsewhere != null) {
-                return new Callee(null, elsewhere, true, types);
-            }
-        }
-        if (types == null && isVirtual(call) && isThis(receiver)) {
+        } else if (isVirtual(call) && isThis(receiver)) {
             final String only = models.onlyOnThis(call.method, named);
-            if (only != null) {
-                return models.hasClass(only.substring(0, only.indexOf('.'))) ? new Callee(only, null, false, null)
-                        : new Callee(null, only, true, null);
+            if (only != null && models.hasClass(only.substring(0, only.indexOf('.')))) {
+                return new Callee(only, null);
             }
         }
-        return new Callee(null, models.hasClass(call.owner) ? null : named, false, types);
+        return new Callee(null, types);
     }
 
     /** Whether a value is the method's receiver and nothing else. */
@@ -99,14 +81,9 @@ record Callee(String here, String elsewhere, boolean found, Set<String> types) {
         return result;
     }
 
-    /** The summary of the method of another artifact, or {@code null} if there's none to have. */
-    ExternalReturns.Summary summary(Reads reads) {
-        return elsewhere == null ? null : found ? reads.externalDispatched(elsewhere) : reads.externalReturned(elsewhere);
-    }
-
     /**
-     * The methods of the JAR a virtual call that isn't known to run one may run: those of the
-     * receiver's classes, or of all the JAR's classes if they aren't known.
+     * The methods a virtual call that isn't known to run one may run: those of the
+     * receiver's classes, or of all classes if they aren't known.
      *
      * @param reads what's known so far
      * @param call the call

@@ -13,18 +13,21 @@ import java.util.function.IntPredicate;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.CodeElement;
 import io.smallrye.classfile.FieldModel;
+import io.smallrye.classfile.Instruction;
 import io.smallrye.classfile.MethodModel;
 import io.smallrye.classfile.Opcode;
 import io.smallrye.classfile.constantpool.ClassEntry;
 import io.smallrye.classfile.constantpool.MemberRefEntry;
 import io.smallrye.classfile.extras.reflect.AccessFlag;
+import io.smallrye.classfile.instruction.BranchInstruction;
 import io.smallrye.classfile.instruction.FieldInstruction;
 import io.smallrye.classfile.instruction.InvokeDynamicInstruction;
 import io.smallrye.classfile.instruction.InvokeInstruction;
 
 /**
- * What the classes of a JAR declare, and what their methods read, store and call, recorded in one
- * walk over their code: what decides which methods to interpret, and what a call among them may
+ * What the classes of a JAR, or of all JARs of a program ({@link #of(List)}), declare, and what
+ * their methods read, store and call, recorded in one walk over their code: what decides which methods to interpret, and what a
+ * call among them may
  * run, without the class files, of which only those with a method interpreted are read again.
  *
  * <p>
@@ -165,6 +168,8 @@ final class JarIndex {
     private final int[] declaredFields;
     /** Field as its code names it -> as the class declaring it does, where that's another; see {@link Fields}. */
     private final Map<Integer, Integer> declaredAs;
+    /** Which of the indexes this is made of each class is from, or {@code null} for one JAR's. */
+    private final int[] parts;
 
     private JarIndex(Builder b) {
         names = b.names;
@@ -192,7 +197,21 @@ final class JarIndex {
         enumConstantFields = sorted(b.enumConstantFields);
         privateArrayFields = sorted(b.privateArrayFields);
         declaredFields = sorted(b.declaredFields);
-        declaredAs = Map.of();
+        declaredAs = Map.copyOf(b.declaredAs);
+        parts = b.parts.size() == 0 ? null : b.parts.toArray();
+    }
+
+    /**
+     * One index of the classes of several, of a class in more than one the first's.
+     *
+     * @param indexes the indexes, of the same names, their fields named by the classes declaring them
+     */
+    static JarIndex of(List<JarIndex> indexes) {
+        final Builder all = new Builder(indexes.get(0).names);
+        for (int i = 0; i < indexes.size(); i++) {
+            all.add(indexes.get(i), i);
+        }
+        return all.build();
     }
 
     /** The index with its fields renamed. */
@@ -224,6 +243,7 @@ final class JarIndex {
         privateArrayFields = ix.privateArrayFields;
         declaredFields = ix.declaredFields;
         this.declaredAs = declaredAs;
+        parts = ix.parts;
     }
 
     /**
@@ -303,6 +323,11 @@ final class JarIndex {
     String entry(int c) {
         final String e = entries.isEmpty() ? null : entries.get(classes[c]);
         return e == null ? className(c) : e;
+    }
+
+    /** The position, among the indexes this is made of, of the one a class is from; 0 for one JAR's. */
+    int part(int c) {
+        return parts == null ? 0 : parts[c];
     }
 
     boolean isInstantiable(int c) {
@@ -443,6 +468,14 @@ final class JarIndex {
                 values.addAll(row);
             }
 
+            /** Adds a list of others. */
+            void add(Rows rows, int row) {
+                start.add(values.size());
+                for (int i = rows.start[row]; i < rows.start[row + 1]; i++) {
+                    values.add(rows.values[i]);
+                }
+            }
+
             Rows build() {
                 final int[] s = Arrays.copyOf(start.toArray(), start.size() + 1);
                 s[start.size()] = values.size();
@@ -458,6 +491,17 @@ final class JarIndex {
             void add(int key, int value) {
                 keys.add(key);
                 values.add(value);
+            }
+
+            /** Adds the methods listed by others that are taken, given by position. */
+            void add(Groups groups, Positions methodAt, BitSet taken) {
+                for (int k = 0; k < groups.keys.length; k++) {
+                    for (int i = groups.rows.start[k]; i < groups.rows.start[k + 1]; i++) {
+                        if (taken.get(methodAt.find(groups.rows.values[i]))) {
+                            add(groups.keys[k], groups.rows.values[i]);
+                        }
+                    }
+                }
             }
 
             Groups build() {
@@ -504,6 +548,9 @@ final class JarIndex {
         private final IntList enumConstantFields = new IntList();
         private final IntList privateArrayFields = new IntList();
         private final IntList declaredFields = new IntList();
+        // only for an index made of others
+        private final Map<Integer, Integer> declaredAs = new HashMap<>();
+        private final IntList parts = new IntList();
 
         // of the class being added: what its constant pool's members are, by index
         /** The member's number plus one, 0 if not met yet. */
@@ -532,6 +579,50 @@ final class JarIndex {
         /** Whether a class was added. */
         boolean hasClass(String internalName) {
             return seen.contains(names.find(internalName));
+        }
+
+        /** Adds the classes of an index not added yet, with what's recorded of them. */
+        void add(JarIndex ix, int part) {
+            final BitSet taken = new BitSet(ix.methods.length);
+            for (int c = 0; c < ix.classes.length; c++) {
+                final int id = ix.classes[c];
+                if (!seen.add(id)) {
+                    continue;
+                }
+                classes.add(id);
+                parts.add(part);
+                classFlags.add(ix.classFlags[c]);
+                superclasses.add(ix.superclasses[c]);
+                interfaces.add(ix.interfaces, c);
+                final String entry = ix.entries.get(id);
+                if (entry != null) {
+                    entries.put(id, entry);
+                }
+                for (int m = ix.methodsStart[c]; m < ix.methodsStart[c + 1]; m++) {
+                    taken.set(m);
+                    methods.add(ix.methods[m]);
+                    methodFlags.add(ix.methodFlags[m]);
+                    fieldsRead.add(ix.fieldsRead, m);
+                    called.add(ix.called, m);
+                    referenced.add(ix.referenced, m);
+                }
+                methodsStart.add(methods.size());
+            }
+            fieldWriters.add(ix.fieldWriters, ix.methodAt, taken);
+            arrayFieldReaders.add(ix.arrayFieldReaders, ix.methodAt, taken);
+            mapPutters.add(ix.mapPutters, ix.methodAt, taken);
+            delegating.add(ix.delegating, ix.methodAt, taken);
+            lambdas.addAll(ix.lambdas);
+            for (int f : ix.enumConstantFields) {
+                enumConstantFields.add(f);
+            }
+            for (int f : ix.privateArrayFields) {
+                privateArrayFields.add(f);
+            }
+            for (int f : ix.declaredFields) {
+                declaredFields.add(f);
+            }
+            ix.declaredAs.forEach(declaredAs::putIfAbsent);
         }
 
         /**
@@ -609,12 +700,22 @@ final class JarIndex {
                 boolean putsEntry = false;
                 boolean dynamic = false;
                 final boolean constructor = name.equals("<init>");
+                // the map just read from a field, -1 if none was
+                int map = -1;
                 for (CodeElement el : mm.code().get()) {
+                    if (map >= 0 && el instanceof Instruction) {
+                        // one only compared, m == EMPTY_MAP, isn't what the method puts into
+                        if (!(el instanceof BranchInstruction b) || b.opcode() == Opcode.GOTO || b.opcode() == Opcode.GOTO_W) {
+                            mapsRead.addDistinct(map);
+                        }
+                        map = -1;
+                    }
                     if (graph != null) {
                         graph.accept(el);
                     }
                     if (el instanceof FieldInstruction fi) {
                         final int field = field(fi);
+                        map = isMapRead(fi, field) ? field : -1;
                         if (graph != null && (fi.opcode() == Opcode.GETSTATIC || fi.opcode() == Opcode.PUTSTATIC)) {
                             graph.staticField(field);
                         }
@@ -672,13 +773,21 @@ final class JarIndex {
                     final String type = fi.type().stringValue();
                     if (type.startsWith("[")) {
                         arraysRead.addDistinct(field);
-                    } else if (type.startsWith("L") && JarModels.MAPS.owners().contains(type.substring(1, type.length() - 1))) {
-                        mapsRead.addDistinct(field);
                     }
                 }
                 default -> written.addDistinct(field);
             }
             return field;
+        }
+
+        /** Whether an instruction reads a map entries can be put into. */
+        private boolean isMapRead(FieldInstruction fi, int field) {
+            if (fi.opcode() != Opcode.GETSTATIC && fi.opcode() != Opcode.GETFIELD) {
+                return false;
+            }
+            final String type = fi.type().stringValue();
+            return type.startsWith("L") && JarModels.MAPS.owners().contains(type.substring(1, type.length() - 1))
+                    && !JarModels.MAPS.isImmutable(names.name(field));
         }
 
         /** Records a call; whether it puts an entry into a map. */

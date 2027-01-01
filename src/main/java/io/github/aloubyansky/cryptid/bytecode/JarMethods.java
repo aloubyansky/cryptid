@@ -1,7 +1,6 @@
 package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -14,90 +13,100 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.program.Types;
 
 /**
- * A JAR's interpreted methods and, reached from them, the methods of other JARs calling them,
- * interpreted on demand: for following objects a JAR's methods return to callers elsewhere, e.g. a
- * cipher a crypto provider creates, initialized by the code asking the provider for it.
+ * The methods objects of a JAR are followed through: the JAR's methods detected on, and those reached
+ * from them, interpreted once they're reached, e.g. a helper passing a cipher on that calls no
+ * specified API itself, or the code asking a crypto provider for a cipher and initializing it.
  *
  * <p>
- * The JAR's own methods are ids {@code 0} to {@code n - 1}, those detected on first, then those
- * objects are only followed through; a method of another JAR gets the next id when it's first seen. Within the JAR, calls run
- * the
- * method of their exact signature and callers are the JAR's own, as before. A method's callers in
- * other JARs are the calls that may run it, through supertypes too (see {@link
- * DemandCallIndex#callsReaching}), each with its caller's interpretation there. A method of
- * another JAR has callers in further JARs, but calls in it aren't followed into callees, and its
- * callers in this JAR aren't asked for, whose interpretation here is another.
+ * The methods detected on are ids {@code 0} to {@code n - 1}; another one gets the next id when
+ * it's first seen. A method's callers are the calls that may run it, in any JAR, through supertypes too (see {@link
+ * CallResolver#callsReaching}), or for one of the JAR's own, its own methods' calls running exactly
+ * that. Calls are followed into the JAR's own methods only, and of these only into those the ones detected on depend on.
  *
  * <p>
  * Not thread-safe: one per JAR's detection, by one thread at a time.
  */
 public final class JarMethods implements MethodSource {
 
-    private final MethodSource own;
-    private final int ownCount;
-    /** the methods detected on, the first of the JAR's own */
-    private final int[] detected;
+    /** A method reached: its interpretation, {@code null} while it isn't known, and where it is. */
+    private record Reached(String method, MethodResult result, ArtifactCoordinates artifact, String prefix) {
+    }
+
+    private final Set<String> followed;
+    private final Types ownTypes;
     private final String ownPrefix;
+    private final int detected;
+    private final Function<String, MethodResult> interpreted;
     private final Function<String, List<Call>> reaching;
     private final BooleanSupplier open;
     private final Function<String, Types> typesOf;
     /** artifact path -> the class table as it sees it, made once per detection: {@code Types} isn't thread-safe */
     private final Map<String, Types> types = new HashMap<>();
-    /** id - ownCount -> a call in that method, giving its interpretation and artifact */
-    private final List<Call> others = new ArrayList<>();
+    /** The methods by id. */
+    private final List<Reached> methods = new ArrayList<>();
+    /** The ids of the JAR's own methods, by {@code owner.name+descriptor}. */
+    private final Map<String, Integer> ownIds = new HashMap<>();
     private final Map<MethodResult, Integer> otherIds = new IdentityHashMap<>();
     private final Map<Integer, List<Caller>> callers = new HashMap<>();
 
     /**
      * Creates the methods of a JAR.
      *
-     * @param methods the JAR's methods to detect on, those that may contain crypto events
-     * @param interpreted all the JAR's methods interpreted, e.g. {@code methods} with those their
-     *        values depend on: objects are followed through them all, as a helper may pass an
-     *        object on without calling a specified API itself
+     * @param detected the JAR's methods to detect on, those that may contain crypto events
+     * @param followed the JAR's methods objects are followed through, {@code owner.name+descriptor}: those
+     *        detected on and those their values depend on
      * @param types the class table as the JAR sees it
      * @param artifact the JAR's path in the class table, e.g. {@code g/a/v}
+     * @param interpreted a method of the JAR, by {@code owner.name+descriptor}, {@code null} if there's none or
+     *        it isn't interpreted yet, e.g. {@link CallResolver#method}
      * @param reaching the calls that may run a method, by {@code owner.name+descriptor}, in any
-     *        artifact, e.g. {@link DemandCallIndex#callsReaching}
+     *        artifact, e.g. {@link CallResolver#callsReaching}
      * @param open whether what {@code reaching} gave may lack calls, their methods not being
      *        interpreted yet ({@link CallResolver#open}): it isn't kept then
      * @param typesOf makes the class table as an artifact sees it, by its path, e.g. from {@link
      *        CallResolver#view}; asked once per artifact
      */
-    public JarMethods(List<MethodResult> methods, List<MethodResult> interpreted, Types types,
-            String artifact,
+    public JarMethods(List<MethodResult> detected, Set<String> followed, Types types, String artifact,
+            Function<String, MethodResult> interpreted,
             Function<String, List<Call>> reaching,
             BooleanSupplier open,
             Function<String, Types> typesOf) {
-        final Set<MethodResult> first = Collections.newSetFromMap(new IdentityHashMap<>());
-        first.addAll(methods);
-        final List<MethodResult> all = new ArrayList<>(Math.max(methods.size(), interpreted.size()));
-        all.addAll(methods);
-        for (MethodResult m : interpreted) {
-            if (!first.contains(m)) {
-                all.add(m);
-            }
-        }
-        this.own = MethodSource.of(all, types);
-        this.ownCount = all.size();
-        this.detected = new int[methods.size()];
-        for (int i = 0; i < detected.length; i++) {
-            detected[i] = i;
-        }
+        this.followed = followed;
+        this.ownTypes = types;
         this.ownPrefix = artifact + "/";
+        this.detected = detected.size();
+        this.interpreted = interpreted;
         this.reaching = reaching;
         this.open = open;
         this.typesOf = typesOf;
+        for (MethodResult m : detected) {
+            ownIds.put(m.method(), methods.size());
+            methods.add(new Reached(m.method(), m, null, ownPrefix));
+        }
     }
 
     @Override
     public int[] methods() {
-        return detected.clone();
+        final int[] ids = new int[detected];
+        for (int i = 0; i < detected; i++) {
+            ids[i] = i;
+        }
+        return ids;
     }
 
     @Override
     public int target(int caller, CallSite call) {
-        return isOwn(caller) ? own.target(caller, call) : -1;
+        if (!isOwn(caller)) {
+            return -1;
+        }
+        String runs = call.runs(ownTypes);
+        if (runs == null && !call.name().equals("<init>")) {
+            runs = ownTypes.declared(call.owner(), call.name() + call.descriptor());
+        }
+        if (runs == null) {
+            runs = call.owner() + "." + call.name() + call.descriptor();
+        }
+        return followed.contains(runs) ? own(runs, null) : -1;
     }
 
     @Override
@@ -106,19 +115,22 @@ public final class JarMethods implements MethodSource {
         if (known != null) {
             return known;
         }
-        final List<Caller> result = new ArrayList<>();
-        if (method < ownCount) {
-            result.addAll(own.callers(method));
-        }
-        for (Call c : reaching.apply(result(method).method())) {
+        final List<Caller> own = new ArrayList<>();
+        final List<Caller> others = new ArrayList<>();
+        for (Call c : reaching.apply(methods.get(method).method())) {
             if (!c.prefix().equals(ownPrefix)) {
-                result.add(new Caller(other(c), c.call()));
-            } else if (method >= ownCount) {
-                // of a method on a value's route only; for the others this JAR's calls are found above
-                result.add(new Caller(id(c.caller(), c.artifact()), c.call()));
+                others.add(new Caller(id(c.caller(), c.artifact()), c.call()));
+            } else if (!isOwn(method)) {
+                own.add(new Caller(id(c.caller(), c.artifact()), c.call()));
+            } else if (followed.contains(c.caller().method())) {
+                final int caller = own(c.caller().method(), c.caller());
+                if (target(caller, c.call()) == method) {
+                    own.add(new Caller(caller, c.call()));
+                }
             }
         }
-        final List<Caller> found = List.copyOf(result);
+        own.addAll(others);
+        final List<Caller> found = List.copyOf(own);
         if (!open.getAsBoolean()) {
             callers.put(method, found);
         }
@@ -128,43 +140,48 @@ public final class JarMethods implements MethodSource {
     @Override
     public int id(MethodResult method, ArtifactCoordinates artifact) {
         final String prefix = artifact == null ? ownPrefix : artifact.path() + "/";
-        final int id = prefix.equals(ownPrefix) ? own.id(method, null) : -1;
-        return id >= 0 ? id : other(new Call(method, null, artifact, prefix));
-    }
-
-    /** Whether a method is of this JAR, also one on a value's route that wasn't among those interpreted for it. */
-    private boolean isOwn(int method) {
-        return method < ownCount || others.get(method - ownCount).prefix().equals(ownPrefix);
-    }
-
-    /** The id of the method a call is in, of another JAR or not among this one's interpreted for it. */
-    private int other(Call c) {
-        Integer id = otherIds.get(c.caller());
-        if (id == null) {
-            id = ownCount + others.size();
-            others.add(c);
-            otherIds.put(c.caller(), id);
+        if (prefix.equals(ownPrefix)) {
+            return own(method.method(), method);
         }
-        return id;
+        return otherIds.computeIfAbsent(method, k -> add(new Reached(method.method(), method, artifact, prefix)));
+    }
+
+    /** The id of a method of this JAR. */
+    private int own(String method, MethodResult result) {
+        return ownIds.computeIfAbsent(method, k -> add(new Reached(method, result, null, ownPrefix)));
+    }
+
+    private int add(Reached method) {
+        methods.add(method);
+        return methods.size() - 1;
+    }
+
+    private boolean isOwn(int method) {
+        return methods.get(method).prefix().equals(ownPrefix);
     }
 
     @Override
     public MethodResult result(int method) {
-        return method < ownCount ? own.result(method) : others.get(method - ownCount).caller();
+        final Reached m = methods.get(method);
+        if (m.result() != null) {
+            return m.result();
+        }
+        final MethodResult result = interpreted.apply(m.method());
+        if (result != null) {
+            methods.set(method, new Reached(m.method(), result, m.artifact(), m.prefix()));
+        }
+        return result;
     }
 
     @Override
     public ArtifactCoordinates artifact(int method) {
-        return isOwn(method) ? null : others.get(method - ownCount).artifact();
+        return methods.get(method).artifact();
     }
 
     @Override
     public Types types(int method) {
-        if (isOwn(method)) {
-            return own.types(0);
-        }
-        final String prefix = others.get(method - ownCount).prefix();
-        return prefix.isEmpty() ? own.types(0)
+        final String prefix = methods.get(method).prefix();
+        return prefix.equals(ownPrefix) || prefix.isEmpty() ? ownTypes
                 : types.computeIfAbsent(prefix.substring(0, prefix.length() - 1), typesOf);
     }
 }

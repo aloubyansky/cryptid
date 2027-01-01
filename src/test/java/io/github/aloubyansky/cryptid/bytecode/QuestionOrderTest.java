@@ -52,22 +52,22 @@ class QuestionOrderTest {
     }
 
     /** What each method returns, asked about one at a time. */
-    private static Map<String, AVal.Passed> answers(List<String> order) throws Exception {
+    private static Map<String, AVal> answers(List<String> order) throws Exception {
         final Analyzer analyzer = new Analyzer();
         analyzer.addClasses(tmp);
-        final Map<String, AVal.Passed> result = new TreeMap<>();
+        final Map<String, AVal> result = new TreeMap<>();
         for (String method : order) {
             analyzer.analyze(analyzer.closure(List.of(method)));
             // later questions don't change earlier answers
-            result.forEach((m, known) -> assertEquals(known, analyzer.returnSummary(m), () -> m + " after " + method));
-            result.put(method, analyzer.returnSummary(method));
+            result.forEach((m, known) -> assertEquals(known, analyzer.returned(m), () -> m + " after " + method));
+            result.put(method, analyzer.returned(method));
         }
         return result;
     }
 
     @Test
     void answersDontDependOnTheOrderOfQuestions() throws Exception {
-        final Map<String, AVal.Passed> expected = answers(METHODS);
+        final Map<String, AVal> expected = answers(METHODS);
         for (List<String> order : permutations(METHODS)) {
             assertEquals(expected, answers(order), order::toString);
         }
@@ -76,9 +76,9 @@ class QuestionOrderTest {
     /** A method read before it was interpreted leaves no trace: neither a cause nor an open value. */
     @Test
     void callersOfMethodsDeclaredLaterGetTheirValues() throws Exception {
-        final Map<String, AVal.Passed> answers = answers(METHODS);
+        final Map<String, AVal> answers = answers(METHODS);
         for (String method : METHODS.subList(0, 4)) {
-            final AVal.Passed returned = answers.get(method);
+            final AVal returned = answers.get(method);
             assertEquals(Set.of("AES"), returned.consts(), method);
             assertEquals(AVal.Completeness.EXACT, returned.completeness(), method);
             assertEquals(Set.of(), returned.causes(), method);

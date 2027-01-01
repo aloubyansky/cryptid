@@ -514,7 +514,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
       Two things a reader may not expect: reading for the fixpoint still queues methods, behind `Reads`; and what a call gives is still added to what's published of it (`Origin.Call.after`), with a caller's constants, too. So its own origins hold what all callers give as well. Interpreting for the types a caller gives has to start from nothing instead.
 
    **Order**: parts 1 and 2 first, which change no behaviour. Then what P27 would fix was counted, about 3 reached `unknown`s in the three applications, perhaps 5, and jose4j tried in a scratch copy: its names get mixed for want of scopes. So parts 3 to 5 come next, as the foundation for scopes (2026-12-30), not only when step 5 starts.
-5. **One table of facts**, methods as units: `Published`, `ExternalReturns` and the JARs' analyzers go.
+5. **One table of facts**, methods as units (built 2027-01-01, one thread, [below](#one-table-of-facts-built-2027-01-01)): `Published`, `ExternalReturns`, `Workers` and the JARs' analyzers are gone.
 6. **Following**: one `Path`, then `Origins` and `Uses`.
 
 **The rest in this order** (agreed 2026-12-31): the refactoring is finished before further improvements of what's followed, and the engine before what's built on it.
@@ -522,7 +522,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | | What | Done when |
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
-| B | Step 5, one table of facts. First a throwaway version: which rules hold in one JAR only, 12 threads on one table, classes in several JARs | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime |
+| B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
 | C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). First the two errors of its trial: WebAuthn's lost names, `XMLCipher`'s wrong wrap | one walk up the callers; `GivenValues`, `GivenObjects` and `Callers.onReceiver` are gone |
 | D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
 
@@ -552,21 +552,19 @@ flowchart TB
   end
   rounds["<b>Rounds</b><br/>interprets until nothing is missing"]
   facts["<b>Facts</b><br/>what's known, as of the last round"]
-  subgraph engine [Engine: what step B replaces]
-    analyses["<b>ArtifactAnalyses</b><br/>an analyzer per JAR, what they tell each other"]
+  subgraph engine [Engine: one table for the program]
     apart["<b>FieldsApart</b><br/>fields told apart by object"]
     kept["<b>KeptResults</b><br/>final results, and what's missing"]
   end
-  analyzer["Analyzer, StoresAtCalls, ProgramHeap"]
+  analyzer["<b>Analyzer</b>, with StoresAtCalls, ProgramHeap"]
   index --> rounds & callers & given
   callers --> eval & objects & walk
   given --> facts
   eval --> walk & facts
   objects --> resolver
   flow --> resolver
-  rounds --> analyses & apart
-  facts --> analyses & apart
-  analyses --> apart & kept & analyzer
+  rounds --> analyzer & apart & kept
+  facts --> analyzer & apart & kept
   apart --> kept & analyzer
 ```
 
@@ -574,7 +572,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `KeptResults` | results handed out, methods missing, whether the question a thread asks is open; from `DemandCallIndex` | the run | results only added, between rounds; missing emptied by each round |
 | `FieldsApart` | the six sets on which fields are read, decided and told apart; from `DemandCallIndex` | the run | between rounds, but for what's read |
-| `ArtifactAnalyses` | the analyzers, `SiteReturns`, `Published`, `Node`; from `DemandCallIndex` | the run | within a round |
+| `Analyzer` | one for the program: the queue, the heap, what each method's latest result says | the run | within a round |
 | `Facts` | the calls reaching a method, a call's inputs, a method's calls with an input, what an object is given; from `DemandCallIndex` and `Callers.reaching` | the run | never within a question |
 | `Rounds` | `round`, `tellApart`, `fillHeap`, `keep`; from `DemandCallIndex` | the run | |
 | `CallerWalk` | `Callers.Walk` with its steps' interface | a question | |
@@ -583,69 +581,36 @@ flowchart TB
 - **`Call` says its artifact only**; whoever needs the analysis asks `Facts`, or `CallResolver.inCaller`.
 - **`ObjectCalls` keeps nothing**: it asks for the one call at a site (`CallResolver.callAt`), where a copy of each artifact's methods, indexed, was kept for it.
 - **`ObjectCalls` and `Callers` still ask each other**, as an object's field may be a caller's value and the other way round. That's in the matter. They do so through `CallResolver`, which knows neither.
-- **What B replaces is in one place then**: `ArtifactAnalyses`, `Workers` and `ExternalReturns`, behind `Facts`.
 - **A test keeps the direction**, `DependencyDirectionTest`: it reads the package's class files, and fails on a circle or if what's known depends on what follows it. Two small groups stay together: `Site`, `Arg`, `Hit`, `Route` and `Lookup`, and `Frame` with `MeetingPoints`. Packages for the layers come after B, as much of what they'd have to make public goes there.
 
-The CBOMs of the three applications are the same, and runs take as long. `DemandCallIndex` has 314 lines, from 1,113. The package has 2% more code, as the parts now have a class each; B takes most of `ArtifactAnalyses` away.
+The CBOMs of the three applications are the same, and runs take as long. `DemandCallIndex` has 314 lines, from 1,113.
 
-##### One table of facts: what a throwaway version says (2026-12-31)
+##### One table of facts (built 2027-01-01)
 
-One `Analyzer` over an index of all JARs, used for every artifact, in place of one per JAR and what they exchange. Today's figures are with 12 threads.
+One `Analyzer` over an index of all JARs. A JAR says nothing about how a program runs, so no rule about following values depends on one. It matters for two things: where a use is reported, and which copy of a class is loaded.
 
-**Which rules hold in one JAR only.** Four. None is meant: a JAR says nothing about how a program runs, so they go with the analysis per JAR. A JAR matters for where a use is reported, and for which copy of a class is loaded, only.
+**The rules**
 
-| Today | In the program | In the trial |
-|---|---|---|
-| All a method calls is interpreted with it, if in its JAR; elsewhere only what a result is read of | Only what a question needs is interpreted, in any JAR | Still by JAR. All that's called, in any JAR, took 180 s on WildFly, as Eclipse's compiler came in |
-| An overridden getter gives what all its overrides in the JAR give | All overrides in the program count | jgit's `Pkcs11Provider` gets ECDSA-SK and ED25519-SK for an `unknown`, cryptacular's `SecretKeyGenerator` 58 entries for its two `unknown` ones. Neither is reached |
-| An inherited field is read, if a class of the JAR declares it | Read wherever it's declared | Two `unknown`s of Keycloak's `TimeBasedOTP` go |
-| A value lost in another JAR is reported at the call into it | Reported where it's lost, as within a JAR | `null literal` in `ASN1.keyAlgorithmFromOid` in place of the call to `DERDecoder.decodeObjectIdentifierAsKeyAlgorithm`. 13 places on Keycloak, 40 on WildFly have another reason only |
+1. **Only what's read is interpreted, in any JAR**: a method is when it's asked for, or when a method being interpreted reads its result or a field it stores into. Nothing is interpreted ahead.
+2. **What's known is what the methods' latest results say.** What a method stores and returns is kept by method, a result replaces the one before, and a field holds what all its writers say now. Only a method interpreted more than 12 times keeps what it said before as well, so that it ends.
+3. **Wait, don't guess**: what isn't known yet is `AVal.PENDING`, and so is what's computed from it, or a field read on it.
+4. **Nothing is put into an immutable map**, e.g. `Collections.EMPTY_MAP` (`map-contracts.yaml`), nor into one only compared. Without this, Bouncy Castle's reading `EMPTY_MAP` brings in Eclipse's compiler: 160 s on WildFly in place of 50.
+5. **A value lost is reported where it's lost**, in whichever JAR that is.
+6. **Each JAR's copy of a class has its own uses.** It's interpreted once, but following objects tells calls apart by identity, so `Facts` gives each JAR calls of its own.
 
-No reached use loses a name. Jenkins' CBOM is the same. Bouncy Castle's `recoverXDHSessionData` gives AES only, in place of nine ciphers: right, as both its calls pass AES. Four of Keycloak's initialization vectors, listed twice at one place, are listed once; why isn't traced.
+2 and 3 make the result the same in any order of interpreting. 3 alone doesn't: reasons still differ, and Camellia's key wraps are missed on WildFly. The trial gave the same CBOMs in 7 orders on Jenkins and 10 each on Keycloak and WildFly; `WholeProgramTest` shuffles a small program.
 
-**Only what's read, in any JAR** (second version, one thread). A method is interpreted when it's asked for, or when a method being interpreted reads its result or a field it stores into; nothing is interpreted ahead. The CBOMs are the same as with the first version, reasons included, and no rule about JARs is left.
-
-| | Jenkins | Keycloak | WildFly |
+| `main` → now, two runs of each | Jenkins | Keycloak | WildFly |
 |---|---|---|---|
-| Methods interpreted, by JAR → only what's read | 9,670 → 5,167 | 23,357 → 16,697 | 34,724 → 23,693 |
-| Interpretations, those done again included | 18,442 → 12,898 | 44,217 → 39,095 | 64,914 → 54,951 |
-| Detecting, seconds, two runs of each | 6.0, 6.1 → 5.1, 5.3 | 19.3, 19.6 → 19.7, 20.8 | 25.1, 25.3 → 22.6, 22.9 |
+| Methods interpreted | 18,892 → 7,040 | 50,839 → 21,253 | 69,663 → 30,396 |
+| Run, seconds, 12 threads → one | 14.1, 14.5 → 14.1, 14.6 | 38.4, 38.6 → 40.6, 40.6 | 39.7, 40.0 → 42.0, 42.1 |
+| Most memory in use after a collection, MB | 672, 676 → 615, 643 | 2,097, 2,152 → 1,826, 1,884 | 2,435, 2,729 → 2,079, 2,381 |
 
-- **It's only as good as what's said to be read.** At first WildFly took 160 s, as Eclipse's compiler came in through one field. A method counts as putting into every map field it reads if it puts into any map. Bouncy Castle reads `Collections.EMPTY_MAP`, and Eclipse's `CompilationUnitDeclaration.record` compares its own map with it, then puts into its own. Either of two rules is enough, with the same CBOMs on WildFly, 54 s each, and with both on all three applications:
-  - **Nothing is put into an immutable map**: a static final field of the JDK whose map's `put` only throws, as `Collections$EmptyMap` inherits from `AbstractMap`. To be read from the JDK's bytecode; the trial names the two there are, `EMPTY_MAP` and `ZoneId.SHORT_IDS`. The JDK's other 16 map fields a program can access are objects' own, like `Attributes.map`, and may be put into.
-  - The same goes for what `Map.of()` and `Collections.emptyMap()` return, wherever it's kept: a program's field holding only such a map has nothing put into it. Not in the trial; it comes with P46.
-  - **A map only compared isn't put into**, in any field. A method that reads two maps and puts into one still counts for both; telling which takes following the values.
-  - The same goes for empty lists and sets, once what's in collections is followed (P38): only maps are today.
-- **More is done again**, as a method is started before what it reads is known. Interpreting what's read first, or waiting for it in the middle of a method, isn't tried.
-- **The order still matters, less**: with what's read queued last in place of first, one place on Keycloak has another reason, `BaseSAML2BindingBuilder` 323; the names are the same everywhere.
-- **It isn't the least there is**: a method's every read is followed, also of values that never get to what's asked about, like a parser's current token.
+**Left**
 
-**Threads.** One thread takes 14 s for what 12 threads spend 36 to 42 s on, on Keycloak, and 19 s for 54 to 61 s on WildFly: most of that was exchange, and work done again. 95% of it is interpreting code, which only reads the table.
-
-| Detecting, seconds | Jenkins | Keycloak | WildFly |
-|---|---|---|---|
-| Today | 4.6 | 14.9 | 17.4 |
-| One table, one thread | 6.0 | 19.3 | 25.1 |
-| One table, 4 threads, one lock for applying results | 4.1 to 4.3 | 13.0 to 14.8 | 16.2 to 18.5 |
-
-12 threads aren't faster than 4: they wait for the lock. Interpreting in batches, results applied after each, is slower, as every batch waits for its longest method. Memory is about the same. The trial reads all classes a second time, 3 to 9 s, for an index of its own; that's its own doing.
-
-**Classes in several JARs.** Only Jenkins has any with different contents, 8. The trial took the first copy, and nothing changed.
-
-**The order of interpreting decided results: solved in the trial (2027-01-01).** With several threads, 5 of 11 runs gave a CBOM other than with one thread, and 5 of 8 with batches, where nothing is read while it's written, so writing at the same time can't be the only reason.
-
-- In 4 of the 5 with threads, names differ: the rows of xmlsec's table of algorithms are all given to a `Mac`, too, 210 entries more. In the fifth, and in the one run with batches looked at, only reasons do, a field said to be unknown that isn't otherwise.
-- Today's code depends on the order as well, hidden by its fixed order in each JAR: with the queue reversed, the names are the same on all three applications, but reasons differ at 5 entries on Keycloak and one place on WildFly.
-- **The cause**: a method interpreted before what it reads is known may say too much, e.g. that a name is any `Algorithm` object's, as the table looked up in is still empty. Interpreted again it says the right rows, but fields, returns, maps and arrays only grew, so the first answer stayed, and went to a `Mac`.
-- **The rule**: what's known is what the methods' latest results say. What each stores and returns is kept by method; a result replaces the method's one before, and a field holds what all its writers say now. Only a method interpreted more than 12 times keeps what it said before as well, so that it ends; with the queue as it is, none is on Keycloak and WildFly.
-- **Waiting comes first**: the root is a method interpreted before what it depends on is ready. Where that can be told, a read is to say "not known yet", as returns and fields do, rather than guess. Replacing stays for circles, where one has to start without knowing all, and for a guess missed.
-  - **The guess was one read**: a field of an object of which nothing is known yet, `PENDING`, gave what any object holds. It gives nothing yet now, and so does what's computed from nothing yet. That's all it took for xmlsec's table: no `Mac` gets its rows even if results only add up. The CBOMs are the same. Two methods of Artemis on WildFly still say "any object" at first.
-  - Both rules are needed: with results only adding up, the order still decides reasons on Keycloak and WildFly, and Camellia's three key wraps are missed on WildFly.
-  - Not taken: having a field's readers wait until all that's to store into it is interpreted once. As much is taken back as without, and slightly more is interpreted again.
-  - What's still taken back is almost all reasons, about 600 returns on each; for over half of them on WildFly because only 8 reasons are kept. No guess: more is known of what they're computed from.
-- An operation gives itself as the reason only if what it's computed from has none, and must not count its own: `encode()` and `decode()` of a password hash read what the other stores, and a reason said too early went round for good.
-- **Checked** with one thread and the queue in other orders: the same CBOMs, reasons included, in 7 on Jenkins and 10 each on Keycloak and WildFly, with eight of these random (five on Jenkins), one with what's read queued last. In the random ones up to 58 results were kept for the end's sake, which changed nothing. Interpretations are 40,920 on Keycloak and 57,636 on WildFly, 5% more. With threads it's to be checked once there are any (part 3 of B).
-- **What it changes**: names `main` misses, Camellia's three key wraps in Bouncy Castle's `NTTObjectIdentifiers`, reached on WildFly. And four `unknown`s go, not reached, that were there by accident: two places in Bouncy Castle's OpenPGP code, one of which should have one, for another reason: a name not known when given to an object, which the trial drops and `main` reports since.
+- **Threads.** In the trial 4 took a quarter to a third off detecting and 12 no more, as they waited for the lock to apply results. 5 of 11 runs with threads gave another CBOM, before rules 2 and 3.
+- **Objects are followed into methods of their own JAR only**, and there only into those the JAR's crypto calls may depend on (`JarMethods`): a rule about JARs still, which step D removes (P6). Following them to all callers in their JAR as well took Jenkins from 15 s to 260.
+- **A method's every read is followed**, also of values that never get to what's asked about.
 
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
 

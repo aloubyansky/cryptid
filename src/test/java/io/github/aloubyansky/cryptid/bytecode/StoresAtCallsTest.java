@@ -245,16 +245,18 @@ class StoresAtCallsTest {
                     TestJars.compile(tmp, "app", Map.of("lib/App.java", app, "lib/Conf.java", CONF), null)).build());
         }
         try (JarCache jars = new JarCache(); Program program = Programs.read(jars, inputs)) {
-            final DemandCallIndex index = new DemandCallIndex(program, a -> null, (a, m) -> !m.contains(".unused("));
+            final DemandCallIndex index = new DemandCallIndex(program, c -> false, (a, m) -> !m.contains(".unused("));
             final String key = "lib/Conf." + field;
             // the methods storing into the field, those calling them, and so on
             for (;;) {
-                final Set<StoresAtCalls.Method> missing = index.storesAtCalls().open(key).missing();
+                final Set<String> missing = index.storesAtCalls().open(key).missing();
                 if (missing.isEmpty()) {
                     break;
                 }
-                for (StoresAtCalls.Method m : missing) {
-                    Asked.of(index, () -> index.closure(m.artifact(), Set.of(m.name())));
+                for (String m : missing) {
+                    for (String artifact : program.classes().artifacts(m.substring(0, m.indexOf('.')))) {
+                        Asked.of(index, () -> index.closure(artifact, Set.of(m)));
+                    }
                 }
             }
             // what never runs isn't among them: asked for as a scan of its crypto calls does
@@ -305,7 +307,7 @@ class StoresAtCallsTest {
     private static void addGiven(DemandCallIndex index, int object, String field, String prefix, Set<String> held) {
         index.heap().given(object, field).forEach((by, v) -> {
             for (Object c : v.consts()) {
-                final String at = prefix + c + " in " + shortName(index.facts().methodOf(by.at()));
+                final String at = prefix + c + " in " + shortName(index.methodOf(by.at()));
                 if (!held.contains(at)) {
                     held.add("given by any: " + at);
                 }
@@ -316,7 +318,7 @@ class StoresAtCallsTest {
     private static void add(DemandCallIndex index, Map<Integer, AVal> stored, String prefix, Set<String> held) {
         stored.forEach((at, v) -> {
             for (Object c : v.consts()) {
-                held.add(prefix + c + " in " + shortName(index.facts().methodOf(at)));
+                held.add(prefix + c + " in " + shortName(index.methodOf(at)));
             }
             if (v.hasCreated()) {
                 held.add(prefix + "object");

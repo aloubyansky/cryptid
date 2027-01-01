@@ -103,7 +103,7 @@ class DispatchClosureTest {
             final Analyzer analyzer = new Analyzer();
             analyzer.addClasses(tmp);
             analyzer.analyze(analyzer.closure(List.of(method)));
-            final AVal.Passed returned = analyzer.returnSummary(method);
+            final AVal returned = analyzer.returned(method);
             assertEquals(Set.of("AES"), returned.consts(), method);
             assertEquals(AVal.Completeness.EXACT, returned.completeness(), method);
             assertEquals(Set.of(), returned.causes(), method);
@@ -119,7 +119,7 @@ class DispatchClosureTest {
         final Analyzer single = new Analyzer();
         single.addClasses(tmp);
         single.analyze(single.closure(List.of(method)));
-        assertEquals(whole.returnSummary(method), single.returnSummary(method), method);
+        assertEquals(whole.returned(method), single.returned(method), method);
     }
 
     @Test
@@ -131,7 +131,7 @@ class DispatchClosureTest {
             final Analyzer single = new Analyzer();
             single.addClasses(tmp);
             single.analyze(single.closure(List.of(method)));
-            assertEquals(whole.returnSummary(method), single.returnSummary(method), method);
+            assertEquals(whole.returned(method), single.returned(method), method);
         }
     }
 

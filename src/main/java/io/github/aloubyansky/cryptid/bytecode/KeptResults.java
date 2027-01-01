@@ -5,13 +5,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.function.Supplier;
-
-import io.github.aloubyansky.cryptid.program.Program;
 
 /**
  * What questions are answered from: the interpretations of the methods asked for, final once kept,
@@ -23,39 +20,37 @@ import io.github.aloubyansky.cryptid.program.Program;
  */
 final class KeptResults {
 
-    /** Of a method that isn't there, e.g. of a copy the class table didn't keep. */
+    /** Of a method that isn't there. */
     private static final MethodResult EMPTY = new MethodResult("", "", "", List.of(), AVal.UNKNOWN);
 
-    private final Program program;
-    /** artifact path -> method key -> its interpretation there */
-    private final Map<String, Map<String, MethodResult>> results = new ConcurrentHashMap<>();
-    /** artifact path -> its methods that questions need and that aren't interpreted yet, for the next round */
-    private final Map<String, Set<String>> missing = new ConcurrentHashMap<>();
+    private final Set<String> classes;
+    /** Method -> its interpretation. */
+    private final Map<String, MethodResult> results = new ConcurrentHashMap<>();
+    /** The methods questions need that aren't interpreted yet, for the next round. */
+    private final Set<String> missing = ConcurrentHashMap.newKeySet();
     /** Whether the question a thread is asking needs something not known yet. */
     private final ThreadLocal<boolean[]> open = ThreadLocal.withInitial(() -> new boolean[1]);
     private final List<Answers<?>> shared = new CopyOnWriteArrayList<>();
 
-    KeptResults(Program program) {
-        this.program = program;
+    /** Keeps results of a program, by the names of its classes: others' methods are never interpreted. */
+    KeptResults(Set<String> classes) {
+        this.classes = classes;
     }
 
-    /** The interpretations kept of an artifact's methods, those not interpreted yet noted. */
-    Map<String, MethodResult> of(String artifact, Collection<String> methods) {
-        final Map<String, MethodResult> done = results.computeIfAbsent(artifact, k -> new ConcurrentHashMap<>());
-        if (program.artifact(artifact) != null) {
-            for (String m : methods) {
-                if (!done.containsKey(m)) {
-                    need(artifact, m);
-                }
+    /** The interpretations kept, those of some methods not interpreted yet noted: the question asked is open. */
+    Map<String, MethodResult> of(Collection<String> methods) {
+        for (String m : methods) {
+            if (!results.containsKey(m) && classes.contains(m.substring(0, m.indexOf('.')))) {
+                missing.add(m);
+                leaveOpen();
             }
         }
-        return done;
+        return results;
     }
 
-    /** Notes a method for the next round: the question asked is open. */
-    void need(String artifact, String method) {
-        missing.computeIfAbsent(artifact, k -> ConcurrentHashMap.newKeySet()).add(method);
-        leaveOpen();
+    /** The interpretation kept of a method, or {@code null} if it isn't interpreted yet, which is noted. */
+    MethodResult of(String method) {
+        return of(List.of(method)).get(method);
     }
 
     /** Says that the question a thread asks can't be answered before the next round. */
@@ -92,10 +87,9 @@ final class KeptResults {
         return !missing.isEmpty();
     }
 
-    /** The methods noted since the last round, sorted, by artifact; what was answered without them goes. */
-    Map<String, List<String>> takeMissing() {
-        final Map<String, List<String>> taken = new TreeMap<>();
-        missing.forEach((artifact, methods) -> taken.put(artifact, methods.stream().sorted().toList()));
+    /** The methods noted since the last round, sorted; what was answered without them goes. */
+    List<String> takeMissing() {
+        final List<String> taken = missing.stream().sorted().toList();
         missing.clear();
         for (Answers<?> a : shared) {
             a.partial.clear();
@@ -108,22 +102,16 @@ final class KeptResults {
      *
      * @param result the interpretation, {@code null} if there's none
      */
-    void keep(String artifact, String method, MethodResult result) {
-        results.computeIfAbsent(artifact, k -> new ConcurrentHashMap<>()).putIfAbsent(method,
-                result == null ? EMPTY : result);
+    void keep(String method, MethodResult result) {
+        results.putIfAbsent(method, result == null ? EMPTY : result);
     }
 
     /**
      * The interpretation kept of a method, the one given if there's none: not equal ones another round may
      * have made since, as a value's route is calls of theirs, compared by identity.
      */
-    MethodResult kept(String artifact, MethodResult latest) {
-        return results.get(artifact).merge(latest.method(), latest, (known, l) -> known == EMPTY ? l : known);
-    }
-
-    /** The number of artifacts asked about. */
-    int artifacts() {
-        return results.size();
+    MethodResult kept(MethodResult latest) {
+        return results.merge(latest.method(), latest, (known, l) -> known == EMPTY ? l : known);
     }
 
     /** Answers found once for all questions needing them. */

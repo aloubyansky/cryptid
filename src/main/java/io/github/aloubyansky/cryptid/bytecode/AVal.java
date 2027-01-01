@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -174,12 +173,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      *        the value is reported, e.g. for a limit reached merging
      * @param line the source line of the instruction there, 0 if the method has no line table,
      *        -1 if none
-     * @param via where it was lost inside another artifact's method or field this one reads, every
-     *        place, in their order, for a cause reported at that call or read: one cause per call,
-     *        so the cap on causes counts the places in this artifact's code; {@code null} if it was
-     *        lost here
      */
-    public record Unknown(Cause kind, String detail, String method, int line, Set<Unknown> via)
+    public record Unknown(Cause kind, String detail, String method, int line)
             implements
                 Comparable<Unknown> {
 
@@ -203,34 +198,16 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
          * @return the cause
          */
         public static Unknown of(Cause kind, String detail, String method, int line) {
-            return of(kind, detail, method, line, null);
-        }
-
-        /**
-         * A cause reported at a call or read of another artifact's, the same instance for equal
-         * causes.
-         *
-         * @param kind how it was lost
-         * @param detail what it was lost to: the method called or the field read
-         * @param method where, the calling or reading method
-         * @param line the instruction's source line there, -1 if none
-         * @param via where it was lost in the other artifact, {@code null} or empty if here
-         * @return the cause
-         */
-        public static Unknown of(Cause kind, String detail, String method, int line, Collection<Unknown> via) {
-            final Unknown u = new Unknown(kind, detail, method, line,
-                    via == null || via.isEmpty() ? null : OrderedSet.copyOf(via, Comparator.naturalOrder()));
+            final Unknown u = new Unknown(kind, detail, method, line);
             final Unknown known = INTERNED.putIfAbsent(u, u);
             return known == null ? u : known;
         }
 
         /**
-         * By kind, detail, method (none first), line, then what it was lost through (none first),
-         * place by place, a set ahead of a longer one it starts.
+         * By kind, detail, method (none first), line.
          * Written out rather than as a chain of {@link Comparator}s: values merge causes all the
-         * time, and each link of a chain is a call of its own (measured 2026-12-17: adding
-         * {@link #via} as a link cost WildFly about a second). Causes are interned, so the same
-         * instance is equal at once.
+         * time, and each link of a chain is a call of its own (measured 2026-12-17: one more link
+         * cost WildFly about a second). Causes are interned, so the same instance is equal at once.
          */
         @Override
         public int compareTo(Unknown o) {
@@ -257,22 +234,7 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
                     return c;
                 }
             }
-            c = Integer.compare(line, o.line);
-            if (c != 0 || via == o.via) {
-                return c;
-            }
-            if (via == null || o.via == null) {
-                return via == null ? -1 : 1;
-            }
-            final Iterator<Unknown> a = via.iterator();
-            final Iterator<Unknown> b = o.via.iterator();
-            while (a.hasNext() && b.hasNext()) {
-                c = a.next().compareTo(b.next());
-                if (c != 0) {
-                    return c;
-                }
-            }
-            return Integer.compare(via.size(), o.via.size());
+            return Integer.compare(line, o.line);
         }
     }
 
@@ -341,14 +303,13 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     /**
      * An object a value may refer to, or a stored parameter was read on ({@link
      * StoredParam#objects}). An object created at a site is the same in the whole program ({@link
-     * SiteIds}); a pending key means nothing in another analysis, see {@link Row}. Ordered, and
-     * printed, by {@link #key()}.
+     * SiteIds}). Ordered, and printed, by {@link #key()}.
      */
-    public sealed interface Ref extends Comparable<Ref> permits Created, Receiver, ThisOf, PendingKey, Row, AnyObject {
+    public sealed interface Ref extends Comparable<Ref> permits Created, Receiver, ThisOf, PendingKey, AnyObject {
 
         /**
          * The ordering key: a site's id, -1 for the receiver, -2 and less for pending keys, {@link
-         * Integer#MIN_VALUE} for any object, and the next ones for a row and another method's receiver.
+         * Integer#MIN_VALUE} for any object, and the next ones for another method's receiver.
          *
          * @return the key
          */
@@ -500,44 +461,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         }
     }
 
-    /**
-     * What a map holds, for a lookup in it from another artifact.
-     *
-     * @param rows key -> the objects stored under it, ascending
-     * @param anyKey the objects stored under keys that aren't known, ascending
-     */
-    public record Table(Map<Object, List<Ref>> rows, List<Ref> anyKey) {
-    }
-
-    /**
-     * A {@link PendingKey} that left its analysis with what a method returns: the objects a map
-     * lookup returns for a key that is the method's parameters, chosen where the method is called.
-     *
-     * @param params the method's parameters the key is, one bit each
-     * @param table what the map holds
-     */
-    public record Row(long params, Table table) implements Ref {
-        @Override
-        public int key() {
-            return Integer.MIN_VALUE + 1;
-        }
-
-        @Override
-        public int compareTo(Ref o) {
-            final int c = Ref.super.compareTo(o);
-            if (c != 0 || !(o instanceof Row r)) {
-                return c;
-            }
-            final int p = Long.compare(params, r.params);
-            return p != 0 || table.equals(r.table) ? p : table.toString().compareTo(r.table.toString());
-        }
-
-        @Override
-        public String toString() {
-            return "row by " + params + " of " + table.rows().size();
-        }
-    }
-
     /** In {@link StoredParam#objects}, alone: any object's field, so every caller of the storing method passes it. */
     public record AnyObject() implements Ref {
         @Override
@@ -638,10 +561,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * What of a value may leave its analysis: its constants and sources, the objects created
-     * at sites it may be, and stored parameters with the objects they were read on, a {@link PendingKey} as
-     * a {@link Row}. Callers in other JARs,
-     * return summaries and the answers to their questions are made of these.
+     * What a call passes: a value without the objects it may be, and without those its stored
+     * parameters were read on.
      *
      * @param consts the constants it may be
      * @param completeness whether those and the sources are all it may be
@@ -649,35 +570,19 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param stored parameters of other methods it may be passed through from, by way of a field,
      * @param selectors the method's parameters choosing it, see {@link AVal#selectors()}
      * @param causes why it may be something nothing is known about, see {@link AVal#causes()}
-     * @param objects the objects created at sites it may be, a lookup's as {@link Row}; {@link
-     *        #ANY_OBJECT} alone if it may be others
-     * @param split what a method returns of its receiver's fields, see {@link AVal#split()}
      */
     public record Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
-            Set<Unknown> causes, Set<Ref> objects, Split split) {
+            Set<Unknown> causes) {
 
-        /** A value of which it isn't known what was read from a field of the receiver. */
-        public Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
-                Set<Unknown> causes, Set<Ref> objects) {
-            this(consts, completeness, params, stored, selectors, causes, objects, null);
-        }
-
-        /** A value without objects. */
-        public Passed(Set<Object> consts, Completeness completeness, long params, Set<StoredParam> stored, long selectors,
-                Set<Unknown> causes) {
-            this(consts, completeness, params, stored, selectors, causes, Set.of());
-        }
-
-        /** Checks that nothing is left that means something in one analysis only. */
+        /** Checks that nothing is left that means something in the passing method only. */
         public Passed {
             consts = OrderedSet.copyOf(consts, ORDER);
             stored = OrderedSet.copyOf(stored, STORED_ORDER);
             causes = OrderedSet.copyOf(causes, CAUSE_ORDER);
-            objects = OrderedSet.copyOf(objects, REF_ORDER);
             for (StoredParam sp : stored) {
                 for (Ref o : sp.objects()) {
                     if (o instanceof PendingKey) {
-                        throw new IllegalArgumentException("a key of an analysis: " + sp);
+                        throw new IllegalArgumentException("a key of a method: " + sp);
                     }
                 }
             }
@@ -773,6 +678,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return the value, not selected by parameters
      */
     static AVal unknown(List<AVal> operands, Unknown operation) {
+        if (anyPending(operands)) {
+            return PENDING;
+        }
         return new AVal(Set.of(), Completeness.OPEN, 0, Set.of(), Set.of(), 0, derivedCauses(operands, operation));
     }
 
@@ -780,7 +688,10 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         Set<Unknown> c = Set.of();
         for (AVal o : operands) {
             for (Unknown u : o.causes) {
-                if (u.kind() != Cause.OBJECT) {
+                // Not its own: what it gives may come back to it, e.g. of a method calling itself, and would
+                // keep that cause after its operands have lost it. Nor that an operand may be null: what's computed
+                // isn't null, and a value open for null only isn't said to be open (orOnlyNull)
+                if (u.kind() != Cause.OBJECT && !u.isNull() && !u.equals(operation)) {
                     c = causes(c, OrderedSet.of(u, CAUSE_ORDER));
                 }
             }
@@ -927,6 +838,9 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return the value
      */
     static AVal computed(List<AVal> operands, Unknown operation) {
+        if (anyPending(operands)) {
+            return PENDING;
+        }
         long mask = 0;
         for (AVal o : operands) {
             if (o == PENDING) {
@@ -938,30 +852,8 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
     }
 
     /**
-     * A value that left another analysis, e.g. what a method of another artifact returns: stored
-     * parameters read on that method's receiver are left for the call to resolve ({@link
-     * HeapView#onCall}).
-     *
-     * @param passed the value
-     * @return it, with the objects created at sites a static field holds, if those are all
-     */
-    static AVal of(Passed passed) {
-        final List<Ref> created = new ArrayList<>(passed.objects().size());
-        for (Ref o : passed.objects()) {
-            if (!(o instanceof Created)) {
-                created.clear();
-                break;
-            }
-            created.add(o);
-        }
-        return new AVal(passed.consts(), passed.completeness(), passed.params(), passed.stored(),
-                OrderedSet.copyOf(created, REF_ORDER), passed.selectors(), passed.causes(), passed.split());
-    }
-
-    /**
      * The value without the objects its stored parameters were read on, where those aren't
-     * followed: any object's, as the callers of the storing method see them. What a method returns
-     * or a field holds leaves with them, see {@link HeapView#leaving}.
+     * followed: any object's, as the callers of the storing method see them.
      *
      * @return the value without objects
      */
@@ -991,41 +883,6 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @param ref the object
      * @return the value with the object
      */
-    /**
-     * The value read from another artifact, its causes where a value was lost there reported as one
-     * at the call or read in this one, through all of them: the place in this
-     * artifact's code is what its reader can act on. Objects created there stay as they are.
-     *
-     * @param kind how it's reported here, {@link Cause#CALL} or {@link Cause#FIELD}
-     * @param detail the method called or the field read
-     * @param method the calling or reading method
-     * @param line the instruction's source line
-     * @return the value, {@code this} if no cause is lost there
-     */
-    AVal reportedAt(Cause kind, String detail, String method, int line) {
-        List<Unknown> lost = null;
-        for (Unknown u : causes) {
-            if (u.kind() != Cause.OBJECT) {
-                if (lost == null) {
-                    lost = new ArrayList<>(causes.size());
-                }
-                lost.add(u);
-            }
-        }
-        if (lost == null) {
-            return this;
-        }
-        final List<Unknown> reported = new ArrayList<>(causes.size() - lost.size() + 1);
-        for (Unknown u : causes) {
-            if (u.kind() == Cause.OBJECT) {
-                reported.add(u);
-            }
-        }
-        reported.add(Unknown.of(kind, detail, method, line, lost));
-        return new AVal(consts, completeness, params, stored, objects, selectors, OrderedSet.copyOf(reported, CAUSE_ORDER),
-                splitWith(v -> v.reportedAt(kind, detail, method, line)));
-    }
-
     AVal withObject(Ref ref) {
         return objects.contains(ref) ? this
                 : new AVal(consts, completeness, params, stored,
@@ -1252,31 +1109,16 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
      * @return {@code a} if {@code b} adds nothing to it
      */
     static Set<Unknown> causes(Set<Unknown> a, Set<Unknown> b) {
-        if (b.isEmpty() || a == b) {
+        if (b.isEmpty() || a.containsAll(b)) {
             return a;
         }
         final boolean markA = a.contains(TOO_MANY_CAUSES);
         final Set<Unknown> ra = markA ? without(a, TOO_MANY_CAUSES) : a;
         final Set<Unknown> rb = b.contains(TOO_MANY_CAUSES) ? without(b, TOO_MANY_CAUSES) : b;
-        final boolean mark;
-        final Set<Unknown> u;
-        if (samePlaceOtherVia(ra, rb)) {
-            // Must be here, where every merge of causes passes: a value lost in another artifact
-            // is one cause at the call, through every place it was lost there (reportedAt), and a
-            // method's summary joins what each interpretation saw, so a cause made while the other
-            // artifact's summary was smaller would otherwise stay beside the one made after.
-            final Set<Unknown> f = foldVia(ra, rb);
-            mark = markA || rb != b || f.size() > MAX_CAUSES;
-            u = f.size() > MAX_CAUSES ? OrderedSet.copyOf(new ArrayList<>(f).subList(0, MAX_CAUSES), CAUSE_ORDER) : f;
-            if (u.equals(ra) && mark == markA) {
-                return a;
-            }
-        } else {
-            mark = markA || rb != b || OrderedSet.exceeds(ra, rb, MAX_CAUSES);
-            u = OrderedSet.union(OrderedSet.copyOf(ra, CAUSE_ORDER), rb, CAUSE_ORDER, MAX_CAUSES);
-            if (u == ra && mark == markA) {
-                return a;
-            }
+        final boolean mark = markA || rb != b || OrderedSet.exceeds(ra, rb, MAX_CAUSES);
+        final Set<Unknown> u = OrderedSet.union(OrderedSet.copyOf(ra, CAUSE_ORDER), rb, CAUSE_ORDER, MAX_CAUSES);
+        if (u == ra && mark == markA) {
+            return a;
         }
         if (!mark) {
             return u;
@@ -1286,46 +1128,14 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         return OrderedSet.copyOf(kept, CAUSE_ORDER);
     }
 
-    /** Whether a cause of {@code b} is at the place of one of {@code a}, lost through other places. */
-    private static boolean samePlaceOtherVia(Set<Unknown> a, Set<Unknown> b) {
-        for (Unknown y : b) {
-            if (y.via() != null) {
-                for (Unknown x : a) {
-                    if (x.via() != null && x != y && samePlace(x, y)) {
-                        return true;
-                    }
-                }
+    /** Whether nothing is known yet of some operand: nor is of what's computed from it, which must wait, not guess. */
+    private static boolean anyPending(List<AVal> operands) {
+        for (AVal o : operands) {
+            if (o == PENDING) {
+                return true;
             }
         }
         return false;
-    }
-
-    private static boolean samePlace(Unknown x, Unknown y) {
-        return x.kind() == y.kind() && x.line() == y.line() && Objects.equals(x.detail(), y.detail())
-                && Objects.equals(x.method(), y.method());
-    }
-
-    /** The union of two sets of causes, those at one place lost through others made one, through all. */
-    private static Set<Unknown> foldVia(Set<Unknown> a, Set<Unknown> b) {
-        final List<Unknown> out = new ArrayList<>(a);
-        for (Unknown y : b) {
-            int k = -1;
-            if (y.via() != null) {
-                for (int i = 0; i < out.size() && k < 0; i++) {
-                    if (out.get(i).via() != null && samePlace(out.get(i), y)) {
-                        k = i;
-                    }
-                }
-            }
-            if (k < 0) {
-                out.add(y);
-            } else {
-                final Unknown x = out.get(k);
-                out.set(k, Unknown.of(x.kind(), x.detail(), x.method(), x.line(),
-                        OrderedSet.union(x.via(), y.via(), CAUSE_ORDER, Integer.MAX_VALUE)));
-            }
-        }
-        return OrderedSet.copyOf(out, CAUSE_ORDER);
     }
 
     private static Set<Unknown> without(Set<Unknown> s, Unknown u) {

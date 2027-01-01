@@ -486,25 +486,6 @@ final class MethodInterpreter {
         }
     }
 
-    private boolean namedByField(FieldInstruction fi, String owner) {
-        if (models.hasClass(owner)) {
-            return false;
-        }
-        final ClassDesc type = fi.typeSymbol();
-        final boolean text = type.isPrimitive() || type.descriptorString().equals("Ljava/lang/String;");
-        return !text || !reads.externalReturns().inOtherArtifact(owner);
-    }
-
-    /** A static field the value is named by, with the object it holds if another analyzed artifact creates it. */
-    private AVal namedField(StaticField field, String key) {
-        final AVal.Passed held = reads.externalReturns().inOtherArtifact(field.owner()) ? reads.externalField(key) : null;
-        if (held == ExternalReturns.PENDING) {
-            return AVal.PENDING;
-        }
-        return held == null ? AVal.constant(field)
-                : new AVal(Set.of(field), AVal.Completeness.EXACT, 0, Set.of(), AVal.of(held).objects(), 0);
-    }
-
     private void field(Frame frame, FieldInstruction fi, int index) {
         final int line = lines[index];
         final String fieldName = fi.name().stringValue();
@@ -521,19 +502,13 @@ final class MethodInterpreter {
                     frame.push(enumConstant(new StaticField(owner, fieldName)), size);
                 } else if (v != null) {
                     frame.push(v, size);
-                } else if (namedByField(fi, owner)) {
-                    frame.push(namedField(new StaticField(owner, fieldName), key), size);
+                } else if (JarModels.MAPS.empties().contains(key)) {
+                    frame.push(emptyMap(reads.siteId(method, index), line), size);
+                } else if (!models.hasClass(owner)) {
+                    // a library's, whose name says what it is
+                    frame.push(AVal.constant(new StaticField(owner, fieldName)), size);
                 } else {
-                    final AVal.Passed ext = !models.hasClass(owner) ? reads.externalField(key) : null;
-                    if (JarModels.MAPS.empties().contains(key)) {
-                        frame.push(emptyMap(reads.siteId(method, index), line), size);
-                    } else if (ext == ExternalReturns.PENDING) {
-                        frame.push(AVal.PENDING, size);
-                    } else if (ext != null) {
-                        frame.push(AVal.of(ext).reportedAt(AVal.Cause.FIELD, key, method, line), size);
-                    } else {
-                        frame.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
-                    }
+                    frame.push(AVal.unknown(AVal.Unknown.of(AVal.Cause.FIELD, key, method, line)), size);
                 }
             }
             case GETFIELD -> {
@@ -660,22 +635,17 @@ final class MethodInterpreter {
             final String callee = owner + "." + name + desc;
             final MapContracts.Method contract = JarModels.MAPS.match(owner, name, desc);
             final Callee runs = Callee.of(reads, heap, cs, callee, receiver);
-            final String target = runs.here();
-            final ExternalReturns.Summary external = runs.summary(reads);
+            final String target = runs.method();
             final String implemented = target != null ? target
                     : isStatic ? null : models.implementation(owner, name + desc);
-            final boolean summarized = external != null && external != ExternalReturns.PENDING_SUMMARY;
-            final boolean returnsReceiver = implemented != null && reads.returnsReceiver(implemented)
-                    || !isStatic && summarized && external.returnsReceiver();
+            final boolean returnsReceiver = implemented != null && reads.returnsReceiver(implemented);
             final boolean lookup = contract != null && contract.kind() == MapContracts.Kind.get
                     && contract.key() < args.length;
             final Origin.Call call = new Origin.Call(target, target == null,
-                    target != null || summarized ? cs.args.clone() : null, returnsReceiver ? cs.receiver : null,
-                    lookup ? new Origin.Lookup(cs.receiver, cs.args[contract.key()]) : null,
-                    summarized && !external.returnedTypes().isEmpty() ? external.returnedTypes() : null,
-                    summarized ? external.value().objects() : null);
-            // for some classes, not what the call gives for any
-            origins.put(id, call.after(classes == null ? heap.origin(id) : origins.get(id), summarized));
+                    target != null ? cs.args.clone() : null, returnsReceiver ? cs.receiver : null,
+                    lookup ? new Origin.Lookup(cs.receiver, cs.args[contract.key()]) : null);
+            // on other paths; and before, unless it's for some classes, not what the call gives for any
+            origins.put(id, call.after(classes == null && reads.keepsBefore() ? heap.origin(id) : origins.get(id)));
             if (!lookup && contract != null && contract.value() != null && contract.value() < args.length) {
                 stores.put(index, new Store.ToMap(cs.receiver, cs.args[contract.key()], cs.args[contract.value()]));
             }
@@ -683,7 +653,7 @@ final class MethodInterpreter {
             if (folded == null && given != null) {
                 folded = constantTest(cs, receiver, args);
             }
-            final JarModels.Overrides union = folded == null && target == null && external == null
+            final JarModels.Overrides union = folded == null && target == null
                     ? runs.overrides(reads, cs, callee)
                     : null;
             if (folded != null) {
@@ -709,26 +679,6 @@ final class MethodInterpreter {
                     } else if (summary == null || summary.completeness() != AVal.Completeness.EXACT) {
                         result = result.selectedBy(argumentDependence(receiver, args));
                     }
-                }
-            } else if (external == ExternalReturns.PENDING_SUMMARY) {
-                // its caller is interpreted again once its summary is made
-                result = AVal.PENDING;
-            } else if (external != null) {
-                final AVal.Passed extVal = external.value();
-                final AVal evaluated = given != null && extVal.selectors() != 0
-                        ? reads.externalEvaluated(runs.elsewhere(), extVal.selectors(), args)
-                        : classes != null
-                                ? reads.externalReturnedGiven(runs.elsewhere(), AVal.of(extVal), given(receiver, args))
-                                : null;
-                // before the arguments go in: only what's lost in the other artifact is reported here
-                final AVal returned = (evaluated == null ? AVal.of(extVal) : evaluated)
-                        .reportedAt(AVal.Cause.CALL, ii.owner().asInternalName() + "." + ii.name().stringValue(), method, line);
-                result = heap.onCall(returned, receiver, args, runs.elsewhere(), method, index);
-                if (result != AVal.PENDING) {
-                    result = result.inCaller(args).withObject(new AVal.Result(id));
-                }
-                if (result != AVal.PENDING && extVal.completeness() != AVal.Completeness.EXACT) {
-                    result = result.selectedBy(argumentDependence(receiver, args));
                 }
             } else if (union != null) {
                 AVal merged = union.complete() ? AVal.NONE

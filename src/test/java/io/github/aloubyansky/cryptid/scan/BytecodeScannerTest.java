@@ -46,7 +46,6 @@ import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.analysis.Inventories;
 import io.github.aloubyansky.cryptid.bytecode.Asked;
-import io.github.aloubyansky.cryptid.bytecode.DemandCallIndex;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.cyclonedx.CbomWriter;
 import io.github.aloubyansky.cryptid.program.JarCache;
@@ -1243,8 +1242,7 @@ class BytecodeScannerTest {
     /**
      * A string field of a class in another analyzed JAR, set from {@code System.getProperty} there:
      * its value is resolved across artifacts rather than taking the field's name as a value, so a
-     * digest chosen by it is unknown, its cause the read of the field in the JAR choosing the
-     * digest, through the {@code System.getProperty} call in the other.
+     * digest chosen by it is unknown, its cause the {@code System.getProperty} call in the other JAR, where it's lost.
      */
     @Test
     void stringFieldsOfOtherAnalyzedJarsAreUnknownNotNames() throws Exception {
@@ -1259,9 +1257,7 @@ class BytecodeScannerTest {
                 "unknown @ org.acme/hashing/1.0/org/acme/app/Hashing.java:8"), names(bom));
         final Component unknown = bom.getComponents().stream().filter(c -> c.getName().equals("unknown")).findFirst()
                 .orElseThrow();
-        // said where this JAR reads the field, then where the other set it
-        assertEquals(List.of("field org/acme/conf/Settings.DIGEST org/acme/app/Hashing.run()V:8"
-                + " via call java/lang/System.getProperty org/acme/conf/Settings.<clinit>()V:4"),
+        assertEquals(List.of("call java/lang/System.getProperty org/acme/conf/Settings.<clinit>()V:4"),
                 unknown.getProperties().stream()
                         .filter(p -> p.getName().equals("cryptid:unresolved"))
                         .map(p -> p.getValue().substring(p.getValue().indexOf(' ') + 1)).toList());
@@ -1458,11 +1454,9 @@ class BytecodeScannerTest {
         final Path names = compile("names", "org/acme/names/Names.java", NAMES, null);
         final Path verifier = compile("verify", "org/acme/verify/Verifier.java", NAMES_CALLER, names);
         final Bom bom;
-        final DemandCallIndex callers;
         try (JarCache jars = new JarCache()) {
             final ArtifactCoordinates verify = coords("org.acme/verify/1.0");
             final Scans a = Scans.read(jars, Map.of(coords("org.acme/names/1.0"), names, verify, verifier));
-            callers = a.callers();
             bom = bom(a.scan(verify));
         }
         final List<String> found = names(bom);
@@ -1471,7 +1465,6 @@ class BytecodeScannerTest {
         assertTrue(found.stream().noneMatch(n -> n.endsWith("Verifier.java:8")), found.toString());
         // evaluated on the caller's "RS256": not the other algorithm the mapping may return
         assertTrue(found.stream().noneMatch(n -> n.contains("ECDSA")), found.toString());
-        assertEquals(1, callers.methodsSummarized());
     }
 
     private static final String ENUM_MAPPING = """
@@ -1606,11 +1599,10 @@ class BytecodeScannerTest {
             """;
 
     /**
-     * Methods whose summaries depend on each other across JARs get them, their values reaching
-     * their fixpoint together, and asking ends.
+     * Methods returning what each other does, in two JARs, get their values, and asking ends.
      */
     @Test
-    void returnedValuesInCyclesAcrossJarsAreSummarized() throws Exception {
+    void returnedValuesInCyclesAcrossJars() throws Exception {
         final Path stub = compile("stub", "org/acme/app/B.java", CYCLE_STUB, null);
         final Path lib = compile("cyclelib", "org/acme/lib/A.java", CYCLE_LIB, stub);
         final Path app = compile("cycleapp", "org/acme/app/B.java", CYCLE_APP, lib);
@@ -1619,7 +1611,6 @@ class BytecodeScannerTest {
             final ArtifactCoordinates c = coords("org.acme/cycleapp/1.0");
             final Scans a = Scans.read(jars, Map.of(coords("org.acme/cyclelib/1.0"), lib, c, app));
             bom = bom(a.scan(c));
-            assertEquals(2, a.callers().methodsSummarized());
         }
         final List<String> found = names(bom);
         assertTrue(found.stream().anyMatch(n -> n.contains("SHA-256")), found.toString());

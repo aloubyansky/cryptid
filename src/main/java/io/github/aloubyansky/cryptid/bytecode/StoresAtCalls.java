@@ -22,7 +22,7 @@ import io.github.aloubyansky.cryptid.program.Calls;
 
 /**
  * Applies what methods store at the calls to them, as at run time: a method's stores into {@code this}
- * and its parameters go, at each call to it, in any artifact, into the object the call is on and those
+ * and its parameters go, at each call to it, into the object the call is on and those
  * it passes, in the {@link ProgramHeap}. The method is interpreted once; a call only fills in what it
  * passes, so its caller isn't interpreted again for it.
  *
@@ -38,16 +38,6 @@ final class StoresAtCalls {
     private static final int THIS = -1;
 
     /**
-     * A method as an artifact has it.
-     *
-     * @param artifact the artifact's path
-     * @param name {@code owner.name+descriptor}
-     */
-    record Method(String artifact, String name) {
-        static final Comparator<Method> ORDER = Comparator.comparing(Method::artifact).thenComparing(Method::name);
-    }
-
-    /**
      * Why a field may hold more than what's kept.
      *
      * @param missing the methods to interpret first
@@ -55,7 +45,7 @@ final class StoresAtCalls {
      *        with any value: the JDK, through a method handle, or, as it's reached and nothing in the
      *        program calls it, what calls entry points; and those that can't be interpreted
      */
-    record Open(Set<Method> missing, Set<String> unseen) {
+    record Open(Set<String> missing, Set<String> unseen) {
     }
 
     /** A value and where it was chosen. */
@@ -67,23 +57,20 @@ final class StoresAtCalls {
     }
 
     /** A call of a method's latest interpretation, and whether that method may run. */
-    private record Caller(Method by, CallSite call, boolean runs) {
-        String method() {
-            return by.name();
-        }
+    private record Caller(String method, CallSite call, boolean runs) {
     }
 
     private final ProgramHeap heap;
     private final Calls program;
     private final CallGraph graph;
-    private final Function<String, Collection<Method>> writers;
-    private final Predicate<Method> runs;
-    /** Artifact -> its objects as published. */
-    private final Map<String, HeapView> views = new HashMap<>();
+    private final Function<String, Collection<String>> writers;
+    private final Predicate<String> runs;
+    /** The objects as published. */
+    private HeapView objects;
     /** Methods interpreted -> the methods their calls name, to replace those once interpreted again. */
-    private final Map<Method, Set<String>> called = new HashMap<>();
+    private final Map<String, Set<String>> called = new HashMap<>();
     /** Methods that can't be interpreted. */
-    private final Set<Method> failed = new HashSet<>();
+    private final Set<String> failed = new HashSet<>();
     /** Method as calls name it -> the calls. */
     private final Map<String, List<Caller>> callers = new HashMap<>();
     /** Method -> what it stores depending on what it's given, by itself and through its calls, in its own terms. */
@@ -100,11 +87,11 @@ final class StoresAtCalls {
      * @param heap what they go into
      * @param program which calls may run a method
      * @param graph the methods calling a method, interpreted or not
-     * @param writers the methods storing into a field, {@code owner.name}, in every artifact
+     * @param writers the methods storing into a field, {@code owner.name}
      * @param runs whether a method may run: what one that doesn't stores only counts for what objects are given (D27, D28)
      */
-    StoresAtCalls(ProgramHeap heap, Calls program, CallGraph graph, Function<String, Collection<Method>> writers,
-            Predicate<Method> runs) {
+    StoresAtCalls(ProgramHeap heap, Calls program, CallGraph graph, Function<String, Collection<String>> writers,
+            Predicate<String> runs) {
         this.heap = heap;
         this.program = program;
         this.graph = graph;
@@ -124,11 +111,11 @@ final class StoresAtCalls {
 
     /** As {@link #open(String)}, with {@code all} also for what code that never runs stores. */
     Open open(String field, boolean all) {
-        final Set<Method> missing = new TreeSet<>(Method.ORDER);
+        final Set<String> missing = new TreeSet<>();
         final Set<String> unseen = new TreeSet<>();
-        final Set<Method> seen = new HashSet<>(writers.apply(field));
-        final Deque<Method> todo = new ArrayDeque<>(seen);
-        for (Method m = todo.poll(); m != null; m = todo.poll()) {
+        final Set<String> seen = new HashSet<>(writers.apply(field));
+        final Deque<String> todo = new ArrayDeque<>(seen);
+        for (String m = todo.poll(); m != null; m = todo.poll()) {
             if (!all && !runs.test(m)) {
                 continue;
             }
@@ -137,12 +124,12 @@ final class StoresAtCalls {
                 continue;
             }
             if (failed.contains(m)) {
-                unseen.add(m.name());
+                unseen.add(m);
                 continue;
             }
             boolean stores = false;
             boolean elsewhere = false;
-            for (Given g : given.getOrDefault(m.name(), Map.of()).keySet()) {
+            for (Given g : given.getOrDefault(m, Map.of()).keySet()) {
                 final ProgramHeap.Stored s = g.stored();
                 if ((all || g.runs()) && s.field().equals(field)) {
                     stores = true;
@@ -153,24 +140,24 @@ final class StoresAtCalls {
                 continue;
             }
             // what calls a constructor unseen makes another object than those known
-            final boolean known = !elsewhere && m.name().contains(".<init>(");
+            final boolean known = !elsewhere && m.contains(".<init>(");
             boolean isCalled = false;
-            for (String named : program.named(m.name())) {
+            for (String named : program.named(m)) {
                 for (int id : graph.methods(named)) {
                     for (int caller : graph.callers(id)) {
                         isCalled = true;
-                        final Method by = new Method(graph.artifact(caller), graph.methodKey(caller));
+                        final String by = graph.methodKey(caller);
                         if (seen.add(by)) {
                             todo.add(by);
                         }
                     }
                     if (!known && graph.isReferredTo(id)) {
-                        unseen.add(m.name());
+                        unseen.add(m);
                     }
                 }
             }
-            if (!known && (!isCalled || program.jdkMayCall(m.name()))) {
-                unseen.add(m.name());
+            if (!known && (!isCalled || program.jdkMayCall(m))) {
+                unseen.add(m);
             }
         }
         return new Open(missing, unseen);
@@ -178,22 +165,20 @@ final class StoresAtCalls {
 
     /**
      * Applies what methods interpreted store, and their calls. Must be once nothing is left to
-     * interpret, in any artifact: what a call is given may grow until then.
+     * interpret: what a call is given may grow until then.
      *
-     * @param artifact the artifact's path
-     * @param objects its objects as published
+     * @param objects the objects as published
      * @param interpreted the latest interpretation of each method interpreted since the last time,
      *        {@code null} for one that has none
      */
-    void add(String artifact, HeapView objects, Map<String, MethodInterpreter.Interpretation> interpreted) {
-        views.put(artifact, objects);
-        // in the same order whatever the threads interpreted first
+    void add(HeapView objects, Map<String, MethodInterpreter.Interpretation> interpreted) {
+        this.objects = objects;
+        // in the same order whatever was interpreted first
         final List<String> methods = new ArrayList<>(interpreted.keySet());
         Collections.sort(methods);
-        for (String name : methods) {
-            final Method method = new Method(artifact, name);
+        for (String method : methods) {
             final boolean mayRun = runs.test(method);
-            final MethodInterpreter.Interpretation in = interpreted.get(name);
+            final MethodInterpreter.Interpretation in = interpreted.get(method);
             if (in == null) {
                 called.put(method, Set.of());
                 failed.add(method);
@@ -203,8 +188,8 @@ final class StoresAtCalls {
             for (Store s : in.stores()) {
                 if (s instanceof Store.ToField f) {
                     final List<Chosen> values = new ArrayList<>(2);
-                    choose(f.value(), name, f.at(), values);
-                    store(name, targets(f.object(), method), f.field(), values, mayRun, true);
+                    choose(f.value(), method, f.at(), values);
+                    store(method, targets(f.object(), method), f.field(), values, mayRun, true);
                 }
             }
         }
@@ -254,11 +239,11 @@ final class StoresAtCalls {
     }
 
     /** Replaces a method's calls with those of its latest interpretation, and applies what's known of those they run. */
-    private void calls(Method method, List<CallSite> calls, boolean mayRun) {
+    private void calls(String method, List<CallSite> calls, boolean mayRun) {
         final Set<String> before = called.get(method);
         if (before != null) {
             for (String named : before) {
-                callers.get(named).removeIf(c -> c.by().equals(method));
+                callers.get(named).removeIf(c -> c.method().equals(method));
             }
         }
         Set<String> now = Set.of();
@@ -295,7 +280,7 @@ final class StoresAtCalls {
             final ProgramHeap.Stored s = e.getKey().stored();
             final boolean mayRun = e.getKey().runs() && by.runs();
             final Set<Integer> targets = s.object() >= 0 || s.object() == ProgramHeap.ANY_OBJECT ? Set.of(s.object())
-                    : targets(passed(s.object(), by.call()), by.by());
+                    : targets(passed(s.object(), by.call()), by.method());
             store(by.method(), targets, s.field(), fill(e.getValue(), s.at(), by), mayRun, s.object() < 0);
         }
     }
@@ -380,9 +365,9 @@ final class StoresAtCalls {
      * What a method's value may be: objects known, what the method is given, and {@link ProgramHeap#ANY_OBJECT} if it may be
      * another.
      */
-    private Set<Integer> targets(AVal object, Method method) {
+    private Set<Integer> targets(AVal object, String method) {
         final Set<Integer> result = new LinkedHashSet<>();
-        if (object == null || !views.get(method.artifact()).sitesOf(object, method.name(), result, THIS)) {
+        if (object == null || !objects.sitesOf(object, method, result, THIS)) {
             result.add(ProgramHeap.ANY_OBJECT);
         }
         for (int p = 0; object != null && p < AVal.MAX_PARAMS && object.params() >>> p != 0; p++) {

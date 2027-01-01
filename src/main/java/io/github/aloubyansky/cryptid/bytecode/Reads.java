@@ -17,11 +17,8 @@ interface Reads {
 
     // ---- the program
 
-    /** The classes of the artifact being analyzed. */
+    /** The classes being analyzed. */
     JarModels models();
-
-    /** Which methods and fields are other analyzed artifacts', and what's known of them. */
-    ExternalReturns externalReturns();
 
     /**
      * The ordinals of an enum's constants, by constant name.
@@ -51,9 +48,6 @@ interface Reads {
      * @return the site id
      */
     int siteId(String method, int index);
-
-    /** Whether a site is in the analysis: others are of objects created in other artifacts. */
-    boolean owns(int site);
 
     /** The method a site of the analysis is in. */
     String methodOf(int site);
@@ -86,42 +80,18 @@ interface Reads {
     AVal held(String method, String field, Collection<Integer> objects, AVal value);
 
     /**
-     * What an exact or dispatchable method of this artifact returns.
+     * What an exact or dispatchable method returns.
      *
      * @param method the method, {@code owner.name+descriptor}
      * @return its summary, {@link AVal#PENDING} if it isn't made yet, or {@code null} if it has none
      */
     AVal returned(String method);
 
-    /** Whether a method of this artifact may return its receiver. */
+    /** Whether a method may return its receiver. */
     boolean returnsReceiver(String method);
 
     /**
-     * What a call to a method of another analyzed artifact returns.
-     *
-     * @param callee the called method, {@code owner.name+descriptor} as referenced
-     * @return its summary, {@link ExternalReturns#PENDING_SUMMARY} if it isn't made yet, or {@code null}
-     */
-    ExternalReturns.Summary externalReturned(String callee);
-
-    /**
-     * What a dispatched call to a resolved method of another analyzed artifact returns.
-     *
-     * @param target the resolved method, {@code owner.name+descriptor}
-     * @return its summary, {@link ExternalReturns#PENDING_SUMMARY} if it isn't made yet, or {@code null}
-     */
-    ExternalReturns.Summary externalDispatched(String target);
-
-    /**
-     * What a static field of another analyzed artifact holds.
-     *
-     * @param field {@code owner.name}
-     * @return its value, {@link ExternalReturns#PENDING} if it isn't made yet, or {@code null}
-     */
-    AVal.Passed externalField(String field);
-
-    /**
-     * What a method of this artifact returns for the constants a call gives the parameters
+     * What a method returns for the constants a call gives the parameters
      * selecting it.
      *
      * @param target the method, {@code owner.name+descriptor}
@@ -132,11 +102,8 @@ interface Reads {
      */
     AVal evaluated(String target, long selectors, AVal[] args, MethodInput given);
 
-    /** As {@link #evaluated}, for a method of another artifact. */
-    AVal externalEvaluated(String callee, long selectors, AVal[] args);
-
     /**
-     * What a method of this artifact returns, called with objects of some classes, where these may
+     * What a method returns, called with objects of some classes, where these may
      * tell more than its summary.
      *
      * @param target the method, {@code owner.name+descriptor}
@@ -146,13 +113,16 @@ interface Reads {
      */
     AVal returnedGiven(String target, AVal summary, GivenObjects classes);
 
-    /** As {@link #returnedGiven}, for a method of another artifact. */
-    AVal externalReturnedGiven(String target, AVal summary, GivenObjects classes);
-
     // ---- objects
 
     /** What's published of a site, or {@code null}. Not noted as read, see {@link #originRead}. */
     Origin origin(int site);
+
+    /**
+     * Whether what's found of the method being interpreted adds to what was found before, in place of
+     * replacing it: it's been interpreted so often that what it gives may go back and forth.
+     */
+    boolean keepsBefore();
 
     /** Has it noted that what's known of a site is read, the interpreted method's own included. */
     void originRead(int site);

@@ -397,7 +397,9 @@ class FindingTest {
                 .toList();
         final Types types = new Types(getClass().getClassLoader());
         return Findings.of(new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(callers)),
-                new JarMethods(own, own, types, "b", reaching, () -> false, a -> types)).stream().map(FindingTest::render)
+                new JarMethods(own, own.stream().map(MethodResult::method).collect(Collectors.toSet()), types, "b",
+                        m -> null, reaching, () -> false, a -> types))
+                .stream().map(FindingTest::render)
                 .toList();
     }
 

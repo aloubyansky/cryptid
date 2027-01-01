@@ -132,6 +132,10 @@ public final class Program implements AutoCloseable {
     private final Map<String, Artifact> byPath;
     /** What each JAR's classes declare and their methods do; none for a JAR that couldn't be read. */
     private final Map<Path, JarIndex> indexes;
+    /** The JARs of {@link #index}, in the order of the analysis. */
+    private final List<Path> indexed;
+    /** The indexes as one, of a class with several copies the first's. */
+    private final JarIndex index;
 
     private Program(JarCache jars, Set<String> classNames, Hierarchy classes, CallGraph graph, List<Artifact> artifacts,
             Map<String, Artifact> byPath, Map<Path, JarIndex> indexes) {
@@ -143,6 +147,9 @@ public final class Program implements AutoCloseable {
         this.artifacts = List.copyOf(artifacts);
         this.byPath = byPath;
         this.indexes = indexes;
+        this.indexed = artifacts.stream().map(Artifact::jar).distinct().filter(indexes::containsKey).toList();
+        this.index = indexed.isEmpty() ? new JarIndex.Builder(new Names()).build()
+                : JarIndex.of(indexed.stream().map(indexes::get).toList());
     }
 
     /**
@@ -384,7 +391,18 @@ public final class Program implements AutoCloseable {
         if (index == null) {
             throw new IllegalStateException(jar + " couldn't be read");
         }
-        return new JarModels(index, jar, jars, calls);
+        return new JarModels(index, List.of(jar), jars, calls);
+    }
+
+    /**
+     * The classes of all artifacts that could be read for interpreting their methods, as {@link
+     * #models(Path)} gives one's. Of a class with several copies it's the first artifact's in the
+     * order of the analysis.
+     *
+     * @return new models, for one user, which isn't thread-safe
+     */
+    public JarModels models() {
+        return new JarModels(index, indexed, jars, calls);
     }
 
     /** Closes the artifacts' JARs. */

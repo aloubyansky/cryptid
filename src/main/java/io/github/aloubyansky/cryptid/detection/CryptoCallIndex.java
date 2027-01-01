@@ -114,7 +114,7 @@ public final class CryptoCallIndex {
     private final List<CryptoApiCall> calls = new ArrayList<>();
     /** The objects of the source's own methods, by method and then by origin. */
     private final List<CreationSite> objects = new ArrayList<>();
-    /** method id -> its summary, made when first needed; absent for a method the source can't read */
+    /** method id -> its summary, made when first needed; absent for a method the source can't read, or not yet */
     private final Map<Integer, MethodSummary> summaries = new HashMap<>();
     /** The method each call site of a summarized method is in. */
     private final Map<CallSite, Integer> methodOf = new IdentityHashMap<>();
@@ -139,10 +139,10 @@ public final class CryptoCallIndex {
             return null;
         }
         MethodSummary s = summaries.get(method);
-        if (s == null && !summaries.containsKey(method)) {
+        if (s == null) {
             s = MethodSummary.of(method, source, matcher);
-            summaries.put(method, s);
             if (s != null) {
+                summaries.put(method, s);
                 for (CallSite cs : s.result().calls()) {
                     methodOf.put(cs, method);
                 }
@@ -527,13 +527,9 @@ public final class CryptoCallIndex {
                 }
                 // passed to callees
                 for (CallSite cs : m.calls()) {
-                    final int callee = source.target(method, cs);
-                    if (callee < 0 || path.contains(cs)) {
-                        continue;
-                    }
                     for (int k = 0; k < cs.args().length; k++) {
                         if (cs.args()[k].createdAt(o)) {
-                            parameter(callee, k, path.enter(cs), hops + 1);
+                            passed(method, cs, k, path, hops);
                         }
                     }
                 }
@@ -545,8 +541,9 @@ public final class CryptoCallIndex {
                 final CallSite call = s.returning().get(o);
                 if (call != null && !path.contains(call) && !returnedThrough.contains(call)) {
                     final int callee = source.target(method, call);
-                    final AVal returned = source.result(callee).returned();
-                    if (single(returned)) {
+                    final MethodResult result = source.result(callee);
+                    if (result != null && single(result.returned())) {
+                        final AVal returned = result.returned();
                         object(callee, returned.createdSites(), returned.params(), path.enter(call), hops + 1);
                     }
                 }
@@ -556,6 +553,14 @@ public final class CryptoCallIndex {
                 final int k = Long.numberOfTrailingZeros(p);
                 p &= p - 1;
                 argumentOf(k, path, hops + 1);
+            }
+        }
+
+        /** An argument of a call, seen in the method it runs, if the source has it. */
+        private void passed(int method, CallSite call, int arg, CallChain path, int hops) {
+            final int callee = path.contains(call) ? -1 : source.target(method, call);
+            if (callee >= 0) {
+                parameter(callee, arg, path.enter(call), hops + 1);
             }
         }
 
@@ -572,13 +577,9 @@ public final class CryptoCallIndex {
             final MethodResult m = s.result();
             // passed on to further callees
             for (CallSite cs : m.calls()) {
-                final int callee = source.target(method, cs);
-                if (callee < 0 || path.contains(cs)) {
-                    continue;
-                }
                 for (int j = 0; j < cs.args().length; j++) {
                     if ((cs.args()[j].params() & (1L << k)) != 0) {
-                        parameter(callee, j, path.enter(cs), hops + 1);
+                        passed(method, cs, j, path, hops);
                     }
                 }
             }

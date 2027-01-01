@@ -115,7 +115,8 @@ public final class AnalysisRun {
             final Providers providers = providers(program);
             reach = ProgramReach.of(program, input, options, specs.entryPoints(),
                     options.reachability() ? providers.creations(parallel) : List.of());
-            final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(specs), reach::mayRun);
+            final DemandCallIndex callers = new DemandCallIndex(program, BytecodeScanner.orderOf(specs, program),
+                    reach::mayRun);
 
             // not needed when every scan is cached, nor are the names it translates with
             final BytecodeScanner scanner = cached.size() == artifacts.size() ? null
@@ -139,15 +140,14 @@ public final class AnalysisRun {
             }
             served = resolve(providers, scans, reach);
             log.infof(
-                    "Detected in %d ms, interpreting %d methods of %d artifacts in %d rounds, %d ms over all threads;"
-                            + " %d methods summarized for callers in other artifacts",
-                    System.currentTimeMillis() - t1, callers.methodsInterpreted(), callers.artifactsInterpreted(),
-                    callers.rounds(), callers.millis(), callers.methodsSummarized());
+                    "Detected in %d ms, %d ms of it interpreting %d methods in %d rounds",
+                    System.currentTimeMillis() - t1, callers.millis(), callers.methodsInterpreted(), callers.rounds());
             log.debugf("Values coming down to a call another way than the first, which is the one followed: %d",
                     callers.otherWays());
-            callers.cappedMethods().forEach((artifact, methods) -> log.warnf(
-                    "%s: interpretation cap reached for %d methods; affected values may depend on analysis order",
-                    artifact, methods));
+            if (callers.cappedMethods() > 0) {
+                log.warnf("Interpretation cap reached for %d methods; affected values may depend on analysis order",
+                        callers.cappedMethods());
+            }
         }
 
         return InventoryMerge.merge(scans, reach, served);
@@ -185,19 +185,18 @@ public final class AnalysisRun {
                 log.debugf("Asked in %d ms", (t1 - t0) / 1_000_000);
                 break;
             }
+            final boolean interpreted;
             try {
-                if (!callers.round(parallel)) {
-                    throw new IllegalStateException("Scans left open with nothing to interpret: " + open.size());
-                }
-            } catch (IOException e) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw e;
-                }
+                interpreted = callers.round();
+            } catch (RuntimeException e) {
                 // what they lack won't be there; those done don't depend on it
                 for (BytecodeScanner.Scanning s : open) {
-                    scans.put(s.artifact().coordinates(), failed(s.artifact(), e));
+                    scans.put(s.artifact().coordinates(), failed(s.artifact(), new IOException(e)));
                 }
                 break;
+            }
+            if (!interpreted) {
+                throw new IllegalStateException("Scans left open with nothing to interpret: " + open.size());
             }
             log.debugf("Asked in %d ms, round %d in %d ms for %d artifacts", (t1 - t0) / 1_000_000, callers.rounds(),
                     (System.nanoTime() - t1) / 1_000_000, open.size());

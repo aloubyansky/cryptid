@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.constant.ClassDesc;
@@ -14,8 +15,11 @@ import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import javax.tools.ToolProvider;
 
@@ -23,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.aloubyansky.cryptid.program.JarModels;
 import io.smallrye.classfile.ClassFile;
 
 /**
@@ -65,8 +70,8 @@ class WorklistTest {
         final Analyzer whole = new Analyzer();
         whole.addClasses(tmp);
         whole.analyze();
-        final AVal.Passed returned = alone.returnSummary(Q);
-        assertEquals(whole.returnSummary(Q), returned);
+        final AVal returned = alone.returned(Q);
+        assertEquals(whole.returned(Q), returned);
         assertEquals(Set.of("AES"), returned.consts());
         assertEquals(AVal.Completeness.EXACT, returned.completeness());
         assertEquals(Set.of(), returned.causes());
@@ -113,7 +118,7 @@ class WorklistTest {
             analyzer.addClasses(dir);
             analyzer.analyze(analyzer.closure(List.of(asked)));
             assertTrue(analyzer.failed("app/Writer.w()Ljava/lang/String;"), "w() fails");
-            final AVal.Passed returned = analyzer.returnSummary(r);
+            final AVal returned = analyzer.returned(r);
             assertNotNull(returned, "a summary for " + r + ", asking " + asked);
             assertEquals(AVal.Completeness.OPEN, returned.completeness(), "asking " + asked);
             assertEquals(AVal.Cause.FIELD, returned.causes().iterator().next().kind(), "asking " + asked);
@@ -154,7 +159,7 @@ class WorklistTest {
     @Test
     void receiverNeverReturningGivesNoValue(@TempDir Path dir) throws Exception {
         final Analyzer analyzer = recursiveReceiver(dir, "self(n + 1)");
-        assertNull(analyzer.returnSummary(RECURSIVE_Q));
+        assertNull(analyzer.returned(RECURSIVE_Q));
         final AVal returned = analyzer.result(RECURSIVE_Q).returned();
         assertEquals(Set.of(), returned.consts());
         assertEquals(AVal.Completeness.EXACT, returned.completeness());
@@ -169,7 +174,7 @@ class WorklistTest {
     @Test
     void recursiveReceiverDispatchedOnceKnown(@TempDir Path dir) throws Exception {
         final Analyzer analyzer = recursiveReceiver(dir, "new K()");
-        final AVal.Passed returned = analyzer.returnSummary(RECURSIVE_Q);
+        final AVal returned = analyzer.returned(RECURSIVE_Q);
         assertNotNull(returned, "a summary for " + RECURSIVE_Q);
         assertEquals(Set.of("AES"), returned.consts());
         assertEquals(AVal.Completeness.EXACT, returned.completeness());
@@ -196,6 +201,71 @@ class WorklistTest {
         return analyzer;
     }
 
+    private static final String HELD_Q = "app/U.q()Ljava/lang/String;";
+
+    /** {@code U.q()} reads a field of an object it creates, whose value is said to change as it's read. */
+    private static Analyzer readerOfHeld(Path dir, Supplier<AVal> held) throws Exception {
+        final Path src = dir.resolve("U.java");
+        Files.writeString(src, """
+                package app;
+                class Conf { String alg; Conf() { alg = "DES"; } }
+                class U { static String q() { return new Conf().alg; } }
+                """);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), src.toString()));
+        final JarModels models = new JarModels();
+        models.addClasses(dir);
+        return new Analyzer(models, new Deferred() {
+            @Override
+            public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
+                return held.get();
+            }
+        });
+    }
+
+    /**
+     * A value said to change each time it's read: its reader stops at the cap on interpretations,
+     * rather than being interpreted again for each change.
+     */
+    @Test
+    void changesWithoutEndStopAtTheCap(@TempDir Path dir) throws Exception {
+        final int[] reads = { 0 };
+        final Analyzer analyzer = readerOfHeld(dir, () -> AVal.constant("AES" + reads[0]++ % 2));
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            analyzer.ask(List.of(HELD_Q));
+            for (int before = -1; before != reads[0];) {
+                before = reads[0];
+                analyzer.runQueued();
+                analyzer.heldChanged(List.of("app/Conf.alg"));
+            }
+        });
+        assertEquals(1, analyzer.cappedMethods());
+        // what it gave is kept once it's interpreted that often, so either value is known
+        assertEquals(Set.of("AES0", "AES1"), analyzer.returned(HELD_Q).consts());
+    }
+
+    /**
+     * A method read again in each of 25 rounds, what it reads changing in each: the last round still
+     * gets it interpreted, the cap counting from when methods are asked for, not over the
+     * analyzer's life, or the method would stop at its 20th interpretation and the last round get its
+     * old result as final.
+     */
+    @Test
+    void manyRoundsEachGetFinalValue(@TempDir Path dir) throws Exception {
+        final AVal[] alg = { AVal.constant("AES") };
+        final Analyzer analyzer = readerOfHeld(dir, () -> alg[0]);
+        for (int k = 0; k < 25; k++) {
+            if (k == 24) {
+                alg[0] = AVal.constant("DES");
+            }
+            analyzer.heldChanged(List.of("app/Conf.alg"));
+            analyzer.ask(List.of(HELD_Q));
+            analyzer.runQueued();
+        }
+        // and the latest replaces what was given before
+        assertEquals(Set.of("DES"), analyzer.returned(HELD_Q).consts());
+        assertEquals(0, analyzer.cappedMethods());
+    }
+
     /**
      * A question about the object a call is made on isn't counted as the caller reading a field of
      * an object of unknown origin: the count is of what the methods read, whatever is asked later.
@@ -213,14 +283,15 @@ class WorklistTest {
                 }
                 """);
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", dir.toString(), src.toString()));
-        final Analyzer analyzer = new Analyzer();
-        analyzer.addClasses(dir);
+        final JarModels models = new JarModels();
+        models.addClasses(dir);
+        final Analyzer analyzer = new Analyzer(models);
         final String c = "app/H.c()V";
         analyzer.analyze(analyzer.closure(List.of(c)));
         final CallSite call = analyzer.result(c).calls().stream().filter(s -> s.name.equals("alg")).findFirst().orElseThrow();
-        assertEquals(0, analyzer.closureResults(List.of(c)).unknownOriginReads());
+        assertEquals(0, analyzer.closureResults(List.of(c), models).unknownOriginReads());
         assertEquals(Set.of(), analyzer.onReceiver(
                 new AVal.StoredParam("app/H.<init>(Ljava/lang/Object;)V", 0, List.of(AVal.RECEIVER)), call, c));
-        assertEquals(0, analyzer.closureResults(List.of(c)).unknownOriginReads());
+        assertEquals(0, analyzer.closureResults(List.of(c), models).unknownOriginReads());
     }
 }

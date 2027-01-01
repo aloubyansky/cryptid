@@ -31,19 +31,16 @@ final class Evaluation {
     }
 
     private final Facts facts;
-    private final String artifact;
     private final CallSite call;
     private final int arg;
 
     /**
      * @param facts interprets the methods
-     * @param artifact the path of the artifact the call is in
      * @param call the call
      * @param arg the argument's index
      */
-    Evaluation(Facts facts, String artifact, CallSite call, int arg) {
+    Evaluation(Facts facts, CallSite call, int arg) {
         this.facts = facts;
-        this.artifact = artifact;
         this.call = call;
         this.arg = arg;
     }
@@ -76,7 +73,7 @@ final class Evaluation {
             final Given g = todo.poll();
             if (g.method().below() == null) {
                 // the call's own method: it may have ways down, too, calling itself
-                final List<CallSite> calls = facts.callsGiven(artifact, call.method(), MethodInput.ofParams(g.input()));
+                final List<CallSite> calls = facts.callsGiven(call.method(), MethodInput.ofParams(g.input()));
                 if (calls == null) {
                     return null;
                 }
@@ -89,11 +86,10 @@ final class Evaluation {
                 }
             }
             for (CallerWalk.Way way : g.method().ways()) {
-                final String in = facts.pathOf(way.via());
-                if (in == null || way.via().index() < 0) {
+                if (way.via().index() < 0) {
                     return null;
                 }
-                final List<CallSite> calls = facts.callsGiven(in, way.via().callerMethod(),
+                final List<CallSite> calls = facts.callsGiven(way.via().callerMethod(),
                         way.stored() ? MethodInput.ofFields(g.method().method(), g.input()) : MethodInput.ofParams(g.input()));
                 if (calls == null) {
                     return null;
@@ -103,7 +99,7 @@ final class Evaluation {
                     // not reached with these constants
                     continue;
                 }
-                final List<List<Object>> next = facts.inputs(in, cs, way.to().params());
+                final List<List<Object>> next = facts.inputs(cs, way.to().params());
                 if (next == null) {
                     return null;
                 }

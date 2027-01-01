@@ -109,7 +109,7 @@ final class OrderedSet<E> extends AbstractSet<E> {
             } else if (i == x.length) {
                 r[n++] = y[j++];
             } else {
-                final int c = order.compare((E) x[i], (E) y[j]);
+                final int c = x[i] == y[j] ? 0 : order.compare((E) x[i], (E) y[j]);
                 r[n++] = c <= 0 ? x[i] : y[j];
                 if (c <= 0) {
                     i++;
@@ -179,10 +179,16 @@ final class OrderedSet<E> extends AbstractSet<E> {
     @SuppressWarnings("unchecked")
     public boolean containsAll(Collection<?> c) {
         if (c instanceof OrderedSet<?> o && o.order == order) {
-            // both ascending: one pass
+            if (o == this) {
+                return true;
+            }
+            if (o.elements.length > elements.length) {
+                return false;
+            }
+            // both ascending: one pass, comparing only what isn't the same instance, as most are
             int i = 0;
             for (Object e : o.elements) {
-                while (i < elements.length && order.compare((E) elements[i], (E) e) < 0) {
+                while (i < elements.length && elements[i] != e && order.compare((E) elements[i], (E) e) < 0) {
                     i++;
                 }
                 if (i == elements.length || !elements[i].equals(e)) {

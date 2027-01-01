@@ -43,7 +43,7 @@ class DependencyDirectionTest {
             "Evaluation", "Flow", "GivenValues", "ObjectCalls");
 
     /** What's asked by it, and works that out. */
-    private static final List<String> BELOW = List.of("Facts", "Rounds", "ArtifactAnalyses", "FieldsApart", "KeptResults",
+    private static final List<String> BELOW = List.of("Facts", "Rounds", "FieldsApart", "KeptResults",
             "Analyzer", "StoresAtCalls", "ProgramHeap");
 
     private static final String PACKAGE = Analyzer.class.getPackageName().replace('.', '/') + "/";

@@ -333,7 +333,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P32 in docs/roadmap.md: a field's stores in another JAR")
     void nameStoredIntoAFieldOfALibrary() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static class Strong extends Names.Base { Strong() { alg = "SHA-256"; } }
@@ -1134,8 +1133,8 @@ class CommonCodeTest {
                 """);
     }
 
+    /** What a clone holds isn't known (P44 in docs/roadmap.md), which is said. */
     @Test
-    @Disabled("P44 in docs/roadmap.md: what a clone holds isn't known")
     void nameOfAClone() throws Exception {
         assertAssets(List.of("unknown in digest, open"), """
                 static class Conf implements Cloneable {
@@ -1835,7 +1834,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P35 in docs/roadmap.md: the state of a subclass overriding the getter")
     void nameOfASubclassOverridingTheGetter() throws Exception {
         assertAssets(List.of("SHA-256 in make"), """
                 static class Conf {
@@ -1958,6 +1956,36 @@ class CommonCodeTest {
                         m = (Map<String, Object>) next.get("next");
                     }
                     ((Md) m.get("md")).md();
+                }
+                """);
+    }
+
+    /**
+     * WildFly's certificate builders: a default name put together from a digest's, which may be {@code null}, when none is set.
+     * That
+     * the digest's may be null isn't why the name isn't known, or it would be left out where another caller sets one.
+     */
+    @Test
+    void defaultNamePutTogetherFromOneThatMayBeNull() throws Exception {
+        assertAssets(List.of("RSA-PKCS1-1.5-SHA-1 in use", "SHA-1 in use", "unknown in encode, open"), """
+                static class Builder {
+                    String name; int size;
+                    Builder(int size) { this.size = size; }
+                    Builder name(String n) { name = n; return this; }
+                    static String digest(int size) { return size < 2048 ? null : size < 3072 ? "SHA256" : "SHA512"; }
+                    static String signature(int size) {
+                        String d = digest(size);
+                        return d == null ? null : d + "withRSA";
+                    }
+                    void build() throws Exception {
+                        if (name == null) name = signature(size);
+                        encode();
+                    }
+                    private void encode() throws Exception { Signature.getInstance(name); }
+                }
+                static void use(Key k) throws Exception {
+                    new Builder(k.hashCode()).build();
+                    new Builder(4096).name("SHA1withRSA").build();
                 }
                 """);
     }

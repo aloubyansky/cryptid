@@ -1,5 +1,7 @@
 # One worklist for values, within and across artifacts
 
+**Superseded in part, 2027-01-01**: there's one analyzer and one queue for the program, no workers or messages between JARs, and a result replaces the method's one before. See [one table of facts](design-modelling.md#one-table-of-facts-built-2027-01-01).
+
 A design note, started 2026-12-15, for one worklist for values. What's open is in the [roadmap](roadmap.md); this note records the design, the decisions as they're made, and the measurements that decide them. Steps 1 and 2 are built; steps 3–6 were measured and not taken. How a question waits has changed since: questions are asked in rounds, not counted by bits ([design-modelling.md](design-modelling.md), step 2 of the way there, 2026-12-29).
 
 ## Why

@@ -6,11 +6,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 /**
  * Which fields are told apart by object: read from what {@link ProgramHeap} holds for the objects,
@@ -20,15 +19,15 @@ import java.util.function.BiPredicate;
  * Fields are asked for while interpreting and by questions, by any thread, and decided between, in
  * {@link #next}.
  */
-final class FieldsApart {
+final class FieldsApart implements Deferred {
 
     /**
      * What a round goes on with.
      *
-     * @param toAsk the methods to interpret, by artifact
+     * @param toAsk the methods to interpret
      * @param told the fields to be read again
      */
-    record Next(Map<String, Set<String>> toAsk, List<String> told) {
+    record Next(Set<String> toAsk, List<String> told) {
 
         boolean none() {
             return toAsk.isEmpty() && told.isEmpty();
@@ -38,8 +37,8 @@ final class FieldsApart {
     private final ProgramHeap heap;
     private final StoresAtCalls stores;
     private final KeptResults kept;
-    /** Whether a method of an artifact may run, by the artifact's path and the method's key. */
-    private final BiPredicate<String, String> runs;
+    /** Whether a method may run. */
+    private final Predicate<String> runs;
     /** The fields read that are to be told apart by object. */
     private final Set<String> readApart = ConcurrentHashMap.newKeySet();
     /**
@@ -57,20 +56,21 @@ final class FieldsApart {
     /** Those of them it's known of what's stored into which object -> whether that's all. */
     private final Map<String, Boolean> toldApart = new ConcurrentHashMap<>();
     /** Methods interpreting was asked for to know that. */
-    private final Set<StoresAtCalls.Method> askedToTellApart = new HashSet<>();
+    private final Set<String> askedToTellApart = new HashSet<>();
     /** Fields questions ask who gives their values for -> whether all that may is interpreted. */
     private final Map<String, Boolean> asked = new ConcurrentHashMap<>();
 
-    FieldsApart(ProgramHeap heap, StoresAtCalls stores, KeptResults kept, BiPredicate<String, String> runs) {
+    FieldsApart(ProgramHeap heap, StoresAtCalls stores, KeptResults kept, Predicate<String> runs) {
         this.heap = heap;
         this.stores = stores;
         this.kept = kept;
         this.runs = runs;
     }
 
-    /** What a field holds on the objects read, while interpreting, see {@link ExternalReturns#held}. */
-    AVal held(String artifact, String method, String field, Collection<Integer> objects, AVal value) {
-        if (!runs.test(artifact, method)) {
+    /** What a field holds on the objects read, while interpreting, see {@link Deferred#held}. */
+    @Override
+    public AVal held(String method, String field, Collection<Integer> objects, AVal value) {
+        if (!runs.test(method)) {
             return value;
         }
         if (value.mayDifferByObject()) {
@@ -80,9 +80,10 @@ final class FieldsApart {
         return all == null ? AVal.PENDING : all ? heap.held(objects, field, value) : value;
     }
 
-    /** The same for a question, see {@link ExternalReturns#heldOnceKnown}. */
-    AVal heldOnceKnown(String artifact, String method, String field, Collection<Integer> objects, AVal value) {
-        if (!value.mayDifferByObject() || !runs.test(artifact, method)) {
+    /** The same for a question, see {@link Deferred#heldOnceKnown}. */
+    @Override
+    public AVal heldOnceKnown(String method, String field, Collection<Integer> objects, AVal value) {
+        if (!value.mayDifferByObject() || !runs.test(method)) {
             return value;
         }
         if (!decided.contains(field)) {
@@ -95,9 +96,20 @@ final class FieldsApart {
         return toldApart.get(field) ? heap.held(objects, field, value) : value;
     }
 
-    /** Has a field told apart, see {@link ExternalReturns#requestHeld}. */
-    void requestHeld(String field) {
+    /** Has a field told apart, see {@link Deferred#requestHeld}. */
+    @Override
+    public void requestHeld(String field) {
         readApart.add(field);
+    }
+
+    @Override
+    public void need(String method) {
+        kept.of(List.of(method));
+    }
+
+    @Override
+    public boolean open() {
+        return kept.open();
     }
 
     /** Has all interpreted that may give the fields a method stores a parameter into: open until it is. */
@@ -122,7 +134,7 @@ final class FieldsApart {
      */
     Next next() {
         final Set<String> changed = heap.takeChanged();
-        final Map<String, Set<String>> toAsk = new TreeMap<>();
+        final Set<String> toAsk = new TreeSet<>();
         final List<String> tell = new ArrayList<>();
         for (String field : new TreeSet<>(readApart)) {
             if (!worthTellingApart.contains(field)) {
@@ -136,11 +148,11 @@ final class FieldsApart {
             final StoresAtCalls.Open open = stores.open(field);
             boolean all = open.unseen().isEmpty();
             boolean asked = false;
-            for (StoresAtCalls.Method m : open.missing()) {
+            for (String m : open.missing()) {
                 if (askedToTellApart.add(m)) {
-                    toAsk.computeIfAbsent(m.artifact(), k -> new TreeSet<>()).add(m.name());
+                    toAsk.add(m);
                 }
-                if (toAsk.getOrDefault(m.artifact(), Set.of()).contains(m.name())) {
+                if (toAsk.contains(m)) {
                     asked = true;
                 } else {
                     // it was asked for, and there's nothing to interpret
@@ -158,11 +170,11 @@ final class FieldsApart {
         for (String field : new TreeSet<>(asked.keySet())) {
             if (!asked.get(field)) {
                 boolean waits = false;
-                for (StoresAtCalls.Method m : stores.open(field, true).missing()) {
+                for (String m : stores.open(field, true).missing()) {
                     if (askedToTellApart.add(m)) {
-                        toAsk.computeIfAbsent(m.artifact(), k -> new TreeSet<>()).add(m.name());
+                        toAsk.add(m);
                     }
-                    waits |= toAsk.getOrDefault(m.artifact(), Set.of()).contains(m.name());
+                    waits |= toAsk.contains(m);
                 }
                 asked.put(field, !waits);
             }

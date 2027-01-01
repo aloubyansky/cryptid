@@ -22,14 +22,12 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.InputArtifact;
 import io.github.aloubyansky.cryptid.program.JarCache;
 import io.github.aloubyansky.cryptid.program.Programs;
-import io.github.aloubyansky.cryptid.util.Parallel;
 
 /** Asking and interpreting taking turns, as {@link DemandCallIndex} has them. */
 class RoundsTest {
 
     private static final String SINK = "app/App.sink(Ljava/lang/String;)V";
     private static final String OTHER = "app/App.other(Ljava/lang/String;)V";
-    private static final Parallel THREADS = new Parallel(2);
 
     private static DemandCallIndex index(JarCache cache, Path dir) throws Exception {
         final Path src = dir.resolve("App.java");
@@ -54,7 +52,7 @@ class RoundsTest {
             out.closeEntry();
         }
         return new DemandCallIndex(Programs.read(cache,
-                List.of(InputArtifact.builder(new ArtifactCoordinates("g", "app", null, "jar", "1"), jar).build())), a -> null,
+                List.of(InputArtifact.builder(new ArtifactCoordinates("g", "app", null, "jar", "1"), jar).build())), c -> false,
                 (a, m) -> true);
     }
 
@@ -75,13 +73,13 @@ class RoundsTest {
             while (answer.isEmpty()) {
                 assertEquals(Optional.empty(), index.ask(valuesOf(index, SINK)), "asked again before the round");
                 assertEquals(rounds, index.rounds());
-                assertTrue(index.round(THREADS));
+                assertTrue(index.round());
                 rounds++;
                 answer = index.ask(valuesOf(index, SINK));
             }
             assertTrue(rounds > 1, "answered in " + rounds);
             assertEquals(List.of("AES", "DES"), answer.get());
-            assertFalse(index.round(THREADS), "nothing left to interpret");
+            assertFalse(index.round(), "nothing left to interpret");
         }
     }
 
@@ -91,7 +89,7 @@ class RoundsTest {
         try (JarCache cache = new JarCache()) {
             final DemandCallIndex index = index(cache, dir);
             assertEquals(Optional.empty(), index.ask(valuesOf(index, OTHER)));
-            assertTrue(index.round(THREADS));
+            assertTrue(index.round());
             final Optional<List<Object>> outer = index.ask(() -> {
                 valuesOf(index, SINK).get();
                 assertTrue(index.open());
@@ -113,7 +111,7 @@ class RoundsTest {
                 throw new IllegalArgumentException("boom");
             };
             assertEquals(Optional.empty(), index.ask(failing));
-            assertTrue(index.round(THREADS));
+            assertTrue(index.round());
             assertThrows(IllegalArgumentException.class, () -> index.ask(failing));
         }
     }

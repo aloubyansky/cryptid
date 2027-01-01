@@ -110,7 +110,7 @@ public final class Callers {
                     }
                 }
                 ownReceiverOnly = false;
-                new ObjectCalls(callers, c.path())
+                new ObjectCalls(callers)
                         .resolve(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), hits, gaps, method);
             }
             unknown |= !ownReceiverOnly && hits.size() == before;

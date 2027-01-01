@@ -122,10 +122,10 @@ class PackagingTest {
                 "static void digest() throws Exception { Digests.of(() -> \"SHA-256\"); }");
     }
 
-    /** The library's own is one it may be: that of the application isn't left out silently. */
+    /** An object read from a list may be of any class of the program implementing the interface, in any JAR. */
     @Test
     void implementationTheLibraryDoesNotKnow() throws Exception {
-        assertPassedToTheLibrary(List.of("MD5 @ org.lib/Digests.java:7, open"),
+        assertPassedToTheLibrary(List.of("MD5 @ org.lib/Digests.java:7", "SHA-256 @ org.lib/Digests.java:7"),
                 "static void digest(java.util.List<Named> l) throws Exception { l.add(new Sha()); Digests.of(l.get(0)); }");
     }
 
@@ -640,6 +640,40 @@ class PackagingTest {
                     }
                 }
                 """.formatted(algorithm)));
+    }
+
+    /** Keycloak's JWE encryption, which a client bundles: each JAR's copy of a class uses the cipher the library makes. */
+    @Test
+    void classSeveralJarsHaveUsesAnObjectOfTheLibrary() throws Exception {
+        final Path lib = TestJars.compile(tmp, "lib", Map.of("org/lib/Ciphers.java", """
+                package org.lib;
+                import javax.crypto.Cipher;
+                public class Ciphers {
+                    public static Cipher gcm() throws Exception { return Cipher.getInstance("AES/GCM/NoPadding"); }
+                }
+                """), null);
+        final Map<String, String> user = Map.of("org/app/User.java", """
+                package org.app;
+                import java.security.Key;
+                import javax.crypto.Cipher;
+                import javax.crypto.spec.GCMParameterSpec;
+                import org.lib.Ciphers;
+                public class User {
+                    public static void encrypt(Key key, byte[] iv) throws Exception {
+                        Cipher c = Ciphers.gcm();
+                        c.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
+                    }
+                }
+                """);
+        final ArtifactCoordinates library = coords("org.lib/lib/1.0");
+        try (JarCache cache = new JarCache()) {
+            final Bom bom = bom(Scans.read(cache, Map.of(library, lib,
+                    coords("org.app/app/1.0"), TestJars.compile(tmp, "app", user, lib),
+                    coords("org.app/client/1.0"), TestJars.compile(tmp, "client", user, lib))).scan(library));
+            assertEquals(List.of("initialization-vector@AES-GCM @ org.app/app/1.0/org/app/User.java:9",
+                    "initialization-vector@AES-GCM @ org.app/client/1.0/org/app/User.java:9"),
+                    names(bom).stream().filter(n -> n.startsWith("init")).sorted().toList());
+        }
     }
 
     /** Asserts the digests {@code MessageDigest.getInstance(name)} gives with the table in the same JAR and in another. */

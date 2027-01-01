@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 import javax.tools.ToolProvider;
@@ -311,7 +312,7 @@ class CryptoCallIndexTest {
                         : List.of();
         final Types types = new Types(getClass().getClassLoader());
         final CryptoCallIndex index = CryptoCallIndex.of(
-                new JarMethods(provider, provider, types, "org.acme/provider/1", reaching, () -> false, a -> types),
+                new JarMethods(provider, Set.of(), types, "org.acme/provider/1", m -> null, reaching, () -> false, a -> types),
                 new CryptoApiMatcher(CryptoApiSpecs.load()));
 
         final CryptoApiCall getInstance = call(index, "getInstance");

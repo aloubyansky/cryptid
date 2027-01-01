@@ -118,11 +118,9 @@ public interface CallResolver {
      * @param open whether the value may also be other than the constants
      * @param call the call whose argument it is, in {@code method}
      * @param arg the argument's index
-     * @param artifact the artifact of {@code method}, by path
      * @return where they're chosen
      */
-    Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg,
-            String artifact);
+    Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg);
 
     /**
      * The value of an argument of a call for the objects the callers of its method give, where
@@ -200,15 +198,25 @@ public interface CallResolver {
     }
 
     /**
-     * Interprets methods of an artifact with the methods their values depend on there ({@link
-     * Analyzer#closure}), and what methods and static fields of other artifacts give them, until
-     * all of it is final.
+     * Methods of an artifact, interpreted, and those of it their values may depend on. Whatever they read, in any
+     * artifact, is interpreted with them; the question is open until all of it is final.
      *
      * @param artifact the artifact's path
      * @param methods the methods, {@code owner.name+descriptor}
      * @return the methods and those they depend on, interpreted
      */
     default MethodResult.Closure closure(String artifact, Set<String> methods) {
+        throw new UnsupportedOperationException("no code");
+    }
+
+    /**
+     * A method of an artifact, interpreted.
+     *
+     * @param artifact the artifact's path
+     * @param method the method, {@code owner.name+descriptor}
+     * @return its interpretation, or {@code null} if there's none or it isn't interpreted yet: the question asked is open then
+     */
+    default MethodResult method(String artifact, String method) {
         throw new UnsupportedOperationException("no code");
     }
 
@@ -250,11 +258,10 @@ public interface CallResolver {
     /**
      * What a lookup by a method's parameters may return where no call says what they are.
      *
-     * @param artifact the path of the artifact the method is in
-     * @param key the lookup's pending key, of that artifact's analysis
+     * @param key the lookup's pending key
      * @return the objects the map holds, ascending; empty if none are known
      */
-    default List<AVal.Ref> rows(String artifact, AVal.PendingKey key) {
+    default List<AVal.Ref> rows(AVal.PendingKey key) {
         return List.of();
     }
 }
