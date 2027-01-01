@@ -16,7 +16,7 @@ import io.github.aloubyansky.cryptid.Limits;
  * <pre>
  * limits:
  *   constants-per-value: 64
- *   calls-up: 5
+ *   inputs-per-method: 32
  * </pre>
  *
  * with the analysis's limits by their names, those left out having their defaults.

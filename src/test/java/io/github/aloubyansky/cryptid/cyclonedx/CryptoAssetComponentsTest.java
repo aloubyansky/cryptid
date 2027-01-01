@@ -91,16 +91,16 @@ class CryptoAssetComponentsTest {
                 new MethodId("org.acme.App", "run", "()V"), 7,
                 new MethodId("java.security.MessageDigest", "getInstance",
                         "(Ljava/lang/String;)Ljava/security/MessageDigest;"));
-        b.occurrence(sha, at, AssetOccurrence.Role.USE, new OccurrenceMarks(false, List.of(), List.of("calls-up")));
-        b.limits(Limits.defaults().with(Limit.CALLS_UP, 5));
+        b.occurrence(sha, at, AssetOccurrence.Role.USE, new OccurrenceMarks(false, List.of(), List.of("calls-down")));
+        b.limits(Limits.defaults().with(Limit.CALLS_DOWN, 5));
         final Bom bom = CbomWriter.toBom(b.build(), c -> List.of(), null);
 
         final Component c = algorithmComponent(bom, "SHA-256");
         final String ref = c.getEvidence().getOccurrences().get(0).getBomRef();
-        assertEquals(List.of(ref + " calls-up"), values(c.getProperties(), "cryptid:limited-by"));
+        assertEquals(List.of(ref + " calls-down"), values(c.getProperties(), "cryptid:limited-by"));
         final List<String> used = values(bom.getMetadata().getProperties(), "cryptid:limits");
         assertEquals(Limit.values().length, used.size());
-        assertTrue(used.contains("calls-up 5") && used.contains("calls-down 8"), used.toString());
+        assertTrue(used.contains("calls-down 5") && used.contains("constants-per-value 32"), used.toString());
     }
 
     private static List<String> values(List<Property> properties, String name) {

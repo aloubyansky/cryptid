@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
@@ -36,86 +37,40 @@ public final class Callers {
     }
 
     /**
-     * Resolves a field read on the receiver of a method from its callers (see {@link
-     * CallResolver#resolveOnReceiver}); if the objects calls call it on give no value, e.g. they
-     * come from a lookup no caller resolves, from every call storing the field. A method nothing
-     * calls gives nothing: a library's provision, resolved where a caller elsewhere uses it.
+     * Resolves a field read on {@code this} (see {@link CallResolver#resolveOnReceiver}): what the objects the method is called
+     * on
+     * are given, and where these aren't known, or known to be given nothing, what every call storing the field gives it.
      *
      * @param program which calls may run a method
-     * @param callers finds the calls reaching a method, and resolves parameters left over, through all
-     *        callers of their methods
+     * @param callers resolves what the objects are given
+     * @param objects the objects the method is called on, see {@link MethodInputResolver#objectsOfThis}
      * @param method the method reading the field
      * @param stored its stored parameter, tagged with the receiver
      * @param gaps receives where the objects are given what isn't known
      * @return the constants found, each with the call site choosing it
      */
-    static List<Hit> resolveOnReceiver(Calls program, CallResolver callers, String method, AVal.StoredParam stored,
-            Gaps gaps) {
-        final List<Hit> hits = new ArrayList<>();
+    static List<Hit> resolveOnThis(Calls program, CallResolver callers, Map<String, Set<AVal.Alloc>> objects, String method,
+            AVal.StoredParam stored, Gaps gaps) {
         final AVal.StoredParam ofThis = stored.outOf(method);
-        if (onReceiver(program, callers, method, stored, ofThis, new HashSet<>(), hits, gaps) && hits.isEmpty()) {
-            // calls whose objects give nothing, e.g. a provider a registry hands out, called through
-            // its interface: every call storing the field, each value where it's chosen
+        if (objects == null) {
             return everyStoring(program, callers, method, ofThis, gaps);
         }
-        return hits;
-    }
-
-    /**
-     * Adds the values for the calls' objects; whether a call's objects gave nothing.
-     *
-     * @param ofThis the stored parameter read on the receiver of the method asked about, which is the
-     *        same object all the way up: where a caller doesn't know it, it's still one of that class
-     */
-    private static boolean onReceiver(Calls program, CallResolver callers, String method, AVal.StoredParam stored,
-            AVal.StoredParam ofThis, Set<String> visited, List<Hit> hits, Gaps gaps) {
-        // as far up the callers as receivers are passed on: each method once
-        if (!visited.add(method + "#" + stored)) {
-            return false;
+        final List<Hit> hits = new ArrayList<>();
+        final Set<AVal.Ref> sites = new HashSet<>();
+        boolean any = false;
+        for (Set<AVal.Alloc> of : objects.values()) {
+            any |= of.isEmpty();
+            sites.addAll(of);
         }
-        // a callback only the JDK calls, e.g. a provider's engineGenerateKey, on objects it creates
-        // from registrations: every caller of the storing method, until uses are resolved to the
-        // registrations that serve them (roadmap: provider resolution)
-        final List<Call> calls = callers.callsReaching(method);
-        if (calls.isEmpty() && program.jdkMayCall(method)) {
-            hits.addAll(everyStoring(program, callers, method, ofThis, gaps));
-            return false;
+        if (any) {
+            hits.addAll(callers.resolveStored(ofThis, gaps));
         }
-        boolean unknown = false;
-        for (Call c : calls) {
-            final Set<AVal.StoredParam> inCaller = callers.inCaller(stored, c);
-            if (inCaller == null) {
-                // the caller's objects aren't known: every caller of the storing method
-                hits.addAll(callers.resolveStored(ofThis, gaps));
-                continue;
-            }
-            final int before = hits.size();
-            // the caller's own receiver, which its callers answer for: a method nothing calls passing
-            // it on is a provision, not objects giving nothing; no answer is objects only opaque calls return
-            boolean ownReceiverOnly = !inCaller.isEmpty();
-            for (AVal.StoredParam sp : inCaller) {
-                if (sp.anyObject()) {
-                    // e.g. one a registry hands out: any of the class running the method, not of its siblings
-                    ownReceiverOnly = false;
-                    hits.addAll(callers.resolveStored(ofThis, gaps));
-                    continue;
-                }
-                final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
-                if (objects.remove(AVal.RECEIVER)) {
-                    // the caller's own receiver: from its callers
-                    unknown |= onReceiver(program, callers, c.caller().method(),
-                            new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), ofThis, visited, hits, gaps);
-                    if (objects.isEmpty()) {
-                        continue;
-                    }
-                }
-                ownReceiverOnly = false;
-                new ObjectCalls(callers)
-                        .resolve(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), hits, gaps, method);
-            }
-            unknown |= !ownReceiverOnly && hits.size() == before;
+        if (!sites.isEmpty()) {
+            final List<AVal.Ref> refs = new ArrayList<>(sites);
+            refs.sort(AVal.REF_ORDER);
+            new ObjectCalls(callers).resolve(new AVal.StoredParam(stored.method(), stored.index(), refs), hits, gaps, method);
         }
-        return unknown;
+        return hits.isEmpty() && !objects.isEmpty() ? everyStoring(program, callers, method, ofThis, gaps) : hits;
     }
 
     /**

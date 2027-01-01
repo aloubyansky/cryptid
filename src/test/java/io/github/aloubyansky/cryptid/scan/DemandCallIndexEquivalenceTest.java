@@ -140,11 +140,6 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
-        public Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
-            return interpreter.inCaller(stored, call);
-        }
-
-        @Override
         public MethodResult method(String artifact, String method) {
             return interpreter.method(artifact, method);
         }

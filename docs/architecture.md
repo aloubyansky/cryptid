@@ -55,7 +55,7 @@ cryptid.bytecode    Analyzer, AVal, CallSite: the analysis core; Heap, ObjectCal
                     objects, fields per object, maps by contract (map-contracts.yaml);
                     Flow: the values of arguments detection asks for; DemandCallIndex
                     puts together Rounds: interpreting what's asked for; Facts: what's known then;
-                    Callers, CallerWalk, Evaluation, GivenValues: values passed in from callers
+                    Callers, CallerWalk, Evaluation, GivenValues, MethodInputResolver: values passed in from callers
 cryptid.jca         Providers: a program's security providers, the names they register services by
                     (ServiceNames) and which of their classes serve the reached uses (Served);
                     ProviderRegistrations, JdkProviders: their registrations, read from the

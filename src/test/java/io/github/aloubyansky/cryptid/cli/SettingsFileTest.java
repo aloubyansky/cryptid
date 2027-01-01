@@ -21,9 +21,9 @@ class SettingsFileTest {
 
     @Test
     void setsLimitsByName() throws Exception {
-        final Limits limits = read("limits:\n  calls-up: 5\n  constants-per-value: 64\n");
-        assertEquals(Limits.defaults().with(Limit.CALLS_UP, 5).with(Limit.CONSTANTS_PER_VALUE, 64), limits);
-        assertEquals(Limit.CALLS_DOWN.defaultValue(), limits.of(Limit.CALLS_DOWN));
+        final Limits limits = read("limits:\n  calls-down: 5\n  constants-per-value: 64\n");
+        assertEquals(Limits.defaults().with(Limit.CALLS_DOWN, 5).with(Limit.CONSTANTS_PER_VALUE, 64), limits);
+        assertEquals(Limit.INPUTS_PER_METHOD.defaultValue(), limits.of(Limit.INPUTS_PER_METHOD));
     }
 
     @Test
@@ -37,12 +37,13 @@ class SettingsFileTest {
     @Test
     void saysWhatIsWrong() {
         // an unknown name lists the known ones
-        assertTrue(error("limits: {calls-upp: 5}").contains("calls-up, calls-down"), error("limits: {calls-upp: 5}"));
-        assertTrue(error("limits: {calls-up: 0}").contains("at least 1"));
-        assertTrue(error("limits: {calls-up: }").contains("no value"));
-        error("limits: {calls-up: many}");
-        error("limits: {calls-up: 2.5}");
-        error("limit: {calls-up: 5}");
+        assertTrue(error("limits: {calls-downn: 5}").contains("inputs-per-method, calls-down"),
+                error("limits: {calls-downn: 5}"));
+        assertTrue(error("limits: {calls-down: 0}").contains("at least 1"));
+        assertTrue(error("limits: {calls-down: }").contains("no value"));
+        error("limits: {calls-down: many}");
+        error("limits: {calls-down: 2.5}");
+        error("limit: {calls-down: 5}");
     }
 
     private Limits read(String yaml) throws IOException {

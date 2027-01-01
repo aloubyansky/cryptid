@@ -255,7 +255,7 @@ The classes follow how the analysis grew: within a method, within a JAR, over al
 | --- | --- |
 | Which methods may a call run? | six places: `JarModels` (`isExact`, `isDispatchable`, `overrides`: in one JAR), `MethodInterpreter` (`dispatch`, `externalDispatch`, `union`), `DemandCallIndex.resolveDispatch`, `Callers.dispatchSources` (from a method to its calls), `MethodSource.target` (the exact signature, for objects), `CallGraph.dispatch` (for reachability) |
 | By which calls did it come here? | four types: `Route`, `CallerWalk.Way`, `CallChain`, and `AVal.Alloc.via` for one level |
-| Where does it come from, between methods? | four walks: `CallerWalk`, `Callers.onReceiver`, `ObjectCalls.expand` (on the heap since step 4 of D26), `CryptoCallIndex` |
+| Where does it come from, between methods? | four walks: `CallerWalk`, `MethodInputResolver`, `ObjectCalls.expand` (on the heap since step 4 of D26), `CryptoCallIndex` |
 | What changed, and who read it? | twice: `Worklist` with `Fixpoint` within a JAR, `Workers` with `Published`, subscribers and question bits between JARs |
 | What is in this class? | once since step 1 below: `Program.read`; before, each JAR's analyzer read it again, for its index |
 
@@ -523,7 +523,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
-| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers; `GivenValues`, `GivenObjects` and `Callers.onReceiver` are gone |
+| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers: built for objects (`MethodInputResolver`), `CallerWalk` is left for plain values; `GivenObjects` is part of `MethodInput` |
 | D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
 
 C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
@@ -546,6 +546,7 @@ flowchart TB
   subgraph following [Following: per question]
     callers["Callers"]
     given["GivenValues"]
+    inputs["MethodInputResolver"]
     flow["Flow"]
     eval["Evaluation"]
     objects["ObjectCalls"]
@@ -561,7 +562,8 @@ flowchart TB
   analyzer["<b>Analyzer</b>, with StoresAtCalls, ProgramHeap"]
   index --> rounds & callers & given
   callers --> eval & objects & walk
-  given --> facts
+  given --> inputs
+  inputs --> facts
   eval --> walk & facts
   objects --> resolver
   flow --> resolver
@@ -696,9 +698,9 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 | a parameter | `getInstance(name)` | `CallerWalk`, up the callers | 53, 105, 141 |
 | chosen by a parameter | `strong ? "SHA-512" : "MD5"` | the same walk, then the method interpreted with the caller's constants (`Constants`) | 7, 29, 58 |
 | a field of a known object | `conf.alg` | the heap (`ProgramHeap.given`) | 0, 25, 30 |
-| a field of `this` | `this.alg` | `Callers.onReceiver`, a walk of its own | 12, 48, 67 |
+| a field of `this` | `this.alg` | `MethodInputResolver` since 2027-01-01, before that a walk of its own | 12, 48, 67 |
 | a field of an object that isn't known | one from a registry | whatever any caller stored, by class (`StoredParam`, `ThisOf`) | 6, 21, 39 |
-| decided by an object's class | `n.alg()`, overridden | `GivenValues`, a third walk, and the method interpreted with the objects (`GivenObjects`) | 0, 1, 7 |
+| decided by an object's class | `n.alg()`, overridden | `MethodInputResolver`, too, and the method interpreted with the objects (`GivenValues`, `GivenObjects`) | 0, 1, 7 |
 
 The three walks ask the same: what does each caller give the method? Each carries a part of the answer only, constants, objects or classes, so what one finds can't be used with what another does.
 
@@ -742,7 +744,13 @@ Where it has to differ from a run, it's as all runs are looked at together:
 **Steps**, each keeping the three CBOMs the same or better, with time and memory measured:
 
 1. Parameters, and choices made by them. Built 2026-12-31 for what's chosen or put together: `MethodInput` in place of `Constants`, and `Evaluation`, which passes what a caller gives down every way to the call, not the first one only. Names put together from parameters (P27) come with it. `CallerWalk` still finds the callers, and what's only passed through: most of what it does for that is about fields of objects, so it goes with step 2. A choice by a `boolean` is still reported where it's made, not at the caller.
-2. Objects: in place of `GivenValues`, `GivenObjects` and `Callers.onReceiver`, and of `StoredParam` and `ThisOf` where they stand for objects that aren't known. It bears on P1, P5, P16, P40 and P41.
+2. Objects. Built 2027-01-01 for who gives them: `MethodInputResolver` is the one walk up the callers for the objects a method is given, `this` and arguments, for choices by an object's class (`GivenValues`) and for fields of `this` (in place of `Callers.onReceiver`), without a limit on the calls up:
+   - a method's inputs are found once for all questions of a round, and only what's new of a caller's is passed on, so that calls in a circle end;
+   - a method nothing calls gives no object (D27), but what it chooses itself beside that stays;
+   - asked for all objects of `this`, it stops at the first that isn't known, as nothing found further up changes the answer. Without that, WildFly took 73 s detecting instead of 20;
+   - for fields, an object keeps which call of a factory returned it, and whether it's a row looked up.
+
+   **Left**: `GivenObjects` becoming part of `MethodInput`, so that a method is interpreted for constants and objects at once; `StoredParam` and `ThisOf` where they stand for objects that aren't known; the program's own objects standing in for one that isn't known (P48), with the trial's limit of 16 classes to be looked at. It bears on P1, P5, P16 and P41.
 3. Blocks (P31, P39), within one method.
 
 **Measured with a throwaway version (2027-01-01)**, on the one table of facts, without a limit on calls up, callers or inputs. It answers the questions beside today's mechanisms, reached or not, one run each.
@@ -965,7 +973,7 @@ It exists for constants: `Evaluation` interprets the methods on a value's way ag
 
 **Built** (2026-12-30): the classes of the objects given, from callers, source (1). `GivenValues` is asked where a value following an argument isn't known, or has several constants, because of a call into the program's code on `this` or a parameter:
 
-- It takes the classes each caller passes, following the caller's own `this` and parameters up to 3 calls up, and interprets the method for each (`GivenObjects`, with the objects of each class since step 3 of D26). Beyond 16 inputs their classes are merged into one.
+- It takes the classes each caller passes, following the caller's own `this` and parameters as far up as they're passed on (`MethodInputResolver`, since 2027-01-01; 3 calls before), and interprets the method for each (`GivenObjects`, with the objects of each class since step 3 of D26). Beyond 16 inputs their classes are merged into one.
 - The method starts from nothing for its calls, not from what's known for all callers, and what it calls is interpreted for the classes it passes on, up to 8 calls down, in any JAR.
 - A caller that doesn't know its object adds what's known for all callers.
 - What's stored isn't applied (P36). The objects' state isn't part of the input yet, and source (2) isn't built.
@@ -1396,7 +1404,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D19 | Where a key is reported | 3.6 | done 2026-12-28: where its algorithm is chosen, not at the call creating it, often a helper many callers share |
 | D20 | The value analysis designed afresh | 3.2 | shape agreed 2026-12-29: the program read once, methods instead of JARs as units, facts asked for in rounds; rounds and the single read measured, for it; the way there decided: in place, in six steps |
 | D25 | What a call gives, and where it's kept | 3.2 | agreed 2026-12-30: a call gives what the method gives for its input; interpreted once and filled in per call, again where the input decides, each checked against the other |
-| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes come from the objects read, directly, through getters, or as callers give them, steps 2 and 3; of step 4, `Callers.onReceiver` is left |
+| D26 | Where a field's value is kept | 3.2 | agreed 2026-12-30: with the object, a call applying what its method stores to the object it's on; the facts are built beside today's (`ProgramHeap`, filled by `StoresAtCalls`), names and sizes come from the objects read, directly, through getters, or as callers give them, steps 2 and 3 |
 | D27 | Whether what a method stores counts if it never runs | 3.2 | no, decided 2026-12-30: only what a method reached from an entry point stores does; all of it where reachability isn't known, or the use itself isn't reached; built with step 2 of D26, `ProgramReach.mayRun` |
 | D28 | What the heap does with what code that never runs stores | 3.2 | decided 2026-12-31: it counts for what an object is given, so that names chosen in unreached code are reported there as not reached, never for what an object holds; built with step 4 of D26 |
 | D29 | In which order the value analysis is finished | 3.2 | agreed 2026-12-31: one-way dependencies, one table of facts, one way to follow values, then objects; improvements of what's followed after that. The first is built |

@@ -202,7 +202,6 @@ limits:
 | `constants-per-value` | 32 | the constants one value may be; with more, it's `unknown` |
 | `sources-per-value` | 16 | the parameters, e.g. of constructors, one field's value may come from; more are left out |
 | `inputs-per-method` | 16 | the different objects callers give a method that are told apart; with more, they're taken together |
-| `calls-up` | 3 | the calls an object given to a method is followed up through, to where it's created. Higher values can take very long on large programs |
 | `calls-down` | 8 | the calls followed down from a method for the objects it's given |
 | `combinations-per-call` | 16 | the combinations of constants one call passes that a method is evaluated for |
 | `inputs-per-caller` | 256 | the inputs the methods between one caller and a crypto call are evaluated for |

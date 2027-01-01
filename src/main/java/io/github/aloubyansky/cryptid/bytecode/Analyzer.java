@@ -756,20 +756,6 @@ public final class Analyzer {
     }
 
     /**
-     * A field read on the receiver of a method, as one of this analysis's calls to the method sees
-     * it.
-     *
-     * @param stored the stored parameter, tagged with the receiver
-     * @param call the call to the method
-     * @param caller the calling method
-     * @return the stored parameters, in the caller's terms
-     */
-    public synchronized Set<AVal.StoredParam> onReceiver(AVal.StoredParam stored, CallSite call, String caller) {
-        final AVal v = new AVal(Set.of(), AVal.Completeness.EXACT, 0, Set.of(stored), Set.of());
-        return objects.onCall(v, call.receiver(), call.args(), call.signature(), caller, call.id()).stored();
-    }
-
-    /**
      * What a lookup by a method's parameters may return where no call says what they are.
      *
      * @param key the lookup's pending key, of this analysis
@@ -832,8 +818,13 @@ public final class Analyzer {
      * @param given the objects the method is given
      * @return the objects, by class, or {@code null} if not all classes are known
      */
-    synchronized Map<String, Set<Integer>> objectsOf(AVal value, GivenObjects given) {
+    synchronized Map<String, Set<AVal.Alloc>> objectsOf(AVal value, GivenObjects given) {
         return new HeapView(settled, Map.of(), given).objectsOf(value);
+    }
+
+    /** The objects a value of a method may be, each as it was returned and looked up, see {@link HeapView#eachOf}. */
+    synchronized Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, GivenObjects given) {
+        return new HeapView(settled, Map.of(), given).eachOf(value, method);
     }
 
     /** The objects a method is given whose fields it reads that may hold several names or sizes. */

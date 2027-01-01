@@ -52,30 +52,6 @@ class LimitsTest {
     }
 
     @Test
-    void callsUp() throws Exception {
-        final String code = NAMED + """
-                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
-                static void d2(Named n) throws Exception { digest(n); }
-                static void d3(Named n) throws Exception { d2(n); }
-                static void d4(Named n) throws Exception { d3(n); }
-                static void make() throws Exception { d4(new Sha()); }
-                """;
-        assertAssets(List.of("SHA-256 in digest"), with(Limit.CALLS_UP, 4), code);
-        final List<String> limited = assets(Limits.defaults(), code);
-        assertTrue(!limited.isEmpty() && limited.stream().allMatch(a -> a.endsWith(", calls-up")), limited.toString());
-    }
-
-    @Test
-    void callsUpOfAMethodNobodyCalls() throws Exception {
-        // there's nothing further up: a higher limit wouldn't help, so it isn't said to
-        final List<String> assets = assets(with(Limit.CALLS_UP, 1), NAMED + """
-                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
-                static void top(Named n) throws Exception { digest(n); }
-                """);
-        assertTrue(assets.stream().noneMatch(a -> a.contains("calls-up")), assets.toString());
-    }
-
-    @Test
     void inputsPerMethod() throws Exception {
         final String code = NAMED + """
                 static void digest(Named n, boolean b) throws Exception {

@@ -58,8 +58,6 @@ public final class CallIndex implements CallResolver {
     private Map<String, List<Call>> callsByDeclaring;
     /** The calls recorded, by their sites, without an index of the whole program behind this one. */
     private final Map<Integer, Call> bySite = new ConcurrentHashMap<>();
-    /** Artifact path -> the analysis its methods come from, if given. */
-    private final Map<String, Analyzer> analyzers = new ConcurrentHashMap<>();
 
     /**
      * Creates an empty index.
@@ -135,46 +133,11 @@ public final class CallIndex implements CallResolver {
      * @param locationPrefix the artifact path, prepended to source files
      */
     public void addCalls(List<MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix) {
-        addCalls(methods, artifact, locationPrefix, null);
-    }
-
-    /**
-     * Records the calls of all methods of an artifact, interpreted by an index of its own.
-     *
-     * @param whole interprets the methods; asked for all of every artifact, not used for questions
-     * @param models the classes of the artifact
-     * @param artifact the artifact
-     * @return the artifact's methods, interpreted
-     */
-    public List<MethodResult> addAll(DemandCallIndex whole, JarModels models, ArtifactCoordinates artifact) {
-        this.whole = whole;
-        final Set<String> all = new HashSet<>();
-        models.methods(null, all::add);
-        final List<MethodResult> methods = Asked.of(whole, () -> whole.closure(artifact.path(), all)).methods();
-        addCalls(methods, artifact, artifact.path());
-        return methods;
-    }
-
-    /**
-     * Records the calls of an artifact's methods, with the analysis they come from, for questions
-     * about the objects calls are made on.
-     *
-     * @param methods the artifact's methods with their call sites
-     * @param artifact the artifact, or {@code null} if not known
-     * @param locationPrefix the artifact path, prepended to source files
-     * @param analyzer the analysis the methods come from, or {@code null}: then a field read on a
-     *        receiver resolves through every caller of the storing method
-     */
-    public void addCalls(List<MethodResult> methods, ArtifactCoordinates artifact, String locationPrefix,
-            Analyzer analyzer) {
         final String prefix = locationPrefix.isEmpty() ? "" : locationPrefix + "/";
         final Map<String, List<Call>> localCalls = new HashMap<>();
         final Map<String, List<Site>> local = new HashMap<>();
         // fields of objects expanded through the calls on them in the artifact, as DemandCallIndex does
         final ObjectCalls objects = new ObjectCalls(this);
-        if (analyzer != null) {
-            analyzers.put(locationPrefix, analyzer);
-        }
         // all of them before any is asked for: a call's objects may be given values by a later one
         for (MethodResult m : methods) {
             for (CallSite cs : m.calls()) {
@@ -209,6 +172,23 @@ public final class CallIndex implements CallResolver {
     }
 
     /**
+     * Records the calls of all methods of an artifact, interpreted by an index of its own.
+     *
+     * @param whole interprets the methods; asked for all of every artifact, not used for questions
+     * @param models the classes of the artifact
+     * @param artifact the artifact
+     * @return the artifact's methods, interpreted
+     */
+    public List<MethodResult> addAll(DemandCallIndex whole, JarModels models, ArtifactCoordinates artifact) {
+        this.whole = whole;
+        final Set<String> all = new HashSet<>();
+        models.methods(null, all::add);
+        final List<MethodResult> methods = Asked.of(whole, () -> whole.closure(artifact.path(), all)).methods();
+        addCalls(methods, artifact, artifact.path());
+        return methods;
+    }
+
+    /**
      * Groups the recorded calls by the method they reach, resolving each invoked method to its
      * declaring class along the superclass chain.
      */
@@ -239,16 +219,17 @@ public final class CallIndex implements CallResolver {
 
     @Override
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored, Gaps gaps) {
-        return Callers.resolveOnReceiver(calls, this, method, stored, gaps);
-    }
-
-    @Override
-    public Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
-        if (whole != null) {
-            return Asked.of(whole, () -> Optional.ofNullable(whole.inCaller(stored, call))).orElse(null);
+        if (whole == null) {
+            return CallResolver.super.resolveOnReceiver(method, stored, gaps);
         }
-        final Analyzer analyzer = analyzers.get(call.path());
-        return analyzer == null ? null : analyzer.onReceiver(stored, call.call(), call.caller().method());
+        final Gaps[] found = new Gaps[1];
+        final List<Hit> hits = Asked.of(whole, () -> {
+            // of the last round only
+            found[0] = new Gaps();
+            return whole.resolveOnReceiver(method, stored, found[0]);
+        });
+        found[0].list().forEach(gaps::add);
+        return hits;
     }
 
     /**

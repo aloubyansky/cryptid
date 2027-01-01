@@ -217,15 +217,16 @@ final class HeapView {
      * The objects a value may be, by class: what a call given it passes on.
      *
      * @param value the value
-     * @return as {@link GivenObjects} has it, {@code null} if not all classes are known
+     * @return as {@link GivenObjects} has it, {@code null} if not all classes are known, each object however it was
+     *         returned and looked up
      */
-    Map<String, Set<Integer>> objectsOf(AVal value) {
+    Map<String, Set<Alloc>> objectsOf(AVal value) {
         final Set<String> types = allocatedTypes(value);
         if (types == null) {
             return null;
         }
         final List<Integer> sites = sitesOf(value, null);
-        final Map<String, Set<Integer>> result = new TreeMap<>();
+        final Map<String, Set<Alloc>> result = new TreeMap<>();
         if (sites != null) {
             for (int s : sites) {
                 // of one given, the class is known by who gives it
@@ -234,13 +235,83 @@ final class HeapView {
                     result.clear();
                     break;
                 }
-                result.computeIfAbsent(type, k -> new HashSet<>()).add(s);
+                result.computeIfAbsent(type, k -> new HashSet<>()).add(new Alloc(s, -1));
             }
         }
         for (String t : types) {
             result.putIfAbsent(t, GivenObjects.ANY);
         }
         return result;
+    }
+
+    /**
+     * The objects a value may be, by class, each with the call returning it and whether it's a row looked up, which say who
+     * gives it what: for asking what the objects hold. Rows are what their map holds.
+     *
+     * @param value the value
+     * @param method the method it's in
+     * @return the objects, {@code null} if it may be one that isn't known
+     */
+    Map<String, Set<Alloc>> eachOf(AVal value, String method) {
+        if (!value.consts().isEmpty() || !value.stored().isEmpty() || mayBeOther(value)) {
+            return null;
+        }
+        final Set<Ref> found = new HashSet<>();
+        final boolean outer = siteless;
+        siteless = false;
+        try {
+            for (Ref o : value.objects()) {
+                if (o == AVal.RECEIVER) {
+                    found.add(o);
+                } else if (!(o instanceof AVal.Created c) || !objectsIn(c.site(), found, method) || siteless) {
+                    return null;
+                }
+            }
+        } finally {
+            siteless = outer;
+        }
+        final Map<String, Set<Alloc>> result = new TreeMap<>();
+        for (int p = 0; p < AVal.MAX_PARAMS && value.params() >>> p != 0; p++) {
+            if ((value.params() & 1L << p) != 0 && !addAll(given.param(p), result)) {
+                return null;
+            }
+        }
+        for (Ref o : found) {
+            if (o == AVal.RECEIVER) {
+                if (!addAll(given.self(), result)) {
+                    return null;
+                }
+            } else if (o instanceof PendingKey k) {
+                // by what the method's callers pass: any row
+                final List<Ref> rows = rows(k);
+                for (Ref r : rows) {
+                    if (!addOne(r, result)) {
+                        return null;
+                    }
+                }
+                if (rows.isEmpty()) {
+                    return null;
+                }
+            } else if (!addOne(o, result)) {
+                return null;
+            }
+        }
+        return found.isEmpty() && value.params() == 0 ? null : result;
+    }
+
+    private static boolean addAll(Map<String, Set<Alloc>> objects, Map<String, Set<Alloc>> to) {
+        if (objects != null) {
+            objects.forEach((type, of) -> to.merge(type, of, GivenObjects::eitherSites));
+        }
+        return objects != null;
+    }
+
+    private boolean addOne(Ref o, Map<String, Set<Alloc>> to) {
+        if (!(o instanceof Alloc a) || !(origin(a.site()) instanceof Origin.New n)) {
+            return false;
+        }
+        to.merge(n.type(), Set.of(a), GivenObjects::eitherSites);
+        return true;
     }
 
     /** The class of an object the method is given, or {@code null}. */
@@ -250,7 +321,7 @@ final class HeapView {
             if (type != null) {
                 return type;
             }
-            for (Map<String, Set<Integer>> p : given.params()) {
+            for (Map<String, Set<Alloc>> p : given.params()) {
                 final String t = typeIn(p, site);
                 if (t != null) {
                     return t;
@@ -260,11 +331,13 @@ final class HeapView {
         return null;
     }
 
-    private static String typeIn(Map<String, Set<Integer>> objects, int site) {
+    private static String typeIn(Map<String, Set<Alloc>> objects, int site) {
         if (objects != null) {
-            for (Map.Entry<String, Set<Integer>> e : objects.entrySet()) {
-                if (e.getValue().contains(site)) {
-                    return e.getKey();
+            for (Map.Entry<String, Set<Alloc>> e : objects.entrySet()) {
+                for (Alloc a : e.getValue()) {
+                    if (a.site() == site) {
+                        return e.getKey();
+                    }
                 }
             }
         }
@@ -329,17 +402,19 @@ final class HeapView {
         return sorted(refs);
     }
 
-    private static boolean addSites(Map<String, Set<Integer>> objects, Set<Integer> to) {
+    private static boolean addSites(Map<String, Set<Alloc>> objects, Set<Integer> to) {
         if (objects == null) {
             return false;
         }
-        for (Set<Integer> sites : objects.values()) {
-            if (sites.isEmpty()) {
+        for (Set<Alloc> of : objects.values()) {
+            if (of.isEmpty()) {
                 return false;
             }
-            to.addAll(sites);
+            for (Alloc a : of) {
+                to.add(a.site());
+            }
         }
-        return !objects.isEmpty();
+        return true;
     }
 
     /** The classes of a value that may be the method's receiver or a parameter, or {@code null} if any isn't known. */

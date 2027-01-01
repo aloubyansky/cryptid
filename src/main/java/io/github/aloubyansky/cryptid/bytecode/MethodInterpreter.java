@@ -810,7 +810,7 @@ final class MethodInterpreter {
     /** The objects a call gives the method it runs. */
     private GivenObjects given(AVal receiver, AVal[] args) {
         @SuppressWarnings("unchecked")
-        final Map<String, Set<Integer>>[] params = new Map[args.length];
+        final Map<String, Set<AVal.Alloc>>[] params = new Map[args.length];
         for (int p = 0; p < params.length; p++) {
             params[p] = heap.objectsOf(args[p]);
         }

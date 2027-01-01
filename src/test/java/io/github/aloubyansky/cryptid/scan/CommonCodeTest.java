@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.Component;
@@ -1666,7 +1668,7 @@ class CommonCodeTest {
                 static class Md implements Named { public String alg() { return "MD5"; } }
                 static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
                 static void make() throws Exception { digest(new Sha()); }
-                public static void from(Named n) throws Exception { digest(n); }
+                static void from(List<Named> l) throws Exception { digest(l.get(0)); }
                 """);
     }
 
@@ -1818,7 +1820,6 @@ class CommonCodeTest {
     }
 
     @Test
-    @Disabled("P40 in docs/roadmap.md: the limit on calls up")
     void nameFromAnObjectPassedOnFourTimes() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 interface Named { String alg(); }
@@ -1830,6 +1831,127 @@ class CommonCodeTest {
                 static void d3(Named n) throws Exception { d2(n); }
                 static void d4(Named n) throws Exception { d3(n); }
                 static void make() throws Exception { d4(new Sha()); }
+                """);
+    }
+
+    @Test
+    void helperGivenTheSameObjectByManyCallers() throws Exception {
+        final String callers = IntStream.range(0, 40).mapToObj(i -> "static void c" + i
+                + "() throws Exception { digest(new Sha()); }\n").collect(Collectors.joining());
+        assertAssets(List.of("SHA-256 in digest"), """
+                static abstract class Named { abstract String alg(); }
+                static class Sha extends Named { String alg() { return "SHA-256"; } }
+                static class Md extends Named { String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                """ + callers);
+    }
+
+    @Test
+    void helperGivenObjectsOfManyClasses() throws Exception {
+        // more classes than are told apart: their names are found all the same
+        final String classes = IntStream.range(0, 20).mapToObj(i -> "static class N" + i
+                + " extends Named { String alg() { return \"SHA-" + (i % 2 == 0 ? "256" : "512") + "\"; } }\n"
+                + "static void c" + i + "() throws Exception { digest(new N" + i + "()); }\n").collect(Collectors.joining());
+        assertAssets(List.of("SHA-256 in digest", "SHA-512 in digest"), """
+                static abstract class Named { abstract String alg(); }
+                static class Sha extends Named { String alg() { return "SHA-256"; } }
+                static class Md extends Named { String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                """ + classes);
+    }
+
+    @Test
+    void nameFromAnObjectAMethodCallingItselfPassesOn() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static abstract class Named { abstract String alg(); }
+                static class Sha extends Named { String alg() { return "SHA-256"; } }
+                static class Md extends Named { String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n, int times) throws Exception {
+                    MessageDigest.getInstance(n.alg());
+                    if (times > 0) digest(n, times - 1);
+                }
+                static void make() throws Exception { digest(new Sha(), 3); }
+                """);
+    }
+
+    @Test
+    void nameFromAnObjectAMethodNothingCallsPassesOn() throws Exception {
+        // no caller gives it an object, so only make's counts
+        assertAssets(List.of("SHA-256 in digest"), """
+                static abstract class Named { abstract String alg(); }
+                static class Sha extends Named { String alg() { return "SHA-256"; } }
+                static class Md extends Named { String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void digest(Named n) throws Exception { MessageDigest.getInstance(n.alg()); }
+                static void nobody(Named n) throws Exception { digest(n); }
+                static void make() throws Exception { digest(new Sha()); }
+                """);
+    }
+
+    @Test
+    void nameOfThisPassedOnThroughItsMethods() throws Exception {
+        assertAssets(List.of("SHA-256 in run"), """
+                static abstract class Task {
+                    abstract String alg();
+                    void start() throws Exception { open(); }
+                    void open() throws Exception { go(); }
+                    void go() throws Exception { step(); }
+                    void step() throws Exception { run(); }
+                    void run() throws Exception { MessageDigest.getInstance(alg()); }
+                }
+                static class Sha extends Task { String alg() { return "SHA-256"; } }
+                static class Md extends Task { String alg() { return "MD5"; } }
+                static void label() { System.out.println(new Md().alg()); }
+                static void make() throws Exception { new Sha().start(); }
+                """);
+    }
+
+    @Test
+    void fieldOfAnObjectPassedOnToItsOwnMethod() throws Exception {
+        assertAssets(List.of("SHA-256 in make"), """
+                static class Conf {
+                    private final String alg;
+                    Conf(String alg) { this.alg = alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(alg); }
+                }
+                static void use(Conf c) throws Exception { c.digest(); }
+                static void pass(Conf c) throws Exception { use(c); }
+                static void make() throws Exception { pass(new Conf("SHA-256")); }
+                static void other() { System.out.println(new Conf("MD5")); }
+                """);
+    }
+
+    @Test
+    void fieldOfAnObjectAFactoryMakesPassedOnToItsOwnMethod() throws Exception {
+        // the one new is for both: which call of the factory returned it says what it's given
+        assertAssets(List.of("SHA-256 in make"), """
+                static class Conf {
+                    private final String alg;
+                    Conf(String alg) { this.alg = alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(alg); }
+                }
+                static Conf of(String alg) { return new Conf(alg); }
+                static void use(Conf c) throws Exception { c.digest(); }
+                static void make() throws Exception { use(of("SHA-256")); }
+                static void other() { System.out.println(of("MD5")); }
+                """);
+    }
+
+    @Test
+    void fieldOfAnObjectOneCallerDoesNotKnow() throws Exception {
+        assertAssets(List.of("MD5 in other", "SHA-256 in make"), """
+                static class Conf {
+                    private final String alg;
+                    Conf(String alg) { this.alg = alg; }
+                    void digest() throws Exception { MessageDigest.getInstance(alg); }
+                }
+                static void use(Conf c) throws Exception { c.digest(); }
+                static void make() throws Exception { use(new Conf("SHA-256")); }
+                static void from(List<Conf> l) throws Exception { use(l.get(0)); }
+                static void other(List<Conf> l) { l.add(new Conf("MD5")); }
                 """);
     }
 
@@ -2005,7 +2127,7 @@ class CommonCodeTest {
                 import java.util.Map;
                 import java.util.function.Consumer;
                 import java.util.function.Supplier;
-                import javax.crypto.*;
+                                                import javax.crypto.*;
                 import org.lib.Names;
                 public class App {
                 %s

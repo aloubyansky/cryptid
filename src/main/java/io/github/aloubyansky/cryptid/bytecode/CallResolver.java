@@ -243,18 +243,6 @@ public interface CallResolver {
     }
 
     /**
-     * A field read on the receiver of a method, as a call to the method sees it.
-     *
-     * @param stored the stored parameter, tagged with the receiver
-     * @param call the call to the method
-     * @return the stored parameters, in the caller's terms, or {@code null} if the caller's objects
-     *         aren't known
-     */
-    default Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
-        return null;
-    }
-
-    /**
      * What an object of the program is given for the fields a method stores a parameter into.
      *
      * @param stored the parameter

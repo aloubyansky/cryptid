@@ -17,8 +17,6 @@ public enum Limit {
     SOURCES_PER_VALUE(16, true, "parameters, e.g. of constructors, one field's value may come from; more are left out"),
     /** The different objects callers give a method that are told apart; with more, they're taken together. */
     INPUTS_PER_METHOD(16, false, "different objects callers give a method that are told apart"),
-    /** The calls an object is followed up through, to where it's created. */
-    CALLS_UP(3, true, "calls an object given to a method is followed up through"),
     /** The calls followed down from a method for the objects it's given. */
     CALLS_DOWN(8, true, "calls followed down from a method for the objects it's given"),
     /** The combinations of constants a call passes that its method is evaluated for. */

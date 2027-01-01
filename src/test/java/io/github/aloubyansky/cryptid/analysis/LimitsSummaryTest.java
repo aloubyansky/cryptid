@@ -47,7 +47,7 @@ class LimitsSummaryTest {
 
     @Test
     void leavesOutLimitsWithoutAnEffect() {
-        limits.reached(Limit.CALLS_UP, 4, "app/A.a()V");
+        limits.reached(Limit.CALLS_DOWN, 4, "app/A.a()V");
         assertEquals(List.of(), LimitsSummary.of(inventory(), limits));
     }
 
@@ -59,6 +59,6 @@ class LimitsSummaryTest {
 
     @Test
     void saysWhatReusedResultsReached() {
-        assertTrue(LimitsSummary.of(inventory("calls-up"), limits).get(0).contains("seen by an earlier run"));
+        assertTrue(LimitsSummary.of(inventory("calls-down"), limits).get(0).contains("seen by an earlier run"));
     }
 }

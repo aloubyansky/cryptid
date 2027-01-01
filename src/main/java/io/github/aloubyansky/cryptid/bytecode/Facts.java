@@ -4,11 +4,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.program.CallGraph;
@@ -65,14 +67,14 @@ final class Facts {
         return reaching(program.calls(), calls::of, method);
     }
 
-    /** Whether anything in the program calls a method, told without interpreting the callers. */
-    boolean isCalled(String method) {
-        for (String source : program.calls().named(method)) {
-            if (!callerKeys(source).isEmpty()) {
-                return true;
-            }
-        }
-        return false;
+    /** Asks a part of a question, see {@link KeptResults#ask}: empty if it has no answer yet. */
+    <T> Optional<T> ask(Supplier<T> question) {
+        return kept.ask(question);
+    }
+
+    /** Says that the question asked has no answer yet, see {@link KeptResults#leaveOpen}. */
+    void leaveOpen() {
+        kept.leaveOpen();
     }
 
     /** The calls to a method, by its declaring key, in {@link Call#ORDER}. */
@@ -253,8 +255,13 @@ final class Facts {
     }
 
     /** The objects a value is, by class, in a method given some itself, see {@link Analyzer#objectsOf}. */
-    Map<String, Set<Integer>> objectsOf(AVal value, GivenObjects given) {
+    Map<String, Set<AVal.Alloc>> objectsOf(AVal value, GivenObjects given) {
         return analyzer.objectsOf(value, given);
+    }
+
+    /** The objects a value is, each as it was returned and looked up, see {@link HeapView#eachOf}. */
+    Map<String, Set<AVal.Alloc>> eachOf(AVal value, String method, GivenObjects given) {
+        return analyzer.eachOf(value, method, given);
     }
 
     /** Whose fields a method reads, see {@link Analyzer#fieldsOf}. */
@@ -265,11 +272,6 @@ final class Facts {
     /** A method as last interpreted. */
     MethodResult result(String method) {
         return analyzer.result(method);
-    }
-
-    /** A field read on a method's receiver, as a call to it sees it, see {@link CallResolver#inCaller}. */
-    Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
-        return analyzer.onReceiver(stored, call.call(), call.caller().method());
     }
 
     /** What an object is given, see {@link CallResolver#givenTo}. */

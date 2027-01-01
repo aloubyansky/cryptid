@@ -106,7 +106,11 @@ public final class DemandCallIndex implements CallResolver {
      * @return {@code false} if there were none: no question asked since the last round is open
      */
     public boolean round() {
-        return rounds.next();
+        final boolean more = rounds.next();
+        if (more) {
+            givenValues.nextRound();
+        }
+        return more;
     }
 
     @Override
@@ -157,12 +161,7 @@ public final class DemandCallIndex implements CallResolver {
 
     @Override
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored, Gaps gaps) {
-        return Callers.resolveOnReceiver(program.calls(), this, method, stored, gaps);
-    }
-
-    @Override
-    public Set<AVal.StoredParam> inCaller(AVal.StoredParam stored, Call call) {
-        return facts.inCaller(stored, call);
+        return Callers.resolveOnThis(program.calls(), this, givenValues.objectsOfThis(method), method, stored, gaps);
     }
 
     @Override
