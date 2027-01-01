@@ -11,8 +11,10 @@ import java.util.List;
  *        sites left out when expanded into {@code chosen}
  * @param chosen constants of fields of objects of known sites, chosen at the calls on those
  *        objects in the caller's artifact, each with that call
+ * @param gaps where those objects are given something that isn't known, or not all of it; without a
+ *        site for what's looked up here
  */
-public record Arg(AVal.Passed value, List<Hit> chosen) {
+public record Arg(AVal.Passed value, List<Hit> chosen, List<Gap> gaps) {
 
     /**
      * An argument without constants chosen elsewhere.
@@ -20,6 +22,6 @@ public record Arg(AVal.Passed value, List<Hit> chosen) {
      * @param value the argument
      */
     public Arg(AVal.Passed value) {
-        this(value, List.of());
+        this(value, List.of(), List.of());
     }
 }

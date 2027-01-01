@@ -157,8 +157,8 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
-    public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-        return Callers.resolveOnReceiver(program.calls(), this, method, stored);
+    public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored, Gaps gaps) {
+        return Callers.resolveOnReceiver(program.calls(), this, method, stored, gaps);
     }
 
     @Override

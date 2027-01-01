@@ -84,10 +84,20 @@ public interface CallResolver {
      * route, what's made with the value would be followed back into the constructor, and lost.
      *
      * @param stored the field's stored parameter
+     * @param gaps receives the callers' sites passing what isn't known; {@code null} not to collect them.
+     *        A storing method nothing calls stores nothing, and {@code null} is no name, so they're none
      * @return the constants passed by callers, each with the call site passing it
      */
-    default List<Hit> resolveStored(AVal.StoredParam stored) {
-        final List<Hit> hits = resolve(stored.method(), 1L << stored.index(), stored.readOn(), null);
+    default List<Hit> resolveStored(AVal.StoredParam stored, Gaps gaps) {
+        final Gaps found = gaps == null ? null : new Gaps();
+        final List<Hit> hits = resolve(stored.method(), 1L << stored.index(), stored.readOn(), found);
+        if (found != null) {
+            for (Gap g : found.list()) {
+                if (g.at() != null && !AVal.onlyNull(g.causes())) {
+                    gaps.add(new Gap(g.kind(), g.method(), g.at(), null, g.causes(), g.servedClass()));
+                }
+            }
+        }
         final List<Hit> result = new ArrayList<>(hits.size());
         for (Hit h : hits) {
             result.add(h.route() == null ? h : new Hit(h.value(), h.site(), null, h.servedClass(), h.open(), h.row()));
@@ -134,10 +144,11 @@ public interface CallResolver {
      *
      * @param method the method reading the field, {@code owner.name+descriptor}
      * @param stored the field's stored parameter, tagged with the receiver only
+     * @param gaps receives where the objects are given what isn't known
      * @return the constants chosen for the callers' objects, each with the call site choosing it
      */
-    default List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-        return resolveStored(stored);
+    default List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored, Gaps gaps) {
+        return resolveStored(stored, gaps);
     }
 
     /**

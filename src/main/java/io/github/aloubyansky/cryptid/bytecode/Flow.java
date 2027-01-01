@@ -138,7 +138,7 @@ public interface Flow {
                 }
                 if (refs.remove(AVal.RECEIVER)) {
                     final List<Hit> onReceiver = callers.resolveOnReceiver(site.method(),
-                            new AVal.StoredParam(p.method(), p.index(), List.of(AVal.RECEIVER)));
+                            new AVal.StoredParam(p.method(), p.index(), List.of(AVal.RECEIVER)), gaps);
                     hits.addAll(onReceiver);
                     if (onReceiver.isEmpty() && callers.callsReaching(site.method()).isEmpty()) {
                         // a library's method its users call on an object it hands out: chosen there
@@ -150,7 +150,7 @@ public interface Flow {
                     }
                     p = new AVal.StoredParam(p.method(), p.index(), List.copyOf(refs));
                 }
-                objects.resolve(p, hits);
+                objects.resolve(p, hits, gaps, site.method());
             }
             return new Values(local, hits, gaps.list());
         };

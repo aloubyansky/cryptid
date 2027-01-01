@@ -338,7 +338,7 @@ final class StoresAtCalls {
     }
 
     /**
-     * Takes a value apart: its constants, chosen at a site, and what's given to the method, or are
+     * Takes a value apart: its constants, or that it isn't known, chosen at a site, and what's given to the method, or are
      * objects, which say themselves where they're from.
      *
      * @param method the method whose value it is, {@code null} if it says already whose fields it was read from
@@ -349,6 +349,11 @@ final class StoresAtCalls {
         final boolean open = value.completeness() != AVal.Completeness.EXACT;
         if (chosen) {
             to.add(new Chosen(at, new AVal(value.consts(), value.completeness(), 0, Set.of(), Set.of(), value.selectors(),
+                    value.causes())));
+        }
+        if (!chosen && at != ProgramHeap.NOT_CHOSEN && value.mayBeUnknown()) {
+            // not known, which is chosen there as well: whoever reads it is to say where it's from
+            to.add(new Chosen(at, new AVal(Set.of(), value.completeness(), 0, Set.of(), Set.of(), value.selectors(),
                     value.causes())));
         }
         if (value.params() != 0 || !stored.isEmpty() || !value.objects().isEmpty() || open && !chosen) {

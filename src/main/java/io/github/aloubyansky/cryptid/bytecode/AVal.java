@@ -1175,8 +1175,19 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         return consts.size() == 1 ? consts.iterator().next() : null;
     }
 
-    /** Whether {@code null} is all the value may be besides what it says it is. */
+    /** Whether the value may also be something nothing is known about, or of too many constants to say. */
+    boolean mayBeUnknown() {
+        // not by the completeness alone: an object the program creates is open, too, as it's no constant
+        return completeness == Completeness.TOO_MANY || completeness == Completeness.OPEN && !causes.isEmpty() && !orOnlyNull();
+    }
+
+    /** Whether all it may be besides what's known is {@code null}. */
     boolean orOnlyNull() {
+        return onlyNull(causes);
+    }
+
+    /** Whether there are reasons, all of them {@code null}. */
+    static boolean onlyNull(Set<Unknown> causes) {
         for (Unknown u : causes) {
             if (!u.isNull()) {
                 return false;

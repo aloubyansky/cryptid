@@ -8,7 +8,7 @@ import java.util.Set;
 
 /** Collects the gaps of an answer, each once, with the causes found for it. */
 public final class Gaps {
-    private record Key(Gap.Kind kind, String method, Site at) {
+    private record Key(Gap.Kind kind, String method, Site at, String servedClass) {
     }
 
     private final Map<Key, Gap> found = new LinkedHashMap<>();
@@ -24,8 +24,13 @@ public final class Gaps {
      * @param causes why the value there may be something nothing is known about
      */
     void add(Gap.Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
-        found.merge(new Key(kind, method, at), new Gap(kind, method, at, route, causes), (a, b) -> new Gap(kind, method, at,
-                a.route() == null ? b.route() : a.route(), AVal.causes(a.causes(), b.causes())));
+        add(new Gap(kind, method, at, route, causes, null));
+    }
+
+    void add(Gap gap) {
+        found.merge(new Key(gap.kind(), gap.method(), gap.at(), gap.servedClass()), gap, (a, b) -> new Gap(a.kind(),
+                a.method(), a.at(), a.route() == null ? b.route() : a.route(), AVal.causes(a.causes(), b.causes()),
+                a.servedClass()));
     }
 
     List<Gap> list() {

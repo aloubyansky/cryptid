@@ -423,6 +423,25 @@ public final class Calls {
     }
 
     /**
+     * Whether the JCA may create the objects of a method's class, which then has to be registered by a
+     * provider: one extending a JDK's engine class, whose methods providers implement as {@code engine*},
+     * unlike e.g. a {@code Runnable}, which the program creates.
+     *
+     * @param method the method
+     * @return {@code true} if a JDK supertype of its class has such a method
+     */
+    public boolean jcaMayCreate(String method) {
+        return anyJdkSupertype(classes::get, method.substring(0, method.indexOf('.')), t -> {
+            for (String member : Types.jdkMembers(t)) {
+                if (member.startsWith("engine")) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
+    /**
      * The members the JDK may call on an object of a class: those its JDK supertypes declare or
      * inherit.
      *

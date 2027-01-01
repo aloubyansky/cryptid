@@ -46,15 +46,17 @@ public final class Callers {
      *        callers of their methods
      * @param method the method reading the field
      * @param stored its stored parameter, tagged with the receiver
+     * @param gaps receives where the objects are given what isn't known
      * @return the constants found, each with the call site choosing it
      */
-    static List<Hit> resolveOnReceiver(Calls program, CallResolver callers, String method, AVal.StoredParam stored) {
+    static List<Hit> resolveOnReceiver(Calls program, CallResolver callers, String method, AVal.StoredParam stored,
+            Gaps gaps) {
         final List<Hit> hits = new ArrayList<>();
         final AVal.StoredParam ofThis = stored.outOf(method);
-        if (onReceiver(program, callers, method, stored, ofThis, new HashSet<>(), hits) && hits.isEmpty()) {
+        if (onReceiver(program, callers, method, stored, ofThis, new HashSet<>(), hits, gaps) && hits.isEmpty()) {
             // calls whose objects give nothing, e.g. a provider a registry hands out, called through
             // its interface: every call storing the field, each value where it's chosen
-            return everyStoring(program, callers, method, ofThis);
+            return everyStoring(program, callers, method, ofThis, gaps);
         }
         return hits;
     }
@@ -66,7 +68,7 @@ public final class Callers {
      *        same object all the way up: where a caller doesn't know it, it's still one of that class
      */
     private static boolean onReceiver(Calls program, CallResolver callers, String method, AVal.StoredParam stored,
-            AVal.StoredParam ofThis, Set<String> visited, List<Hit> hits) {
+            AVal.StoredParam ofThis, Set<String> visited, List<Hit> hits, Gaps gaps) {
         // as far up the callers as receivers are passed on: each method once
         if (!visited.add(method + "#" + stored)) {
             return false;
@@ -76,7 +78,7 @@ public final class Callers {
         // registrations that serve them (roadmap: provider resolution)
         final List<Call> calls = callers.callsReaching(method);
         if (calls.isEmpty() && program.jdkMayCall(method)) {
-            hits.addAll(everyStoring(program, callers, method, ofThis));
+            hits.addAll(everyStoring(program, callers, method, ofThis, gaps));
             return false;
         }
         boolean unknown = false;
@@ -84,7 +86,7 @@ public final class Callers {
             final Set<AVal.StoredParam> inCaller = callers.inCaller(stored, c);
             if (inCaller == null) {
                 // the caller's objects aren't known: every caller of the storing method
-                hits.addAll(callers.resolveStored(ofThis));
+                hits.addAll(callers.resolveStored(ofThis, gaps));
                 continue;
             }
             final int before = hits.size();
@@ -95,21 +97,21 @@ public final class Callers {
                 if (sp.anyObject()) {
                     // e.g. one a registry hands out: any of the class running the method, not of its siblings
                     ownReceiverOnly = false;
-                    hits.addAll(callers.resolveStored(ofThis));
+                    hits.addAll(callers.resolveStored(ofThis, gaps));
                     continue;
                 }
                 final List<AVal.Ref> objects = new ArrayList<>(sp.objects());
                 if (objects.remove(AVal.RECEIVER)) {
                     // the caller's own receiver: from its callers
                     unknown |= onReceiver(program, callers, c.caller().method(),
-                            new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), ofThis, visited, hits);
+                            new AVal.StoredParam(sp.method(), sp.index(), List.of(AVal.RECEIVER)), ofThis, visited, hits, gaps);
                     if (objects.isEmpty()) {
                         continue;
                     }
                 }
                 ownReceiverOnly = false;
                 new ObjectCalls(callers, c.path())
-                        .resolve(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), hits);
+                        .resolve(new AVal.StoredParam(sp.method(), sp.index(), List.copyOf(objects)), hits, gaps, method);
             }
             unknown |= !ownReceiverOnly && hits.size() == before;
         }
@@ -117,22 +119,32 @@ public final class Callers {
     }
 
     /**
-     * A field's values from every call storing it. For a method the JDK may call, e.g. a provider's
+     * A field's values from every call storing it. For a method of a class the JCA creates, e.g. a provider's
      * {@code engineGenerateKey}, each value is chosen in the class whose registration would make
-     * the JCA create the object.
+     * the JCA create the object, and so is where what it's given isn't known.
      */
-    private static List<Hit> everyStoring(Calls program, CallResolver callers, String method, AVal.StoredParam stored) {
-        final List<Hit> found = callers.resolveStored(stored);
-        if (found.isEmpty() || !program.jdkMayCall(method)) {
-            return found;
+    private static List<Hit> everyStoring(Calls program, CallResolver callers, String method, AVal.StoredParam stored,
+            Gaps gaps) {
+        // Must be for the JCA's only: a value for a class is reported if a provider registers that class for a
+        // reached use, and nobody registers e.g. a Runnable, so its values would be lost
+        if (!program.jdkMayCall(method) || !program.jcaMayCreate(method)) {
+            return callers.resolveStored(stored, gaps);
         }
-        final List<Hit> served = new ArrayList<>(found.size());
+        final Gaps unknown = new Gaps();
+        final List<Hit> found = callers.resolveStored(stored, unknown);
+        for (Gap g : unknown.list()) {
+            gaps.add(new Gap(g.kind(), g.method(), g.at(), g.route(), g.causes(), classOf(g.at())));
+        }
+        final List<Hit> byClass = new ArrayList<>(found.size());
         for (Hit h : found) {
-            final String caller = h.site().callerMethod();
-            served.add(new Hit(h.value(), h.site(), h.route(), caller.substring(0, caller.indexOf('.')).replace('/', '.'),
-                    h.open(), h.row()));
+            byClass.add(new Hit(h.value(), h.site(), h.route(), classOf(h.site()), h.open(), h.row()));
         }
-        return served;
+        return byClass;
+    }
+
+    private static String classOf(Site site) {
+        final String caller = site.callerMethod();
+        return caller.substring(0, caller.indexOf('.')).replace('/', '.');
     }
 
     /**
@@ -156,13 +168,14 @@ public final class Callers {
             final List<Hit> chosen = new ArrayList<>();
             final Set<AVal.StoredParam> rest = new LinkedHashSet<>();
             final Set<AVal.StoredParam> visited = new HashSet<>();
+            final Gaps gaps = new Gaps();
             for (AVal.StoredParam sp : a.stored()) {
-                objects.expand(sp.outOf(c.caller().method()), visited, chosen, rest);
+                objects.expand(sp.outOf(c.caller().method()), visited, chosen, rest, gaps, c.caller().method());
             }
             // nobody else has the site yet
             site.args()[p] = new Arg(
                     new AVal.Passed(a.consts(), a.completeness(), a.params(), AVal.ordered(rest), a.selectors(), a.causes()),
-                    List.copyOf(chosen));
+                    List.copyOf(chosen), gaps.list());
         }
         return site;
     }
@@ -310,7 +323,7 @@ public final class Callers {
         public long at(CallerWalk walk, Site site, int index) {
             final Arg a = site.args()[index];
             final AVal.Passed v = a.value();
-            Gap.Kind gap = v.isEmpty() && a.chosen().isEmpty() ? Gap.Kind.UNKNOWN
+            Gap.Kind gap = v.isEmpty() && a.chosen().isEmpty() && a.gaps().isEmpty() ? Gap.Kind.UNKNOWN
                     : v.completeness() == AVal.Completeness.TOO_MANY ? Gap.Kind.TOO_MANY
                             : v.completeness() == AVal.Completeness.OPEN ? Gap.Kind.OPEN : null;
             if (gap == Gap.Kind.UNKNOWN && v.selectors() != 0 && computed != null && !walk.inHolder()) {
@@ -333,6 +346,11 @@ public final class Callers {
             }
             for (Hit h : a.chosen()) {
                 walk.hits.add(h.row() == null ? h : h.passedBy(site, walk.current().from(site)));
+            }
+            for (Gap g : a.gaps()) {
+                // looked up by the caller: what isn't known there is its call's
+                walk.gap(g.kind(), g.method(), g.at() == null ? site : g.at(),
+                        g.at() == null ? walk.current().from(site) : null, g.causes());
             }
             // a field the caller passes on: from the callers of the method that stored it
             for (AVal.StoredParam sp : v.stored()) {

@@ -33,8 +33,8 @@ class DependencyDirectionTest {
 
     /** Those that are one thing in several classes. */
     private static final Set<Set<String>> TOGETHER = Set.of(
-            // a value, the sites it's passed at and the way it came down
-            Set.of("Arg", "Hit", "Lookup", "Route", "Site"),
+            // a value, or that it isn't known, the sites it's passed at and the way it came down
+            Set.of("Arg", "Gap", "Hit", "Lookup", "Route", "Site"),
             // what's known at an instruction, and where the sides of a branch meet
             Set.of("Frame", "MeetingPoints"));
 

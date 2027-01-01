@@ -4285,16 +4285,16 @@ entries:
     status: reviewed
   - at:
       component: "pkg:maven/org.keycloak/keycloak-services@26.8.2"
-      class: "org.keycloak.vault.FilesKeystoreVaultProvider"
-      method: "obtainSecretInternal(Ljava/lang/String;)Lorg/keycloak/vault/VaultRawSecret;"
-      line: 54
+      class: "org.keycloak.vault.FilesKeystoreVaultProviderFactory"
+      method: "create(Lorg/keycloak/models/KeycloakSession;)Lorg/keycloak/vault/VaultProvider;"
+      line: 30
     apis: ["java.security.KeyStore#getInstance(Ljava/lang/String;)Ljava/security/KeyStore;"]
     assets:
       - name: "key-store"
         type: "related-crypto-material"
         material-type: "other"
         parameters: {"format": {"configured": "the keystore vault's type", "default": "PKCS12"}, "protection": {"configured": "the store file's", "needs": "distribution"}}
-    why: "the vault's key store, PKCS12 by default (FilesKeystoreVaultProviderFactory, line 53)"
+    why: "the vault's key store, PKCS12 by default (line 53), which the factory gives the provider it creates; the provider opens it (FilesKeystoreVaultProvider, line 54)"
     reached: unknown
     status: reviewed
   - at:

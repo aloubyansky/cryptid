@@ -236,6 +236,32 @@ class CryptidTest {
         assertTrue(InputArtifact.builder(APP, app).application(true).build().application());
     }
 
+    /** What a job only the JDK runs is given isn't taken for a provider's class, which has to be registered. */
+    @Test
+    void reportsWhatAJobTheJdkRunsIsGiven(@TempDir Path dir) throws Exception {
+        final Path jobs = TestJars.compile(dir, "jobs", Map.of("org/acme/jobs/Main.java", """
+                package org.acme.jobs;
+                import java.security.MessageDigest;
+                public class Main {
+                    public static void main(String[] args) { new Thread(new Job("SHA-256")).start(); }
+                }
+                class Job implements Runnable {
+                    private final String alg;
+                    Job(String alg) { this.alg = alg; }
+                    public void run() {
+                        try { MessageDigest.getInstance(alg); } catch (Exception e) { throw new RuntimeException(e); }
+                    }
+                }
+                """), null);
+        final CryptoInventory inventory = cryptid.analyze(AnalysisInput.builder()
+                .artifacts(List.of(InputArtifact.builder(ArtifactCoordinates.jar("org.acme", "jobs", "1"), jobs)
+                        .dependencies(List.of()).build()))
+                .entryPoint(EntryPoint.builder(new MethodId("org.acme.jobs.Main", "main", "([Ljava/lang/String;)V"),
+                        EntryPoint.MAIN).build())
+                .build(), AnalysisOptions.defaults());
+        assertEquals(List.of("SHA-256"), inventory.assets().stream().map(CryptoAsset::name).toList());
+    }
+
     @Test
     void classifiesUsesAndProvisions(@TempDir Path dir) throws Exception {
         // a stand-in for Bouncy Castle: its engine, a factory composing it, and a JCA SPI

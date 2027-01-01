@@ -541,7 +541,6 @@ class CommonCodeTest {
     }
 
     /** An object's name read at run time is said to be unknown where the object is given it. */
-    @Disabled("P49 in docs/roadmap.md: only the other object's name is reported")
     @Test
     void nameOfAnObjectReadAtRunTime() throws Exception {
         assertAssets(List.of("SHA-256 in <clinit>", "unknown in <clinit>, open"), """
@@ -550,6 +549,90 @@ class CommonCodeTest {
                 static void digest(boolean b) throws Exception {
                     MessageDigest.getInstance((b ? CONFIGURED : FIXED).alg);
                 }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
+    /** The same for an object a method of its own makes, of what it's passed. */
+    @Test
+    void nameOfAnObjectMadeOfOneReadAtRunTime() throws Exception {
+        assertAssets(List.of("SHA-256 in <clinit>", "unknown in <clinit>, open"), """
+                static final Md CONFIGURED = Md.of(System.getProperty("digest"));
+                static final Md FIXED = Md.of("SHA-256");
+                static void digest(boolean b) throws Exception {
+                    MessageDigest.getInstance((b ? CONFIGURED : FIXED).alg);
+                }
+                static final class Md {
+                    final String alg;
+                    private Md(String alg) { this.alg = alg; }
+                    static Md of(String alg) { return new Md(alg); }
+                }
+                """);
+    }
+
+    /** And where the object is passed to the method using it. */
+    @Test
+    void nameOfAnObjectPassedReadAtRunTime() throws Exception {
+        assertAssets(List.of("SHA-256 in fixed", "unknown in configured, open"), """
+                static void configured() throws Exception { digest(new Md(System.getProperty("digest"))); }
+                static void fixed() throws Exception { digest(new Md("SHA-256")); }
+                static void digest(Md md) throws Exception { MessageDigest.getInstance(md.alg); }
+                static final class Md {
+                    final String alg;
+                    Md(String alg) { this.alg = alg; }
+                }
+                """);
+    }
+
+    /** And where only the JDK calls the method using it. */
+    @Test
+    void nameOfAnObjectTheJdkCallsReadAtRunTime() throws Exception {
+        assertAssets(List.of("SHA-256 in start", "unknown in start, open"), """
+                static void start() {
+                    new Thread(new Job(System.getProperty("digest"))).start();
+                    new Thread(new Job("SHA-256")).start();
+                }
+                static final class Job implements Runnable {
+                    final String alg;
+                    Job(String alg) { this.alg = alg; }
+                    public void run() {
+                        try { MessageDigest.getInstance(alg); } catch (Exception e) { throw new RuntimeException(e); }
+                    }
+                }
+                """);
+    }
+
+    /** An object without a name isn't one of a name that isn't known. */
+    @Test
+    void nullForAnObjectsName() throws Exception {
+        assertAssets(List.of("SHA-256 in <clinit>"), """
+                static final Md NONE = Md.of(null);
+                static final Md FIXED = Md.of("SHA-256");
+                static void digest(boolean b) throws Exception {
+                    final Md md = b ? NONE : FIXED;
+                    if (md.alg != null) MessageDigest.getInstance(md.alg);
+                }
+                static final class Md {
+                    final String alg;
+                    private Md(String alg) { this.alg = alg; }
+                    static Md of(String alg) { return new Md(alg); }
+                }
+                """);
+    }
+
+    /** One of the objects in a table: an alternative of the lookup, not a use of its own. */
+    @Test
+    void nameOfARowReadAtRunTime() throws Exception {
+        assertAssets(List.of("SHA-256 in <clinit>", "unknown in digest, open"), """
+                static final java.util.Map<String, Md> TABLE = new java.util.HashMap<>();
+                static {
+                    TABLE.put("a", new Md("SHA-256"));
+                    TABLE.put("b", new Md(System.getProperty("digest")));
+                }
+                static void digest(String key) throws Exception { MessageDigest.getInstance(TABLE.get(key).alg); }
                 static final class Md {
                     final String alg;
                     Md(String alg) { this.alg = alg; }

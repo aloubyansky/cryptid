@@ -315,7 +315,7 @@ public final class CryptoDetector {
                 if (sites.isEmpty()) {
                     sites = new ArrayList<>();
                 }
-                sites.add(new Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), g.route(), null, false));
+                sites.add(new Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), g.route(), g.servedClass(), false));
             }
         }
         return sites;

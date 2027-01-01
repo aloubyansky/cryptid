@@ -645,7 +645,7 @@ No reached use loses a name. Jenkins' CBOM is the same. Bouncy Castle's `recover
   - What's still taken back is almost all reasons, about 600 returns on each; for over half of them on WildFly because only 8 reasons are kept. No guess: more is known of what they're computed from.
 - An operation gives itself as the reason only if what it's computed from has none, and must not count its own: `encode()` and `decode()` of a password hash read what the other stores, and a reason said too early went round for good.
 - **Checked** with one thread and the queue in other orders: the same CBOMs, reasons included, in 7 on Jenkins and 10 each on Keycloak and WildFly, with eight of these random (five on Jenkins), one with what's read queued last. In the random ones up to 58 results were kept for the end's sake, which changed nothing. Interpretations are 40,920 on Keycloak and 57,636 on WildFly, 5% more. With threads it's to be checked once there are any (part 3 of B).
-- **What it changes**: names `main` misses, Camellia's three key wraps in Bouncy Castle's `NTTObjectIdentifiers`, reached on WildFly. And four `unknown`s go, not reached, that were there by accident: two places in Bouncy Castle's OpenPGP code, one of which should have one, for another reason (P49).
+- **What it changes**: names `main` misses, Camellia's three key wraps in Bouncy Castle's `NTTObjectIdentifiers`, reached on WildFly. And four `unknown`s go, not reached, that were there by accident: two places in Bouncy Castle's OpenPGP code, one of which should have one, for another reason: a name not known when given to an object, which the trial drops and `main` reports since.
 
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
 

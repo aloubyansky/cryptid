@@ -237,8 +237,8 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
-    public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-        return Callers.resolveOnReceiver(calls, this, method, stored);
+    public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored, Gaps gaps) {
+        return Callers.resolveOnReceiver(calls, this, method, stored, gaps);
     }
 
     @Override

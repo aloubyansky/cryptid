@@ -15,8 +15,9 @@ import java.util.Set;
  * @param route the calls from {@code at} down to the call itself, see {@link Hit#route}
  * @param causes why the value there may be something nothing is known about, see {@link
  *        AVal#causes()}: a method without callers is one, {@link AVal.Cause#NO_CALLERS}
+ * @param servedClass as {@link Hit#servedClass}
  */
-public record Gap(Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
+public record Gap(Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes, String servedClass) {
 
     /**
      * What is known where an answer may be incomplete: at the call, or at a caller's site passing
@@ -37,7 +38,8 @@ public record Gap(Kind kind, String method, Site at, Route route, Set<AVal.Unkno
     /** The order gaps are listed in, independent of the order they were found in. */
     static final Comparator<Gap> ORDER = Comparator.comparing(Gap::kind)
             .thenComparing(Gap::method)
-            .thenComparing(Gap::at, Comparator.nullsFirst(Site.ORDER));
+            .thenComparing(Gap::at, Comparator.nullsFirst(Site.ORDER))
+            .thenComparing(Gap::servedClass, Comparator.nullsFirst(Comparator.naturalOrder()));
 
     /**
      * Whether nothing is known there about the value: chosen entirely at runtime as far as the

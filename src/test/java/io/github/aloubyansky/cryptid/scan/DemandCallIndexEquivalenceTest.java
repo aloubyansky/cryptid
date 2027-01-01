@@ -98,8 +98,8 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
-        public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored) {
-            return delegate.resolveOnReceiver(method, stored);
+        public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored, Gaps gaps) {
+            return delegate.resolveOnReceiver(method, stored, gaps);
         }
 
         @Override
