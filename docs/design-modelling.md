@@ -797,6 +797,16 @@ The first of the last two rows gives some answers too early, the second only rig
 - **Limits left in it**: in place of an object that isn't known, at most 16 classes stand in, beyond which it's unknown, and a value has at most 32 constants, as today. The 16 is to be looked at with ordinary code, too: an interface with 17 implementations isn't rare.
 - **Memory** isn't measured.
 
+**Replacing `CallerWalk`, tried (2027-01-01)** in a scratch copy: one walk for the constants a method is given, shared for a round as `MethodInputResolver` is for objects, in place of `CallerWalk` and `Evaluation`. Each input goes with where its constants are chosen; objects are followed as before, so a method isn't given both together yet.
+
+- **Time and memory are the same** on the three applications; the walk takes 54 to 390 ms of a run, and no limit beyond those there are.
+- **Nothing known is lost**: each name is still found somewhere. Entries gone, and new: Jenkins 6 and 6, Keycloak 78 and 132, WildFly 200 and 318; reached: 0 and 0, 58 and 39, 41 and 32.
+- **Wrong names go**: Elytron's `SCRAM-SHA-1` mechanism is said to use SHA-1 only, and not every SHA its siblings use, 24 reached entries on Keycloak and on WildFly.
+- **Most others move from where a method chooses by what it's given to the caller deciding it.** Where the caller passes something known at run time only, its names are said there, open, in place of one `unknown`.
+- **What the JDK may call is given what isn't known, too**, or an `unknown` in a method with callers of its own is lost (`BcFKSKeyStoreSpi`).
+
+**Places (D31, agreed 2027-01-01).** A caller that passes a constant it chose by what it's given itself is a place today, and so is its caller. By the location rule only the one deciding is, once the walk is replaced. **Open** is where several values decide: a name put together from parts chosen in two places, or Keycloak's `HashUtils.accessTokenHash`, whose overloads pass `null` for the curve and are each a place for that.
+
 ##### Limits (agreed 2027-01-01)
 
 A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:
@@ -1411,6 +1421,7 @@ Taken one at a time, in this order. Each one gets options, costs and a recommend
 | D28 | What the heap does with what code that never runs stores | 3.2 | decided 2026-12-31: it counts for what an object is given, so that names chosen in unreached code are reported there as not reached, never for what an object holds; built with step 4 of D26 |
 | D29 | In which order the value analysis is finished | 3.2 | agreed 2026-12-31: one-way dependencies, one table of facts, one way to follow values, then objects; improvements of what's followed after that. The first is built |
 | D30 | What limits the analysis, and who sets it | 3.2 | agreed 2027-01-01: each limit has a name, a default and a setting per program, and the CBOM and the run's summary say where one was reached, [below](#limits-agreed-2027-01-01). Defaults are to do for ordinary code, not only for the programs measured |
+| D31 | Where a value is said to be chosen, if a caller chooses it by what its own caller passes | 3.2 | agreed 2027-01-01: only where what decides is chosen, not at callers in between that translate it |
 
 What's still open of these, D1's counts, D4, D5, D7's moves, D9 and D10, is in the [roadmap](roadmap.md), which has the order of work since 2026-12-28. The order kept here until then: findings as graphs, one analyzer per artifact, the scans switched to the graph and the trees removed, all done.
 
