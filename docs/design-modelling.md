@@ -328,10 +328,10 @@ final class Facts {
 }
 
 /** The calls something came through, innermost first. Immutable, shared tails. */
-record Path(Call call, Path below) {}
+final class CallChain { Call top(); CallChain leave(); }
 
-final class Origins { Answer of(Value value, Path at); }   // constants with the place each was chosen, or why not known
-final class Uses    { Answer of(int object, Path at); }    // the calls on an object, each with its path
+final class Origins { Answer of(Value value, CallChain at); }   // constants with the place each was chosen, or why not known
+final class Uses    { Answer of(int object, CallChain at); }    // the calls on an object, each with its chain
 ```
 
 `Value` stays as it is (`AVal`): the [review](#what-a-value-says-about-its-possibilities-reviewed-2026-12-28) found it holds what's needed. `Origins` takes in the walks up for parameters, receivers and an object's setup; `Uses`, following an object up and down.
@@ -372,7 +372,7 @@ A question stopping at a caller not interpreted yet is asked again from its star
 | Plain | six parts, each a question, arrows one way; a run reads as four lines |
 | Efficient | one read of the classes; numbers in place of names; class files not kept |
 | Accurate, one interpretation (1) | a method has one result, whichever JAR asks |
-| Objects as values (2) | the same `Calls`, `Path` and rounds for both, over the program |
+| Objects as values (2) | the same `Calls`, `CallChain` and rounds for both, over the program |
 | Nothing lost (4) | an `Answer` has what's known or why it isn't; a limit is a cause |
 | New sources (5) | configuration would be another giver of facts for a field or a call's result |
 
@@ -515,7 +515,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    **Order**: parts 1 and 2 first, which change no behaviour. Then what P27 would fix was counted, about 3 reached `unknown`s in the three applications, perhaps 5, and jose4j tried in a scratch copy: its names get mixed for want of scopes. So parts 3 to 5 come next, as the foundation for scopes (2026-12-30), not only when step 5 starts.
 5. **One table of facts**, methods as units (built 2027-01-01, one thread, [below](#one-table-of-facts-built-2027-01-01)): `Published`, `ExternalReturns`, `Workers` and the JARs' analyzers are gone.
-6. **Following**: one `Path`, then `Origins` and `Uses`.
+6. **Following**: one `CallChain`, then `Origins` and `Uses`.
 
 **The rest in this order** (agreed 2026-12-31): the refactoring is finished before further improvements of what's followed, and the engine before what's built on it.
 
@@ -524,7 +524,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
 | C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects, and one for constants; `GivenObjects`, `CallerWalk` and `Evaluation` are gone. `boolean`s and keys of tables callers pass are followed, too. Giving a method both together goes with D |
-| D | Step 6 for objects: what's called on them, and where they go. Built 2027-01-01: [one walk up the callers](#one-class-for-both-walks-tried-2027-01-01) for constants and objects, `MethodInputResolver`, given to a method together. Left: how a way through the calls is kept | one `Path` in place of four types |
+| D | Step 6 for objects: what's called on them, and where they go. Built 2027-01-01: [one walk up the callers](#one-class-for-both-walks-tried-2027-01-01) for constants and objects, `MethodInputResolver`, given to a method together. Left: how a way through the calls is kept | one `CallChain` in place of four types |
 
 C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
 
@@ -872,6 +872,35 @@ It takes about 100 lines less than the two classes.
 - The 10 entries of SAML encryption: where only the objects a caller gives are known, not the constants, they leave names out, and whether it may be another name stays as it was.
 
 There are two instances a round: one follows constants, and asks what objects hold, which the other answers.
+
+##### Following objects, reviewed (2027-01-01)
+
+What's left of step D, held to the [aims and guarantees](#how-to-read-and-use-this). Values come up the callers by one walk now. What's done with a crypto object, `init` on a cipher, is found by another, `CryptoCallIndex`, which has its own answer to most of what the value analysis answers:
+
+| Question | For values | For crypto objects |
+| --- | --- | --- |
+| Which methods may a call run? | `Calls`: overrides, lambdas, default methods, by the classes of the objects given | `MethodSource.target`: the one method the call names, or that the class of its receiver runs where that's known |
+| Which calls run a method? | `Facts.callsReaching` | the same, but within the JAR only those whose `target` it is |
+| In which JARs? | all | down into methods of the JAR detected on only, and there only those its values depend on; up into all |
+| What's a method? | its key and artifact, `Call` has both | an `int` of `JarMethods`, made for each JAR's detection, with maps back from calls |
+| By which calls did it come? | `Place.path`, a list, made into a `Route` when handed out | `CallChain`, made from a `Route`. `AVal.Alloc.via` has one level more |
+| What's kept in a field? | `ProgramHeap`, by object | not followed but where a getter's caller is given what a setter stored |
+
+So two of the guarantees don't hold: objects aren't followed like values, whatever the packaging or dispatch, and it's lost silently. Of ten ordinary ways to use a cipher, seven lose that it encrypts, and nothing says so: through an interface or a lambda the caller is given, an overridden method, a factory given or overridden ([P56](roadmap.md)), a field of `this`, a getter (P23). Another JAR's helper is P6. How often it happens where it matters isn't known: counted are the calls at which a followed object isn't followed on, in the roadmap.
+
+**What it should be**
+
+- **One type for the way through the calls**, `CallChain`, for values, too, and of `Call`s: the innermost call first, with shared tails. Its name is the one chosen on 2026-12-06 in place of `Path`, which is also `java.nio.file`'s. `Place.path` grows by one call at a time, which is the same thing copied into a list. `Route` goes, and the conversion between them. A `Call` says its caller and artifact, so `JarMethods`' numbers and the maps back from a call aren't needed.
+- **`Uses`**: which calls are made on an object, and which is it given to, each with its `CallChain`. It belongs to the engine, beside `MethodInputResolver`, and asks the same `Calls` and `Facts`. It knows no specs; detection matches the calls it gives with these. `MethodSource`, `JarMethods` and most of `CryptoCallIndex` go.
+- **An object in a field** is what the heap says of that field. That's P23, built on `Uses` after it, not part of it.
+
+**What could go wrong**
+
+- Chains have no limit today, which works as each call has one target. With several, they multiply. A limit would be a setting, said where it's reached (D30).
+- An object passed to an interface's method with many implementations would get what any of them does, `encrypt` and `decrypt`. The classes of the object given have to decide, as for values, and where they aren't known it has to say so.
+- More methods are interpreted: those an object is passed to, in any JAR.
+
+**Order** (agreed 2027-01-01): `CallChain` first, which changes no CBOM; then `Uses` with today's answers in place of `CryptoCallIndex`' walk, no change either; then dispatch and all JARs, tried in a scratch copy before, as its cost isn't known.
 
 ##### Limits (agreed 2027-01-01)
 

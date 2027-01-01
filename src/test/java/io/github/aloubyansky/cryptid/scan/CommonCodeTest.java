@@ -2517,6 +2517,123 @@ class CommonCodeTest {
      * Asserts the assets of a class using a library in another JAR, each as {@code <name> in <method>},
      * {@code , open} where it's said that it may be another.
      */
+    /** A cipher initialized by an object the caller is given. */
+    @Test
+    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
+    void objectPassedThroughAnInterface() throws Exception {
+        assertEquals(List.of("AES [encrypt] in run"), functions("""
+                interface Init { void init(Cipher c, Key k) throws Exception; }
+                static class Enc implements Init {
+                    public void init(Cipher c, Key k) throws Exception { c.init(Cipher.ENCRYPT_MODE, k); }
+                }
+                static void run(Init i, Key k) throws Exception {
+                    Cipher c = Cipher.getInstance("AES");
+                    i.init(c, k);
+                }
+                static void encrypt(Key k) throws Exception { run(new Enc(), k); }
+                """));
+    }
+
+    /** The same with a lambda. */
+    @Test
+    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
+    void objectPassedToALambda() throws Exception {
+        assertEquals(List.of("AES [encrypt] in run"), functions("""
+                interface Init { void init(Cipher c, Key k) throws Exception; }
+                static void run(Init i, Key k) throws Exception {
+                    Cipher c = Cipher.getInstance("AES");
+                    i.init(c, k);
+                }
+                static void encrypt(Key k) throws Exception { run((c, x) -> c.init(Cipher.ENCRYPT_MODE, x), k); }
+                """));
+    }
+
+    /** A cipher initialized by a method a subclass implements. */
+    @Test
+    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
+    void objectPassedToAnOverriddenMethod() throws Exception {
+        assertEquals(List.of("AES [encrypt] in run"), functions("""
+                static abstract class Base {
+                    void run(Key k) throws Exception {
+                        Cipher c = Cipher.getInstance("AES");
+                        init(c, k);
+                    }
+                    abstract void init(Cipher c, Key k) throws Exception;
+                }
+                static class Enc extends Base {
+                    void init(Cipher c, Key k) throws Exception { c.init(Cipher.ENCRYPT_MODE, k); }
+                }
+                static void encrypt(Key k) throws Exception { new Enc().run(k); }
+                """));
+    }
+
+    /** A cipher a subclass creates. */
+    @Test
+    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
+    void objectFromAnOverriddenMethod() throws Exception {
+        assertEquals(List.of("AES [encrypt] in create"), functions("""
+                static abstract class Base {
+                    void run(Key k) throws Exception {
+                        Cipher c = create();
+                        c.init(Cipher.ENCRYPT_MODE, k);
+                    }
+                    abstract Cipher create() throws Exception;
+                }
+                static class Aes extends Base {
+                    Cipher create() throws Exception { return Cipher.getInstance("AES"); }
+                }
+                static void encrypt(Key k) throws Exception { new Aes().run(k); }
+                """));
+    }
+
+    /** A cipher created by a factory the caller is given. */
+    @Test
+    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
+    void objectFromAnInterface() throws Exception {
+        assertEquals(List.of("AES [encrypt] in create"), functions("""
+                interface Factory { Cipher create() throws Exception; }
+                static class Aes implements Factory {
+                    public Cipher create() throws Exception { return Cipher.getInstance("AES"); }
+                }
+                static void run(Factory f, Key k) throws Exception {
+                    Cipher c = f.create();
+                    c.init(Cipher.ENCRYPT_MODE, k);
+                }
+                static void encrypt(Key k) throws Exception { run(new Aes(), k); }
+                """));
+    }
+
+    /** A cipher a constructor creates and another method uses. */
+    @Test
+    @Disabled("P23 in docs/roadmap.md: what is done with an object kept in a field isn't followed")
+    void objectKeptInAField() throws Exception {
+        assertEquals(List.of("AES [encrypt] in <init>"), functions("""
+                static class Enc {
+                    final Cipher c;
+                    Enc() throws Exception { c = Cipher.getInstance("AES"); }
+                    void run(Key k) throws Exception { c.init(Cipher.ENCRYPT_MODE, k); }
+                }
+                static void encrypt(Key k) throws Exception { new Enc().run(k); }
+                """));
+    }
+
+    /** A cipher given by the getter of an object holding it. */
+    @Test
+    @Disabled("P23 in docs/roadmap.md: what is done with an object kept in a field isn't followed")
+    void objectFromAGetter() throws Exception {
+        assertEquals(List.of("AES [encrypt] in encrypt"), functions("""
+                static class Box {
+                    final Cipher c;
+                    Box(Cipher c) { this.c = c; }
+                    Cipher get() { return c; }
+                }
+                static void encrypt(Key k) throws Exception {
+                    Box b = new Box(Cipher.getInstance("AES"));
+                    b.get().init(Cipher.ENCRYPT_MODE, k);
+                }
+                """));
+    }
+
     private void assertAssets(List<String> expected, String members) throws IOException {
         assertEquals(expected, assets(scan(members)));
     }
