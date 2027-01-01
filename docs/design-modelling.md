@@ -846,6 +846,26 @@ Agreed: asked only where there may be names of other objects. What nothing is kn
 
 Built like that, in `ConstantInputResolver.forObjects` and `one`. With it, whether an argument is a name given, one put together from it, an object's, or a constant is followed where a caller decides it, too, `own ? name : "MD5"`, `name != null ? name : "SHA-256"`: `MeetingPoints` keeps what selects a value for these as for two constants. `null` given is no name: what's used in its place is listed at the caller passing it, and isn't said to be open. Only parameters deciding the argument asked about are followed to the callers, the others take up no limit (`CommonCodeTest.parametersDecidingTheName`, `LimitsTest.inputsOfParametersDecidingTheName`).
 
+##### One class for both walks, tried (2027-01-01)
+
+`MethodInputResolver` goes up the callers for objects and `ConstantInputResolver` for constants, each with its own way to find calls, queue methods and wait for what isn't interpreted yet. In a scratch copy the latter's inputs carry objects, too, each told apart by its class as a constant is by its value, and a method is interpreted with both:
+
+| Tried | Entries on Jenkins, Keycloak and WildFly | Detecting |
+| --- | --- | --- |
+| Names callers' constants select, with the objects given beside them: P54's example is right | the same | see below |
+| With it, the objects an argument is valued for (`GivenValues`), and those `this` may be, from the same class: nothing else needs `MethodInputResolver` | the same | Keycloak 18.7-19.1 s, before 18.4-19.4; WildFly 22.1-22.3 s, before 21.5-22.3; Jenkins 4.4 s, before 4.5 |
+| What a call passes on worked out per input with objects, in place of valuing it once for all of them (`forObjects`) | names move or go, 19 reached ones on Keycloak, e.g. from the factories choosing them | Keycloak 23 s |
+
+The last isn't to be taken: an object's field read with the object given is a constant, which no longer says where it was chosen. What else has to hold:
+
+- Questions about objects asked while constants are followed need an instance of their own. With one for both, the walk ran again inside itself and kept older inputs over newer ones: 74 entries were lost on WildFly, 6 of them reached.
+- A call passing nothing but `this` or objects is one of a method's calls, too; `Site.of` leaves it out.
+- A method nothing calls gives no object, which isn't one that's unknown.
+- `inputs-per-method` has to hold for each method on the way, as it does in `MethodInputResolver`. In the trial it's applied only to the method asked about, so the classes given for several parameters may multiply without bound in a program with many implementations. 35 entries on WildFly don't mention the limit for that reason only.
+- 10 reached entries of Keycloak's SAML encryption say that they may be others (`open-values`) where they didn't, not traced.
+
+It takes about 100 lines less than the two classes.
+
 ##### Limits (agreed 2027-01-01)
 
 A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:
