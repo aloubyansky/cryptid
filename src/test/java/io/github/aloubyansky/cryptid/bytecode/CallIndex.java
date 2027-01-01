@@ -186,7 +186,7 @@ public final class CallIndex implements CallResolver {
         final Map<String, List<Call>> localCalls = new HashMap<>();
         final Map<String, List<Site>> local = new HashMap<>();
         // fields of objects expanded through the calls on them in the artifact, as DemandCallIndex does
-        final ObjectCalls objects = new ObjectCalls(this);
+        final ObjectFieldResolver objects = new ObjectFieldResolver(this);
         // all of them before any is asked for: a call's objects may be given values by a later one
         for (MethodResult m : methods) {
             for (CallSite cs : m.calls()) {

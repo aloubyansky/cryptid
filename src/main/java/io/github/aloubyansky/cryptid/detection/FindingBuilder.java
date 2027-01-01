@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.CallChain;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
@@ -73,19 +72,16 @@ final class FindingBuilder {
 
     private final CryptoCallIndex callIndex;
     private final Arguments arguments;
-    private final ArtifactCoordinates artifact;
 
     /**
      * Creates a builder.
      *
      * @param callIndex the calls of crypto objects
      * @param arguments the values of the calls' arguments
-     * @param artifact the artifact the index's own methods are in, or {@code null}
      */
-    FindingBuilder(CryptoCallIndex callIndex, Arguments arguments, ArtifactCoordinates artifact) {
+    FindingBuilder(CryptoCallIndex callIndex, Arguments arguments) {
         this.callIndex = callIndex;
         this.arguments = arguments;
-        this.artifact = artifact;
     }
 
     /**
@@ -137,9 +133,8 @@ final class FindingBuilder {
         return result;
     }
 
-    private DetectionSite site(CryptoApiCall call) {
-        final ArtifactCoordinates in = callIndex.artifact(call);
-        return DetectionSite.of(call.site(), in == null ? artifact : in);
+    private static DetectionSite site(CryptoApiCall call) {
+        return DetectionSite.of(call.site(), call.call().artifact());
     }
 
     /**
@@ -189,14 +184,14 @@ final class FindingBuilder {
                 // constructed, e.g. SHA3Digest its super KeccakDigest's; or a call configuring an object
                 // no specified API creates, e.g. a server socket's protocols, which are what's reported
                 final ObjectKind kind = root.spec().creates() == null ? ObjectKind.PROTOCOL : root.spec().creates();
-                id = new ObjectId(root.method(), root.site().id(), path, 0);
+                id = ObjectId.in(root, root.site().id(), path);
                 final List<CryptoEvent> events = new ArrayList<>(1);
                 final List<Link> links = new ArrayList<>(1);
                 objects.put(id, null);
                 event(new Reached(root, path), false, events, links);
                 objects.put(id, new CryptoObject(id, kind, null, List.copyOf(events), List.copyOf(links)));
             } else {
-                id = new ObjectId(root.method(), root.site().created(), path, 0);
+                id = ObjectId.in(root, root.site().created(), path);
                 add(id, true, false);
             }
             made.forEach((maker, links) -> objects.computeIfPresent(maker, (k, o) -> {
@@ -230,7 +225,7 @@ final class FindingBuilder {
             final List<Reached> calls = callIndex.calls(id);
             for (Reached r : calls) {
                 final CryptoApiCall c = r.call();
-                if (c.spec().creates() == null || c.method() == id.method() && c.site().created() == id.origin()) {
+                if (c.spec().creates() == null || id.createdBy(c)) {
                     if (c.spec().creates() == null) {
                         later.add(r);
                         continue;
@@ -252,7 +247,7 @@ final class FindingBuilder {
                 if (r.call().spec().creates() == null) {
                     event(r, again(r, calls), events, links);
                 } else if (root && r.call().site().created() >= 0) {
-                    final ObjectId made = new ObjectId(r.call().method(), r.call().site().created(), r.path(), 0);
+                    final ObjectId made = ObjectId.in(r.call(), r.call().site().created(), r.path());
                     add(made, false, true);
                     links.add(new Link(LinkKind.MAKES, List.of(made), site(r.call()), -1));
                 }
@@ -270,7 +265,7 @@ final class FindingBuilder {
             if (cs.isStatic()) {
                 return;
             }
-            for (ObjectId by : callIndex.objects(cs, cs.receiver(), creation.path())) {
+            for (ObjectId by : callIndex.objects(creation.call(), cs.receiver(), creation.path())) {
                 // a constructor's receiver is the object itself
                 if (!by.equals(product)) {
                     add(by, false, false);
@@ -367,7 +362,7 @@ final class FindingBuilder {
         private void link(Reached r, int index, DetectionSite at, List<Link> links) {
             final CallSite cs = r.call().site();
             final Map<LinkKind, List<ObjectId>> byKind = new EnumMap<>(LinkKind.class);
-            for (ObjectId to : callIndex.objects(cs, cs.args()[index], r.path())) {
+            for (ObjectId to : callIndex.objects(r.call(), cs.args()[index], r.path())) {
                 add(to, false, false);
                 byKind.computeIfAbsent(kind(callIndex.creates(to)), k -> new ArrayList<>(1)).add(to);
             }

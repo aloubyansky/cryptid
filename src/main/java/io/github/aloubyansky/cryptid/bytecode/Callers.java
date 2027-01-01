@@ -63,7 +63,8 @@ public final class Callers {
         if (!sites.isEmpty()) {
             final List<AVal.Ref> refs = new ArrayList<>(sites);
             refs.sort(AVal.REF_ORDER);
-            new ObjectCalls(callers).resolve(new AVal.StoredParam(stored.method(), stored.index(), refs), hits, gaps, method);
+            new ObjectFieldResolver(callers).resolve(new AVal.StoredParam(stored.method(), stored.index(), refs), hits, gaps,
+                    method);
         }
         return hits.isEmpty() && !objects.isEmpty() ? everyStoring(program, callers, method, ofThis, gaps) : hits;
     }
@@ -105,7 +106,7 @@ public final class Callers {
      *        of objects to resolve through all callers of the storing methods
      * @return the site
      */
-    static Site site(Call c, ObjectCalls objects) {
+    static Site site(Call c, ObjectFieldResolver objects) {
         final Site some = Site.of(c);
         // one passing nothing but this, or what values aren't resolved for, calls the method, too
         final Site site = some != null ? some

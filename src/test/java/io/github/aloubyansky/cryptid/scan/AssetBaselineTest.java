@@ -22,7 +22,6 @@ import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
 import io.github.aloubyansky.cryptid.detection.Findings;
@@ -153,7 +152,7 @@ class AssetBaselineTest {
 
     private List<StatedAssets> state(List<MethodResult> methods, Types types, Flow flow, AlgorithmCatalog catalog) {
         final List<StatedAssets> result = new ArrayList<>();
-        for (Finding f : Findings.of(new CryptoDetector(matcher, types, null, flow), MethodSource.of(methods, types))) {
+        for (Finding f : Findings.of(new CryptoDetector(matcher, types, null, flow), methods, types)) {
             result.add(StatedAssets.of(f, catalog, Limit.ALTERNATIVES_PER_OBJECT.defaultValue()));
         }
         return result;

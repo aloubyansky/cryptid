@@ -24,7 +24,6 @@ import io.github.aloubyansky.cryptid.bytecode.Flow;
 import io.github.aloubyansky.cryptid.bytecode.Gap;
 import io.github.aloubyansky.cryptid.bytecode.Hit;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.bytecode.Site;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.FindingBuilder.ArgumentValues;
@@ -125,16 +124,19 @@ public final class CryptoDetector {
     }
 
     /**
-     * Starts detecting the findings of a source's methods as graphs of crypto objects, following the
-     * objects between the methods and into the others the source has, e.g. callers in other JARs.
+     * Starts detecting the findings of methods of the artifact as graphs of crypto objects, following the
+     * objects between the methods and to callers in other artifacts.
      *
      * @param methods the methods
+     * @param followed the artifact's methods objects are followed through, {@code owner.name+descriptor}: these, and
+     *        helpers passing an object on that call no specified API themselves
+     * @param program gives these helpers' interpretations, and the callers
      * @return the detection, nothing found yet
      */
-    public Detection detect(MethodSource methods) {
-        final CryptoCallIndex callIndex = CryptoCallIndex.of(methods, matcher);
+    public Detection detect(List<MethodResult> methods, Set<String> followed, CallResolver program) {
+        final CryptoCallIndex callIndex = new CryptoCallIndex(methods, followed, program, types, artifact, matcher);
         return new Detection(callIndex.roots().stream().filter(root -> !passedOn(root)).toList(),
-                new FindingBuilder(callIndex, this::argument, artifact));
+                new FindingBuilder(callIndex, this::argument));
     }
 
     /**

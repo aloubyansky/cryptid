@@ -225,7 +225,7 @@ public final class DemandCallIndex implements CallResolver {
     private List<Site> findSites(String source) {
         final List<Site> result = new ArrayList<>();
         for (Call c : facts.callsTo(source)) {
-            result.add(Callers.site(c, new ObjectCalls(this)));
+            result.add(Callers.site(c, new ObjectFieldResolver(this)));
         }
         result.sort(Site.ORDER);
         return List.copyOf(result);

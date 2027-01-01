@@ -12,7 +12,7 @@ import java.util.Set;
  * sites: what each object is given ({@link CallResolver#givenTo}), located at the calls choosing it
  * ({@link CallResolver#callAt}).
  */
-final class ObjectCalls {
+final class ObjectFieldResolver {
 
     private final CallResolver program;
 
@@ -21,7 +21,7 @@ final class ObjectCalls {
      *
      * @param program answers for them
      */
-    ObjectCalls(CallResolver program) {
+    ObjectFieldResolver(CallResolver program) {
         this.program = program;
     }
 

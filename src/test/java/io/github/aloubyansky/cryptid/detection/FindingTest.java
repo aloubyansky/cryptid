@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import javax.tools.ToolProvider;
@@ -20,10 +19,9 @@ import org.junit.jupiter.api.io.TempDir;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Call;
 import io.github.aloubyansky.cryptid.bytecode.CallIndex;
+import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
-import io.github.aloubyansky.cryptid.bytecode.MethodSource;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
@@ -360,7 +358,7 @@ class FindingTest {
         final Types types = new Types(getClass().getClassLoader());
         final CryptoDetector detector = new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null,
                 Flow.of(null));
-        return Findings.of(detector, MethodSource.of(analyzer.analyze(), types)).stream()
+        return Findings.of(detector, analyzer.analyze(), types).stream()
                 .filter(f -> line == 0 ? f.objects().get(f.root()).events().get(0).at().line() < 13
                         : f.objects().get(f.root()).events().get(0).at().line() == line)
                 .map(FindingTest::render).toList();
@@ -388,17 +386,21 @@ class FindingTest {
         final List<MethodResult> own = methods.stream()
                 .filter(m -> !others.contains(m.method().substring(m.method().indexOf('.') + 1, m.method().indexOf('('))))
                 .toList();
-        final Function<String, List<Call>> reaching = method -> methods.stream()
-                .flatMap(m -> m.calls().stream()
-                        // Default's methods through its interface, as the run's index finds them
-                        .filter(c -> method.equals(c.owner() + "." + c.name() + c.descriptor())
-                                || method.equals("B$Default." + c.name() + c.descriptor()))
-                        .map(c -> new Call(m, c, null, "b/")))
-                .toList();
         final Types types = new Types(getClass().getClassLoader());
+        final CallResolver program = new Findings.Only(own, types) {
+            @Override
+            public List<Call> callsReaching(String method) {
+                return methods.stream()
+                        .flatMap(m -> m.calls().stream()
+                                // Default's methods through its interface, as the run's index finds them
+                                .filter(c -> method.equals(c.owner() + "." + c.name() + c.descriptor())
+                                        || method.equals("B$Default." + c.name() + c.descriptor()))
+                                .map(c -> new Call(m, c, null, "")))
+                        .toList();
+            }
+        };
         return Findings.of(new CryptoDetector(new CryptoApiMatcher(CryptoApiSpecs.load()), types, null, Flow.of(callers)),
-                new JarMethods(own, own.stream().map(MethodResult::method).collect(Collectors.toSet()), types, "b",
-                        m -> null, reaching, () -> false, a -> types))
+                own, program)
                 .stream().map(FindingTest::render)
                 .toList();
     }

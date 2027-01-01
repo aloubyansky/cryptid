@@ -330,11 +330,11 @@ final class Facts {
 /** The calls something came through, innermost first. Immutable, shared tails. */
 final class CallChain { Call top(); CallChain leave(); }
 
-final class Origins { Answer of(Value value, CallChain at); }   // constants with the place each was chosen, or why not known
-final class Uses    { Answer of(int object, CallChain at); }    // the calls on an object, each with its chain
+final class MethodInputResolver { Answer of(Value value, CallChain at); }   // constants with the place each was chosen, or why not known
+final class ObjectCallResolver { Answer of(int object, CallChain at); }    // the calls on an object, each with its chain
 ```
 
-`Value` stays as it is (`AVal`): the [review](#what-a-value-says-about-its-possibilities-reviewed-2026-12-28) found it holds what's needed. `Origins` takes in the walks up for parameters, receivers and an object's setup; `Uses`, following an object up and down.
+`Value` stays as it is (`AVal`): the [review](#what-a-value-says-about-its-possibilities-reviewed-2026-12-28) found it holds what's needed. `MethodInputResolver` takes in the walks up for parameters, receivers and an object's setup; `Uses`, following an object up and down.
 
 **What lives how long**
 
@@ -345,7 +345,7 @@ final class Uses    { Answer of(int object, CallChain at); }    // the calls on 
 | the run | an object's number: the site creating it | with the program | never |
 | a round | the queue, who read what, class files being interpreted | at its start | dropped at its end, but the readers of what a later round may still ask |
 | one interpretation | locals and stack | at its start | dropped; only the `Interpretation` leaves |
-| a question | the walk of `Origins` or `Uses`, what it visited | per argument or object | dropped; the `Answer` leaves |
+| a question | the walk of `MethodInputResolver` or `ObjectCallResolver`, what it visited | per argument or object | dropped; the `Answer` leaves |
 | an artifact's scan | findings, objects and events | per artifact | dropped once stated as assets |
 | the run | assets and occurrences | per artifact, merged last | never once made |
 
@@ -382,8 +382,8 @@ A finding's own relations (3) are the finding's, not the value analysis's.
 
 | Item | In this shape |
 | --- | --- |
-| P27, a name put together from what a caller passes | `Origins` meets a value computed from parameters, and asks `evaluate` with the caller's constants |
-| P6, objects into other JARs | nothing of its own: there's no JAR in `Uses` |
+| P27, a name put together from what a caller passes | `MethodInputResolver` meets a value computed from parameters, and asks `evaluate` with the caller's constants |
+| P6, objects into other JARs | nothing of its own: there's no JAR in `ObjectCallResolver`, once the next step is made |
 | P16, a getter that could be overridden | `Calls` says what may run, for the whole program |
 | P4, lengths of arrays | in `Contents` |
 
@@ -515,7 +515,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 
    **Order**: parts 1 and 2 first, which change no behaviour. Then what P27 would fix was counted, about 3 reached `unknown`s in the three applications, perhaps 5, and jose4j tried in a scratch copy: its names get mixed for want of scopes. So parts 3 to 5 come next, as the foundation for scopes (2026-12-30), not only when step 5 starts.
 5. **One table of facts**, methods as units (built 2027-01-01, one thread, [below](#one-table-of-facts-built-2027-01-01)): `Published`, `ExternalReturns`, `Workers` and the JARs' analyzers are gone.
-6. **Following**: one `CallChain`, then `Origins` and `Uses`.
+6. **Following**: one `CallChain`, then `MethodInputResolver` and `ObjectCallResolver`.
 
 **The rest in this order** (agreed 2026-12-31): the refactoring is finished before further improvements of what's followed, and the engine before what's built on it.
 
@@ -610,7 +610,7 @@ One `Analyzer` over an index of all JARs. A JAR says nothing about how a program
 **Left**
 
 - **Threads.** In the trial 4 took a quarter to a third off detecting and 12 no more, as they waited for the lock to apply results. 5 of 11 runs with threads gave another CBOM, before rules 2 and 3.
-- **Objects are followed into methods of their own JAR only**, and there only into those the JAR's crypto calls may depend on (`JarMethods`): a rule about JARs still, which step D removes (P6). Following them to all callers in their JAR as well took Jenkins from 15 s to 260.
+- **Objects are followed into methods of their own JAR only**, and there only into those the JAR's crypto calls may depend on (`ObjectCallResolver`): a rule about JARs still, which step D removes (P6). Following them to all callers in their JAR as well took Jenkins from 15 s to 260.
 - **A method's every read is followed**, also of values that never get to what's asked about.
 
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
@@ -879,10 +879,10 @@ What's left of step D, held to the [aims and guarantees](#how-to-read-and-use-th
 
 | Question | For values | For crypto objects |
 | --- | --- | --- |
-| Which methods may a call run? | `Calls`: overrides, lambdas, default methods, by the classes of the objects given | `MethodSource.target`: the one method the call names, or that the class of its receiver runs where that's known |
+| Which methods may a call run? | `Calls`: overrides, lambdas, default methods, by the classes of the objects given | `ObjectCallResolver.targetOf`: the one method the call names, or that the class of its receiver runs where that's known |
 | Which calls run a method? | `Facts.callsReaching` | the same, but within the JAR only those whose `target` it is |
 | In which JARs? | all | down into methods of the JAR detected on only, and there only those its values depend on; up into all |
-| What's a method? | its key and artifact, `Call` has both | an `int` of `JarMethods`, made for each JAR's detection, with maps back from calls |
+| What's a method? | its key and artifact, `Call` has both | the same |
 | By which calls did it come? | `CallChain`; `AVal.Alloc.via` has one level more | `CallChain` |
 | What's kept in a field? | `ProgramHeap`, by object | not followed but where a getter's caller is given what a setter stored |
 
@@ -891,8 +891,8 @@ So two of the guarantees don't hold: objects aren't followed like values, whatev
 **What it should be**
 
 - **One type for the way through the calls**, `CallChain`, of `Call`s: the innermost call first, with shared tails. Built 2027-01-01 in place of `Route`, a list in `MethodInputResolver` and the conversions between them; no CBOM changed. Its name is the one chosen on 2026-12-06 over `Path`, which is also `java.nio.file`'s. A `Call` says its caller and artifact, so `JarMethods`' numbers and the maps back from a call can go with the next step.
-- **`Uses`**: which calls are made on an object, and which is it given to, each with its `CallChain`. It belongs to the engine, beside `MethodInputResolver`, and asks the same `Calls` and `Facts`. It knows no specs; detection matches the calls it gives with these. `MethodSource`, `JarMethods` and most of `CryptoCallIndex` go.
-- **An object in a field** is what the heap says of that field. That's P23, built on `Uses` after it, not part of it.
+- **`ObjectCallResolver`**, built 2027-01-01: which calls are made on an object, and which objects a value may be, each with its `CallChain`. It belongs to the engine, beside `MethodInputResolver`, and knows no specs: detection tells it which calls it knows, whether they create an object and whether they return the one they're called on, and matches what it gives with the specs, which is all that's left of `CryptoCallIndex`. `MethodSource`, `JarMethods`, `MethodSummary` and the numbers for methods are gone; a method is its interpretation, a caller a `Call`. It answers as before, no CBOM changed: `targetOf` and `callers` are the two places with rules of their own about dispatch and JARs, which the next step replaces with `Calls` and `Facts`. Not named `Uses`, as a use is what a CBOM's occurrence is; `ObjectCalls`, which finds what an object's fields are given, is `ObjectFieldResolver` now.
+- **An object in a field** is what the heap says of that field. That's P23, built on `ObjectCallResolver` after it, not part of it.
 
 **What could go wrong**
 
@@ -900,7 +900,7 @@ So two of the guarantees don't hold: objects aren't followed like values, whatev
 - An object passed to an interface's method with many implementations would get what any of them does, `encrypt` and `decrypt`. The classes of the object given have to decide, as for values, and where they aren't known it has to say so.
 - More methods are interpreted: those an object is passed to, in any JAR.
 
-**Order** (agreed 2027-01-01): `CallChain` first, which changes no CBOM; then `Uses` with today's answers in place of `CryptoCallIndex`' walk, no change either; then dispatch and all JARs, tried in a scratch copy before, as its cost isn't known.
+**Order** (agreed 2027-01-01): `CallChain` first, which changes no CBOM; then `ObjectCallResolver` with today's answers in place of `CryptoCallIndex`' walk, no change either; then dispatch and all JARs, tried in a scratch copy before, as its cost isn't known.
 
 ##### Limits (agreed 2027-01-01)
 

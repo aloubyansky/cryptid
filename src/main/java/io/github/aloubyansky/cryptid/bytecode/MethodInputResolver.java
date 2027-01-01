@@ -311,7 +311,7 @@ final class MethodInputResolver {
     private final Interpreted facts;
     private final Calls program;
     private final CallResolver objects;
-    private final ObjectCalls rows;
+    private final ObjectFieldResolver rows;
     private final Function<String, List<Site>> sitesOf;
     private final Map<Key, Node> nodes = new HashMap<>();
     private final Deque<Node> queue = new ArrayDeque<>();
@@ -330,7 +330,7 @@ final class MethodInputResolver {
         this.facts = facts;
         this.program = program;
         this.objects = objects;
-        this.rows = new ObjectCalls(objects);
+        this.rows = new ObjectFieldResolver(objects);
         this.sitesOf = sitesOf;
     }
 
@@ -890,7 +890,7 @@ final class MethodInputResolver {
                 continue;
             }
             final Site then = now == s.call() ? s
-                    : Callers.site(new Call(s.caller(), now, s.artifact(), ""), new ObjectCalls(objects));
+                    : Callers.site(new Call(s.caller(), now, s.artifact(), ""), new ObjectFieldResolver(objects));
             combine(n, s, then, in, objectsGiven, found);
             if (n.unknown) {
                 return;

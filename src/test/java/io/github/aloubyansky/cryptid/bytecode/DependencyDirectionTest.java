@@ -40,7 +40,7 @@ class DependencyDirectionTest {
 
     /** What follows values between methods, per question. */
     private static final Set<String> FOLLOWING = Set.of("CallResolver", "Callers",
-            "DemandCallIndex", "Flow", "GivenValues", "MethodInputResolver", "ObjectCalls");
+            "DemandCallIndex", "Flow", "GivenValues", "MethodInputResolver", "ObjectCallResolver", "ObjectFieldResolver");
 
     /** What's asked by it, and works that out. */
     private static final List<String> BELOW = List.of("Facts", "Rounds", "FieldsApart", "KeptResults",

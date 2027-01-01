@@ -23,7 +23,6 @@ import io.github.aloubyansky.cryptid.MethodId;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.Flow;
-import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.detection.Finding;
@@ -268,9 +267,7 @@ public final class BytecodeScanner {
         // all methods at once, so that crypto objects are followed between them
         // an object is also followed through helpers passing it on that call no specified API themselves, or
         // what is called on it further down would be lost, e.g. the key size given to a generator
-        return detector.detect(new JarMethods(candidates.methods(), candidates.followed(), types,
-                artifact.path(), m -> values.method(artifact.path(), m), values::callsReaching, values::open,
-                a -> Types.of(values.view(a))));
+        return detector.detect(candidates.methods(), candidates.followed(), values);
     }
 
     /** States the findings of a detection as assets. */

@@ -67,7 +67,7 @@ public interface Flow {
      * @return the flow
      */
     static Flow of(CallResolver callers) {
-        final ObjectCalls objects = new ObjectCalls(callers);
+        final ObjectFieldResolver objects = new ObjectFieldResolver(callers);
         return (site, index) -> {
             final Gaps gaps = new Gaps();
             final AVal value = callers == null ? site.args()[index] : callers.given(site, index, gaps);

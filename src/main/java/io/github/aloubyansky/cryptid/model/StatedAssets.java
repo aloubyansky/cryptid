@@ -849,7 +849,7 @@ public record StatedAssets(List<Asset> assets, List<Rejected> rejected, int alte
 
         /** Whether an object may be given to the object another caller got from the helper creating the finding's. */
         private boolean mayBeAnothers(CryptoObject o) {
-            return finding.shared() && o.id().method() != finding.root().method();
+            return finding.shared() && o.id().object().method() != finding.root().object().method();
         }
 
         private static boolean isKeyStore(CryptoObject o) {
