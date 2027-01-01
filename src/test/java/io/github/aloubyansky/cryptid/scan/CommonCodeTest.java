@@ -18,6 +18,7 @@ import org.cyclonedx.model.Property;
 import org.cyclonedx.model.component.evidence.Occurrence;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -1591,7 +1592,6 @@ class CommonCodeTest {
     }
 
     /** A boolean a caller passes says whether the name is the one it passes, too, or a constant. */
-    @Disabled("P55 in docs/roadmap.md: what selects a value isn't kept where one of the choices is a parameter")
     @Test
     void givenNameOrConstantChosenByABoolean() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
@@ -1600,9 +1600,164 @@ class CommonCodeTest {
                 """);
     }
 
+    /** A default used only where no name is given: by the caller passing {@code null}. */
+    @Test
+    void defaultNameWhereNoneIsGiven() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest2"), """
+                static void of(String name) throws Exception {
+                    MessageDigest.getInstance(name != null ? name : "SHA-256");
+                }
+                static void digest() throws Exception { of("MD5"); }
+                static void digest2() throws Exception { of(null); }
+                """);
+    }
+
+    /** A default every caller gives a name instead of isn't used. */
+    @Test
+    void defaultNameNoCallerUses() throws Exception {
+        assertAssets(List.of("MD5 in digest"), """
+                static void of(String name) throws Exception {
+                    MessageDigest.getInstance(name != null ? name : "SHA-256");
+                }
+                static void digest() throws Exception { of("MD5"); }
+                """);
+    }
+
+    /** A default where a caller's name isn't known: it may be used. */
+    @Test
+    void defaultNameWhereTheGivenOneIsUnknown() throws Exception {
+        assertAssets(List.of("SHA-256 in digest, open", "unknown in digest, open"), """
+                static void of(String name) throws Exception {
+                    MessageDigest.getInstance(name != null ? name : "SHA-256");
+                }
+                static void digest() throws Exception { of(System.getProperty("a")); }
+                """);
+    }
+
+    /** A default of a method nothing calls. */
+    @Test
+    void defaultNameOfAMethodNotCalled() throws Exception {
+        assertAssets(List.of("SHA-256 in of, open"), """
+                static void of(String name) throws Exception {
+                    MessageDigest.getInstance(name != null ? name : "SHA-256");
+                }
+                """);
+    }
+
+    /** As defaultNameWhereNoneIsGiven, where a caller's boolean has a say, too. */
+    @Test
+    void defaultNameWhereNoneIsGivenAndABooleanChooses() throws Exception {
+        assertAssets(List.of("MD5 in digest2", "SHA-256 in digest"), """
+                static void of(String name, boolean strong) throws Exception {
+                    MessageDigest.getInstance(name != null ? name : strong ? "SHA-256" : "MD5");
+                }
+                static void digest() throws Exception { of(null, true); }
+                static void digest2() throws Exception { of(null, false); }
+                """);
+    }
+
+    /** A default instead of the name an object is given, which is its class's own default. */
+    @Test
+    void defaultNameInsteadOfAnObjectsField() throws Exception {
+        assertAssets(List.of("MD5 in use"), """
+                static class Conf { String alg = "MD5"; void use() throws Exception { of(alg); } }
+                static void of(String name) throws Exception {
+                    MessageDigest.getInstance(name != null ? name : "SHA-256");
+                }
+                static void digest() throws Exception { new Conf().use(); }
+                """);
+    }
+
+    /** Only parameters that decide the name are followed to the callers: part of it, and what selects it. */
+    @Test
+    void parametersDecidingTheName() throws Exception {
+        assertAssets(List.of("AES in caller2", "AES-GCM in caller"), """
+                static void encrypt(byte[] data, String alg, boolean strong, Object log) throws Exception {
+                    System.out.println(log);
+                    Cipher.getInstance(strong ? alg + "/GCM/NoPadding" : "AES").doFinal(data);
+                }
+                static void caller() throws Exception { encrypt(new byte[1], "AES", true, "log"); }
+                static void caller2() throws Exception { encrypt(new byte[2], "DES", false, null); }
+                """);
+    }
+
+    /** As givenNameOrConstantChosenByABoolean: a name given with {@code false} isn't used, and the constant is. */
+    @Test
+    void givenNamesAndWhetherToUseThem() throws Exception {
+        assertAssets(List.of("MD5 in digest2", "SHA-256 in digest"), """
+                static void of(String name, boolean own) throws Exception { MessageDigest.getInstance(own ? name : "MD5"); }
+                static void digest() throws Exception { of("SHA-256", true); }
+                static void digest2() throws Exception { of("SHA-1", false); }
+                """);
+    }
+
+    /** As givenNameOrConstantChosenByABoolean, where one caller's name and another's boolean aren't known. */
+    @Test
+    void givenNameOrConstantOfWhichOneIsUnknown() throws Exception {
+        assertAssets(List.of("MD5 in digest2, open", "SHA-1 in digest2, open", "unknown in digest, open"), """
+                static void of(String name, boolean own) throws Exception { MessageDigest.getInstance(own ? name : "MD5"); }
+                static void digest() throws Exception { of(System.getProperty("a"), true); }
+                static void digest2() throws Exception { of("SHA-1", Boolean.getBoolean("b")); }
+                """);
+    }
+
+    /** An object's name or a constant, as a caller's boolean says. */
+    @Test
+    void nameOfAnObjectOrConstantChosenByABoolean() throws Exception {
+        assertAssets(List.of("SHA-256 in <clinit>"), """
+                static class Conf { final String alg; Conf(String a) { alg = a; } }
+                static final Conf OWN = new Conf("SHA-256");
+                static void of(boolean own) throws Exception { MessageDigest.getInstance(own ? OWN.alg : "MD5"); }
+                static void digest() throws Exception { of(true); }
+                """);
+    }
+
+    /** As nameOfAnObjectOrConstantChosenByABoolean, the other way round. */
+    @Test
+    void constantInsteadOfTheNameOfAnObject() throws Exception {
+        assertAssets(List.of("MD5 in digest"), """
+                static class Conf { final String alg; Conf(String a) { alg = a; } }
+                static final Conf OWN = new Conf("SHA-256");
+                static void of(boolean own) throws Exception { MessageDigest.getInstance(own ? OWN.alg : "MD5"); }
+                static void digest() throws Exception { of(false); }
+                """);
+    }
+
+    /** Two methods calling each other, one passing on its own name or an object's, as its caller's kind says: it has to end. */
+    @Test
+    @Timeout(60)
+    void nameOfAnObjectChosenByAKindInARecursion() throws Exception {
+        assertAssets(List.of("MD5 in digest", "SHA-256 in <clinit>"), """
+                static class Conf { final String alg; Conf(String a) { alg = a; } }
+                static final Conf OWN = new Conf("SHA-256");
+                static void of(String name, int kind, int n) throws Exception {
+                    MessageDigest.getInstance(name);
+                    if (n > 0) again(name, kind, n - 1);
+                }
+                static void again(String name, int kind, int n) throws Exception {
+                    of(kind == 1 ? name : kind == 2 ? "SHA-384" : OWN.alg, kind, n);
+                }
+                static void digest() throws Exception { of("MD5", 3, 3); }
+                """);
+    }
+
+    /** As nameOfAnObjectPassedToAHelper, where a caller doesn't know the object: its name may be any of the class's. */
+    @Test
+    void nameOfAnObjectOneCallerDoesNotKnowPassedToAHelper() throws Exception {
+        assertAssets(List.of("MD5 in use", "SHA-256 in use"), """
+                interface Conf { String alg(); }
+                static class Sha implements Conf { public String alg() { return "SHA-256"; } }
+                static class Md implements Conf { public String alg() { return "MD5"; } }
+                static void of(String name) throws Exception { MessageDigest.getInstance(name); }
+                static void use(Conf c) throws Exception { of(c.alg()); }
+                static void digest() throws Exception { use(new Sha()); }
+                static void digest2(List<Conf> all) throws Exception { use(all.get(0)); }
+                static Conf other() { return new Md(); }
+                """);
+    }
+
     /** The name an object gives, passed on to a helper: only the objects given count. */
     @Test
-    @Disabled("P53 in docs/roadmap.md: what a call passes isn't valued for the objects its method is given")
     void nameOfAnObjectPassedToAHelper() throws Exception {
         assertAssets(List.of("SHA-256 in use"), """
                 interface Conf { String alg(); }
@@ -1617,7 +1772,6 @@ class CommonCodeTest {
 
     /** As nameOfAnObjectPassedToAHelper, of a method subclasses implement. */
     @Test
-    @Disabled("P53 in docs/roadmap.md: what a call passes isn't valued for the objects its method is given")
     void nameOfThisPassedToAHelper() throws Exception {
         assertAssets(List.of("SHA-256 in hash"), """
                 static abstract class Hash {

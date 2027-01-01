@@ -278,6 +278,18 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
+    public List<Hit> resolveSelected(String method, long params, long selectors, CallSite call, int arg, Gaps gaps) {
+        return whole == null ? constants.resolveSelected(method, params, selectors, call, arg, gaps)
+                : Asked.of(whole, () -> constants().resolveSelected(method, params, selectors, call, arg, gaps));
+    }
+
+    @Override
+    public Set<AVal.StoredParam> storedSelected(String method, long selectors, CallSite call, int arg) {
+        return whole == null ? constants.storedSelected(method, selectors, call, arg)
+                : Asked.of(whole, () -> constants().storedSelected(method, selectors, call, arg));
+    }
+
+    @Override
     public Selected selectRows(String method, long selectors, CallSite call, int arg) {
         return whole == null ? constants.selectRows(method, selectors, call, arg)
                 : Asked.of(whole, () -> constants().selectRows(method, selectors, call, arg));

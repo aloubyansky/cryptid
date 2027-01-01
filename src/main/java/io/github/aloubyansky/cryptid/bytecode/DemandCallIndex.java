@@ -141,6 +141,16 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
+    public List<Hit> resolveSelected(String method, long params, long selectors, CallSite call, int arg, Gaps gaps) {
+        return constants.resolveSelected(method, params, selectors, call, arg, gaps);
+    }
+
+    @Override
+    public Set<AVal.StoredParam> storedSelected(String method, long selectors, CallSite call, int arg) {
+        return constants.storedSelected(method, selectors, call, arg);
+    }
+
+    @Override
     public Selected selectRows(String method, long selectors, CallSite call, int arg) {
         return constants.selectRows(method, selectors, call, arg);
     }

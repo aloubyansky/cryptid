@@ -844,6 +844,8 @@ Detecting, in seconds, and what changes:
 
 Agreed: asked only where there may be names of other objects. What nothing is known of stays `unknown`, so nothing is hidden. Both make the examples of P53 right. Which constant goes with which object (P54) takes the inputs of both from one walk.
 
+Built like that, in `ConstantInputResolver.forObjects` and `one`. With it, whether an argument is a name given, one put together from it, an object's, or a constant is followed where a caller decides it, too, `own ? name : "MD5"`, `name != null ? name : "SHA-256"`: `MeetingPoints` keeps what selects a value for these as for two constants. `null` given is no name: what's used in its place is listed at the caller passing it, and isn't said to be open. Only parameters deciding the argument asked about are followed to the callers, the others take up no limit (`CommonCodeTest.parametersDecidingTheName`, `LimitsTest.inputsOfParametersDecidingTheName`).
+
 ##### Limits (agreed 2027-01-01)
 
 A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:

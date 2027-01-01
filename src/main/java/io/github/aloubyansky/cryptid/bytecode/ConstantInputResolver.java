@@ -12,6 +12,7 @@ import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -243,6 +244,8 @@ final class ConstantInputResolver {
     private final Function<String, List<Site>> sitesOf;
     private final Map<Key, Node> nodes = new HashMap<>();
     private final Deque<Node> queue = new ArrayDeque<>();
+    private final Map<CallSite, Valued[]> valued = new IdentityHashMap<>();
+    private final Map<CallSite, Site> sites = new IdentityHashMap<>();
 
     /**
      * Starts with nothing known.
@@ -274,20 +277,22 @@ final class ConstantInputResolver {
                     continue;
                 }
                 final Object value = in.get(p).value();
-                for (Place at : in.get(p).places()) {
-                    if (at.ofJdk()) {
-                        continue;
-                    }
-                    if (value == UNKNOWN) {
-                        found.add(at.kind(), at.site() == null ? method : at.site().callerMethod(), at.site(), at.route(),
-                                at.causes());
-                    } else {
-                        add(hits, value, at, at.open());
-                    }
-                }
+                in.get(p).places().forEach(at -> add(method, value, at, hits, found));
             }
         }
         return new ArrayList<>(hits.values());
+    }
+
+    /** Adds what's given at a place: a constant, or that it isn't known. */
+    private static void add(String method, Object value, Place at, Map<List<Object>, Hit> hits, Gaps gaps) {
+        if (at.ofJdk()) {
+            return;
+        }
+        if (value == UNKNOWN) {
+            gaps.add(at.kind(), at.site() == null ? method : at.site().callerMethod(), at.site(), at.route(), at.causes());
+        } else {
+            add(hits, value, at, at.open());
+        }
     }
 
     private static void add(Map<List<Object>, Hit> hits, Object value, Place at, boolean orOther) {
@@ -324,7 +329,8 @@ final class ConstantInputResolver {
                     chosen = new LinkedHashSet<>(chosen);
                     chosen.retainAll(consts);
                 }
-                orOther = v.completeness() != AVal.Completeness.EXACT || v.params() != 0 || !v.stored().isEmpty();
+                orOther = v.completeness() != AVal.Completeness.EXACT || (v.params() & ~nulls(in)) != 0
+                        || !v.stored().isEmpty();
             }
             all &= !orOther && !chosen.isEmpty();
             final Set<Place> deciding = deciding(in, -1L);
@@ -337,8 +343,7 @@ final class ConstantInputResolver {
                         // chosen outside the analyzed code: where the constants are
                         atCall = true;
                         gaps.add(Gap.Kind.UNKNOWN, method, null, null, at.causes());
-                    } else if (a.value() == UNKNOWN && !at.causes().isEmpty()
-                            && (deciding.contains(at) || !AVal.onlyNull(at.causes()))) {
+                    } else if (a.value() == UNKNOWN && !at.causes().isEmpty() && !isNull(at)) {
                         // also on the way down from where the rest is chosen: it's why the name isn't known
                         gaps.add(Gap.Kind.OPEN, at.site().callerMethod(), at.site(), at.route(), at.causes());
                     }
@@ -351,6 +356,79 @@ final class ConstantInputResolver {
             }
         }
         return new Selected(new ArrayList<>(hits.values()), atCall, gaps.list(), all && !atCall, limits);
+    }
+
+    /** The constants parameters are given where others select them, see {@link CallResolver#resolveSelected}. */
+    synchronized List<Hit> resolveSelected(String method, long params, long selectors, CallSite call, int arg, Gaps gaps) {
+        final long naming = naming(method, selectors);
+        if (naming == 0) {
+            return resolve(method, params, null, gaps);
+        }
+        final Set<Limit> limits = EnumSet.noneOf(Limit.class);
+        final Map<List<Object>, Hit> hits = new LinkedHashMap<>();
+        for (long rest = params; rest != 0; rest &= rest - 1) {
+            final int p = Long.numberOfTrailingZeros(rest);
+            final Node n = ask(method, naming | 1L << p, null);
+            limits.addAll(n.limits);
+            for (List<Alt> in : n.inputs.all()) {
+                final Alt a = in.get(p);
+                final CallSite now = a == null ? null : given(method, in, call, limits);
+                if (now != null && (now == call || mayBe(now.args[arg], p, a.value()))) {
+                    for (Place at : a.places()) {
+                        // null is no name: what's used in its place is among the constants, said where they're chosen
+                        if (a.value() != UNKNOWN || !isNull(at)) {
+                            add(method, a.value(), at, hits, gaps);
+                        }
+                    }
+                }
+            }
+        }
+        gaps.limited(limits);
+        return new ArrayList<>(hits.values());
+    }
+
+    /** Whether what's given at a place is {@code null}, which isn't known as a constant is. */
+    private static boolean isNull(Place at) {
+        return !at.causes().isEmpty() && AVal.onlyNull(at.causes());
+    }
+
+    /** The parameters an input gives {@code null} only, one bit each. */
+    private static long nulls(List<Alt> in) {
+        long result = 0;
+        for (int p = 0; p < in.size() && p < AVal.MAX_PARAMS; p++) {
+            final Alt a = in.get(p);
+            if (a != null && a.value() == UNKNOWN && !a.places().isEmpty()
+                    && a.places().stream().allMatch(ConstantInputResolver::isNull)) {
+                result |= 1L << p;
+            }
+        }
+        return result;
+    }
+
+    /** Whether a value of a method interpreted with an input may be what it's given for a parameter. */
+    private static boolean mayBe(AVal v, int param, Object given) {
+        return given == UNKNOWN ? (v.params() & 1L << param) != 0
+                : v.consts().contains(given) || (v.params() & 1L << param) != 0
+                        || v.completeness() == AVal.Completeness.TOO_MANY;
+    }
+
+    /** What of fields a value may be with what callers give, see {@link CallResolver#storedSelected}. */
+    synchronized Set<AVal.StoredParam> storedSelected(String method, long selectors, CallSite call, int arg) {
+        final long naming = naming(method, selectors);
+        if (naming == 0) {
+            return null;
+        }
+        final Set<AVal.StoredParam> result = new HashSet<>();
+        for (List<Alt> in : ask(method, naming, null).inputs.all()) {
+            final CallSite now = given(method, in, call, EnumSet.noneOf(Limit.class));
+            if (now == call || now != null && now.args[arg].causes().contains(AVal.TOO_MANY_STORED)) {
+                return null;
+            }
+            if (now != null) {
+                result.addAll(now.args[arg].stored());
+            }
+        }
+        return result;
     }
 
     /** What the rows of maps hold that keys a method's callers pass pick, see {@link CallResolver#selectRows}. */
@@ -627,7 +705,8 @@ final class ConstantInputResolver {
         final Collection<List<Alt>> outer = above == 0 ? NO_MATTER_WHICH
                 : List.copyOf(read(n, caller, above, n.key.on() != null && onItself(s) ? n.key.on() : null).inputs.all());
         for (List<Alt> in : outer) {
-            final CallSite now = decided ? given(caller, in, s.call(), n.limits) : s.call();
+            final CallSite now = decided ? given(caller, in, s.call(), n.limits)
+                    : forObjects(s.call(), n.key.params(), n.limits);
             if (now == null) {
                 // not called with these
                 continue;
@@ -636,6 +715,71 @@ final class ConstantInputResolver {
                     : Callers.site(new Call(s.caller(), now, s.artifact(), ""), new ObjectCalls(objects));
             combine(n, s, then, in, found);
         }
+    }
+
+    /** An argument valued for the objects callers give, see {@link #forObjects}. */
+    private record Valued(AVal value, Set<Limit> limits, boolean waits) {
+    }
+
+    /**
+     * A call with the arguments asked about valued for the objects callers give its method, as those of a crypto call
+     * are: what other objects of their classes hold isn't passed here. Only where that may be among what's known: which
+     * objects a method is given takes its callers interpreted, for which there's to be a reason.
+     *
+     * @param params the arguments asked about, one bit each
+     * @return the call itself if they're the same
+     */
+    private CallSite forObjects(CallSite call, long params, Set<Limit> limits) {
+        CallSite now = call;
+        for (int p = 0; p < call.args.length && p < AVal.MAX_PARAMS; p++) {
+            final AVal alone = call.args[p];
+            final boolean any = alone.stored().stream().anyMatch(AVal.StoredParam::anyObject);
+            if ((params & 1L << p) == 0 || alone.consts().size() < 2 && !any) {
+                continue;
+            }
+            final Valued[] known = valued.computeIfAbsent(call, k -> new Valued[call.args.length]);
+            if (known[p] == null) {
+                known[p] = forObjects(call, p);
+            }
+            limits.addAll(known[p].limits());
+            if (known[p].waits()) {
+                facts.leaveOpen();
+            }
+            if (known[p].value() != alone) {
+                if (now == call) {
+                    now = call.copy();
+                    now.args = call.args.clone();
+                }
+                now.args[p] = known[p].value();
+            }
+        }
+        return now;
+    }
+
+    private Valued forObjects(CallSite call, int arg) {
+        final AVal alone = call.args[arg];
+        final AVal[] found = new AVal[1];
+        final Gaps gaps = new Gaps();
+        final boolean complete = facts.ask(() -> {
+            found[0] = objects.given(call, arg, gaps);
+            return true;
+        }).isPresent();
+        final AVal v = found[0];
+        // Must not be taken where it's of an object some caller doesn't know: what any of its class holds would be passed
+        // on as if given here, and by each copy made of one again
+        final boolean guess = v.stored().stream().anyMatch(AVal.StoredParam::anyObject)
+                && alone.stored().stream().noneMatch(AVal.StoredParam::anyObject);
+        final boolean same = v.consts().equals(alone.consts()) && v.stored().equals(alone.stored())
+                && v.params() == alone.params() && v.completeness() == alone.completeness();
+        return new Valued(guess || same ? alone : v, gaps.limits(), !complete);
+    }
+
+    /**
+     * The one site of a call. Must be one: places are told apart by it, and inputs of methods calling each other would
+     * have new ones each time they're made, without end.
+     */
+    private Site one(Site site) {
+        return sites.computeIfAbsent(site.call(), k -> site);
     }
 
     /** Adds each combination of what a call passes for the parameters asked about. */
@@ -748,7 +892,8 @@ final class ConstantInputResolver {
             deciding(in, s.args()[p].value().selectors()).stream().filter(d -> d.site() != null)
                     .forEach(d -> byKey.add(d.passedBy(s).with(open, d.kind())));
         }
-        for (Hit h : a.chosen()) {
+        for (Hit c : a.chosen()) {
+            final Hit h = new Hit(c.value(), one(c.site()), c.route(), c.servedClass(), c.open(), c.row());
             if (!byKey.isEmpty()) {
                 put(found, h.value(), byKey);
                 continue;
@@ -759,7 +904,7 @@ final class ConstantInputResolver {
         for (Gap g : a.gaps()) {
             // looked up by the caller: what isn't known there is its call's
             put(found, UNKNOWN, Set.of(g.at() == null ? Place.at(s, true, g.kind(), g.causes())
-                    : new Place(g.at(), null, null, true, g.kind(), g.causes())));
+                    : new Place(one(g.at()), null, null, true, g.kind(), g.causes())));
         }
         for (AVal.StoredParam stored : v.stored()) {
             kept(n, s, stored, found);

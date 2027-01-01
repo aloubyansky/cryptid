@@ -148,6 +148,35 @@ public interface CallResolver {
     }
 
     /**
+     * The constants parameters of a method are given where an argument of a call in it is one of them if others say so,
+     * e.g. {@code own ? name : "MD5"}: only those given together with what selects them.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param params the parameters the argument may be, one bit per parameter index
+     * @param selectors those selecting it
+     * @param call the call in the method
+     * @param arg the argument's index
+     * @param gaps receives where what's given isn't known
+     * @return the constants, each at the site choosing it
+     */
+    default List<Hit> resolveSelected(String method, long params, long selectors, CallSite call, int arg, Gaps gaps) {
+        return resolve(method, params, gaps);
+    }
+
+    /**
+     * What an argument of a call may be of what fields hold, with what callers give for the parameters selecting it.
+     *
+     * @param method the method, {@code owner.name+descriptor}
+     * @param selectors the parameters selecting it, one bit per parameter index
+     * @param call the call in the method
+     * @param arg the argument's index
+     * @return what it's read from with some caller's input, or {@code null} if that can't be told
+     */
+    default Set<AVal.StoredParam> storedSelected(String method, long selectors, CallSite call, int arg) {
+        return null;
+    }
+
+    /**
      * The value of an argument of a call for the objects the callers of its method give, where
      * their classes decide it, e.g. a getter of a parameter that's overridden.
      *

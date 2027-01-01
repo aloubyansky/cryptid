@@ -110,6 +110,16 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
+        public List<Hit> resolveSelected(String method, long params, long selectors, CallSite call, int arg, Gaps gaps) {
+            return delegate.resolveSelected(method, params, selectors, call, arg, gaps);
+        }
+
+        @Override
+        public Set<AVal.StoredParam> storedSelected(String method, long selectors, CallSite call, int arg) {
+            return delegate.storedSelected(method, selectors, call, arg);
+        }
+
+        @Override
         public Selected selectRows(String method, long selectors, CallSite call, int arg) {
             return delegate.selectRows(method, selectors, call, arg);
         }

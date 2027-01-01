@@ -108,7 +108,8 @@ public interface Flow {
                 }
             }
             if (value.params() != 0) {
-                hits.addAll(callers.resolve(site.method(), value.params(), gaps));
+                hits.addAll(value.selectors() == 0 ? callers.resolve(site.method(), value.params(), gaps)
+                        : callers.resolveSelected(site.method(), value.params(), value.selectors(), site, index, gaps));
             }
             boolean anyRow = true;
             boolean rowsPicked = false;
@@ -125,8 +126,13 @@ public interface Flow {
             }
             // a field set from a parameter, e.g. a constructor's: from the calls that set it, and,
             // read on this, from the objects the method's callers call it on
+            final Set<AVal.StoredParam> selectedOnes = value.selectors() == 0 || value.stored().isEmpty() ? null
+                    : callers.storedSelected(site.method(), value.selectors(), site, index);
             for (AVal.StoredParam p : value.stored()) {
                 final List<AVal.Ref> refs = new ArrayList<>(p.objects());
+                if (selectedOnes != null) {
+                    refs.removeIf(o -> ruledOut(p, o, site.args()[index], selectedOnes));
+                }
                 for (AVal.Ref o : p.objects()) {
                     if (!(o instanceof AVal.PendingKey k)) {
                         continue;
@@ -158,11 +164,31 @@ public interface Flow {
                     if (refs.isEmpty()) {
                         continue;
                     }
-                    p = new AVal.StoredParam(p.method(), p.index(), List.copyOf(refs));
                 }
-                objects.resolve(p, hits, gaps, site.method());
+                objects.resolve(refs.size() == p.objects().size() ? p
+                        : new AVal.StoredParam(p.method(), p.index(), List.copyOf(refs)), hits, gaps, site.method());
             }
             return new Values(local, hits, gaps.list(), gaps.limits(), rowsPicked);
         };
+    }
+
+    /**
+     * Whether an argument isn't what a field of an object holds with what callers pass. Said only of an object it has for
+     * the method alone: what callers' objects add isn't known to what's interpreted with constants. And not of a row
+     * looked up, which is another object once its key is known.
+     *
+     * @param selected what it may be of fields with what callers pass
+     */
+    private static boolean ruledOut(AVal.StoredParam p, AVal.Ref object, AVal alone, Set<AVal.StoredParam> selected) {
+        return object instanceof AVal.Alloc a && !a.row() && has(alone.stored(), p, object) && !has(selected, p, object);
+    }
+
+    private static boolean has(Set<AVal.StoredParam> stored, AVal.StoredParam p, AVal.Ref object) {
+        for (AVal.StoredParam s : stored) {
+            if (s.index() == p.index() && s.method().equals(p.method()) && (s.anyObject() || s.objects().contains(object))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

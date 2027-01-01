@@ -93,11 +93,14 @@ final class MeetingPoints {
     }
 
     /**
-     * What two values are where they meet: selected by the parameters of the branches meeting there, if their constants differ.
+     * What two values are where they meet: selected by the parameters of the branches meeting there, if what's known of
+     * them differs: constants, parameters passed on or put into it, or what fields hold.
      */
     AVal meet(AVal met, AVal arriving, int at) {
         final AVal merged = met.merge(arriving, limits);
-        if (met.consts().isEmpty() || arriving.consts().isEmpty() || met.consts().equals(arriving.consts())) {
+        if (!saysSomething(met) || !saysSomething(arriving) || met.consts().equals(arriving.consts())
+                && met.params() == arriving.params() && met.selectors() == arriving.selectors()
+                && met.stored().equals(arriving.stored())) {
             return merged;
         }
         if (branches == null) {
@@ -108,6 +111,10 @@ final class MeetingPoints {
             returnsSeen = true;
         }
         return merged.selectedBy(at(at));
+    }
+
+    private static boolean saysSomething(AVal v) {
+        return !v.consts().isEmpty() || v.params() != 0 || v.selectors() != 0 || !v.stored().isEmpty();
     }
 
     /** What two returned values are together: the sides of a branch both returning meet at the exit. */

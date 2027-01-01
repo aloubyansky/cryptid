@@ -94,6 +94,22 @@ class LimitsTest {
                 """);
     }
 
+    /** What a caller passes for a parameter that doesn't decide the name isn't asked about, so it takes up no limit. */
+    @Test
+    void inputsOfParametersDecidingTheName() throws Exception {
+        final String code = """
+                static void digest(String alg, String label, int level) throws Exception {
+                    System.out.println(label + level);
+                    MessageDigest.getInstance(alg);
+                }
+                static void label(int i) throws Exception { digest("SHA-256", i == 0 ? "a" : "b", i == 1 ? 2 : 3); }
+                """;
+        assertAssets(List.of("SHA-256 in label"), with(Limit.INPUTS_PER_CALLER, 1), code);
+        final List<String> deciding = assets(with(Limit.INPUTS_PER_CALLER, 1), code.replace("getInstance(alg)",
+                "getInstance(level == 2 ? alg : \"MD5\")"));
+        assertTrue(deciding.stream().anyMatch(a -> a.endsWith(", inputs-per-caller")), deciding.toString());
+    }
+
     @Test
     void combinationsPerCall() throws Exception {
         final String code = """
