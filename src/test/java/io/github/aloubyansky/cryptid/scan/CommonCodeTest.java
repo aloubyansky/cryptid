@@ -1488,7 +1488,6 @@ class CommonCodeTest {
 
     /** A name chosen by a boolean: the caller decides it. */
     @Test
-    @Disabled("P51 in docs/roadmap.md: booleans callers pass aren't followed")
     void nameChosenByABoolean() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static void of(boolean strong) throws Exception { MessageDigest.getInstance(strong ? "SHA-256" : "MD5"); }
@@ -1498,7 +1497,6 @@ class CommonCodeTest {
 
     /** A row of a table picked by the key a caller passes. */
     @Test
-    @Disabled("P52 in docs/roadmap.md: a caller's key picks any row")
     void rowOfACallersKey() throws Exception {
         assertAssets(List.of("SHA-256 in digest"), """
                 static class Md { final String alg; Md(String a) { alg = a; } }
@@ -1506,6 +1504,89 @@ class CommonCodeTest {
                 static void fill() { TABLE.put("u1", new Md("SHA-256")); TABLE.put("u2", new Md("MD5")); }
                 static void of(String uri) throws Exception { MessageDigest.getInstance(TABLE.get(uri).alg); }
                 static void digest() throws Exception { of("u1"); }
+                """);
+    }
+
+    /** As rowOfACallersKey, where another caller's key isn't known: that one may pick any row. */
+    @Test
+    void rowOfACallersKeyAndOfAny() throws Exception {
+        assertAssets(List.of("MD5 in fill", "SHA-256 in digest", "SHA-256 in fill"), """
+                static class Md { final String alg; Md(String a) { alg = a; } }
+                static final Map<String, Md> TABLE = new HashMap<>();
+                static void fill() { TABLE.put("u1", new Md("SHA-256")); TABLE.put("u2", new Md("MD5")); }
+                static void of(String uri) throws Exception { MessageDigest.getInstance(TABLE.get(uri).alg); }
+                static void digest() throws Exception { of("u1"); }
+                static void any() throws Exception { of(System.getProperty("uri")); }
+                """);
+    }
+
+    /**
+     * As rowOfACallersKeyAndOfAny, used through two more methods: the caller whose key isn't known may encrypt with
+     * any row, which must not go with what the other picks.
+     */
+    @Test
+    void rowOfACallersKeyAndOfAnyUsedOnTheWay() throws Exception {
+        assertEquals(List.of("AES-CBC [encrypt, decrypt] in fill", "AES-CBC [encrypt] in known",
+                "DES-56-CBC [encrypt, decrypt] in fill"), functions("""
+                        static class Alg { final String name; Alg(String n) { name = n; } }
+                        static final Map<String, Alg> TABLE = new HashMap<>();
+                        static void fill() {
+                            TABLE.put("u1", new Alg("AES/CBC/NoPadding"));
+                            TABLE.put("u2", new Alg("DES/CBC/NoPadding"));
+                        }
+                        static Cipher make(String uri) throws Exception { return Cipher.getInstance(TABLE.get(uri).name); }
+                        static void encrypt(String uri, Key k) throws Exception { make(uri).init(Cipher.ENCRYPT_MODE, k); }
+                        static void decrypt(String uri, Key k) throws Exception { make(uri).init(Cipher.DECRYPT_MODE, k); }
+                        static void known(Key k) throws Exception { encrypt("u1", k); }
+                        static void any(Key k) throws Exception { encrypt(System.getProperty("uri"), k); }
+                        static void any2(Key k) throws Exception { decrypt(System.getProperty("uri"), k); }
+                        """));
+    }
+
+    /** As rowOfACallersKey, the name looked up passed on to a helper. */
+    @Test
+    void rowOfACallersKeyPassedOn() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static class Md { final String alg; Md(String a) { alg = a; } }
+                static final Map<String, Md> TABLE = new HashMap<>();
+                static void fill() { TABLE.put("u1", new Md("SHA-256")); TABLE.put("u2", new Md("MD5")); }
+                static void of(String name) throws Exception { MessageDigest.getInstance(name); }
+                static void byUri(String uri) throws Exception { of(TABLE.get(uri).alg); }
+                static void digest() throws Exception { byUri("u1"); }
+                """);
+    }
+
+    /** A key the table isn't known to have: none of its rows' names, but not that there's none. */
+    @Test
+    void noRowOfACallersKey() throws Exception {
+        assertAssets(List.of("unknown in digest, open"), """
+                static class Md { final String alg; Md(String a) { alg = a; } }
+                static final Map<String, Md> TABLE = new HashMap<>();
+                static void fill() { TABLE.put("u1", new Md("SHA-256")); TABLE.put("u2", new Md("MD5")); }
+                static void of(String uri) throws Exception { MessageDigest.getInstance(TABLE.get(uri).alg); }
+                static void digest() throws Exception { of("u3"); }
+                """);
+    }
+
+    /** A boolean a caller doesn't know: either name, where it's passed. */
+    @Test
+    void nameChosenByAnUnknownBoolean() throws Exception {
+        assertAssets(List.of("MD5 in digest, open", "SHA-256 in digest, open"), """
+                static void of(boolean strong) throws Exception { MessageDigest.getInstance(strong ? "SHA-256" : "MD5"); }
+                static void digest() throws Exception { of(Boolean.getBoolean("strong")); }
+                """);
+    }
+
+    /** A boolean decides, and an object gives one of the names: only names of objects given count. */
+    @Test
+    void nameOfAnObjectChosenByABoolean() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                interface Conf { String alg(); }
+                static class Sha implements Conf { public String alg() { return "SHA-256"; } }
+                static class Md implements Conf { public String alg() { return "MD5"; } }
+                static void of(Conf c, boolean own) throws Exception { MessageDigest.getInstance(own ? c.alg() : "SHA-1"); }
+                static void digest() throws Exception { of(new Sha(), true); }
+                static Conf other() { return new Md(); }
                 """);
     }
 
@@ -2256,6 +2337,26 @@ class CommonCodeTest {
      * {@code , open} where it's said that it may be another.
      */
     private void assertAssets(List<String> expected, String members) throws IOException {
+        assertEquals(expected, assets(scan(members)));
+    }
+
+    /** The algorithms of a class, each as {@code <name> [<functions>] in <method>}. */
+    private List<String> functions(String members) throws IOException {
+        final List<String> result = new ArrayList<>();
+        for (Component c : scan(members).getComponents()) {
+            final var algorithm = c.getCryptoProperties().getAlgorithmProperties();
+            for (Occurrence o : algorithm == null ? List.<Occurrence> of() : c.getEvidence().getOccurrences()) {
+                final String symbol = o.getSymbol().substring(0, o.getSymbol().indexOf('('));
+                result.add(c.getName() + " " + (algorithm.getCryptoFunctions() == null ? List.of()
+                        : algorithm.getCryptoFunctions().stream().map(f -> f.getName()).toList()) + " in "
+                        + symbol.substring(symbol.lastIndexOf('#') + 1));
+            }
+        }
+        result.sort(null);
+        return result;
+    }
+
+    private Bom scan(String members) throws IOException {
         final Path lib = TestJars.compile(tmp, "lib", Map.of("org/lib/Names.java", LIBRARY), null);
         final Path app = TestJars.compile(tmp, "app", Map.of("org/app/App.java", """
                 package org.app;
@@ -2266,7 +2367,7 @@ class CommonCodeTest {
                 import java.util.Map;
                 import java.util.function.Consumer;
                 import java.util.function.Supplier;
-                                                import javax.crypto.*;
+                import javax.crypto.*;
                 import org.lib.Names;
                 public class App {
                 %s
@@ -2274,8 +2375,8 @@ class CommonCodeTest {
                 """.formatted(members)), lib);
         final ArtifactCoordinates artifact = coords("org.app/app/1.0");
         try (JarCache jars = new JarCache()) {
-            assertEquals(expected, assets(bom(Scans.read(jars, Map.of(artifact, app, coords("org.lib/lib/1.0"), lib),
-                    (a, m) -> !m.contains(".unused(")).scan(artifact))));
+            return bom(Scans.read(jars, Map.of(artifact, app, coords("org.lib/lib/1.0"), lib),
+                    (a, m) -> !m.contains(".unused(")).scan(artifact));
         }
     }
 

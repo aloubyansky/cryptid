@@ -54,11 +54,11 @@ class LimitsTest {
     @Test
     void inputsPerMethod() throws Exception {
         final String code = NAMED + """
-                static void digest(Named n, boolean b) throws Exception {
-                    MessageDigest.getInstance(b ? n.alg() : "SHA-512");
+                static void digest(Named n) throws Exception {
+                    MessageDigest.getInstance(System.nanoTime() > 0 ? n.alg() : "SHA-512");
                 }
-                static void sha() throws Exception { digest(new Sha(), true); }
-                static void md() throws Exception { digest(new Md(), true); }
+                static void sha() throws Exception { digest(new Sha()); }
+                static void md() throws Exception { digest(new Md()); }
                 """;
         assertAssets(List.of("MD5 in digest", "SHA-256 in digest", "SHA-512 in digest"), Limits.defaults(), code);
         // their classes are taken together, which gives the same here, but it isn't known to

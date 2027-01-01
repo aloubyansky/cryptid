@@ -810,6 +810,11 @@ public record AVal(Set<Object> consts, Completeness completeness, long params, S
         return split == null ? result : result.withSplit(new Split(split.rest.inCaller(args, limits), split.fields));
     }
 
+    /** Whether it's read from what a map holds for a key that depends on the method's parameters. */
+    boolean looksUp() {
+        return stored.stream().anyMatch(s -> s.objects().stream().anyMatch(PendingKey.class::isInstance));
+    }
+
     /**
      * The parameters the value depends on: those it may be, and those selecting it.
      *

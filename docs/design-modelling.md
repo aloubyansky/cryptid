@@ -523,7 +523,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
-| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects (`MethodInputResolver`), and one for constants (`ConstantInputResolver`); `GivenObjects`, `CallerWalk` and `Evaluation` are gone. Left: giving a method both together |
+| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects (`MethodInputResolver`), and one for constants (`ConstantInputResolver`); `GivenObjects`, `CallerWalk` and `Evaluation` are gone. `boolean`s and keys of tables callers pass are followed, too. Giving a method both together goes with D |
 | D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
 
 C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
@@ -813,11 +813,13 @@ The first of the last two rows gives some answers too early, the second only rig
 | | Examples | Jenkins, Keycloak and WildFly |
 | --- | --- | --- |
 | Which constant goes with which object (P54) | wrong names without it | no name changes: each call whose name a constant decides was interpreted with every object its callers give, and none gave another name for another object |
-| `boolean`s as constants (P51) | followed | 74, 74 and 98 entries move to the caller deciding, none reached; same time |
-| The row a caller's key picks (P52) | not followed | 2 of 14 such calls on Keycloak and 11 of 31 on WildFly have callers with known keys |
+| `boolean`s as constants | followed | 74, 74 and 98 entries move to the caller deciding, none reached; same time |
+| The row a caller's key picks | not followed | 2 of 14 such calls on Keycloak and 11 of 31 on WildFly have callers with known keys |
 | A name an object gives, passed to a helper (P53) | right with the objects callers give used for every call's arguments | that takes 38 s of detecting instead of 18 on Keycloak, 65 instead of 20 on WildFly, and about 200 `unknown`s more on each |
 
-So giving both together isn't what's missing most. Proposed: P51 and P52 complete C, as both are about constants and need no walk of their own; P53 and P54 go with D, one walk for objects and constants.
+So giving both together isn't what's missing most. `boolean`s and keys callers pass complete C, as both are about constants and need no walk of their own; P53 and P54 go with D, one walk for objects and constants.
+
+**A row a caller's key picks** is reported at the caller passing the key, as chosen there (`CallResolver.selectRows`). Callers whose keys aren't known have a finding of their own, with every row as an alternative and what they do with it: a caller decrypting with any row isn't part of what the one encrypting with a known row does. What's unknown about the rows, e.g. one read from a file, is said of that finding.
 
 ##### Limits (agreed 2027-01-01)
 

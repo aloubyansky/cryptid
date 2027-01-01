@@ -25,7 +25,7 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
             .thenComparing(Site::signature);
 
     /**
-     * The site of a call, with its {@code String} and {@code int} arguments that carry constants
+     * The site of a call, with its arguments of types values are resolved for that carry constants
      * or parameter provenance.
      *
      * @param c the call
@@ -49,14 +49,14 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
 
     /**
      * Whether arguments of a type are indexed: {@code int}, and objects, e.g. a {@code String} or
-     * a library's static field, the values specs turn into names and sizes.
+     * a library's static field, the values specs turn into names and sizes, and {@code boolean}, which chooses one.
      *
      * @param type the parameter type
-     * @return {@code true} for {@code int} and class types
+     * @return {@code true} for {@code int}, {@code boolean} and class types
      */
     static boolean isResolvableType(ClassDesc type) {
         final String d = type.descriptorString();
-        return d.charAt(0) == 'L' || d.equals("I");
+        return d.charAt(0) == 'L' || d.equals("I") || d.equals("Z");
     }
 
     /**

@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -238,6 +239,7 @@ final class ConstantInputResolver {
     private final Interpreted facts;
     private final Calls program;
     private final CallResolver objects;
+    private final ObjectCalls rows;
     private final Function<String, List<Site>> sitesOf;
     private final Map<Key, Node> nodes = new HashMap<>();
     private final Deque<Node> queue = new ArrayDeque<>();
@@ -254,6 +256,7 @@ final class ConstantInputResolver {
         this.facts = facts;
         this.program = program;
         this.objects = objects;
+        this.rows = new ObjectCalls(objects);
         this.sitesOf = sitesOf;
     }
 
@@ -316,6 +319,11 @@ final class ConstantInputResolver {
             final AVal v = now.args[arg];
             if (now != call && (!v.consts().isEmpty() || v.completeness() == AVal.Completeness.EXACT)) {
                 chosen = v.consts();
+                if (!open && !consts.containsAll(chosen)) {
+                    // Must not add any: consts are of the objects callers give, which this isn't interpreted with
+                    chosen = new LinkedHashSet<>(chosen);
+                    chosen.retainAll(consts);
+                }
                 orOther = v.completeness() != AVal.Completeness.EXACT || v.params() != 0 || !v.stored().isEmpty();
             }
             all &= !orOther && !chosen.isEmpty();
@@ -343,6 +351,65 @@ final class ConstantInputResolver {
             }
         }
         return new Selected(new ArrayList<>(hits.values()), atCall, gaps.list(), all && !atCall, limits);
+    }
+
+    /** What the rows of maps hold that keys a method's callers pass pick, see {@link CallResolver#selectRows}. */
+    synchronized Selected selectRows(String method, long selectors, CallSite call, int arg) {
+        final long naming = naming(method, selectors);
+        if (naming == 0) {
+            return Selected.atCallOnly();
+        }
+        final Node n = ask(method, naming, null);
+        final Set<Limit> limits = EnumSet.noneOf(Limit.class);
+        limits.addAll(n.limits);
+        final Gaps gaps = new Gaps();
+        final Map<List<Object>, Hit> hits = new LinkedHashMap<>();
+        boolean anyRow = false;
+        for (List<Alt> in : n.inputs.all()) {
+            final CallSite now = given(method, in, call, limits);
+            if (now == null) {
+                // not called with these
+                continue;
+            }
+            final AVal v = now.args[arg];
+            final List<Hit> named = new ArrayList<>();
+            final Set<AVal.StoredParam> rest = new HashSet<>();
+            final Gaps ofRow = new Gaps();
+            if (now != call && !v.looksUp()) {
+                final Set<AVal.StoredParam> visited = new HashSet<>();
+                for (AVal.StoredParam s : v.stored()) {
+                    rows.expand(s, visited, named, rest, ofRow, method);
+                }
+            }
+            final Set<Place> deciding = deciding(in, -1L);
+            if (now == call || v.looksUp() || v.params() != 0 || !rest.isEmpty()
+                    || deciding.stream().allMatch(at -> at.site() == null)) {
+                // the key isn't known, or what's in its row comes from elsewhere still
+                anyRow = true;
+                continue;
+            }
+            final boolean orOther = v.completeness() != AVal.Completeness.EXACT && !v.orOnlyNull() || !ofRow.list().isEmpty();
+            final Set<Object> names = new LinkedHashSet<>(v.consts());
+            named.forEach(h -> names.add(h.value()));
+            for (Place at : deciding) {
+                if (at.site() == null) {
+                    anyRow = true;
+                    continue;
+                }
+                for (Object c : names) {
+                    add(hits, c, at, orOther);
+                }
+                if (orOther) {
+                    gaps.add(names.isEmpty() ? Gap.Kind.UNKNOWN : Gap.Kind.OPEN, at.site().callerMethod(), at.site(),
+                            at.route(),
+                            v.causes());
+                }
+            }
+            for (Gap g : ofRow.list()) {
+                gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
+            }
+        }
+        return new Selected(new ArrayList<>(hits.values()), anyRow, gaps.list(), !anyRow, limits);
     }
 
     /**
@@ -398,7 +465,7 @@ final class ConstantInputResolver {
 
     /**
      * The parameters among some whose value can name a choice: of types a caller can pass a
-     * constant of, {@code String}, {@code int} and enums. A choice by an object's state, e.g. a
+     * constant of, {@code String}, {@code int}, {@code boolean} and enums. A choice by an object's state, e.g. a
      * message's, isn't made where the object is passed.
      */
     private long naming(String method, long params) {
@@ -416,7 +483,7 @@ final class ConstantInputResolver {
     }
 
     private boolean namesChoice(String descriptor) {
-        if (descriptor.equals("I") || descriptor.equals("Ljava/lang/String;")) {
+        if (descriptor.equals("I") || descriptor.equals("Z") || descriptor.equals("Ljava/lang/String;")) {
             return true;
         }
         if (!descriptor.startsWith("L")) {
@@ -675,7 +742,17 @@ final class ConstantInputResolver {
                 put(found, in.get(k).value(), places(in.get(k), at -> at.passedBy(s)));
             }
         }
+        // looked up by what the caller is given: who chose the key chose the row
+        final Set<Place> byKey = new LinkedHashSet<>();
+        if (s.call().args[p].looksUp() && !then.call().args[p].looksUp()) {
+            deciding(in, s.args()[p].value().selectors()).stream().filter(d -> d.site() != null)
+                    .forEach(d -> byKey.add(d.passedBy(s).with(open, d.kind())));
+        }
         for (Hit h : a.chosen()) {
+            if (!byKey.isEmpty()) {
+                put(found, h.value(), byKey);
+                continue;
+            }
             final Hit x = h.row() == null ? h : h.passedBy(s, new Route(s, null));
             put(found, h.value(), Set.of(new Place(x.site(), null, x, x.open(), null, Set.of())));
         }

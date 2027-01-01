@@ -110,6 +110,11 @@ class DemandCallIndexEquivalenceTest {
         }
 
         @Override
+        public Selected selectRows(String method, long selectors, CallSite call, int arg) {
+            return delegate.selectRows(method, selectors, call, arg);
+        }
+
+        @Override
         public List<Call> callsReaching(String method) {
             return delegate.callsReaching(method);
         }

@@ -1006,15 +1006,28 @@ final class HeapView {
         return sorted(rows);
     }
 
-    /** A field's value with its untagged stored parameters tagged with objects. */
+    /**
+     * A field's value with its untagged stored parameters tagged with objects. Where these are looked up by a key passed in,
+     * the parameters making the key select it.
+     */
     private AVal tag(AVal value, List<Ref> objects) {
         final Set<AVal.StoredParam> tagged = new HashSet<>();
         for (AVal.StoredParam p : value.stored()) {
             tagged.add(p.anyObject() ? new AVal.StoredParam(p.method(), p.index(), objects) : p);
         }
         return new AVal(value.consts(), value.completeness(), 0, AVal.union(Set.of(), tagged, reads.limits()), value.objects(),
-                0,
-                value.causes());
+                selecting(objects), value.causes());
+    }
+
+    /** The parameters keys pending among some objects are made from, one bit each. */
+    private long selecting(List<Ref> objects) {
+        long params = 0;
+        for (Ref o : objects) {
+            if (o instanceof PendingKey k) {
+                params |= reads.pending(k).params();
+            }
+        }
+        return params;
     }
 
     private static List<Ref> sorted(Collection<Ref> refs) {

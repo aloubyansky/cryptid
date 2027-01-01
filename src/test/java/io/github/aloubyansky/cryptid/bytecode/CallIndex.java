@@ -278,6 +278,12 @@ public final class CallIndex implements CallResolver {
     }
 
     @Override
+    public Selected selectRows(String method, long selectors, CallSite call, int arg) {
+        return whole == null ? constants.selectRows(method, selectors, call, arg)
+                : Asked.of(whole, () -> constants().selectRows(method, selectors, call, arg));
+    }
+
+    @Override
     public List<Hit> resolveOnReceiver(String method, AVal.StoredParam stored, Gaps gaps) {
         if (whole == null) {
             return CallResolver.super.resolveOnReceiver(method, stored, gaps);

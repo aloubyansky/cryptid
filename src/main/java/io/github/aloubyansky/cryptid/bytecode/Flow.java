@@ -29,8 +29,10 @@ public interface Flow {
      * @param gaps where the answer may be incomplete, in {@link Gap#ORDER}; empty if the constants
      *        found are all the value may be, as far as followed
      * @param limits the limits that made the answer less precise
+     * @param rowsPicked whether it's looked up by a key passed in, where some callers' keys are known and others' aren't:
+     *        the rows looked up at the call, and a gap there, are of the others only
      */
-    record Values(Set<Object> local, List<Hit> fromCallers, List<Gap> gaps, Set<Limit> limits) {
+    record Values(Set<Object> local, List<Hit> fromCallers, List<Gap> gaps, Set<Limit> limits, boolean rowsPicked) {
 
         /**
          * Whether the value at the call itself may be other than its constants and sources.
@@ -89,7 +91,7 @@ public interface Flow {
                         site.method(), null, null, value.causes());
             }
             if (callers == null) {
-                return new Values(value.consts(), List.of(), gaps.list(), gaps.limits());
+                return new Values(value.consts(), List.of(), gaps.list(), gaps.limits(), false);
             }
             Set<Object> local = value.consts();
             if (value.selectors() != 0 && !local.isEmpty()) {
@@ -108,6 +110,19 @@ public interface Flow {
             if (value.params() != 0) {
                 hits.addAll(callers.resolve(site.method(), value.params(), gaps));
             }
+            boolean anyRow = true;
+            boolean rowsPicked = false;
+            if (value.selectors() != 0 && value.looksUp()) {
+                // looked up by what callers pass: a key one of them chooses picks the row
+                final Selected picked = callers.selectRows(site.method(), value.selectors(), site, index);
+                gaps.limited(picked.limits());
+                hits.addAll(picked.atCallers());
+                for (Gap g : picked.gaps()) {
+                    gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
+                }
+                anyRow = picked.atCall();
+                rowsPicked = anyRow && !picked.atCallers().isEmpty();
+            }
             // a field set from a parameter, e.g. a constructor's: from the calls that set it, and,
             // read on this, from the objects the method's callers call it on
             for (AVal.StoredParam p : value.stored()) {
@@ -116,8 +131,11 @@ public interface Flow {
                     if (!(o instanceof AVal.PendingKey k)) {
                         continue;
                     }
-                    // a lookup by what the method's callers pass, which isn't followed up to them: any row
                     refs.remove(k);
+                    if (!anyRow) {
+                        continue;
+                    }
+                    // by a key some caller doesn't know: any row
                     final List<AVal.Ref> rows = objects.rows(k);
                     if (rows.isEmpty()) {
                         gaps.add(p.objects().size() > 1 || !value.consts().isEmpty() ? Gap.Kind.OPEN : Gap.Kind.UNKNOWN,
@@ -144,7 +162,7 @@ public interface Flow {
                 }
                 objects.resolve(p, hits, gaps, site.method());
             }
-            return new Values(local, hits, gaps.list(), gaps.limits());
+            return new Values(local, hits, gaps.list(), gaps.limits(), rowsPicked);
         };
     }
 }

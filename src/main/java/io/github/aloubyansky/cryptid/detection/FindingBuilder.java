@@ -54,8 +54,11 @@ final class FindingBuilder {
      *
      * @param local those chosen in the call's method, and the rows of a table looked up there
      * @param fromCallers those callers pass
+     * @param forOthers the rows of a table looked up by a key passed in, where some callers' keys are known and
+     *        {@code fromCallers} has what these pick: what it may be for the other callers
      */
-    record ArgumentValues(List<CryptoEvent.Value> local, List<CallerValue> fromCallers) {
+    record ArgumentValues(List<CryptoEvent.Value> local, List<CallerValue> fromCallers,
+            List<CryptoEvent.Value> forOthers) {
     }
 
     /**
@@ -99,11 +102,14 @@ final class FindingBuilder {
         final Set<Object> passed = new HashSet<>();
         final DetectionSite at = site(root);
         final List<Arg> args = root.spec().args();
+        boolean others = false;
         for (int i = 0; i < args.size(); i++) {
             if (args.get(i).value() != null && args.get(i).index() < root.site().args().length) {
                 final AVal arg = root.site().args()[args.get(i).index()];
                 final boolean parameter = arg.params() != 0 && arg.stored().isEmpty();
-                for (CallerValue p : values.of(root, i, at).fromCallers()) {
+                final ArgumentValues v = values.of(root, i, at);
+                others |= !v.forOthers().isEmpty();
+                for (CallerValue p : v.fromCallers()) {
                     if (parameter) {
                         passed.add(p.value().constant());
                     }
@@ -123,6 +129,11 @@ final class FindingBuilder {
         final boolean several = passed.size() > 1;
         callers.forEach((caller, route) -> result
                 .add(new One(caller, values).build(root, callIndex.chain(route), several && route == null)));
+        if (others) {
+            // Must be one of its own: what other callers do with any row, e.g. decrypt, isn't in those of the ones
+            // picking one
+            result.add(new One(null, values).build(root, CallChain.ROOT, false));
+        }
         return result;
     }
 
@@ -328,7 +339,8 @@ final class FindingBuilder {
         /**
          * An argument's values: those of its method, and those passed by this finding's caller or a call
          * between it and the argument's, e.g. it chose the algorithm and a helper it calls the mode; or
-         * all callers', as alternatives, where none of these passes one.
+         * all callers', as alternatives, where none of these passes one. Where callers pick rows of a
+         * table and none of them is this finding's, any row.
          */
         private List<CryptoEvent.Value> own(ArgumentValues v, CallChain path) {
             if (v.fromCallers().isEmpty()) {
@@ -342,7 +354,9 @@ final class FindingBuilder {
                     own.add(p.value());
                 }
             }
-            if (own.size() == local) {
+            if (own.size() == local && !v.forOthers().isEmpty()) {
+                own.addAll(v.forOthers());
+            } else if (own.size() == local) {
                 for (CallerValue p : v.fromCallers()) {
                     own.add(p.value());
                 }

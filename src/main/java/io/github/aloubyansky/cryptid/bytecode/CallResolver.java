@@ -133,6 +133,21 @@ public interface CallResolver {
     Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg);
 
     /**
+     * What an argument is where a lookup in a map by what a parameter is given decides it, e.g. {@code
+     * TABLE.get(uri).name}: for a key a caller chooses, what its row holds, chosen by that caller.
+     *
+     * @param method the method looking it up, {@code owner.name+descriptor}
+     * @param selectors the parameters deciding, one bit per parameter index
+     * @param call the call in the method
+     * @param arg the argument's index
+     * @return the constants, each at a caller's site choosing the key; also at the call where some key isn't known, so that
+     *         it may be any row
+     */
+    default Selected selectRows(String method, long selectors, CallSite call, int arg) {
+        return Selected.atCallOnly();
+    }
+
+    /**
      * The value of an argument of a call for the objects the callers of its method give, where
      * their classes decide it, e.g. a getter of a parameter that's overridden.
      *

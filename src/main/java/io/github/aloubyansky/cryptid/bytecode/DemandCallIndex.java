@@ -141,6 +141,11 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
+    public Selected selectRows(String method, long selectors, CallSite call, int arg) {
+        return constants.selectRows(method, selectors, call, arg);
+    }
+
+    @Override
     public LimitMeter limits() {
         return limits;
     }

@@ -251,8 +251,10 @@ public final class CryptoDetector {
             }
         }
         final List<CryptoEvent.Value> local = new ArrayList<>();
+        // what the callers picking a row don't have
+        final List<CryptoEvent.Value> anyRow = values.rowsPicked() ? new ArrayList<>() : local;
         if (values.local().isEmpty() && unknownHere[0]) {
-            local.add(new CryptoEvent.Value(arg.value(), CryptoEvent.UNKNOWN_ALGORITHM, loc.withMarks(marks.get(loc.code()))));
+            anyRow.add(new CryptoEvent.Value(arg.value(), CryptoEvent.UNKNOWN_ALGORITHM, loc.withMarks(marks.get(loc.code()))));
         }
         for (Object constant : values.local()) {
             final Object c = registered(spec, arg, matcher.name(arg.value(), constant, registries), loc);
@@ -279,12 +281,12 @@ public final class CryptoDetector {
                 fromCallers.add(new CallerValue(site.call(), hit.route(), value));
             } else if (hit.row().by() == null) {
                 // looked up in the call's method: its alternatives, each located where its row is made
-                local.add(value);
+                anyRow.add(value);
             } else {
                 fromCallers.add(new CallerValue(hit.row().by().call(), hit.route(), value));
             }
         }
-        return new ArgumentValues(local, fromCallers);
+        return new ArgumentValues(local, fromCallers, anyRow == local ? List.of() : anyRow);
     }
 
     /**
