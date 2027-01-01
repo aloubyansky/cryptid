@@ -902,6 +902,24 @@ So two of the guarantees don't hold: objects aren't followed like values, whatev
 
 **Order** (agreed 2027-01-01): `CallChain` first, which changes no CBOM; then `ObjectCallResolver` with today's answers in place of `CryptoCallIndex`' walk, no change either; then dispatch and all JARs, tried in a scratch copy before, as its cost isn't known.
 
+##### Objects through overridden methods and into all JARs, tried (2027-01-01)
+
+In a scratch copy, `targetOf` and the rule in `callers` gave way to one question to the engine, which methods a call may run, in any JAR, with their interpretations. The five examples of P56 are right. What it took, by what went wrong on the way:
+
+- **What a method does with an object is found once per question**, whatever the calls it came by; only who it's returned to depends on these. Followed anew for each way in, Bouncy Castle alone didn't end.
+- **An object can escape**: Spring's `FactoryBean.getObject()` returns a `SecureRandom` as an `Object`, which is then any bean or attribute in Spring and Jetty: 33,000 parameters on Jenkins, nothing found, 199 s instead of 14. So a limit on the parameters and objects one object is followed through, `places-per-object`, 500 by default (agreed 2027-01-01), a setting that's reported. Of 3,020 questions on Keycloak and 3,598 on WildFly, the last call was found after 141 at most; limits of 200, 500 and 1,000 give the same CBOMs on all three. Ordinary code it would hit: a helper making a cipher for hundreds of callers. It has to hold for the search of what's returned, too, which took most of the time.
+- **The classes of the objects callers give decide** which method runs, as for values: without, a cipher given to one of two implementations is said to encrypt and decrypt. Asked for every call it took WildFly 101 s of detecting instead of 24; asked only for calls on the way to something found, nothing measurable. Not done yet for objects a factory returns.
+
+| | Jenkins | Keycloak | WildFly |
+| --- | --- | --- | --- |
+| Reached uses saying more of what they do | 0 | 3 | 56 |
+| Others saying more | 3 | 63 | 181 |
+| Places whose `unknown` has names now | 0 | 4 | 5 |
+| Names gone, other than `unknown` | 0 | 0 | 0 |
+| Detecting, s (one or two runs, limit 500) | 4.5 to 7.5 | 18.7 to 20.5 | 22.4 to 24.6 |
+
+Not checked against the sources yet: the entries themselves, among them xmlsec's `JCEMapper`, whose ciphers get `encapsulate` and `decapsulate`.
+
 ##### Limits (agreed 2027-01-01)
 
 A limit trades precision for time or size. Which value is right depends on the program, so each is a setting, and a user is told when one matters:

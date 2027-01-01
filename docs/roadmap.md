@@ -14,15 +14,14 @@ What's next, and everything still open. This is the only list: other documents s
 
 ## Next
 
-Proposed from the [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause over Jenkins, Keycloak and a sample of its dependencies.
+In the order agreed 2027-01-01:
 
-1. **APIs without specs**: XML signatures (A6), OCSP (A2) and the default TLS (A5), 3 or fewer each.
-2. **What runs and is marked not reached**: what Jenkins' views call (R2), 8 places with XStream's and winstone; what else Quarkus creates (R5), 8 uses.
-3. **The value analysis made easier to follow** (S1): [all its mechanisms stay](quality-plan.md#which-mechanisms-are-needed-measured-2026-12-29), so by how they're laid out.
-4. **Calls marked reached that never run** (R6), 18 of 100 sampled: the libraries not shipped first.
-5. **Sizes** (P4, P23), 16 places, and names in our terms (P22, P24), on the simplified code.
+1. **Objects followed like values** (P56, P6), the last step of D in the [design modelling](design-modelling.md#objects-through-overridden-methods-and-into-all-jars-tried-2027-01-01): tried, to be built.
+2. **Objects kept in fields** (P23).
+3. **Scoring the three applications again**, and a new [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause: the one there is predates most of the refactoring.
+4. **Then by the new ranking**, between the value analysis' gaps below and what the last ranking had first: APIs without specs (A6, A2, A5), what runs and is marked not reached (R2, R5), calls marked reached that never run (R6), sizes and names (P4, P22, P24).
 
-What a reader of the CBOM gets (C1 to C3) has no place in the ranking, as nothing scores it. The rest of [Accuracy](#accuracy) is on hold: it fixes few of the places reviewed, or none.
+Threads on the one table of facts, and splitting the largest classes (S1, S2), come after 1, unless run time asks for it earlier. What a reader of the CBOM gets (C1 to C3) has no place in a ranking, as nothing scores it.
 
 ## Accuracy
 
@@ -35,7 +34,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | P1 | Which size goes with which name (D18). An object with several names, or what a generator initialized again makes, is given no size. One with a single name is given all its sizes, **also wrong ones**, set for another name in a finding of its own | Without a size: Elytron's `SelfSignedX509CertificateAndSigningKey:367`, `DSA` on WildFly. Wrong: `DSA-256` there on Keycloak, `RSA-256` at Elytron's `CredentialStoreCommand:617` and `:894`, 256 being meant for `EC`; `DESede128-CBC` and `DESede256-CBC` at Bouncy Castle's `OpenSSHPrivateKeyUtil`, where the trees gave `DESede-CBC`. Likewise a name and a size kept in two objects passed together, where other callers pass others of the same classes: `gen(new Name("AES"), new Size(256))` and `gen(new Name("Blowfish"), new Size(128))` give `AES-128` and `Blowfish-256`, too, as inputs are told apart by class | Pairing values chosen together: a value records the parameters that select it (`AVal.selectors`), the finding ignores them; for branches, which branch set it. First of this list, as it's the one giving wrong results | `StatedAssetsTest.sizesArePairedWithTheNamesChosenWithThem`, `CommonCodeTest.sizesOfTheObjectsNamingTheAlgorithms`, `sizesOfObjectsPassedTogether` (disabled) |
 | P3 | Whether an array's elements are all used or one of them is | `setEnabledProtocols` with TLS 1.2 and 1.3 is as code choosing one of the two | Options that hold several values; the elements told from a choice by where they're stored | |
 | P4 | Lengths of arrays | `new SecretKeySpec(new byte[32], "AES")` has no size; IVs and salts likewise: 6 reached places on Jenkins, 1 of 73 sampled in Keycloak's dependencies | Following an array's length as a value | `StatedAssetsTest.aKeyOfAnArraysLength` (disabled) |
-| P5 | A lookup by what a method's callers pass isn't followed up to them: all the table's rows are given, though a caller may pass a constant; a map in another artifact's static field, looked up directly, gives only its cause | A helper `algorithm(String id)` over a constant table, called with constants | Resolving a pending key at each caller | |
+| P5 | A map in another artifact's static field, looked up directly, gives only its cause | Found before there was one table of facts for all JARs; to be checked whether it's still so. Keys a caller passes are followed up to it since 2027-01-01 | | |
 | P6 | Objects aren't followed into other artifacts, and of several routes a value comes down only the first is | A helper in another JAR setting a generator's size: `AES` instead of `AES-192` | Detection asking the program for a method's interpretation, whatever its artifact | |
 | P9 | The place of a value that isn't the algorithm's name | Keycloak's `EphemeralKey:44` chooses the curve `secp256r1`: `EC-secp256r1` is reported at `KeyUtils:88`, which names `EC` | More than one place for an asset, each saying what is chosen there | |
 | P10 | A shared creator's sizes are those of the callers that say one | `AESEngine.newInstance` is `AES-128` for Frodo's caller, other callers' keys being unknown | An unknown size as an alternative among known ones | |
