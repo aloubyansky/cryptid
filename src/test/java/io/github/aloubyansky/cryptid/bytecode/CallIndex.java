@@ -9,9 +9,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.Limits;
 import io.github.aloubyansky.cryptid.program.Calls;
 import io.github.aloubyansky.cryptid.program.ClassInfo;
@@ -22,7 +23,8 @@ import io.github.aloubyansky.cryptid.program.JarModels;
  * The reference for {@link DemandCallIndex}, in the tests only: the index of the calls into the
  * analyzed classes of all artifacts, filled by interpreting every method of every artifact, as
  * phase A did before detection-driven analysis (docs/foundation.md). Resolves values passed into
- * a method from its callers, within an artifact and across artifacts, through {@link Callers}.
+ * a method from its callers, within an artifact and across artifacts, through {@link
+ * ConstantInputResolver}.
  *
  * <p>
  * It records, for every call to a method of an analyzed class, the constants and parameter
@@ -45,6 +47,36 @@ import io.github.aloubyansky.cryptid.program.JarModels;
  */
 public final class CallIndex implements CallResolver {
 
+    /** What a caller computes or chooses by what it's given isn't followed. */
+    private static final Interpreted NOTHING_INTERPRETED = new Interpreted() {
+        private final LimitMeter limits = new LimitMeter(Limits.defaults());
+
+        @Override
+        public <T> Optional<T> ask(Supplier<T> question) {
+            return Optional.of(question.get());
+        }
+
+        @Override
+        public void leaveOpen() {
+            throw new IllegalStateException();
+        }
+
+        @Override
+        public LimitMeter limits() {
+            return limits;
+        }
+
+        @Override
+        public List<CallSite> callsGiven(String method, MethodInput input, Set<Limit> reached) {
+            return null;
+        }
+
+        @Override
+        public Set<Object> constantsOf(AVal value) {
+            return value.exactConsts();
+        }
+    };
+
     private final Set<String> analyzedClasses;
     private final Hierarchy hierarchy;
     private final Calls calls;
@@ -54,6 +86,8 @@ public final class CallIndex implements CallResolver {
     private final StoresAtCalls stores;
     private final Map<String, List<Site>> byInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Site>> byDeclaring;
+    private ConstantInputResolver constants;
+    private int round = -1;
     private final Map<String, List<Call>> callsByInvoked = new ConcurrentHashMap<>();
     private Map<String, List<Call>> callsByDeclaring;
     /** The calls recorded, by their sites, without an index of the whole program behind this one. */
@@ -203,18 +237,44 @@ public final class CallIndex implements CallResolver {
         callsByInvoked.forEach((key, c) -> found.computeIfAbsent(hierarchy.declaring(key), k -> new ArrayList<>()).addAll(c));
         found.values().forEach(c -> c.sort(Call.ORDER));
         callsByDeclaring = found;
+        constants = constantsOf(whole == null ? NOTHING_INTERPRETED : whole.interpreted());
+    }
+
+    private ConstantInputResolver constantsOf(Interpreted methods) {
+        return new ConstantInputResolver(methods, calls, this, source -> byDeclaring.getOrDefault(source, List.of()));
+    }
+
+    /** What callers pass, as of the last round of the index behind this one. */
+    private synchronized ConstantInputResolver constants() {
+        if (round != whole.rounds()) {
+            round = whole.rounds();
+            constants = constantsOf(whole.interpreted());
+        }
+        return constants;
     }
 
     @Override
     public List<Hit> resolve(String method, long params, String on, Gaps gaps) {
-        return Callers.resolve(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, params, on, gaps,
-                new LongAdder(), null);
+        if (whole == null) {
+            return constants.resolve(method, params, on, gaps);
+        }
+        final Gaps[] found = new Gaps[1];
+        final List<Hit> hits = Asked.of(whole, () -> {
+            // of the last round only
+            found[0] = new Gaps();
+            return constants().resolve(method, params, on, found[0]);
+        });
+        if (gaps != null) {
+            found[0].list().forEach(gaps::add);
+            gaps.limited(found[0].limits());
+        }
+        return hits;
     }
 
     @Override
     public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg) {
-        return Callers.select(calls, source -> byDeclaring.getOrDefault(source, List.of()), method, selectors, consts,
-                open);
+        return whole == null ? constants.select(method, selectors, consts, open, call, arg)
+                : Asked.of(whole, () -> constants().select(method, selectors, consts, open, call, arg));
     }
 
     @Override

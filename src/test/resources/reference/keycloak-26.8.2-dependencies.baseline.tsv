@@ -51,7 +51,8 @@ com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.Sec
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SecureStringUtil|<init>()V|89	AES-GCM	size	missed
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SecureStringUtil|<init>()V|89	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.SecureStringUtil|getEncryptedBytes([C)[B|118	iv (initialization-vector for )	missed
-com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.TDSChannel|enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V|1762	key-store (other for )	missed
+com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.TDSChannel|enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V|1762	key-store (other for )	found
+com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.TDSChannel|enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V|1762	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.TDSChannel|enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V|1843	TLS	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.TDSChannel|enableSSL(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V|1843	reached	found
 com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11|com.microsoft.sqlserver.jdbc.Util|getHashedSecret([Ljava/lang/String;)Ljava/lang/String;|1069	SHA-256	found
@@ -216,18 +217,24 @@ org.postgresql:postgresql:42.7.13|org.postgresql.ssl.PKCS12KeyManager|<init>(Lja
 org.postgresql:postgresql:42.7.13|org.postgresql.ssl.PKCS12KeyManager|<init>(Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;)V|37	reached	found
 org.twitter4j:twitter4j-core:4.1.2|twitter4j.OAuthAuthorization|generateSignature(Ljava/lang/String;Ltwitter4j/OAuthToken;)Ljava/lang/String;|376	HMAC-SHA-1 uses SHA-1	found
 org.twitter4j:twitter4j-core:4.1.2|twitter4j.OAuthAuthorization|generateSignature(Ljava/lang/String;Ltwitter4j/OAuthToken;)Ljava/lang/String;|376	reached	found
-org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	MD5	found
-org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	SHA-1	found
-org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	SHA-256	found
-org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	SHA-384	found
-org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	SHA-512	found
-org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	SHA-512/256	found
-org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljavax/security/auth/callback/CallbackHandler;Lorg/wildfly/security/sasl/digest/AbstractDigestMechanism$FORMAT;Ljava/nio/charset/Charset;[Ljava/lang/String;Ljava/util/function/Supplier;)V|134	reached	found
 org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|createCipher(Z)Ljavax/crypto/Cipher;|454	iv (initialization-vector for )	found
 org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|createCipher(Z)Ljavax/crypto/Cipher;|454	iv (initialization-vector for )	size	missed
 org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|createCipher(Z)Ljavax/crypto/Cipher;|454	reached	found
 org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|generateNonce()[B|176	DRBG	found
 org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.AbstractDigestMechanism|generateNonce()[B|176	reached	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestClientFactory|81	MD5	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestClientFactory|81	SHA-1	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestClientFactory|81	SHA-256	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestClientFactory|81	SHA-384	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestClientFactory|81	SHA-512	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestClientFactory|81	SHA-512/256	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestClientFactory|81	reached	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestServerFactory|122	MD5	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestServerFactory|122	SHA-1	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestServerFactory|122	SHA-256	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestServerFactory|122	SHA-384	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestServerFactory|122	SHA-512	found
+org.wildfly.security:wildfly-elytron-sasl-digest:2.9.2.SP1|org.wildfly.security.sasl.digest.DigestServerFactory|122	SHA-512/256	found
 org.wildfly.security:wildfly-elytron-sasl-gs2:2.9.2.SP1|org.wildfly.security.sasl.gs2.Gs2|getSaslNameForMechanism(Lorg/ietf/jgss/Oid;Z)Ljava/lang/String;|89	SHA-1	found
 org.wildfly.security:wildfly-elytron-sasl-gs2:2.9.2.SP1|org.wildfly.security.sasl.gs2.Gs2|getSaslNameForMechanism(Lorg/ietf/jgss/Oid;Z)Ljava/lang/String;|89	reached	found
 org.wildfly.security:wildfly-elytron-sasl-scram:2.9.2.SP1|org.wildfly.security.sasl.scram.ScramUtil|getSecureRandom(Ljava/util/Map;)Ljava/security/SecureRandom;|47	reached	found

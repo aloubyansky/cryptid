@@ -29,7 +29,7 @@ import io.github.aloubyansky.cryptid.program.Program;
  * Thread-safe; nothing is interpreted meanwhile, but for a method with an input, which changes nothing
  * others see.
  */
-final class Facts {
+final class Facts implements Interpreted {
 
     private final Program program;
     private final Set<String> analyzedClasses;
@@ -67,13 +67,13 @@ final class Facts {
         return reaching(program.calls(), calls::of, method);
     }
 
-    /** Asks a part of a question, see {@link KeptResults#ask}: empty if it has no answer yet. */
-    <T> Optional<T> ask(Supplier<T> question) {
+    @Override
+    public <T> Optional<T> ask(Supplier<T> question) {
         return kept.ask(question);
     }
 
-    /** Says that the question asked has no answer yet, see {@link KeptResults#leaveOpen}. */
-    void leaveOpen() {
+    @Override
+    public void leaveOpen() {
         kept.leaveOpen();
     }
 
@@ -213,40 +213,19 @@ final class Facts {
         return program.models(program.artifact(artifact).jar());
     }
 
-    /**
-     * What a caller's call gives the parameters of the method it calls, the enum constants it passes
-     * named by their fields.
-     *
-     * @param site the call
-     * @param params the parameters asked about, one bit each
-     * @param reached receives the limit on them, if they're too many
-     * @return each different input, or {@code null} if it gives none of them constants, or too many
-     */
-    List<List<Object>> inputs(Site site, long params, Set<Limit> reached) {
-        final MethodResult caller = site.index() < 0 ? null : kept.of(site.callerMethod());
-        if (caller != null) {
-            for (CallSite cs : caller.calls()) {
-                if (cs.index == site.index()) {
-                    return inputs(cs, params, reached);
-                }
-            }
-        }
-        return null;
-    }
-
-    /** {@link #inputs(Site, long, Set)}, for a call of a method interpreted with an input. */
-    List<List<Object>> inputs(CallSite call, long params, Set<Limit> reached) {
-        return analyzer.combinations(call.args, params, call.method(), reached);
-    }
-
-    /** The analysis's limits. */
-    LimitMeter limits() {
+    @Override
+    public LimitMeter limits() {
         return analyzer.limits();
     }
 
-    /** The calls a method makes with an input, or {@code null} if it can't be interpreted, or isn't yet. */
-    List<CallSite> callsGiven(String method, MethodInput input, Set<Limit> reached) {
+    @Override
+    public List<CallSite> callsGiven(String method, MethodInput input, Set<Limit> reached) {
         return kept.of(method) == null ? null : analyzer.callsGiven(method, input, reached);
+    }
+
+    @Override
+    public Set<Object> constantsOf(AVal value) {
+        return analyzer.constantsOf(value);
     }
 
     /** The objects a value is, by class, in a method given some itself, see {@link Analyzer#objectsOf}. */

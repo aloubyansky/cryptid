@@ -518,7 +518,7 @@ final class MethodInterpreter {
                             field.mayDifferByObject() || !field.stored().isEmpty() ? receiver.params() : 0));
                 }
                 final AVal read = heap.read(field, key, isNameOrSize(fi), receiver, method, index, unknown);
-                frame.push(bound(read), size);
+                frame.push(read, size);
             }
             case PUTSTATIC -> stores.put(index, new Store.ToStatic(key, stored(frame, key)));
             default -> {
@@ -663,7 +663,7 @@ final class MethodInterpreter {
                     result = AVal.PENDING;
                 } else {
                     final AVal evaluated = given.hasConstants() && summary != null && summary.selectors() != 0
-                            ? reads.evaluated(target, summary.selectors(), args, given)
+                            ? reads.evaluated(target, summary.selectors(), args)
                             : given.hasObjects() && summary != null
                                     ? reads.returnedGiven(target, summary, given(receiver, args))
                                     : null;
@@ -704,7 +704,7 @@ final class MethodInterpreter {
             }
         }
         if (!isVoid) {
-            frame.push(bound(result), TypeKind.from(t.returnType()).slotSize());
+            frame.push(result, TypeKind.from(t.returnType()).slotSize());
         }
     }
 
@@ -737,11 +737,6 @@ final class MethodInterpreter {
             return computed == AVal.PENDING ? null : computed.causes();
         }
         return Set.of(AVal.Unknown.of(AVal.Cause.CALL, detail, method, line));
-    }
-
-    /** A value read with the constants given in place of what fields hold. */
-    private AVal bound(AVal value) {
-        return given.bind(value);
     }
 
     private AVal boundValue(Object constant) {

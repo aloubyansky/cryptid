@@ -119,7 +119,7 @@ public interface CallResolver {
      * Resolves where constants selected by a method's parameters are chosen: up its callers as far
      * as the arguments passed for those parameters depend on the callers' own parameters, each
      * caller passing constants given those the call evaluates to with them, where the resolver can
-     * evaluate them (see {@link Evaluation}).
+     * evaluate them (see {@link ConstantInputResolver}).
      *
      * @param method the method, {@code owner.name+descriptor}
      * @param selectors the parameters selecting the constants, one bit per parameter index

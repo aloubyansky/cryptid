@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -29,7 +28,7 @@ import io.github.aloubyansky.cryptid.program.Program;
  *
  * <p>
  * It puts the parts together: {@link Rounds} has the {@link Analyzer} interpret, {@link Facts} is
- * what's known then, {@link Callers}, {@link GivenValues} and {@link Evaluation} follow values over it.
+ * what's known then, {@link Callers}, {@link GivenValues} and {@link ConstantInputResolver} follow values over it.
  *
  * <p>
  * Thread-safe, for questions asked by several threads; interpreting is done by one. Interpretations are
@@ -49,7 +48,8 @@ public final class DemandCallIndex implements CallResolver {
     private final GivenValues givenValues;
     /** declaring method key -> the call sites reaching it, in {@link Site#ORDER} */
     private final KeptResults.Answers<List<Site>> sites;
-    private final LongAdder otherWays = new LongAdder();
+    /** What callers pass, as of the last round. */
+    private volatile ConstantInputResolver constants;
 
     /**
      * Creates an index over a program.
@@ -86,6 +86,7 @@ public final class DemandCallIndex implements CallResolver {
         this.facts = new Facts(program, analyzer, kept, fields, stores);
         this.givenValues = new GivenValues(facts, program.calls(), program.classNames());
         this.sites = kept.answers(this::findSites);
+        this.constants = constants();
     }
 
     @Override
@@ -109,6 +110,7 @@ public final class DemandCallIndex implements CallResolver {
         final boolean more = rounds.next();
         if (more) {
             givenValues.nextRound();
+            constants = constants();
         }
         return more;
     }
@@ -130,23 +132,12 @@ public final class DemandCallIndex implements CallResolver {
 
     @Override
     public List<Hit> resolve(String method, long params, String on, Gaps gaps) {
-        return Callers.resolve(program.calls(), sites::of, method, params, on, gaps, otherWays, this::computed);
+        return constants.resolve(method, params, on, gaps);
     }
 
     @Override
     public Selected select(String method, long selectors, Set<Object> consts, boolean open, CallSite call, int arg) {
-        if (call.index < 0) {
-            return Callers.select(program.calls(), sites::of, method, selectors, consts, open);
-        }
-        return Callers.select(program.calls(), sites::of, method, selectors, consts, open,
-                new Evaluation(facts, call, arg), null);
-    }
-
-    /** What an argument is that a caller computes from what it's given itself. */
-    private Selected computed(Site site, int arg, Route down) {
-        return site.index() < 0 || down == null ? null
-                : Callers.select(program.calls(), sites::of, site.callerMethod(), site.args()[arg].value().selectors(),
-                        Set.of(), true, new Evaluation(facts, site.call(), arg), down);
+        return constants.select(method, selectors, consts, open, call, arg);
     }
 
     @Override
@@ -209,6 +200,10 @@ public final class DemandCallIndex implements CallResolver {
         return program.artifact(artifact).view();
     }
 
+    private ConstantInputResolver constants() {
+        return new ConstantInputResolver(facts, program.calls(), this, sites::of);
+    }
+
     /** The call sites reaching a method, by its declaring key: those of the calls reaching it. */
     private List<Site> findSites(String source) {
         final List<Site> result = new ArrayList<>();
@@ -225,6 +220,11 @@ public final class DemandCallIndex implements CallResolver {
     /** The method a site is in, for tests. */
     String methodOf(int site) {
         return analyzer.methodOf(site);
+    }
+
+    /** The methods as interpreted so far, for tests. */
+    Interpreted interpreted() {
+        return facts;
     }
 
     /** What the program's objects hold, as of the last round. */
@@ -244,16 +244,6 @@ public final class DemandCallIndex implements CallResolver {
      */
     public long methodsInterpreted() {
         return analyzer.interpreted();
-    }
-
-    /**
-     * The number of times a value came down to a call another way than its {@link Route}
-     * says, for logging: what happens to an object made with it there isn't followed.
-     *
-     * @return the other ways, over all questions
-     */
-    public long otherWays() {
-        return otherWays.sum();
     }
 
     /**

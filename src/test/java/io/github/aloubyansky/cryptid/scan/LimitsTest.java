@@ -163,6 +163,21 @@ class LimitsTest {
         assertTrue(assets.stream().noneMatch(a -> a.contains(",")), assets.toString());
     }
 
+    /** More names than {@link Limit#INPUTS_PER_CALLER}, each put together from what another caller gives. */
+    @Test
+    void aHelperOfMoreCallersThanInputsOfOne() throws Exception {
+        final String callers = IntStream.range(0, 300).mapToObj(i -> """
+                static void c%1$d() throws Exception { sized("%1$d"); }
+                """.formatted(i)).collect(Collectors.joining());
+        final List<String> assets = assets(Limits.defaults(), """
+                static void digest(String family, String size) throws Exception { MessageDigest.getInstance(family + size); }
+                static void sized(String size) throws Exception { digest("SHA-", size); }
+                static void last() throws Exception { sized("512"); }
+                """ + callers);
+        assertTrue(assets.containsAll(List.of("SHA-256 in c256", "SHA-512 in last")), assets.toString());
+        assertTrue(assets.stream().noneMatch(a -> a.contains(",")), assets.toString());
+    }
+
     private static Limits with(Limit limit, int value) {
         return Limits.defaults().with(limit, value);
     }

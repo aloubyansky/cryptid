@@ -1449,19 +1449,87 @@ class CommonCodeTest {
                 """);
     }
 
-    /** What's given comes down two ways, and each makes another choice of it. */
+    /** Where a name is put together, one part isn't known: a caller giving another part doesn't hide that (D31). */
+    @Test
+    void partNotKnownOnTheWayDown() throws Exception {
+        assertAssets(List.of("unknown in of, open"), """
+                static MessageDigest of(String family, String bits) throws Exception {
+                    return MessageDigest.getInstance(family + bits);
+                }
+                static void sized(String bits) throws Exception { of(System.getProperty("family"), bits); }
+                static void digest() throws Exception { sized("-256"); }
+                """);
+    }
+
+    /** A name put together from parts chosen in two places is the outermost caller's, where all of it is settled (D31). */
+    @Test
+    void nameOfPartsChosenInTwoPlaces() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                static MessageDigest of(String family, String bits) throws Exception {
+                    return MessageDigest.getInstance(family + bits);
+                }
+                static void sized(String family) throws Exception { of(family, "-256"); }
+                static void digest() throws Exception { sized("SHA"); }
+                """);
+    }
+
+    /** A name chosen by what an enum constant is called. */
+    @Test
+    @Disabled("P50 in docs/roadmap.md: the name of an enum constant isn't followed")
+    void nameOfAnEnumConstant() throws Exception {
+        assertAssets(List.of("SHA-256 in digest"), """
+                enum Alg { PS256, PS512 }
+                static void of(String alg) throws Exception {
+                    MessageDigest.getInstance(alg.equals("PS256") ? "SHA-256" : "SHA-512");
+                }
+                static void digest() throws Exception { of(Alg.PS256.toString()); }
+                """);
+    }
+
+    /**
+     * A method calling itself with a longer name each time: how often isn't known, so neither are the names after the first.
+     */
+    @Test
+    void nameGrowingInARecursion() throws Exception {
+        assertAssets(List.of("-256 in digest", "SHA-256 in digest", "unknown in of, open"), """
+                static void of(String name, int n) throws Exception {
+                    if (n == 0) { MessageDigest.getInstance(name); } else { of("SHA" + name, n - 1); }
+                }
+                static void digest() throws Exception { of("-256", 1); }
+                """);
+    }
+
+    /** A method calling itself with another name for the one given: the last is known, as it stays the same. */
+    @Test
+    void nameTranslatedInARecursion() throws Exception {
+        assertAssets(List.of("SHA-256 in digest", "strong in digest"), """
+                static void of(String name, int n) throws Exception {
+                    if (n == 0) {
+                        MessageDigest.getInstance(name);
+                    } else {
+                        of(name.equals("strong") ? "SHA-256" : "SHA-256".equals(name) ? "SHA-256" : "MD5", n - 1);
+                    }
+                }
+                static void digest() throws Exception { of("strong", 1); }
+                """);
+    }
+
+    /**
+     * What's given comes down two ways, and each makes another choice of it: the caller giving it decides, not those
+     * translating
+     * it (D31).
+     */
     @Test
     void nameChosenOnEachWayDown() throws Exception {
-        assertAssets(List.of("MD5 in digest", "MD5 in first", "MD5 in second", "SHA-256 in digest", "SHA-256 in first",
-                "SHA-256 in second"), """
-                        static MessageDigest of(String kind) throws Exception {
-                            return MessageDigest.getInstance(kind.equals("strong") ? "SHA-256" : "MD5");
-                        }
-                        static void first(String kind) throws Exception { of(kind.equals("a") ? "strong" : "weak"); }
-                        static void second(String kind) throws Exception { of(kind.equals("a") ? "weak" : "strong"); }
-                        static void both(String kind) throws Exception { first(kind); second(kind); }
-                        static void digest() throws Exception { both("a"); }
-                        """);
+        assertAssets(List.of("MD5 in digest", "SHA-256 in digest"), """
+                static MessageDigest of(String kind) throws Exception {
+                    return MessageDigest.getInstance(kind.equals("strong") ? "SHA-256" : "MD5");
+                }
+                static void first(String kind) throws Exception { of(kind.equals("a") ? "strong" : "weak"); }
+                static void second(String kind) throws Exception { of(kind.equals("a") ? "weak" : "strong"); }
+                static void both(String kind) throws Exception { first(kind); second(kind); }
+                static void digest() throws Exception { both("a"); }
+                """);
     }
 
     /**

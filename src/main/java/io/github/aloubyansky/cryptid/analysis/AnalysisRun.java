@@ -144,8 +144,6 @@ public final class AnalysisRun {
             log.infof(
                     "Detected in %d ms, %d ms of it interpreting %d methods in %d rounds",
                     System.currentTimeMillis() - t1, callers.millis(), callers.methodsInterpreted(), callers.rounds());
-            log.debugf("Values coming down to a call another way than the first, which is the one followed: %d",
-                    callers.otherWays());
         }
 
         final CryptoInventory inventory = InventoryMerge.merge(scans, reach, served, options.limits());

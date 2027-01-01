@@ -100,10 +100,9 @@ interface Reads {
      * @param target the method, {@code owner.name+descriptor}
      * @param selectors the selecting parameters, one bit each
      * @param args the call's arguments
-     * @param given the constants the calling method is interpreted with
      * @return what it returns, or {@code null} if that can't be told
      */
-    AVal evaluated(String target, long selectors, AVal[] args, MethodInput given);
+    AVal evaluated(String target, long selectors, AVal[] args);
 
     /**
      * What a method returns, called with objects of some classes, where these may

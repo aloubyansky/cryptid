@@ -523,7 +523,7 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
-| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers: built for objects (`MethodInputResolver`), `CallerWalk` is left for plain values; `GivenObjects` is gone |
+| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects (`MethodInputResolver`), and one for constants (`ConstantInputResolver`); `GivenObjects`, `CallerWalk` and `Evaluation` are gone. Left: giving a method both together |
 | D | Step 6 for objects: what's called on them, and where they go | one `Path` in place of four types |
 
 C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
@@ -548,9 +548,8 @@ flowchart TB
     given["GivenValues"]
     inputs["MethodInputResolver"]
     flow["Flow"]
-    eval["Evaluation"]
     objects["ObjectCalls"]
-    walk["<b>CallerWalk</b>"]
+    constants["ConstantInputResolver"]
     resolver["CallResolver<br/>the questions, an interface"]
   end
   rounds["<b>Rounds</b><br/>interprets until nothing is missing"]
@@ -560,11 +559,11 @@ flowchart TB
     kept["<b>KeptResults</b><br/>final results, and what's missing"]
   end
   analyzer["<b>Analyzer</b>, with StoresAtCalls, ProgramHeap"]
-  index --> rounds & callers & given
-  callers --> eval & objects & walk
+  index --> rounds & callers & given & constants
+  callers --> objects
   given --> inputs
   inputs --> facts
-  eval --> walk & facts
+  constants --> callers & objects & facts
   objects --> resolver
   flow --> resolver
   rounds --> analyzer & apart & kept
@@ -579,7 +578,7 @@ flowchart TB
 | `Analyzer` | one for the program: the queue, the heap, what each method's latest result says | the run | within a round |
 | `Facts` | the calls reaching a method, a call's inputs, a method's calls with an input, what an object is given; from `DemandCallIndex` and `Callers.reaching` | the run | never within a question |
 | `Rounds` | `round`, `tellApart`, `fillHeap`, `keep`; from `DemandCallIndex` | the run | |
-| `CallerWalk` | `Callers.Walk` with its steps' interface | a question | |
+| `ConstantInputResolver` | the constants callers give a method, with where they're chosen; in place of `CallerWalk` and `Evaluation` (step C) | a round | |
 | `MethodResult`; `Site`, `Hit`, `Route`, `Call` and the like, `Gap` | from `Analyzer`, `Callers` and `Flow`, types of their own | | never |
 
 - **`Call` says its artifact only**; whoever needs the analysis asks `Facts`, or `CallResolver.inCaller`.
@@ -695,7 +694,7 @@ static Cipher getCipher(String name, ...) { return Cipher.getInstance(name); }  
 | The argument is | Example | Answered by | Jenkins, Keycloak, WildFly |
 | --- | --- | --- | --- |
 | known in the method | `getInstance("MD5")` | its interpretation | 154, 944, 1,017 |
-| a parameter | `getInstance(name)` | `CallerWalk`, up the callers | 53, 105, 141 |
+| a parameter | `getInstance(name)` | `ConstantInputResolver`, up the callers | 53, 105, 141 |
 | chosen by a parameter | `strong ? "SHA-512" : "MD5"` | the same walk, then the method interpreted with the caller's constants (`Constants`) | 7, 29, 58 |
 | a field of a known object | `conf.alg` | the heap (`ProgramHeap.given`) | 0, 25, 30 |
 | a field of `this` | `this.alg` | `MethodInputResolver` since 2027-01-01, before that a walk of its own | 12, 48, 67 |
@@ -743,14 +742,14 @@ Where it has to differ from a run, it's as all runs are looked at together:
 
 **Steps**, each keeping the three CBOMs the same or better, with time and memory measured:
 
-1. Parameters, and choices made by them. Built 2026-12-31 for what's chosen or put together: `MethodInput` in place of `Constants`, and `Evaluation`, which passes what a caller gives down every way to the call, not the first one only. Names put together from parameters (P27) come with it. `CallerWalk` still finds the callers, and what's only passed through: most of what it does for that is about fields of objects, so it goes with step 2. A choice by a `boolean` is still reported where it's made, not at the caller.
+1. Parameters, and choices made by them, names put together from them (P27) among these. Built 2027-01-01: `ConstantInputResolver` is the one walk up the callers for constants. A choice by a `boolean` is still reported where it's made, not at the caller.
 2. Objects. Built 2027-01-01 for who gives them: `MethodInputResolver` is the one walk up the callers for the objects a method is given, `this` and arguments, for choices by an object's class (`GivenValues`) and for fields of `this` (in place of `Callers.onReceiver`), without a limit on the calls up:
    - a method's inputs are found once for all questions of a round, and only what's new of a caller's is passed on, so that calls in a circle end;
    - a method nothing calls gives no object (D27), but what it chooses itself beside that stays;
    - asked for all objects of `this`, it stops at the first that isn't known, as nothing found further up changes the answer. Without that, WildFly took 73 s detecting instead of 20;
    - for fields, an object keeps which call of a factory returned it, and whether it's a row looked up.
 
-   `MethodInput` has both constants and objects, and a method is interpreted with one (built 2027-01-01, `GivenObjects` is gone). Nothing gives both together yet: `Evaluation` gives constants, `GivenValues` objects.
+   `MethodInput` has both constants and objects, and a method is interpreted with one (built 2027-01-01, `GivenObjects` is gone). Nothing gives both together yet: `ConstantInputResolver` gives constants, `GivenValues` objects.
 
    **Left**: giving both at once; `StoredParam` and `ThisOf` where they stand for objects that aren't known; the program's own objects standing in for one that isn't known (P48), with the trial's limit of 16 classes to be looked at. It bears on P1, P5, P16 and P41.
 3. Blocks (P31, P39), within one method.
@@ -797,15 +796,17 @@ The first of the last two rows gives some answers too early, the second only rig
 - **Limits left in it**: in place of an object that isn't known, at most 16 classes stand in, beyond which it's unknown, and a value has at most 32 constants, as today. The 16 is to be looked at with ordinary code, too: an interface with 17 implementations isn't rare.
 - **Memory** isn't measured.
 
-**Replacing `CallerWalk`, tried (2027-01-01)** in a scratch copy: one walk for the constants a method is given, shared for a round as `MethodInputResolver` is for objects, in place of `CallerWalk` and `Evaluation`. Each input goes with where its constants are chosen; objects are followed as before, so a method isn't given both together yet.
+**Constants (built 2027-01-01).** `ConstantInputResolver` is one walk for the constants a method is given, shared for a round as `MethodInputResolver` is for objects, in place of `CallerWalk` and `Evaluation`. Each input goes with where its constants are chosen; objects are followed as before, so a method isn't given both together yet.
 
-- **Time and memory are the same** on the three applications; the walk takes 54 to 390 ms of a run, and no limit beyond those there are.
-- **Nothing known is lost**: each name is still found somewhere. Entries gone, and new: Jenkins 6 and 6, Keycloak 78 and 132, WildFly 200 and 318; reached: 0 and 0, 58 and 39, 41 and 32.
+- **Time and memory are the same** on the three applications; the walk takes 54 to 390 ms of a run.
+- **No new limit.** `inputs-per-caller` counts what one caller's choice leads to, not a method's inputs: a helper may have any number of callers, each choosing another name.
+- **A name made again from itself isn't known**, where a method calls itself with a longer one each time, as how often isn't; what it's given first and makes of that once is. One that stays the same is known.
+- **Nothing known is lost**: each name is still found somewhere. Entries gone, and new: Jenkins 6 and 6, Keycloak 78 and 128, WildFly 200 and 318; reached: 0 and 0, 58 and 39, 41 and 32.
 - **Wrong names go**: Elytron's `SCRAM-SHA-1` mechanism is said to use SHA-1 only, and not every SHA its siblings use, 24 reached entries on Keycloak and on WildFly.
 - **Most others move from where a method chooses by what it's given to the caller deciding it.** Where the caller passes something known at run time only, its names are said there, open, in place of one `unknown`.
 - **What the JDK may call is given what isn't known, too**, or an `unknown` in a method with callers of its own is lost (`BcFKSKeyStoreSpi`).
 
-**Places (D31, agreed 2027-01-01).** A caller that passes a constant it chose by what it's given itself is a place today, and so is its caller. By the location rule only the one deciding is, once the walk is replaced. **Open** is where several values decide: a name put together from parts chosen in two places, or Keycloak's `HashUtils.accessTokenHash`, whose overloads pass `null` for the curve and are each a place for that.
+**Places (D31, agreed 2027-01-01).** A caller that passes a constant it chose by what it's given itself is no place, its caller is: by the location rule only the one deciding is. Where several values decide, as for a name put together from parts chosen in two places, it's the outermost caller choosing one of them, where the whole name is settled: a place on the way down from another is none. Where neither is a caller of the other, both are.
 
 ##### Limits (agreed 2027-01-01)
 

@@ -25,27 +25,18 @@ import java.util.function.Predicate;
  * @param self the objects {@code this} is
  * @param objects per parameter, the objects passed; empty for none known
  * @param constants per parameter, its constant, or {@code null} to leave it a parameter; empty for none
- * @param storedIn the method whose parameters fields the method reads were stored from, e.g. a
- *        constructor, or {@code null}
- * @param stored per parameter of {@code storedIn}, its constant, or {@code null}; empty for none
  */
-record MethodInput(Map<String, Set<AVal.Alloc>> self, List<Map<String, Set<AVal.Alloc>>> objects, List<Object> constants,
-        String storedIn, List<Object> stored) {
+record MethodInput(Map<String, Set<AVal.Alloc>> self, List<Map<String, Set<AVal.Alloc>>> objects, List<Object> constants) {
 
     /** In place of the objects of a class: they may be any. */
     static final Set<AVal.Alloc> ANY = Set.of();
 
     /** Of a call nothing is known about, and what a method is interpreted with for all its callers. */
-    static final MethodInput NONE = new MethodInput(null, List.of(), List.of(), null, List.of());
+    static final MethodInput NONE = new MethodInput(null, List.of(), List.of());
 
     /** Constants for a method's own parameters. */
     static MethodInput ofConstants(List<Object> constants) {
-        return new MethodInput(null, List.of(), constants, null, List.of());
-    }
-
-    /** Constants for the fields a method reads, stored from another's parameters. */
-    static MethodInput ofFields(String storedIn, List<Object> stored) {
-        return new MethodInput(null, List.of(), List.of(), storedIn, stored);
+        return new MethodInput(null, List.of(), constants);
     }
 
     /** Objects given, {@link #NONE} if none are known. */
@@ -54,7 +45,7 @@ record MethodInput(Map<String, Set<AVal.Alloc>> self, List<Map<String, Set<AVal.
         for (Map<String, Set<AVal.Alloc>> p : objects) {
             any |= p != null;
         }
-        return any ? new MethodInput(self, objects, List.of(), null, List.of()) : NONE;
+        return any ? new MethodInput(self, objects, List.of()) : NONE;
     }
 
     /** As {@link #ofObjects(Map, List)}. */
@@ -75,18 +66,13 @@ record MethodInput(Map<String, Set<AVal.Alloc>> self, List<Map<String, Set<AVal.
 
     /** Whether some constant is given. */
     boolean hasConstants() {
-        return !constants.isEmpty() || storedIn != null;
+        return !constants.isEmpty();
     }
 
     /** Whether some object is given. */
     boolean hasObjects() {
         // those of parameters aren't there if none is known, see ofObjects
         return self != null || !objects.isEmpty();
-    }
-
-    /** What a method called with constants is given: these, and the same for fields. */
-    MethodInput forCallee(List<Object> constants) {
-        return new MethodInput(null, List.of(), constants, storedIn, stored);
     }
 
     /** A parameter's constant, or {@code null}. */
@@ -178,28 +164,5 @@ record MethodInput(Map<String, Set<AVal.Alloc>> self, List<Map<String, Set<AVal.
             }
         }
         return false;
-    }
-
-    /** A value read from a field or returned, with the constants in place of the parameters stored. */
-    AVal bind(AVal v) {
-        if (storedIn == null || v.stored().isEmpty()) {
-            return v;
-        }
-        Set<Object> consts = null;
-        final List<AVal.StoredParam> rest = new ArrayList<>();
-        for (AVal.StoredParam sp : v.stored()) {
-            final Object c = sp.method().equals(storedIn) && sp.index() < stored.size() ? stored.get(sp.index()) : null;
-            if (c == null) {
-                rest.add(sp);
-            } else {
-                if (consts == null) {
-                    consts = new HashSet<>(v.consts());
-                }
-                consts.add(c);
-            }
-        }
-        return consts == null ? v
-                : new AVal(OrderedSet.copyOf(consts, AVal.ORDER), v.completeness(), v.params(), AVal.ordered(rest),
-                        v.objects(), v.selectors(), v.causes());
     }
 }

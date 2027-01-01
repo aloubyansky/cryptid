@@ -1531,33 +1531,71 @@ entries:
   apis:
   - java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;
   weight: 2.75
-  assets:
-  - name: MD5
-    primitive: hash
-    functions:
-    - digest
-  - name: SHA-1
-    primitive: hash
-    functions:
-    - digest
-  - name: SHA-256
-    primitive: hash
-    functions:
-    - digest
-  - name: SHA-384
-    primitive: hash
-    functions:
-    - digest
-  - name: SHA-512
-    primitive: hash
-    functions:
-    - digest
-  - name: SHA-512/256
-    primitive: hash
-    functions:
-    - digest
-  why: the mechanism's digest, by DigestUtil.messageDigestAlgorithm. Reached by Infinispan's Hot Rod client authenticating to a remote cache
+  assets: []
+  why: the mechanism's digest, by DigestUtil.messageDigestAlgorithm, which only translates the mechanism's name its two callers pass (D31; expected here until 2027-01-01). Reached by Infinispan's Hot Rod client authenticating to a remote cache
   reached: true
+  chosen-at:
+  - at:
+      component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-digest@2.9.2.SP1
+      class: org.wildfly.security.sasl.digest.DigestClientFactory
+      line: 81
+    assets:
+    - name: MD5
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-1
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-256
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-384
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-512
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-512/256
+      primitive: hash
+      functions:
+      - digest
+    why: the first of the mechanisms asked for that matchesMech knows, DIGEST-MD5, -SHA, -SHA-256, -SHA-384, -SHA-512 or -SHA-512-256
+    reached: true
+  - at:
+      component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-digest@2.9.2.SP1
+      class: org.wildfly.security.sasl.digest.DigestServerFactory
+      line: 122
+    assets:
+    - name: MD5
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-1
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-256
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-384
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-512
+      primitive: hash
+      functions:
+      - digest
+    - name: SHA-512/256
+      primitive: hash
+      functions:
+      - digest
+    why: the mechanism asked for, if matchesMech knows it
   status: reviewed
 - at:
     component: pkg:maven/org.wildfly.security/wildfly-elytron-sasl-digest@2.9.2.SP1

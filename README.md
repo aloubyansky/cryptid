@@ -204,7 +204,7 @@ limits:
 | `inputs-per-method` | 16 | the different objects callers give a method that are told apart; with more, they're taken together |
 | `calls-down` | 8 | the calls followed down from a method for the objects it's given |
 | `combinations-per-call` | 16 | the combinations of constants one call passes that a method is evaluated for |
-| `inputs-per-caller` | 256 | the inputs the methods between one caller and a crypto call are evaluated for |
+| `inputs-per-caller` | 256 | the different constants one caller's choice gives a method on the way to a crypto call |
 | `alternatives-per-object` | 16 | the algorithms stated for one object, over its names, sizes and parameters |
 | `interpretations-per-method` | 20 | the times a method is interpreted again as what it reads changes |
 
@@ -244,7 +244,7 @@ The tests include:
 | `model` | `StatedAssets`: which assets a finding's objects are; `AlgorithmCatalog`, `TranslatedAlgorithms`: what an algorithm is, from sonar-cryptography's knowledge |
 | `detection` | `CryptoDetector`, `CryptoCallIndex`, `Finding`: crypto objects, the calls on them and their links |
 | `spec` | `CryptoApiSpecs`, `CryptoApiMatcher`: the API specs and matching calls to them |
-| `bytecode` | `Analyzer`: the abstract interpretation of bytecode, of a JAR's methods or of the closure of some of them; `Heap`, `ObjectCalls`: objects, fields per object and maps by contract; `Flow`: argument values for detection; `Hierarchy`: the class table; `CallGraph`: the calls between all methods; `DemandCallIndex`, `Callers`: values passed in from callers, found through the call graph; `Rounds`, `Facts`: interpreting on demand, and what's known then; `ProviderRegistrations`, `JdkProviders`: providers' JCA registrations, from the analyzed JARs and from a JDK's runtime image |
+| `bytecode` | `Analyzer`: the abstract interpretation of bytecode, of a JAR's methods or of the closure of some of them; `Heap`, `ObjectCalls`: objects, fields per object and maps by contract; `Flow`: argument values for detection; `Hierarchy`: the class table; `CallGraph`: the calls between all methods; `DemandCallIndex`, `Callers`, `ConstantInputResolver`: values passed in from callers, found through the call graph; `Rounds`, `Facts`: interpreting on demand, and what's known then; `ProviderRegistrations`, `JdkProviders`: providers' JCA registrations, from the analyzed JARs and from a JDK's runtime image |
 
 Outside the build, [tools/measure](tools/measure/README.md) has small standalone programs behind some of the roadmap's measurements, which read a run's JARs with ASM as a check independent of the analysis.
 

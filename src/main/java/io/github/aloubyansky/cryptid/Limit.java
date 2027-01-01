@@ -21,8 +21,8 @@ public enum Limit {
     CALLS_DOWN(8, true, "calls followed down from a method for the objects it's given"),
     /** The combinations of constants a call passes that its method is evaluated for. */
     COMBINATIONS_PER_CALL(16, true, "combinations of constants passed by one call a method is evaluated for"),
-    /** The inputs the methods between a caller and a crypto call are evaluated for. */
-    INPUTS_PER_CALLER(256, true, "inputs the methods between one caller and a crypto call are evaluated for"),
+    /** The different constants one caller's choice gives a method on the way to a crypto call; of more, nothing is known. */
+    INPUTS_PER_CALLER(256, true, "different constants one caller's choice gives a method on the way to a crypto call"),
     /** The algorithms one object states over its names, sizes, parameters and parts, unless it has more names. */
     ALTERNATIVES_PER_OBJECT(16, true, "algorithms stated for one object, over its names, sizes and parameters"),
     /** The times a method is interpreted again as what it reads changes. */

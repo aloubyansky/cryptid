@@ -1182,14 +1182,14 @@ public final class Analyzer {
         }
 
         @Override
-        public AVal evaluated(String target, long selectors, AVal[] args, MethodInput given) {
+        public AVal evaluated(String target, long selectors, AVal[] args) {
             final List<List<Object>> combinations = combinations(args, selectors, target, specializer().reached);
             if (combinations == null) {
                 return null;
             }
             AVal result = AVal.NONE;
             for (List<Object> bound : combinations) {
-                final MethodInterpreter.Interpretation in = specializer().interpret(target, given.forCallee(bound));
+                final MethodInterpreter.Interpretation in = specializer().interpret(target, MethodInput.ofConstants(bound));
                 if (in == null) {
                     return null;
                 }

@@ -671,19 +671,22 @@ entries:
     apis: ["javax.crypto.spec.SecretKeySpec#<init>([BLjava/lang/String;)V"]
     assets: []
     chosen-at:
-      - at: {"component": "keycloak-services", "class": "org.keycloak.keys.AbstractGeneratedSecretKeyProvider", "line": 55}
+      - at: {"component": "keycloak-services", "class": "org.keycloak.keys.GeneratedHmacKeyProvider", "line": 32}
         assets:
           - name: "secret-key"
             type: "related-crypto-material"
             material-type: "secret-key"
             for: ["HMAC-SHA-256", "HMAC-SHA-384", "HMAC-SHA-512"]
             parameters: {"size": {"configured": "the HMAC key provider's secret size", "default": 1024, "why": "128 bytes"}}
+        why: "the realm's generated HMAC keys, the configured algorithm, HS256 by default, through JavaAlgorithm in AbstractGeneratedSecretKeyProvider:55; size GeneratedHmacKeyProviderFactory.DEFAULT_HMAC_KEY_SIZE 128 bytes"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.keys.GeneratedAesKeyProvider", "line": 31}
+        assets:
           - name: "secret-key"
             type: "related-crypto-material"
             material-type: "secret-key"
             for: "AES"
             parameters: {"size": {"configured": "the AES key provider's key size", "default": 256, "possibilities": [128, 192, 256]}}
-        why: "the realm's generated HMAC and AES keys, the provider's algorithm through JavaAlgorithm (HS256..HS512, AES); sizes GeneratedHmacKeyProviderFactory.DEFAULT_HMAC_KEY_SIZE 128 bytes, GeneratedAesKeyProviderFactory.DEFAULT_AES_KEY_SIZE 32 bytes"
+        why: "the realm's generated AES keys, Algorithm.AES given to AbstractGeneratedSecretKeyProvider; size GeneratedAesKeyProviderFactory.DEFAULT_AES_KEY_SIZE 32 bytes"
     why: "SecretKeySpec(secret, javaAlgorithmName) with the caller's name. Not reported"
     reached: unknown
     status: reviewed
@@ -1559,21 +1562,18 @@ entries:
     apis: ["java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;"]
     assets: []
     chosen-at:
-      - at: {"class": "org.keycloak.jose.jws.crypto.HashUtils", "line": 44}
+      - at: {"class": "org.keycloak.util.DPoPGenerator", "line": 83}
         assets:
           - name: "SHA-256"
             primitive: "hash"
             functions: ["digest"]
-          - name: "SHA-384"
+        why: "DPoP's ath: accessTokenHash is given OAuth2Constants.DPOP_DEFAULT_ALGORITHM, PS256, which JavaAlgorithm.getJavaAlgorithmForHash makes SHA-256. Said at HashUtils:44 until 2027-01-01, for every algorithm it could be given; but only these two places call it (D31)"
+      - at: {"component": "keycloak-services", "class": "org.keycloak.services.util.DPoPUtil$DPoPAccessTokenHashCheck", "line": 463}
+        assets:
+          - name: "SHA-256"
             primitive: "hash"
             functions: ["digest"]
-          - name: "SHA-512"
-            primitive: "hash"
-            functions: ["digest"]
-          - name: "SHAKE256"
-            primitive: "xof"
-            functions: ["digest"]
-        why: "accessTokenHash: JavaAlgorithm.getJavaAlgorithmForHash(the JWS algorithm, curve), SHAKE256 for Ed448; at_hash, c_hash, DPoP's ath"
+        why: "as DPoPGenerator:83"
       - at: {"class": "org.keycloak.jose.jws.crypto.HashUtils", "line": 80}
         assets:
           - name: "SHA-256"
