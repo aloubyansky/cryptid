@@ -244,7 +244,7 @@ class FindingTest {
 
     /**
      * A name kept in a field didn't come down through the constructor storing it, which has returned:
-     * its route isn't known, and the object is followed to all callers.
+     * its chain isn't known, and the object is followed to all callers.
      */
     @Test
     void aNameKeptInAFieldDoesNotComeThroughTheConstructor() throws Exception {

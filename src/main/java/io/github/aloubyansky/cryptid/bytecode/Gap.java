@@ -12,12 +12,12 @@ import java.util.Set;
  * @param at the site the value is reported at there: {@code null} for the call itself, the
  *        caller's site passing the value, or, for a method without callers, the site in it passing
  *        the value on, {@code null} if it's the call's method
- * @param route the calls from {@code at} down to the call itself, see {@link Hit#route}
+ * @param chain the calls from {@code at} down to the call itself, see {@link Hit#chain}
  * @param causes why the value there may be something nothing is known about, see {@link
  *        AVal#causes()}: a method without callers is one, {@link AVal.Cause#NO_CALLERS}
  * @param servedClass as {@link Hit#servedClass}
  */
-public record Gap(Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes, String servedClass) {
+public record Gap(Kind kind, String method, Site at, CallChain chain, Set<AVal.Unknown> causes, String servedClass) {
 
     /**
      * What is known where an answer may be incomplete: at the call, or at a caller's site passing

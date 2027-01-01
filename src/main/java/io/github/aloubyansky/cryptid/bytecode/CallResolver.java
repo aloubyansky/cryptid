@@ -88,10 +88,10 @@ public interface CallResolver {
 
     /**
      * Resolves a value kept in a field, from all callers of the method that stored it, e.g. a
-     * constructor, on objects of the class it was read on, if known. The values have no {@link Hit#route}: the calls
+     * constructor, on objects of the class it was read on, if known. The values have no {@link Hit#chain}: the calls
      * down to the storing method
      * aren't on the way to the call reading the field, as that method has returned. With them as the
-     * route, what's made with the value would be followed back into the constructor, and lost.
+     * chain, what's made with the value would be followed back into the constructor, and lost.
      *
      * @param stored the field's stored parameter
      * @param gaps receives the callers' sites passing what isn't known; {@code null} not to collect them.
@@ -110,7 +110,7 @@ public interface CallResolver {
         }
         final List<Hit> result = new ArrayList<>(hits.size());
         for (Hit h : hits) {
-            result.add(h.route() == null ? h : new Hit(h.value(), h.site(), null, h.servedClass(), h.open(), h.row()));
+            result.add(h.chain() == null ? h : new Hit(h.value(), h.site(), null, h.servedClass(), h.open(), h.row()));
         }
         return result;
     }

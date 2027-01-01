@@ -83,11 +83,11 @@ public final class Callers {
         final Gaps unknown = new Gaps();
         final List<Hit> found = callers.resolveStored(stored, unknown);
         for (Gap g : unknown.list()) {
-            gaps.add(new Gap(g.kind(), g.method(), g.at(), g.route(), g.causes(), classOf(g.at())));
+            gaps.add(new Gap(g.kind(), g.method(), g.at(), g.chain(), g.causes(), classOf(g.at())));
         }
         final List<Hit> byClass = new ArrayList<>(found.size());
         for (Hit h : found) {
-            byClass.add(new Hit(h.value(), h.site(), h.route(), classOf(h.site()), h.open(), h.row()));
+            byClass.add(new Hit(h.value(), h.site(), h.chain(), classOf(h.site()), h.open(), h.row()));
         }
         return byClass;
     }
@@ -109,7 +109,7 @@ public final class Callers {
         final Site some = Site.of(c);
         // one passing nothing but this, or what values aren't resolved for, calls the method, too
         final Site site = some != null ? some
-                : new Site(c.caller(), c.call(), c.artifact(), c.prefix() + c.caller().sourceFile(),
+                : new Site(c, c.prefix() + c.caller().sourceFile(),
                         new Arg[c.call().args.length]);
         for (int p = 0; p < site.args().length; p++) {
             final AVal a = c.call().args[p];

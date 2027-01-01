@@ -17,10 +17,11 @@ import java.util.TreeSet;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
+import io.github.aloubyansky.cryptid.bytecode.Call;
+import io.github.aloubyansky.cryptid.bytecode.CallChain;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.MethodSource;
-import io.github.aloubyansky.cryptid.bytecode.Route;
 import io.github.aloubyansky.cryptid.detection.MethodSummary.Refs;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
@@ -280,20 +281,9 @@ public final class CryptoCallIndex {
         return Optional.of(found.site());
     }
 
-    /**
-     * The calls a value came down through, for following an object made with it to that caller only.
-     *
-     * @param route the calls, or {@code null} if not known
-     * @return the chain, entering the caller's call first; {@link CallChain#ROOT} if not known
-     */
-    CallChain chain(Route route) {
-        CallChain chain = CallChain.ROOT;
-        for (Route r = route; r != null; r = r.below()) {
-            // the method summarized, so that a walk returning there knows the method of the call
-            summary(source.id(r.site().caller(), r.site().artifact()));
-            chain = chain.enter(r.site().call());
-        }
-        return chain;
+    /** The id of the method a call on a chain is in, or {@code -1} if the source can't have it. */
+    private int methodOf(Call call) {
+        return source.id(call.caller(), call.artifact());
     }
 
     /** method -> the calls to it in the index's methods, also where it isn't one of them, e.g. a setter */
@@ -408,7 +398,8 @@ public final class CryptoCallIndex {
                 final MethodResult m = source.result(callee);
                 if (m != null) {
                     final AVal returned = m.returned();
-                    resolve(callee, returned.createdSites(), returned.params(), path.enter(call), result, visited);
+                    resolve(callee, returned.createdSites(), returned.params(), path.enter(source.call(method, call)), result,
+                            visited);
                     for (AVal.StoredParam sp : returned.stored()) {
                         for (CallSite x : callsTo(sp.method())) {
                             if (sp.index() < x.args().length) {
@@ -429,13 +420,14 @@ public final class CryptoCallIndex {
         if (path.isRoot()) {
             return;
         }
-        final CallSite x = path.top();
+        final Call x = path.top();
         long p = params;
         while (p != 0) {
             final int k = Long.numberOfTrailingZeros(p);
             p &= p - 1;
-            if (k < x.args().length) {
-                resolve(methodOf(x), x.args()[k].createdSites(), x.args()[k].params(), path.leave(), result, visited);
+            if (k < x.call().args().length) {
+                resolve(methodOf(x), x.call().args()[k].createdSites(), x.call().args()[k].params(), path.leave(), result,
+                        visited);
             }
         }
     }
@@ -544,7 +536,8 @@ public final class CryptoCallIndex {
                     final MethodResult result = source.result(callee);
                     if (result != null && single(result.returned())) {
                         final AVal returned = result.returned();
-                        object(callee, returned.createdSites(), returned.params(), path.enter(call), hops + 1);
+                        object(callee, returned.createdSites(), returned.params(), path.enter(source.call(method, call)),
+                                hops + 1);
                     }
                 }
             }
@@ -560,7 +553,7 @@ public final class CryptoCallIndex {
         private void passed(int method, CallSite call, int arg, CallChain path, int hops) {
             final int callee = path.contains(call) ? -1 : source.target(method, call);
             if (callee >= 0) {
-                parameter(callee, arg, path.enter(call), hops + 1);
+                parameter(callee, arg, path.enter(source.call(method, call)), hops + 1);
             }
         }
 
@@ -592,10 +585,10 @@ public final class CryptoCallIndex {
         /** The object a method returns, received by its caller on the chain, or by all callers. */
         void returnedBy(int method, CallChain path, int hops) {
             if (!path.isRoot()) {
-                final CallSite x = path.top();
-                if (x.created() >= 0) {
-                    returnedThrough.add(x);
-                    object(methodOf(x), Set.of(x.created()), 0, path.leave(), hops);
+                final Call x = path.top();
+                if (x.call().created() >= 0) {
+                    returnedThrough.add(x.call());
+                    object(methodOf(x), Set.of(x.call().created()), 0, path.leave(), hops);
                 }
                 return;
             }
@@ -618,9 +611,9 @@ public final class CryptoCallIndex {
             if (path.isRoot()) {
                 return;
             }
-            final CallSite x = path.top();
-            if (p < x.args().length) {
-                object(methodOf(x), x.args()[p].createdSites(), x.args()[p].params(), path.leave(), hops);
+            final Call x = path.top();
+            if (p < x.call().args().length) {
+                object(methodOf(x), x.call().args()[p].createdSites(), x.call().args()[p].params(), path.leave(), hops);
             }
         }
 

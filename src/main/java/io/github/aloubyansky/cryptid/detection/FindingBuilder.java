@@ -14,8 +14,8 @@ import java.util.TreeMap;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
+import io.github.aloubyansky.cryptid.bytecode.CallChain;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
-import io.github.aloubyansky.cryptid.bytecode.Route;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.CryptoApiCall;
 import io.github.aloubyansky.cryptid.detection.CryptoCallIndex.Reached;
 import io.github.aloubyansky.cryptid.detection.CryptoObject.Link;
@@ -65,10 +65,10 @@ final class FindingBuilder {
      * A value a caller passes.
      *
      * @param caller the call passing it
-     * @param route the calls it came down through, {@code null} if not known
+     * @param chain the calls it came down through, {@code null} if not known
      * @param value the value, located there, or where its row is made if the caller looks it up in a table
      */
-    record CallerValue(CallSite caller, Route route, CryptoEvent.Value value) {
+    record CallerValue(CallSite caller, CallChain chain, CryptoEvent.Value value) {
     }
 
     private final CryptoCallIndex callIndex;
@@ -96,8 +96,8 @@ final class FindingBuilder {
      */
     List<Finding> build(CryptoApiCall root) {
         final Values values = new Values();
-        // with the first route known of a value it passes
-        final Map<CallSite, Route> callers = new LinkedHashMap<>();
+        // with the first chain known of a value it passes
+        final Map<CallSite, CallChain> callers = new LinkedHashMap<>();
         // the values they pass for parameters of the call's method, a helper's
         final Set<Object> passed = new HashSet<>();
         final DetectionSite at = site(root);
@@ -114,7 +114,7 @@ final class FindingBuilder {
                         passed.add(p.value().constant());
                     }
                     if (callers.get(p.caller()) == null) {
-                        callers.put(p.caller(), p.route());
+                        callers.put(p.caller(), p.chain());
                     }
                 }
             }
@@ -125,10 +125,10 @@ final class FindingBuilder {
         final List<Finding> result = new ArrayList<>(callers.size());
         // the object as the caller receives it, also through others passing the value on: without the
         // calls between them, it would be followed to all callers, mixing their objects
-        // without a route, the helper's caller read its value from a field: which caller did isn't known
+        // without a chain, the helper's caller read its value from a field: which caller did isn't known
         final boolean several = passed.size() > 1;
-        callers.forEach((caller, route) -> result
-                .add(new One(caller, values).build(root, callIndex.chain(route), several && route == null)));
+        callers.forEach((caller, chain) -> result
+                .add(new One(caller, values).build(root, chain == null ? CallChain.ROOT : chain, several && chain == null)));
         if (others) {
             // Must be one of its own: what other callers do with any row, e.g. decrypt, isn't in those of the ones
             // picking one
@@ -348,9 +348,8 @@ final class FindingBuilder {
             }
             final List<CryptoEvent.Value> own = new ArrayList<>(v.local());
             final int local = own.size();
-            final List<CallSite> way = path.frames();
             for (CallerValue p : v.fromCallers()) {
-                if (caller == p.caller() || way.contains(p.caller())) {
+                if (caller == p.caller() || path.contains(p.caller())) {
                     own.add(p.value());
                 }
             }

@@ -1,5 +1,7 @@
 package io.github.aloubyansky.cryptid.detection;
 
+import io.github.aloubyansky.cryptid.bytecode.CallChain;
+
 /**
  * What identifies a crypto object of a finding: where the code creates it, not what it is.
  *

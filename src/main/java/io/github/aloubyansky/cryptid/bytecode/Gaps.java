@@ -23,17 +23,17 @@ public final class Gaps {
      * @param kind why
      * @param method the method where it is
      * @param at the site the value is reported at there, {@code null} for the call itself
-     * @param route the calls from there down to the call itself, or {@code null}; the first
+     * @param chain the calls from there down to the call itself, or {@code null}; the first
      *        known is kept
      * @param causes why the value there may be something nothing is known about
      */
-    void add(Gap.Kind kind, String method, Site at, Route route, Set<AVal.Unknown> causes) {
-        add(new Gap(kind, method, at, route, causes, null));
+    void add(Gap.Kind kind, String method, Site at, CallChain chain, Set<AVal.Unknown> causes) {
+        add(new Gap(kind, method, at, chain, causes, null));
     }
 
     void add(Gap gap) {
         found.merge(new Key(gap.kind(), gap.method(), gap.at(), gap.servedClass()), gap, (a, b) -> new Gap(a.kind(),
-                a.method(), a.at(), a.route() == null ? b.route() : a.route(), AVal.causes(a.causes(), b.causes()),
+                a.method(), a.at(), a.chain() == null ? b.chain() : a.chain(), AVal.causes(a.causes(), b.causes()),
                 a.servedClass()));
     }
 

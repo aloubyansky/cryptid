@@ -10,13 +10,11 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 /**
  * A call into an analyzed class. A site is equal to itself only.
  *
- * @param caller the calling method's interpretation
- * @param call the call, one of the caller's
- * @param artifact the caller's artifact, or {@code null} if not known
+ * @param from the call, with its method
  * @param file the caller's source file, prefixed with its artifact path
  * @param args per parameter position: the argument, or {@code null} if not tracked
  */
-public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artifact, String file, Arg[] args) {
+public record Site(Call from, String file, Arg[] args) {
 
     /** The order call sites are resolved in, independent of the order they were found in. */
     static final Comparator<Site> ORDER = Comparator.comparing(Site::file)
@@ -44,7 +42,7 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
                 args[p] = new Arg(cs.args[p].passed());
             }
         }
-        return args == null ? null : new Site(c.caller(), cs, c.artifact(), c.prefix() + c.caller().sourceFile(), args);
+        return args == null ? null : new Site(c, c.prefix() + c.caller().sourceFile(), args);
     }
 
     /**
@@ -60,12 +58,39 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
     }
 
     /**
+     * The call.
+     *
+     * @return one of its method's
+     */
+    public CallSite call() {
+        return from.call();
+    }
+
+    /**
+     * The calling method's interpretation.
+     *
+     * @return the method
+     */
+    public MethodResult caller() {
+        return from.caller();
+    }
+
+    /**
+     * The caller's artifact.
+     *
+     * @return the artifact, or {@code null} if not known
+     */
+    public ArtifactCoordinates artifact() {
+        return from.artifact();
+    }
+
+    /**
      * The calling method.
      *
      * @return {@code owner.name+descriptor}
      */
     public String callerMethod() {
-        return caller.method();
+        return from.caller().method();
     }
 
     /**
@@ -74,7 +99,7 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
      * @return the file, without the artifact path
      */
     public String sourceFile() {
-        return caller.sourceFile();
+        return from.caller().sourceFile();
     }
 
     /**
@@ -83,7 +108,7 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
      * @return the line
      */
     public int line() {
-        return call.line();
+        return from.call().line();
     }
 
     /**
@@ -92,7 +117,7 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
      * @return its signature in sonar-java's format
      */
     public String signature() {
-        return call.signature();
+        return from.call().signature();
     }
 
     /**
@@ -101,7 +126,7 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
      * @return the name
      */
     public String name() {
-        return call.name();
+        return from.call().name();
     }
 
     /**
@@ -110,7 +135,7 @@ public record Site(MethodResult caller, CallSite call, ArtifactCoordinates artif
      * @return the index, or -1 if not known
      */
     public int index() {
-        return call.index();
+        return from.call().index();
     }
 
     @Override

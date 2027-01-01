@@ -62,17 +62,17 @@ final class MethodInputResolver {
      * Where a value is chosen.
      *
      * @param site the call passing it; {@code null} for outside the program, until a call passes it on
-     * @param path the calls from there down to the method given it; {@code null} if it was kept in a field on the way
+     * @param chain the calls from there down to the method given it; {@code null} if it was kept in a field on the way
      * @param hit what the site's call was found to choose itself, by the objects it passes, or {@code null}
      * @param open whether it may be another there
      * @param kind why the value isn't known, or not the only one; {@code null} for what the JDK gives, of which nothing is said
      *        where {@code site} is, too
      * @param causes why
      */
-    private record Place(Site site, List<Site> path, Hit hit, boolean open, Gap.Kind kind, Set<AVal.Unknown> causes) {
+    private record Place(Site site, CallChain chain, Hit hit, boolean open, Gap.Kind kind, Set<AVal.Unknown> causes) {
 
         static Place at(Site site, boolean open, Gap.Kind kind, Set<AVal.Unknown> causes) {
-            return new Place(site, List.of(site), null, open, kind, causes);
+            return new Place(site, CallChain.ROOT.enter(site.from()), null, open, kind, causes);
         }
 
         boolean isRow() {
@@ -88,36 +88,25 @@ final class MethodInputResolver {
             if (site == null) {
                 return at(by, open, kind, causes);
             }
-            if (path == null || path.contains(by)) {
+            if (chain == null || chain.contains(by.call())) {
                 return this;
             }
-            final List<Site> longer = new ArrayList<>(path.size() + 1);
-            longer.addAll(path);
-            longer.add(by);
-            return new Place(site, longer, hit, open, kind, causes);
+            return new Place(site, chain.enter(by.from()), hit, open, kind, causes);
         }
 
         /** As kept in a field, and read by a call's method: the calls down to what stores it have returned. */
         Place keptFor(Site reader) {
             final Place p = site == null ? passedBy(reader) : this;
-            return p.path == null ? p : new Place(p.site, null, p.hit, p.open, p.kind, p.causes);
+            return p.chain == null ? p : new Place(p.site, null, p.hit, p.open, p.kind, p.causes);
         }
 
         Place with(boolean nowOpen, Gap.Kind why) {
-            return nowOpen == open && why == kind ? this : new Place(site, path, hit, nowOpen, why, causes);
-        }
-
-        Route route() {
-            Route r = null;
-            for (int i = path == null ? -1 : path.size() - 1; i >= 0; i--) {
-                r = new Route(path.get(i), r);
-            }
-            return r;
+            return nowOpen == open && why == kind ? this : new Place(site, chain, hit, nowOpen, why, causes);
         }
 
         Hit choosing(Object value, boolean orOther) {
-            return hit == null ? new Hit(value, site, route(), null, orOther)
-                    : new Hit(value, site, hit.route(), hit.servedClass(), orOther, hit.row());
+            return hit == null ? new Hit(value, site, chain, null, orOther)
+                    : new Hit(value, site, hit.chain(), hit.servedClass(), orOther, hit.row());
         }
 
         /** The same place whatever way down from it: the first is kept. */
@@ -371,7 +360,7 @@ final class MethodInputResolver {
             return;
         }
         if (value == UNKNOWN) {
-            gaps.add(at.kind(), at.site() == null ? method : at.site().callerMethod(), at.site(), at.route(), at.causes());
+            gaps.add(at.kind(), at.site() == null ? method : at.site().callerMethod(), at.site(), at.chain(), at.causes());
         } else {
             add(hits, value, at, at.open());
         }
@@ -431,7 +420,7 @@ final class MethodInputResolver {
                         gaps.add(Gap.Kind.UNKNOWN, method, null, null, at.causes());
                     } else if (a.value() == UNKNOWN && !at.causes().isEmpty() && !isNull(at)) {
                         // also on the way down from where the rest is chosen: it's why the name isn't known
-                        gaps.add(Gap.Kind.OPEN, at.site().callerMethod(), at.site(), at.route(), at.causes());
+                        gaps.add(Gap.Kind.OPEN, at.site().callerMethod(), at.site(), at.chain(), at.causes());
                     }
                 }
             }
@@ -565,12 +554,12 @@ final class MethodInputResolver {
                 }
                 if (orOther) {
                     gaps.add(names.isEmpty() ? Gap.Kind.UNKNOWN : Gap.Kind.OPEN, at.site().callerMethod(), at.site(),
-                            at.route(),
+                            at.chain(),
                             v.causes());
                 }
             }
             for (Gap g : ofRow.list()) {
-                gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
+                gaps.add(g.kind(), g.method(), g.at(), g.chain(), g.causes());
             }
         }
         return new Selected(new ArrayList<>(hits.values()), anyRow, gaps.list(), !anyRow, limits);
@@ -594,7 +583,7 @@ final class MethodInputResolver {
         }
         final Set<Place> outermost = new LinkedHashSet<>(all);
         outermost.removeIf(at -> at.site() != null && all.stream().anyMatch(
-                o -> o.site() != null && o.site() != at.site() && o.path() != null && o.path().contains(at.site())));
+                o -> o.site() != null && o.site() != at.site() && o.chain() != null && o.chain().contains(at.site().call())));
         // methods calling each other: each is on the way down from the others
         return outermost.isEmpty() ? all : outermost;
     }
@@ -820,7 +809,7 @@ final class MethodInputResolver {
         if (!called || jdkMayCall) {
             // Must be for the JDK's calls, too: what's unknown in the method beside what it's given would be lost
             final Alt[] in = new Alt[parameters(method).size()];
-            final Alt outside = new Alt(UNKNOWN, Set.of(new Place(null, List.of(), null, true,
+            final Alt outside = new Alt(UNKNOWN, Set.of(new Place(null, null, null, true,
                     called ? null : Gap.Kind.UNKNOWN, Set.of(AVal.Unknown.of(AVal.Cause.NO_CALLERS, method, method, -1)))));
             for (int p = 0; p < in.length && p < AVal.MAX_PARAMS; p++) {
                 in[p] = (n.key.params() & 1L << p) != 0 ? outside : null;
@@ -1126,7 +1115,7 @@ final class MethodInputResolver {
             final Set<Place> at = new LinkedHashSet<>();
             final Set<Place> again = new LinkedHashSet<>();
             for (Place d : selected ? deciding(in, selectors) : Set.of(here)) {
-                (selected && d.path() != null && d.path().contains(s) ? again : at)
+                (selected && d.chain() != null && d.chain().contains(s.call()) ? again : at)
                         .add(!selected || d.site() == null ? here : d.passedBy(s).with(open, d.kind()));
             }
             for (Object c : consts) {
@@ -1155,12 +1144,12 @@ final class MethodInputResolver {
                     .forEach(d -> byKey.add(d.passedBy(s).with(open, d.kind())));
         }
         for (Hit c : a.chosen()) {
-            final Hit h = new Hit(c.value(), one(c.site()), c.route(), c.servedClass(), c.open(), c.row());
+            final Hit h = new Hit(c.value(), one(c.site()), c.chain(), c.servedClass(), c.open(), c.row());
             if (!byKey.isEmpty()) {
                 put(found, h.value(), byKey);
                 continue;
             }
-            final Hit x = h.row() == null ? h : h.passedBy(s, new Route(s, null));
+            final Hit x = h.row() == null ? h : h.passedBy(s, CallChain.ROOT.enter(s.from()));
             put(found, h.value(), Set.of(new Place(x.site(), null, x, x.open(), null, Set.of())));
         }
         for (Gap g : a.gaps()) {

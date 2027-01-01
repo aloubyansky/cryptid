@@ -19,6 +19,7 @@ import io.github.aloubyansky.cryptid.ArtifactCoordinates;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Analyzer;
 import io.github.aloubyansky.cryptid.bytecode.Call;
+import io.github.aloubyansky.cryptid.bytecode.CallChain;
 import io.github.aloubyansky.cryptid.bytecode.CallSite;
 import io.github.aloubyansky.cryptid.bytecode.JarMethods;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
@@ -142,7 +143,7 @@ class CryptoCallIndexTest {
                 .filter(r -> r.call().spec().api().startsWith("javax.crypto.Cipher#init")).findFirst()
                 .orElseThrow(() -> new AssertionError("init in configure() not reached: " + desCalls));
         assertTrue(desInit.call().site().method().contains(".configure("), desInit.toString());
-        assertEquals(1, desInit.path().frames().size());
+        assertEquals(1, desInit.path().depth());
 
         // the helper's key parameter resolves to this caller's key, through the path
         final CallSite init = desInit.call().site();
@@ -220,7 +221,7 @@ class CryptoCallIndexTest {
         final List<CryptoCallIndex.Reached> helper = keyOf(index, ".helper(");
         assertEquals(1, helper.size(), helper.toString());
         assertTrue(helper.get(0).call().site().method().contains(".key("), helper.toString());
-        assertEquals(1, helper.get(0).path().frames().size());
+        assertEquals(1, helper.get(0).path().depth());
 
         // a parameter returned is the caller's argument, through the path
         final List<CryptoCallIndex.Reached> passed = keyOf(index, ".passedThrough(");

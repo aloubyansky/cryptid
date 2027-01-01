@@ -52,10 +52,19 @@ public interface MethodSource {
     List<Caller> callers(int method);
 
     /**
-     * The id of a method on a value's route, also one the source wasn't made with, e.g. a
+     * A call of one of the methods, for a {@link CallChain}.
+     *
+     * @param method the id of the method the call is in
+     * @param call the call site
+     * @return the call
+     */
+    Call call(int method, CallSite call);
+
+    /**
+     * The id of a method on a {@link CallChain}, also one the source wasn't made with, e.g. a
      * constructor only passing a name on to another.
      *
-     * @param method the method's interpretation, giving the calls of the route
+     * @param method the method's interpretation, giving the calls of the chain
      * @param artifact the artifact it's in, or {@code null} for the one the source was made for
      * @return the id, or {@code -1} if the source can't have it
      */
@@ -158,6 +167,11 @@ public interface MethodSource {
             final Map<String, Integer> members = byOwner.get(method.substring(0, dot));
             final Integer id = members == null ? null : members.get(method.substring(dot + 1));
             return id == null ? -1 : id;
+        }
+
+        @Override
+        public Call call(int method, CallSite call) {
+            return new Call(results.get(method), call, null, "");
         }
 
         @Override

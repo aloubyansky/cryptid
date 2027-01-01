@@ -108,7 +108,7 @@ final class KeptResults {
 
     /**
      * The interpretation kept of a method, the one given if there's none: not equal ones another round may
-     * have made since, as a value's route is calls of theirs, compared by identity.
+     * have made since, as a value's chain is calls of theirs, compared by identity.
      */
     MethodResult kept(MethodResult latest) {
         return results.merge(latest.method(), latest, (known, l) -> known == EMPTY ? l : known);

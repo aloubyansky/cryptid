@@ -5,7 +5,7 @@ package io.github.aloubyansky.cryptid.bytecode;
  *
  * @param value the constant
  * @param site the call site passing it
- * @param route the calls it came down through, {@code null} if not known, e.g. for a value kept in
+ * @param chain the calls it came down through, the one passing it first, {@code null} if not known, e.g. for a value kept in
  *        a field on the way
  * @param servedClass for a value of a callback only the JDK calls, e.g. a provider's {@code
  *     engineGenerateKey}, on objects the JCA creates from registrations: the class the value is
@@ -17,20 +17,20 @@ package io.github.aloubyansky.cryptid.bytecode;
  *        the lookup; {@code null} otherwise. The site is where the row is made, which doesn't
  *        choose it for the call: it's one of the lookup's alternatives
  */
-public record Hit(Object value, Site site, Route route, String servedClass, boolean open, Lookup row) {
+public record Hit(Object value, Site site, CallChain chain, String servedClass, boolean open, Lookup row) {
 
     /** A value its site chooses. */
-    public Hit(Object value, Site site, Route route, String servedClass, boolean open) {
-        this(value, site, route, servedClass, open, null);
+    public Hit(Object value, Site site, CallChain chain, String servedClass, boolean open) {
+        this(value, site, chain, servedClass, open, null);
     }
 
     /** The value as a row of a lookup, unless it's one of another already. */
     Hit asRow(Lookup lookup) {
-        return row != null ? this : new Hit(value, site, route, servedClass, open, lookup);
+        return row != null ? this : new Hit(value, site, chain, servedClass, open, lookup);
     }
 
-    /** A row's value an argument passes, with the call passing it and that call's route. */
-    Hit passedBy(Site by, Route down) {
+    /** A row's value an argument passes, with the call passing it and that call's chain. */
+    Hit passedBy(Site by, CallChain down) {
         return row.by() != null ? this
                 : new Hit(value, site, down, servedClass, open, new Lookup(by));
     }

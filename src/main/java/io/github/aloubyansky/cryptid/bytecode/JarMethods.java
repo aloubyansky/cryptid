@@ -138,6 +138,12 @@ public final class JarMethods implements MethodSource {
     }
 
     @Override
+    public Call call(int method, CallSite call) {
+        final Reached m = methods.get(method);
+        return new Call(result(method), call, m.artifact(), m.prefix());
+    }
+
+    @Override
     public int id(MethodResult method, ArtifactCoordinates artifact) {
         final String prefix = artifact == null ? ownPrefix : artifact.path() + "/";
         if (prefix.equals(ownPrefix)) {

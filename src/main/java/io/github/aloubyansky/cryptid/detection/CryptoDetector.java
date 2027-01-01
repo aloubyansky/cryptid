@@ -278,12 +278,12 @@ public final class CryptoDetector {
             }
             final CryptoEvent.Value value = new CryptoEvent.Value(arg.value(), c, at, hit.servedClass());
             if (hit.row() == null) {
-                fromCallers.add(new CallerValue(site.call(), hit.route(), value));
+                fromCallers.add(new CallerValue(site.call(), hit.chain(), value));
             } else if (hit.row().by() == null) {
                 // looked up in the call's method: its alternatives, each located where its row is made
                 anyRow.add(value);
             } else {
-                fromCallers.add(new CallerValue(hit.row().by().call(), hit.route(), value));
+                fromCallers.add(new CallerValue(hit.row().by().call(), hit.chain(), value));
             }
         }
         return new ArgumentValues(local, fromCallers, anyRow == local ? List.of() : anyRow);
@@ -331,7 +331,7 @@ public final class CryptoDetector {
                 if (sites.isEmpty()) {
                     sites = new ArrayList<>();
                 }
-                sites.add(new Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), g.route(), g.servedClass(), false));
+                sites.add(new Hit(CryptoEvent.UNKNOWN_ALGORITHM, g.at(), g.chain(), g.servedClass(), false));
             }
         }
         return sites;

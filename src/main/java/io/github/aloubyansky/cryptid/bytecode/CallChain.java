@@ -1,15 +1,13 @@
-package io.github.aloubyansky.cryptid.detection;
+package io.github.aloubyansky.cryptid.bytecode;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
-import io.github.aloubyansky.cryptid.bytecode.CallSite;
-
 /**
- * The call sites followed into callees to reach a call, outermost first: so that a parameter used
- * in a callee resolves to the argument of the caller the object came from, and a returned object
- * goes back to that caller only.
+ * The calls a value or an object came through, each into the method the next one is in: a value, from where it's
+ * chosen down to the method using it, of several ways the first in the order of the call sites; an object, from the
+ * method it's followed from. So a parameter used in a callee resolves to the argument of the caller the object came
+ * from, and a returned object goes back to that caller only.
  *
  * <p>
  * Immutable, as a linked list from the innermost call out: entering a call shares the chain it
@@ -21,34 +19,34 @@ public final class CallChain {
     /** No call followed: the method of the call being resolved. */
     public static final CallChain ROOT = new CallChain(null, null);
 
-    private final CallSite top;
+    private final Call top;
     private final CallChain parent;
     private final int depth;
     private final int hash;
 
-    private CallChain(CallSite top, CallChain parent) {
+    private CallChain(Call top, CallChain parent) {
         this.top = top;
         this.parent = parent;
         this.depth = parent == null ? 0 : parent.depth + 1;
-        this.hash = parent == null ? 0 : 31 * parent.hash + System.identityHashCode(top);
+        this.hash = parent == null ? 0 : 31 * parent.hash + System.identityHashCode(top.call());
     }
 
     /**
      * Follows a call into its callee.
      *
-     * @param cs the call
+     * @param call the call
      * @return this chain with the call appended
      */
-    CallChain enter(CallSite cs) {
-        return new CallChain(cs, this);
+    public CallChain enter(Call call) {
+        return new CallChain(call, this);
     }
 
     /**
      * The innermost call followed.
      *
-     * @return the last call site; the chain must not be the root
+     * @return the last call; the chain must not be the root
      */
-    CallSite top() {
+    public Call top() {
         return top;
     }
 
@@ -57,7 +55,7 @@ public final class CallChain {
      *
      * @return this chain without its last call site; the chain must not be the root
      */
-    CallChain leave() {
+    public CallChain leave() {
         return parent;
     }
 
@@ -66,7 +64,7 @@ public final class CallChain {
      *
      * @return {@code true} for the method of the call being resolved
      */
-    boolean isRoot() {
+    public boolean isRoot() {
         return parent == null;
     }
 
@@ -76,9 +74,9 @@ public final class CallChain {
      * @param cs the call site
      * @return {@code true} if it's on the chain
      */
-    boolean contains(CallSite cs) {
+    public boolean contains(CallSite cs) {
         for (CallChain c = this; c.parent != null; c = c.parent) {
-            if (c.top == cs) {
+            if (c.top.call() == cs) {
                 return true;
             }
         }
@@ -94,20 +92,6 @@ public final class CallChain {
         return depth;
     }
 
-    /**
-     * The call sites followed.
-     *
-     * @return them, outermost first
-     */
-    public List<CallSite> frames() {
-        final List<CallSite> result = new ArrayList<>(depth);
-        for (CallChain c = this; c.parent != null; c = c.parent) {
-            result.add(c.top);
-        }
-        Collections.reverse(result);
-        return result;
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -119,7 +103,7 @@ public final class CallChain {
         CallChain a = this;
         CallChain b = other;
         while (a.parent != null) {
-            if (a.top != b.top) {
+            if (a.top.call() != b.top.call()) {
                 return false;
             }
             if (a.parent == b.parent) {
@@ -138,6 +122,10 @@ public final class CallChain {
 
     @Override
     public String toString() {
-        return frames().toString();
+        final List<String> calls = new ArrayList<>(depth);
+        for (CallChain c = this; c.parent != null; c = c.parent) {
+            calls.add(0, c.top.caller().method() + ":" + c.top.call().line());
+        }
+        return calls.toString();
     }
 }

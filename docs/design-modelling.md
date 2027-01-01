@@ -577,12 +577,12 @@ flowchart TB
 | `Facts` | the calls reaching a method, a call's inputs, a method's calls with an input, what an object is given; from `DemandCallIndex` and `Callers.reaching` | the run | never within a question |
 | `Rounds` | `round`, `tellApart`, `fillHeap`, `keep`; from `DemandCallIndex` | the run | |
 | `MethodInputResolver` | what callers give a method: constants, with where they're chosen, and objects; in place of `CallerWalk` and `Evaluation` (step C), and of a walk of its own for objects (step D) | a round | |
-| `MethodResult`; `Site`, `Hit`, `Route`, `Call` and the like, `Gap` | from `Analyzer`, `Callers` and `Flow`, types of their own | | never |
+| `MethodResult`; `Site`, `Hit`, `CallChain`, `Call` and the like, `Gap` | from `Analyzer`, `Callers` and `Flow`, types of their own | | never |
 
 - **`Call` says its artifact only**; whoever needs the analysis asks `Facts`, or `CallResolver.inCaller`.
 - **`ObjectCalls` keeps nothing**: it asks for the one call at a site (`CallResolver.callAt`), where a copy of each artifact's methods, indexed, was kept for it.
 - **`ObjectCalls` and `Callers` still ask each other**, as an object's field may be a caller's value and the other way round. That's in the matter. They do so through `CallResolver`, which knows neither.
-- **A test keeps the direction**, `DependencyDirectionTest`: it reads the package's class files, and fails on a circle or if what's known depends on what follows it. Two small groups stay together: `Site`, `Arg`, `Hit`, `Route` and `Lookup`, and `Frame` with `MeetingPoints`. Packages for the layers come after B, as much of what they'd have to make public goes there.
+- **A test keeps the direction**, `DependencyDirectionTest`: it reads the package's class files, and fails on a circle or if what's known depends on what follows it. Two small groups stay together: `Site`, `Arg`, `Gap`, `Hit` and `Lookup`, and `Frame` with `MeetingPoints`. Packages for the layers come after B, as much of what they'd have to make public goes there.
 
 The CBOMs of the three applications are the same, and runs take as long. `DemandCallIndex` has 314 lines, from 1,113.
 
@@ -883,14 +883,14 @@ What's left of step D, held to the [aims and guarantees](#how-to-read-and-use-th
 | Which calls run a method? | `Facts.callsReaching` | the same, but within the JAR only those whose `target` it is |
 | In which JARs? | all | down into methods of the JAR detected on only, and there only those its values depend on; up into all |
 | What's a method? | its key and artifact, `Call` has both | an `int` of `JarMethods`, made for each JAR's detection, with maps back from calls |
-| By which calls did it come? | `Place.path`, a list, made into a `Route` when handed out | `CallChain`, made from a `Route`. `AVal.Alloc.via` has one level more |
+| By which calls did it come? | `CallChain`; `AVal.Alloc.via` has one level more | `CallChain` |
 | What's kept in a field? | `ProgramHeap`, by object | not followed but where a getter's caller is given what a setter stored |
 
 So two of the guarantees don't hold: objects aren't followed like values, whatever the packaging or dispatch, and it's lost silently. Of ten ordinary ways to use a cipher, seven lose that it encrypts, and nothing says so: through an interface or a lambda the caller is given, an overridden method, a factory given or overridden ([P56](roadmap.md)), a field of `this`, a getter (P23). Another JAR's helper is P6. How often it happens where it matters isn't known: counted are the calls at which a followed object isn't followed on, in the roadmap.
 
 **What it should be**
 
-- **One type for the way through the calls**, `CallChain`, for values, too, and of `Call`s: the innermost call first, with shared tails. Its name is the one chosen on 2026-12-06 in place of `Path`, which is also `java.nio.file`'s. `Place.path` grows by one call at a time, which is the same thing copied into a list. `Route` goes, and the conversion between them. A `Call` says its caller and artifact, so `JarMethods`' numbers and the maps back from a call aren't needed.
+- **One type for the way through the calls**, `CallChain`, of `Call`s: the innermost call first, with shared tails. Built 2027-01-01 in place of `Route`, a list in `MethodInputResolver` and the conversions between them; no CBOM changed. Its name is the one chosen on 2026-12-06 over `Path`, which is also `java.nio.file`'s. A `Call` says its caller and artifact, so `JarMethods`' numbers and the maps back from a call can go with the next step.
 - **`Uses`**: which calls are made on an object, and which is it given to, each with its `CallChain`. It belongs to the engine, beside `MethodInputResolver`, and asks the same `Calls` and `Facts`. It knows no specs; detection matches the calls it gives with these. `MethodSource`, `JarMethods` and most of `CryptoCallIndex` go.
 - **An object in a field** is what the heap says of that field. That's P23, built on `Uses` after it, not part of it.
 

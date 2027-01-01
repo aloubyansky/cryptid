@@ -101,7 +101,7 @@ public interface Flow {
                 gaps.limited(selected.limits());
                 hits.addAll(selected.atCallers());
                 for (Gap g : selected.gaps()) {
-                    gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
+                    gaps.add(g.kind(), g.method(), g.at(), g.chain(), g.causes());
                 }
                 if (!selected.atCall()) {
                     local = Set.of();
@@ -119,7 +119,7 @@ public interface Flow {
                 gaps.limited(picked.limits());
                 hits.addAll(picked.atCallers());
                 for (Gap g : picked.gaps()) {
-                    gaps.add(g.kind(), g.method(), g.at(), g.route(), g.causes());
+                    gaps.add(g.kind(), g.method(), g.at(), g.chain(), g.causes());
                 }
                 anyRow = picked.atCall();
                 rowsPicked = anyRow && !picked.atCallers().isEmpty();
