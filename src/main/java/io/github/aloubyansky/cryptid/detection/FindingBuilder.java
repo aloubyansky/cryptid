@@ -172,6 +172,9 @@ final class FindingBuilder {
         /** Object -> what it made of the finding's objects, where it was reached from those. */
         private final Map<ObjectId, List<Link>> made = new LinkedHashMap<>();
 
+        /** Whether an object is followed no further than the limit, so that some of what's done with it may be missing. */
+        private boolean limited;
+
         One(CallSite caller, Values values) {
             this.caller = caller;
             this.values = values;
@@ -199,7 +202,7 @@ final class FindingBuilder {
                 all.addAll(links);
                 return new CryptoObject(k, o.kind(), o.type(), o.events(), List.copyOf(all));
             }));
-            return new Finding(id, Collections.unmodifiableMap(objects), shared);
+            return new Finding(id, Collections.unmodifiableMap(objects), shared, limited);
         }
 
         /**
@@ -222,7 +225,9 @@ final class FindingBuilder {
             final List<Reached> later = new ArrayList<>();
             ApiSpec creation = null;
             DetectionSite created = null;
-            final List<Reached> calls = callIndex.calls(id);
+            final CryptoCallIndex.CallsOn found = callIndex.calls(id);
+            limited |= found.limited();
+            final List<Reached> calls = found.calls();
             for (Reached r : calls) {
                 final CryptoApiCall c = r.call();
                 if (c.spec().creates() == null || id.createdBy(c)) {
@@ -259,13 +264,20 @@ final class FindingBuilder {
                     List.copyOf(links)));
         }
 
+        /** The objects a value of a call may be. */
+        private List<ObjectId> objects(Reached at, AVal value) {
+            final CryptoCallIndex.Objects found = callIndex.objects(at.call(), value, at.path());
+            limited |= found.limited();
+            return found.ids();
+        }
+
         /** Adds the object a call making another is made on, e.g. {@code generateKey}'s generator, linked to the other. */
         private void maker(Reached creation, ObjectId product) {
             final CallSite cs = creation.call().site();
             if (cs.isStatic()) {
                 return;
             }
-            for (ObjectId by : callIndex.objects(creation.call(), cs.receiver(), creation.path())) {
+            for (ObjectId by : objects(creation, cs.receiver())) {
                 // a constructor's receiver is the object itself
                 if (!by.equals(product)) {
                     add(by, false, false);
@@ -328,7 +340,11 @@ final class FindingBuilder {
                     link(r, arg.index(), at, links);
                 }
             }
-            events.add(new CryptoEvent(c.spec(), at, stated, again));
+            // a helper's call is found for each of its callers: those giving it the same say nothing new
+            final CryptoEvent event = new CryptoEvent(c.spec(), at, stated, again);
+            if (!events.contains(event)) {
+                events.add(event);
+            }
         }
 
         /**
@@ -362,7 +378,7 @@ final class FindingBuilder {
         private void link(Reached r, int index, DetectionSite at, List<Link> links) {
             final CallSite cs = r.call().site();
             final Map<LinkKind, List<ObjectId>> byKind = new EnumMap<>(LinkKind.class);
-            for (ObjectId to : callIndex.objects(r.call(), cs.args()[index], r.path())) {
+            for (ObjectId to : objects(r, cs.args()[index])) {
                 add(to, false, false);
                 byKind.computeIfAbsent(kind(callIndex.creates(to)), k -> new ArrayList<>(1)).add(to);
             }

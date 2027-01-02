@@ -218,6 +218,28 @@ public interface CallResolver {
     }
 
     /**
+     * The methods a call may run, in any analyzed artifact, as far as its own method says what it's called on: those of the
+     * classes of its receiver or, where these aren't known, of all classes of the type it names, lambdas included.
+     *
+     * @param call the call
+     * @return the methods, in a stable order; the question is open while one isn't interpreted. Empty where the
+     *         resolver doesn't know methods, which keeps objects within theirs
+     */
+    default List<Target> targets(Call call) {
+        return List.of();
+    }
+
+    /**
+     * As {@link #targets}, but only those of the objects the callers of the call's method give it, if they say which.
+     *
+     * @param call the call
+     * @return the methods
+     */
+    default List<Target> targetsGiven(Call call) {
+        return targets(call);
+    }
+
+    /**
      * The method a call names, as the class declaring it has it.
      *
      * @param named the method as a call names it, {@code owner.name+descriptor}

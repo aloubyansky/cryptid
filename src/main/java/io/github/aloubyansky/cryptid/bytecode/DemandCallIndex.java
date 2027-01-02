@@ -202,6 +202,16 @@ public final class DemandCallIndex implements CallResolver {
     }
 
     @Override
+    public List<Target> targets(Call call) {
+        return facts.targets(call, call.call().receiverTypes());
+    }
+
+    @Override
+    public List<Target> targetsGiven(Call call) {
+        return facts.targets(call, givenValues.receiverTypes(call.call()));
+    }
+
+    @Override
     public String declared(String named) {
         return program.calls().declared(named);
     }

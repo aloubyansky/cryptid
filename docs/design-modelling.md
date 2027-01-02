@@ -383,7 +383,7 @@ A finding's own relations (3) are the finding's, not the value analysis's.
 | Item | In this shape |
 | --- | --- |
 | P27, a name put together from what a caller passes | `MethodInputResolver` meets a value computed from parameters, and asks `evaluate` with the caller's constants |
-| P6, objects into other JARs | nothing of its own: there's no JAR in `ObjectCallResolver`, once the next step is made |
+| P6, objects into other JARs | nothing of its own: there's no JAR in `ObjectCallResolver` |
 | P16, a getter that could be overridden | `Calls` says what may run, for the whole program |
 | P4, lengths of arrays | in `Contents` |
 
@@ -523,8 +523,8 @@ In place, in steps, each with the same CBOMs unless said, compared for time and 
 | --- | --- | --- |
 | A, done | The classes answering questions apart, [below](#one-way-dependencies-the-split-built-2026-12-31) | dependencies go one way, the CBOMs are the same |
 | B, built with one thread | Step 5, [one table of facts](#one-table-of-facts-built-2027-01-01). Threads are left | there's one heap, nothing is exchanged between JARs, each kind of data has one lifetime; repeated runs with threads give the same CBOMs |
-| C | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects, and one for constants; `GivenObjects`, `CallerWalk` and `Evaluation` are gone. `boolean`s and keys of tables callers pass are followed, too. Giving a method both together goes with D |
-| D | Step 6 for objects: what's called on them, and where they go. Built 2027-01-01: [one walk up the callers](#one-class-for-both-walks-tried-2027-01-01) for constants and objects, `MethodInputResolver`, given to a method together. Left: how a way through the calls is kept | one `CallChain` in place of four types |
+| C, done | Step 6 for values, with objects in [`MethodInput`](#what-a-method-is-given-methodinput-agreed-2026-12-31). The two errors of its trial are understood, and right in the [throwaway version](#what-a-method-is-given-methodinput-agreed-2026-12-31) | one walk up the callers for objects, and one for constants; `GivenObjects`, `CallerWalk` and `Evaluation` are gone. `boolean`s and keys of tables callers pass are followed, too. Giving a method both together goes with D |
+| D, done | Step 6 for objects: what's called on them, and where they go. Built 2027-01-01: [one walk up the callers](#one-class-for-both-walks-tried-2027-01-01) for constants and objects, `MethodInputResolver`, given to a method together. And [objects followed like values](#objects-through-overridden-methods-and-into-all-jars-2027-01-01) | one `CallChain` in place of four types, no rule about dispatch or JARs for objects alone |
 
 C is built in this order: what a method stores applied to its callers only as it grows, [limits](#limits-agreed-2027-01-01) with their reporting, then the one walk.
 
@@ -610,7 +610,6 @@ One `Analyzer` over an index of all JARs. A JAR says nothing about how a program
 **Left**
 
 - **Threads.** In the trial 4 took a quarter to a third off detecting and 12 no more, as they waited for the lock to apply results. 5 of 11 runs with threads gave another CBOM, before rules 2 and 3.
-- **Objects are followed into methods of their own JAR only**, and there only into those the JAR's crypto calls may depend on (`ObjectCallResolver`): a rule about JARs still, which step D removes (P6). Following them to all callers in their JAR as well took Jenkins from 15 s to 260.
 - **A method's every read is followed**, also of values that never get to what's asked about.
 
 ##### Scopes: what a call gives, for what it's given (agreed 2026-12-30)
@@ -879,19 +878,19 @@ What's left of step D, held to the [aims and guarantees](#how-to-read-and-use-th
 
 | Question | For values | For crypto objects |
 | --- | --- | --- |
-| Which methods may a call run? | `Calls`: overrides, lambdas, default methods, by the classes of the objects given | `ObjectCallResolver.targetOf`: the one method the call names, or that the class of its receiver runs where that's known |
+| Which methods may a call run? | `Calls`: overrides, lambdas, default methods, by the classes of the objects given | then: the one method the call names, or that the class of its receiver runs where that's known; now `Calls`, too |
 | Which calls run a method? | `Facts.callsReaching` | the same, but within the JAR only those whose `target` it is |
 | In which JARs? | all | down into methods of the JAR detected on only, and there only those its values depend on; up into all |
 | What's a method? | its key and artifact, `Call` has both | the same |
 | By which calls did it come? | `CallChain`; `AVal.Alloc.via` has one level more | `CallChain` |
 | What's kept in a field? | `ProgramHeap`, by object | not followed but where a getter's caller is given what a setter stored |
 
-So two of the guarantees don't hold: objects aren't followed like values, whatever the packaging or dispatch, and it's lost silently. Of ten ordinary ways to use a cipher, seven lose that it encrypts, and nothing says so: through an interface or a lambda the caller is given, an overridden method, a factory given or overridden ([P56](roadmap.md)), a field of `this`, a getter (P23). Another JAR's helper is P6. How often it happens where it matters isn't known: counted are the calls at which a followed object isn't followed on, in the roadmap.
+So two of the guarantees didn't hold: objects weren't followed like values, whatever the packaging or dispatch, and it was lost silently. Of ten ordinary ways to use a cipher, seven lost that it encrypts, and nothing said so: through an interface or a lambda the caller is given, an overridden method, a factory given or overridden ([done since](#objects-through-overridden-methods-and-into-all-jars-2027-01-01)), a field of `this`, a getter (P23). Another JAR's helper was P6. How often it happens where it matters isn't known: counted are the calls at which a followed object isn't followed on, in the roadmap.
 
 **What it should be**
 
 - **One type for the way through the calls**, `CallChain`, of `Call`s: the innermost call first, with shared tails. Built 2027-01-01 in place of `Route`, a list in `MethodInputResolver` and the conversions between them; no CBOM changed. Its name is the one chosen on 2026-12-06 over `Path`, which is also `java.nio.file`'s. A `Call` says its caller and artifact, so `JarMethods`' numbers and the maps back from a call can go with the next step.
-- **`ObjectCallResolver`**, built 2027-01-01: which calls are made on an object, and which objects a value may be, each with its `CallChain`. It belongs to the engine, beside `MethodInputResolver`, and knows no specs: detection tells it which calls it knows, whether they create an object and whether they return the one they're called on, and matches what it gives with the specs, which is all that's left of `CryptoCallIndex`. `MethodSource`, `JarMethods`, `MethodSummary` and the numbers for methods are gone; a method is its interpretation, a caller a `Call`. It answers as before, no CBOM changed: `targetOf` and `callers` are the two places with rules of their own about dispatch and JARs, which the next step replaces with `Calls` and `Facts`. Not named `Uses`, as a use is what a CBOM's occurrence is; `ObjectCalls`, which finds what an object's fields are given, is `ObjectFieldResolver` now.
+- **`ObjectCallResolver`**, built 2027-01-01: which calls are made on an object, and which objects a value may be, each with its `CallChain`. It belongs to the engine, beside `MethodInputResolver`, and knows no specs: detection tells it which calls it knows, whether they create an object and whether they return the one they're called on, and matches what it gives with the specs, which is all that's left of `CryptoCallIndex`. `MethodSource`, `JarMethods`, `MethodSummary` and the numbers for methods are gone; a method is its interpretation, a caller a `Call`. Not named `Uses`, as a use is what a CBOM's occurrence is; `ObjectCalls`, which finds what an object's fields are given, is `ObjectFieldResolver` now.
 - **An object in a field** is what the heap says of that field. That's P23, built on `ObjectCallResolver` after it, not part of it.
 
 **What could go wrong**
@@ -902,23 +901,25 @@ So two of the guarantees don't hold: objects aren't followed like values, whatev
 
 **Order** (agreed 2027-01-01): `CallChain` first, which changes no CBOM; then `ObjectCallResolver` with today's answers in place of `CryptoCallIndex`' walk, no change either; then dispatch and all JARs, tried in a scratch copy before, as its cost isn't known.
 
-##### Objects through overridden methods and into all JARs, tried (2027-01-01)
+##### Objects through overridden methods and into all JARs (2027-01-01)
 
-In a scratch copy, `targetOf` and the rule in `callers` gave way to one question to the engine, which methods a call may run, in any JAR, with their interpretations. The five examples of P56 are right. What it took, by what went wrong on the way:
+`ObjectCallResolver` asks the engine one question, `CallResolver.targets`: which methods a call may run, in any JAR, with their interpretations. It has no rule of its own about dispatch or JARs any more, so overridden methods, lambdas, factories and helpers in other JARs no longer lose what's done with an object. Four rules keep it right and fast:
 
-- **What a method does with an object is found once per question**, whatever the calls it came by; only who it's returned to depends on these. Followed anew for each way in, Bouncy Castle alone didn't end.
-- **An object can escape**: Spring's `FactoryBean.getObject()` returns a `SecureRandom` as an `Object`, which is then any bean or attribute in Spring and Jetty: 33,000 parameters on Jenkins, nothing found, 199 s instead of 14. So a limit on the parameters and objects one object is followed through, `places-per-object`, 500 by default (agreed 2027-01-01), a setting that's reported. Of 3,020 questions on Keycloak and 3,598 on WildFly, the last call was found after 141 at most; limits of 200, 500 and 1,000 give the same CBOMs on all three. Ordinary code it would hit: a helper making a cipher for hundreds of callers. It has to hold for the search of what's returned, too, which took most of the time.
-- **The classes of the objects callers give decide** which method runs, as for values: without, a cipher given to one of two implementations is said to encrypt and decrypt. Asked for every call it took WildFly 101 s of detecting instead of 24; asked only for calls on the way to something found, nothing measurable. Not done yet for objects a factory returns.
+- **What a method does with an object is found once per question**, whatever the calls it came by; who it's returned to depends on these. Followed anew for each way in, Bouncy Castle alone didn't end.
+- **But for what's passed along with the object**: `init(cipher, mode, key)` called to encrypt and to decrypt is both. Where a method leads to a known call that takes one of its parameters, it's visited again for each other chain, after all first visits, so that these don't take their places under the limit. Without it, Keycloak's RSA key encryption only decrypted, as if that were certain.
+- **The classes of the objects callers give decide** which method runs, as for values, also which factory made the object. That's asked only for calls on the way to something found: asked for every call, it took WildFly 101 s of detecting instead of 24.
+- **An object can escape**: Spring's `FactoryBean.getObject()` returns a `SecureRandom` as an `Object`, which is then any bean or attribute in Spring and Jetty, 33,000 parameters on Jenkins with nothing found, 199 s instead of 14. So one object is followed through 500 objects and parameters of methods at most, the setting `places-per-object`, nearest first, and its occurrences say so if that's reached. Calls were found within 141 places on Keycloak and WildFly. Ordinary code it hits: a helper making a cipher for more than about 500 callers.
 
-| | Jenkins | Keycloak | WildFly |
+| Against `main` before | Jenkins | Keycloak | WildFly |
 | --- | --- | --- | --- |
-| Reached uses saying more of what they do | 0 | 3 | 56 |
-| Others saying more | 3 | 63 | 181 |
+| Reached uses saying more of what they do | 0 | 3 | 63 |
+| Others saying more | 3 | 63 | 178 |
 | Places whose `unknown` has names now | 0 | 4 | 5 |
 | Names gone, other than `unknown` | 0 | 0 | 0 |
-| Detecting, s (one or two runs, limit 500) | 4.5 to 7.5 | 18.7 to 20.5 | 22.4 to 24.6 |
+| Occurrences the limit marks, reached | 1, 0 | 0 | 45, 3 |
+| Whole run, s | 14 to 17 | 41.6 to 43 | 44 to 46.5 |
 
-Not checked against the sources yet: the entries themselves, among them xmlsec's `JCEMapper`, whose ciphers get `encapsulate` and `decapsulate`.
+The reached ones were checked in Keycloak's source and the JARs' bytecode. One kind is broad: any cipher of xmlsec's `JCEMapper` may wrap a key, as `XMLCipher.encryptKey` takes its algorithm from the document, so `AES-GCM` has `encapsulate`, too; it had before, by other ways.
 
 ##### Limits (agreed 2027-01-01)
 

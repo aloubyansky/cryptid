@@ -190,19 +190,17 @@ public final class BytecodeScanner {
     /**
      * The methods of a JAR that may contain crypto events: those calling a specified API, with
      * their call sites from the final round of the field fixpoint. Findings are in these methods
-     * only, their objects followed through all those interpreted.
+     * only, their objects followed wherever they go.
      *
      * @param methods the methods that {@link CryptoDetector#mayDetect may contain events}, in
      *        analysis order
      * @param failedMethods the number of methods whose bytecode couldn't be interpreted
      * @param unknownOriginReads the field reads on objects of unknown origin, which give nothing
-     * @param followed the candidates and all methods their values may depend on, interpreted or not, e.g. helpers
-     *        objects are passed through
      * @param installs the methods installing a security provider, {@code internal/Owner.name+descriptor}
      *        -> whether one of their installs inserts, rather than appends
      */
     record CandidateMethods(List<MethodResult> methods, int failedMethods, int unknownOriginReads,
-            Set<String> followed, Map<String, Boolean> installs) {
+            Map<String, Boolean> installs) {
     }
 
     /**
@@ -235,7 +233,7 @@ public final class BytecodeScanner {
         final List<MethodResult> methods = closure.methods().stream()
                 .filter(m -> found.contains(m.method()) && screen.mayDetect(m))
                 .toList();
-        return new CandidateMethods(methods, closure.failedMethods(), closure.unknownOriginReads(), closure.names(),
+        return new CandidateMethods(methods, closure.failedMethods(), closure.unknownOriginReads(),
                 installs(calling));
     }
 
@@ -264,10 +262,7 @@ public final class BytecodeScanner {
         final CryptoDetector detector = new CryptoDetector(matcher, types, artifact,
                 Flow.of(values), names.apply(scanned.view()),
                 (spec, value) -> modelers.get().understood(spec, value));
-        // all methods at once, so that crypto objects are followed between them
-        // an object is also followed through helpers passing it on that call no specified API themselves, or
-        // what is called on it further down would be lost, e.g. the key size given to a generator
-        return detector.detect(candidates.methods(), candidates.followed(), values);
+        return detector.detect(candidates.methods(), values);
     }
 
     /** States the findings of a detection as assets. */
@@ -303,7 +298,7 @@ public final class BytecodeScanner {
                 values.limits().reached(Limit.ALTERNATIVES_PER_OBJECT, stated.alternatives(),
                         stated.assets().get(0).places().iterator().next().at().code().method().toString());
             }
-            output.add(stated, roles);
+            output.add(stated, roles, f.limited() ? Set.of(Limit.PLACES_PER_OBJECT) : Set.of());
             findings++;
         }
         final List<ProviderInstall> installs = new ArrayList<>();

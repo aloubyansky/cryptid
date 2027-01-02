@@ -3,7 +3,6 @@ package io.github.aloubyansky.cryptid.detection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import io.github.aloubyansky.cryptid.bytecode.Call;
 import io.github.aloubyansky.cryptid.bytecode.CallResolver;
@@ -12,6 +11,7 @@ import io.github.aloubyansky.cryptid.bytecode.Gaps;
 import io.github.aloubyansky.cryptid.bytecode.Hit;
 import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.Selected;
+import io.github.aloubyansky.cryptid.bytecode.Target;
 import io.github.aloubyansky.cryptid.program.Types;
 import io.github.aloubyansky.cryptid.spec.CryptoApiMatcher;
 
@@ -40,6 +40,13 @@ public final class Findings {
                 }
             }
             return result;
+        }
+
+        @Override
+        public List<Target> targets(Call call) {
+            final String runs = runs(call.call());
+            return methods.stream().filter(m -> m.method().equals(runs))
+                    .map(m -> new Target(m, call.artifact(), call.prefix())).toList();
         }
 
         private String runs(CallSite c) {
@@ -74,7 +81,7 @@ public final class Findings {
     }
 
     static List<Finding> of(CryptoDetector detector, List<MethodResult> methods, CallResolver program) {
-        final CryptoDetector.Detection detection = detector.detect(methods, names(methods), program);
+        final CryptoDetector.Detection detection = detector.detect(methods, program);
         if (!detection.proceed(program)) {
             throw new AssertionError("Not answered at once");
         }
@@ -83,10 +90,6 @@ public final class Findings {
 
     /** The calls of methods, whose objects are followed between these only. */
     static CryptoCallIndex index(List<MethodResult> methods, CryptoApiMatcher matcher, Types types) {
-        return new CryptoCallIndex(methods, names(methods), new Only(methods, types), types, null, matcher);
-    }
-
-    private static Set<String> names(List<MethodResult> methods) {
-        return methods.stream().map(MethodResult::method).collect(Collectors.toSet());
+        return new CryptoCallIndex(methods, new Only(methods, types), types, null, matcher);
     }
 }

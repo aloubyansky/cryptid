@@ -2519,7 +2519,6 @@ class CommonCodeTest {
      */
     /** A cipher initialized by an object the caller is given. */
     @Test
-    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
     void objectPassedThroughAnInterface() throws Exception {
         assertEquals(List.of("AES [encrypt] in run"), functions("""
                 interface Init { void init(Cipher c, Key k) throws Exception; }
@@ -2534,9 +2533,68 @@ class CommonCodeTest {
                 """));
     }
 
+    /** Of two implementations, callers give only the one encrypting. */
+    @Test
+    void objectPassedToTheImplementationGiven() throws Exception {
+        assertEquals(List.of("AES [encrypt] in run"), functions("""
+                interface Init { void init(Cipher c, Key k) throws Exception; }
+                static class Enc implements Init {
+                    public void init(Cipher c, Key k) throws Exception { c.init(Cipher.ENCRYPT_MODE, k); }
+                }
+                static class Dec implements Init {
+                    public void init(Cipher c, Key k) throws Exception { c.init(Cipher.DECRYPT_MODE, k); }
+                }
+                static void run(Init i, Key k) throws Exception {
+                    Cipher c = Cipher.getInstance("AES");
+                    i.init(c, k);
+                }
+                static void encrypt(Key k) throws Exception { run(new Enc(), k); }
+                static Init other() { return new Dec(); }
+                """));
+    }
+
+    /** Callers give each of two factories to another method: what the one's cipher does isn't the other's. */
+    @Test
+    void objectsFromTheFactoriesGiven() throws Exception {
+        assertEquals(List.of("AES [encrypt] in create", "DES-56 [decrypt] in create"), functions("""
+                interface Factory { Cipher create() throws Exception; }
+                static class Aes implements Factory {
+                    public Cipher create() throws Exception { return Cipher.getInstance("AES"); }
+                }
+                static class Des implements Factory {
+                    public Cipher create() throws Exception { return Cipher.getInstance("DES"); }
+                }
+                static void encrypt(Factory f, Key k) throws Exception { f.create().init(Cipher.ENCRYPT_MODE, k); }
+                static void decrypt(Factory f, Key k) throws Exception { f.create().init(Cipher.DECRYPT_MODE, k); }
+                static void both(Key k) throws Exception { encrypt(new Aes(), k); decrypt(new Des(), k); }
+                """));
+    }
+
+    /** One helper initializes a cipher for encrypting and for decrypting, each of which another helper creates. */
+    @Test
+    void objectInitializedByOneHelperForBoth() throws Exception {
+        assertEquals(List.of("AES [encrypt, decrypt] in create"), functions("""
+                static Cipher create() throws Exception { return Cipher.getInstance("AES"); }
+                static void init(Cipher c, int mode, Key k) throws Exception { c.init(mode, k); }
+                static void encrypt(Key k) throws Exception { Cipher c = create(); init(c, Cipher.ENCRYPT_MODE, k); }
+                static void decrypt(Key k) throws Exception { Cipher c = create(); init(c, Cipher.DECRYPT_MODE, k); }
+                """));
+    }
+
+    /** The same through another helper in between. */
+    @Test
+    void objectInitializedByHelpersForBoth() throws Exception {
+        assertEquals(List.of("AES [encrypt, decrypt] in create"), functions("""
+                static Cipher create() throws Exception { return Cipher.getInstance("AES"); }
+                static void init(Cipher c, int mode, Key k) throws Exception { c.init(mode, k); }
+                static void between(Cipher c, int mode, Key k) throws Exception { init(c, mode, k); }
+                static void encrypt(Key k) throws Exception { Cipher c = create(); between(c, Cipher.ENCRYPT_MODE, k); }
+                static void decrypt(Key k) throws Exception { Cipher c = create(); between(c, Cipher.DECRYPT_MODE, k); }
+                """));
+    }
+
     /** The same with a lambda. */
     @Test
-    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
     void objectPassedToALambda() throws Exception {
         assertEquals(List.of("AES [encrypt] in run"), functions("""
                 interface Init { void init(Cipher c, Key k) throws Exception; }
@@ -2550,7 +2608,6 @@ class CommonCodeTest {
 
     /** A cipher initialized by a method a subclass implements. */
     @Test
-    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
     void objectPassedToAnOverriddenMethod() throws Exception {
         assertEquals(List.of("AES [encrypt] in run"), functions("""
                 static abstract class Base {
@@ -2569,7 +2626,6 @@ class CommonCodeTest {
 
     /** A cipher a subclass creates. */
     @Test
-    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
     void objectFromAnOverriddenMethod() throws Exception {
         assertEquals(List.of("AES [encrypt] in create"), functions("""
                 static abstract class Base {
@@ -2588,7 +2644,6 @@ class CommonCodeTest {
 
     /** A cipher created by a factory the caller is given. */
     @Test
-    @Disabled("P56 in docs/roadmap.md: crypto objects are followed only into the method a call names, not into overrides")
     void objectFromAnInterface() throws Exception {
         assertEquals(List.of("AES [encrypt] in create"), functions("""
                 interface Factory { Cipher create() throws Exception; }

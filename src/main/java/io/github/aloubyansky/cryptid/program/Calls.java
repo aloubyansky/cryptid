@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -34,6 +35,8 @@ public final class Calls {
     private volatile Map<String, List<String>> subtypes;
     /** A method as a call names it -> the only one it may run, or empty. */
     private final Map<String, Optional<String>> only = new ConcurrentHashMap<>();
+    /** A method as a call names it -> all it may run. */
+    private final Map<String, Collection<String>> runBy = new ConcurrentHashMap<>();
 
     /**
      * Creates the rules over a class table.
@@ -132,6 +135,37 @@ public final class Calls {
      * @return {@code false} if one runs another, or one that isn't known
      */
     boolean runOnly(String named, Collection<String> methods) {
+        return ofEach(named, method -> method != null && methods.contains(method));
+    }
+
+    /**
+     * The methods a virtual call may run, whatever object it's on: of each class of the program that is, extends or implements
+     * the type named, and of each lambda, in any JAR.
+     *
+     * @param named the method as the call names it
+     * @return the methods known, sorted; none for an object of a class running one that isn't analyzed
+     */
+    public Collection<String> runBy(String named) {
+        return runBy.computeIfAbsent(named, n -> {
+            final Set<String> result = new TreeSet<>();
+            ofEach(n, method -> {
+                if (method != null) {
+                    result.add(method);
+                }
+                return true;
+            });
+            return List.copyOf(result);
+        });
+    }
+
+    /**
+     * Gives the method run on objects of each class of the program, and by each lambda, that is of the type a call names,
+     * {@code
+     * null} where it isn't known, until one isn't accepted.
+     *
+     * @return whether all were accepted
+     */
+    private boolean ofEach(String named, Predicate<String> accept) {
         final int dot = named.indexOf('.');
         final String member = named.substring(dot + 1);
         final Hierarchy.View view = classes.view(List.of());
@@ -145,11 +179,9 @@ public final class Calls {
             todo.addAll(subtypes().getOrDefault(type, List.of()));
             final ClassInfo info = classes.get(type);
             // a lambda's has none
-            if (info == null ? LambdaClass.named(type) != null : info.instantiable()) {
-                final String method = runOn(view, type, member);
-                if (method == null || !methods.contains(method)) {
-                    return false;
-                }
+            if ((info == null ? LambdaClass.named(type) != null : info.instantiable())
+                    && !accept.test(runOn(view, type, member))) {
+                return false;
             }
         }
         return true;

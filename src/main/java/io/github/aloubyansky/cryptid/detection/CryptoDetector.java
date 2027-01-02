@@ -128,13 +128,11 @@ public final class CryptoDetector {
      * objects between the methods and to callers in other artifacts.
      *
      * @param methods the methods
-     * @param followed the artifact's methods objects are followed through, {@code owner.name+descriptor}: these, and
-     *        helpers passing an object on that call no specified API themselves
-     * @param program gives these helpers' interpretations, and the callers
+     * @param program gives the methods objects are followed into, and the callers
      * @return the detection, nothing found yet
      */
-    public Detection detect(List<MethodResult> methods, Set<String> followed, CallResolver program) {
-        final CryptoCallIndex callIndex = new CryptoCallIndex(methods, followed, program, types, artifact, matcher);
+    public Detection detect(List<MethodResult> methods, CallResolver program) {
+        final CryptoCallIndex callIndex = new CryptoCallIndex(methods, program, types, artifact, matcher);
         return new Detection(callIndex.roots().stream().filter(root -> !passedOn(root)).toList(),
                 new FindingBuilder(callIndex, this::argument));
     }

@@ -3,6 +3,7 @@ package io.github.aloubyansky.cryptid.bytecode;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ import io.github.aloubyansky.cryptid.bytecode.MethodInterpreter.GivenOnes;
 import io.github.aloubyansky.cryptid.program.CallGraph;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
 import io.github.aloubyansky.cryptid.program.Calls;
+import io.github.aloubyansky.cryptid.program.Hierarchy;
 import io.github.aloubyansky.cryptid.program.JarModels;
 import io.github.aloubyansky.cryptid.program.Program;
 
@@ -68,6 +70,49 @@ final class Facts implements Interpreted {
     /** The calls that may run a method, see {@link CallResolver#callsReaching}. */
     List<Call> callsReaching(String method) {
         return reaching(program.calls(), calls::of, method);
+    }
+
+    /**
+     * The methods a call may run, each as the JAR has it whose copy of its class the caller's JAR sees.
+     *
+     * @param types the classes of the objects it's called on, {@code null} if they aren't known
+     */
+    List<Target> targets(Call call, Set<String> types) {
+        final CallSite cs = call.call();
+        final String prefix = call.prefix();
+        final Hierarchy.View view = prefix.isEmpty() ? program.classes().view(List.of())
+                : program.artifact(prefix.substring(0, prefix.length() - 1)).view();
+        final Collection<String> methods = methodsRun(cs, types, view);
+        final List<Target> result = new ArrayList<>(methods.size());
+        for (String m : methods) {
+            final String artifact = view.artifactOf(owner(m));
+            final MethodResult found = artifact == null ? null : method(artifact, m);
+            if (found != null) {
+                final Program.Artifact a = program.artifact(artifact);
+                result.add(new Target(found, a == null ? null : a.coordinates(), artifact.isEmpty() ? "" : artifact + "/"));
+            }
+        }
+        return result;
+    }
+
+    private Collection<String> methodsRun(CallSite cs, Set<String> types, Hierarchy.View view) {
+        final String member = cs.name + cs.descriptor;
+        if (types != null) {
+            final Set<String> result = new TreeSet<>();
+            for (String t : types) {
+                final String m = Calls.runOn(view, t, member);
+                if (m != null) {
+                    result.add(m);
+                }
+            }
+            return result;
+        }
+        final String named = cs.owner + "." + member;
+        if (!Callee.isVirtual(cs)) {
+            return List.of(program.calls().declared(named));
+        }
+        final String declared = program.calls().declared(named);
+        return Calls.runsNamed(view, declared) ? List.of(declared) : program.calls().runBy(named);
     }
 
     @Override

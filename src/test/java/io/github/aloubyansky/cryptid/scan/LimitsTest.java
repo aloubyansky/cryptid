@@ -200,6 +200,35 @@ class LimitsTest {
         assertTrue(!limited.isEmpty() && limited.stream().allMatch(a -> a.endsWith(", calls-down")), limited.toString());
     }
 
+    @Test
+    void placesPerObject() throws Exception {
+        final String code = """
+                static void encrypt(Key k) throws Exception {
+                    Cipher c = Cipher.getInstance("AES/CBC/NoPadding");
+                    init(c, k);
+                }
+                static void init(Cipher c, Key k) throws Exception { c.init(Cipher.ENCRYPT_MODE, k); }
+                """;
+        assertAssets(List.of("AES-CBC in encrypt"), Limits.defaults(), code);
+        assertAssets(List.of("AES-CBC in encrypt, places-per-object"), with(Limit.PLACES_PER_OBJECT, 1), code);
+    }
+
+    /** A helper creating a cipher for many callers: each is a place it's followed to, and beyond the limit it says so. */
+    @Test
+    void aHelperCreatingAnObjectForManyCallers() throws Exception {
+        assertAssets(List.of("AES-CBC in create"), Limits.defaults(), createdFor(300));
+        assertAssets(List.of("AES-CBC in create, places-per-object"), Limits.defaults(), createdFor(600));
+        assertAssets(List.of("AES-CBC in create"), with(Limit.PLACES_PER_OBJECT, 1000), createdFor(600));
+    }
+
+    private static String createdFor(int callers) {
+        return """
+                static Cipher create() throws Exception { return Cipher.getInstance("AES/CBC/NoPadding"); }
+                """ + IntStream.range(0, callers).mapToObj(i -> """
+                static void c%d(Key k) throws Exception { create().init(Cipher.ENCRYPT_MODE, k); }
+                """.formatted(i)).collect(Collectors.joining());
+    }
+
     /** A helper of many callers, as any program has: no limit is on those. */
     @Test
     void aHelperOfManyCallers() throws Exception {

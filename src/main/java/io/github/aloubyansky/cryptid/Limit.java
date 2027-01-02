@@ -23,6 +23,11 @@ public enum Limit {
     COMBINATIONS_PER_CALL(16, true, "combinations of constants passed by one call a method is evaluated for"),
     /** The different constants one caller's choice gives a method on the way to a crypto call; of more, nothing is known. */
     INPUTS_PER_CALLER(256, true, "different constants one caller's choice gives a method on the way to a crypto call"),
+    /**
+     * The places, objects and parameters of methods, one crypto object is followed through, nearest first. One that gets into
+     * code handling any object, e.g. as a bean, would be followed through much of the program.
+     */
+    PLACES_PER_OBJECT(500, true, "places one crypto object is followed through for the calls made on it"),
     /** The algorithms one object states over its names, sizes, parameters and parts, unless it has more names. */
     ALTERNATIVES_PER_OBJECT(16, true, "algorithms stated for one object, over its names, sizes and parameters"),
     /** The times a method is interpreted again as what it reads changes. */

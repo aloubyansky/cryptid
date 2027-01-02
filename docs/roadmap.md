@@ -16,12 +16,11 @@ What's next, and everything still open. This is the only list: other documents s
 
 In the order agreed 2027-01-01:
 
-1. **Objects followed like values** (P56, P6), the last step of D in the [design modelling](design-modelling.md#objects-through-overridden-methods-and-into-all-jars-tried-2027-01-01): tried, to be built.
-2. **Objects kept in fields** (P23).
-3. **Scoring the three applications again**, and a new [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause: the one there is predates most of the refactoring.
-4. **Then by the new ranking**, between the value analysis' gaps below and what the last ranking had first: APIs without specs (A6, A2, A5), what runs and is marked not reached (R2, R5), calls marked reached that never run (R6), sizes and names (P4, P22, P24).
+1. **Objects kept in fields** (P23).
+2. **Scoring the three applications again**, and a new [ranking](quality-plan.md#the-ranking-2026-12-29) of errors by cause: the one there is predates most of the refactoring.
+3. **Then by the new ranking**, between the value analysis' gaps below and what the last ranking had first: APIs without specs (A6, A2, A5), what runs and is marked not reached (R2, R5), calls marked reached that never run (R6), sizes and names (P4, P22, P24).
 
-Threads on the one table of facts, and splitting the largest classes (S1, S2), come after 1, unless run time asks for it earlier. What a reader of the CBOM gets (C1 to C3) has no place in a ranking, as nothing scores it.
+Threads on the one table of facts, and splitting the largest classes (S1, S2), come after these, unless run time asks for it earlier. What a reader of the CBOM gets (C1 to C3) has no place in a ranking, as nothing scores it.
 
 ## Accuracy
 
@@ -35,7 +34,7 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | P3 | Whether an array's elements are all used or one of them is | `setEnabledProtocols` with TLS 1.2 and 1.3 is as code choosing one of the two | Options that hold several values; the elements told from a choice by where they're stored | |
 | P4 | Lengths of arrays | `new SecretKeySpec(new byte[32], "AES")` has no size; IVs and salts likewise: 6 reached places on Jenkins, 1 of 73 sampled in Keycloak's dependencies | Following an array's length as a value | `StatedAssetsTest.aKeyOfAnArraysLength` (disabled) |
 | P5 | A map in another artifact's static field, looked up directly, gives only its cause | Found before there was one table of facts for all JARs; to be checked whether it's still so. Keys a caller passes are followed up to it since 2027-01-01 | | |
-| P6 | Objects aren't followed into other artifacts, and of several routes a value comes down only the first is | A helper in another JAR setting a generator's size: `AES` instead of `AES-192` | Detection asking the program for a method's interpretation, whatever its artifact | |
+| P6 | Of several routes a value comes down only the first is followed | | | |
 | P9 | The place of a value that isn't the algorithm's name | Keycloak's `EphemeralKey:44` chooses the curve `secp256r1`: `EC-secp256r1` is reported at `KeyUtils:88`, which names `EC` | More than one place for an asset, each saying what is chosen there | |
 | P10 | A shared creator's sizes are those of the callers that say one | `AESEngine.newInstance` is `AES-128` for Frodo's caller, other callers' keys being unknown | An unknown size as an alternative among known ones | |
 | P11 | An ephemeral key agreement | `ECDHE` in a cipher suite is `ECDH` | IANA's list of suites instead of sonar-cryptography's | |
@@ -68,7 +67,6 @@ Not in order: [Next](#next) gives it. *Pinned by* names a test that shows the ga
 | P46 | What's in a map the JDK makes with its entries: `Map.of`, `Map.ofEntries`, `Map.copyOf`, `Collections.unmodifiableMap` | `Map.of("a", new Md("SHA-256")).get("a").alg`: `unknown`, where the same table made with `new HashMap` and `put` gives `SHA-256`. The three applications have hundreds of classes calling these; how many crypto calls get their name so isn't counted | The calls in `map-contracts.yaml`: one creating a map, with its keys and values, and one giving a view or copy of another. Nothing can be put into them later. | `CommonCodeTest.tableOfAnImmutableMap`, disabled |
 | P48 | What a getter gives on an object whose class isn't known, if it may be overridden, though the program has only one | `digest(s.get())` calling `c.alg()`: the names any `Conf` is given, and `unknown` beside them. jose4j's `ContentEncryptionKeyDescriptor.getContentEncryptionKeyAlgorithm` has no other either, and gives an `unknown` at `EcdhKeyAgreementAlgorithm:153` and `WrappingKeyManagementAlgorithm:77` on WildFly | Following the only method the program has for the call, as classes outside the analyzed ones aren't assumed; for several, all of them | `CommonCodeTest.objectsPassedBesideAnyOther` expects the `unknown` |
 | P50 | The name of an enum constant, `toString()` or `name()` | `digest(Alg.SHA256.toString())`: every name the methods on the way could choose, in place of one. Keycloak's `DPoPUtil:463` and `DPoPGenerator:83` pass `PS256.toString()` and get SHA-256, SHA-384, SHA-512 and SHAKE256, where only the first is right | `name()` of a known constant as its field's name; `toString()` too, unless its class overrides it | `CommonCodeTest.nameOfAnEnumConstant`, disabled |
-| P56 | Crypto objects passed to a method that's overridden, or given by one: followed only into the method a call names, and back only to calls naming it. Nothing says so | `i.init(cipher, key)` on an interface, a lambda or an abstract method: whether the cipher encrypts, its key and its IV aren't known. Calls within a JAR where a followed object is passed to a method, not a constructor, and isn't followed further: 13 on Jenkins, 97 on Keycloak, 77 on WildFly; given back to calls that don't name the method: 28, 257 and 284. Not all matter, as many do nothing with it, and reached ones aren't counted apart | [`ObjectCallResolver`](design-modelling.md#following-objects-reviewed-2027-01-01) on the same calls as values | `CommonCodeTest.objectPassedThroughAnInterface` and the four after it, disabled |
 
 ### APIs without specs
 

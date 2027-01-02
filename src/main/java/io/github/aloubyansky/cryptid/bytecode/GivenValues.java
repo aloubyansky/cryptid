@@ -6,6 +6,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 
 import io.github.aloubyansky.cryptid.Limit;
@@ -60,6 +61,33 @@ final class GivenValues {
      */
     Map<String, Set<AVal.Alloc>> objectsOfThis(String method) {
         return inputs.objectsOfThis(method);
+    }
+
+    /**
+     * The classes of the objects a call is on, as the callers of its method give them.
+     *
+     * @param call the call
+     * @return the classes, {@code null} if they aren't known or no caller gives any; as the method alone says if it does
+     */
+    Set<String> receiverTypes(CallSite call) {
+        if (!Callee.isVirtual(call) || call.receiverTypes != null) {
+            return call.receiverTypes;
+        }
+        final String method = call.method();
+        final GivenOnes used = facts.objectsCallsUse(method)
+                .or(new GivenOnes(call.receiver.mayBeThis(), call.receiver.params()));
+        if (used.none()) {
+            return null;
+        }
+        final Set<String> result = new TreeSet<>();
+        for (MethodInput given : inputs.inputsOf(method, used).inputs()) {
+            final Map<String, Set<AVal.Alloc>> objects = facts.objectsOf(call.receiver, given);
+            if (objects == null) {
+                return null;
+            }
+            result.addAll(objects.keySet());
+        }
+        return result.isEmpty() ? null : result;
     }
 
     /**

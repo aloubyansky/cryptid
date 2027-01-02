@@ -205,6 +205,7 @@ limits:
 | `calls-down` | 8 | the calls followed down from a method for the objects it's given |
 | `combinations-per-call` | 16 | the combinations of constants one call passes that a method is evaluated for |
 | `inputs-per-caller` | 256 | the different constants one caller's choice gives a method on the way to a crypto call |
+| `places-per-object` | 500 | the objects and parameters of methods one crypto object is followed through, nearest first, for the calls made on it; what's done with it further on may be missing |
 | `alternatives-per-object` | 16 | the algorithms stated for one object, over its names, sizes and parameters |
 | `interpretations-per-method` | 20 | the times a method is interpreted again as what it reads changes |
 

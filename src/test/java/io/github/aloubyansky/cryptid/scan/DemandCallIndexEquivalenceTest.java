@@ -43,6 +43,7 @@ import io.github.aloubyansky.cryptid.bytecode.MethodResult;
 import io.github.aloubyansky.cryptid.bytecode.ObjectSetup;
 import io.github.aloubyansky.cryptid.bytecode.Selected;
 import io.github.aloubyansky.cryptid.bytecode.Site;
+import io.github.aloubyansky.cryptid.bytecode.Target;
 import io.github.aloubyansky.cryptid.detection.CryptoDetector;
 import io.github.aloubyansky.cryptid.jca.RegistryTables;
 import io.github.aloubyansky.cryptid.program.CalledMethod;
@@ -127,6 +128,16 @@ class DemandCallIndexEquivalenceTest {
         @Override
         public List<Call> callsReaching(String method) {
             return delegate.callsReaching(method);
+        }
+
+        @Override
+        public List<Target> targets(Call call) {
+            return interpreter.targets(call);
+        }
+
+        @Override
+        public List<Target> targetsGiven(Call call) {
+            return interpreter.targetsGiven(call);
         }
 
         @Override

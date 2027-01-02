@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.cyclonedx.model.Bom;
 import org.junit.jupiter.api.Disabled;
@@ -471,6 +472,51 @@ class PackagingTest {
                 class Print implements Sink { public void accept(String s) { System.out.println(s); } }
             }
             """);
+
+    /** A cipher passed to a helper of a library, through its interface too, and one a library creates. */
+    @Test
+    void objectsGivenToAndByTheLibrary() throws Exception {
+        final Path lib = TestJars.compile(tmp, "lib", Map.of("org/lib/Ciphers.java", """
+                package org.lib;
+                import java.security.Key;
+                import javax.crypto.Cipher;
+                public class Ciphers {
+                    public interface Init { void init(Cipher c, Key k) throws Exception; }
+                    public static void encrypt(Cipher c, Key k) throws Exception { c.init(Cipher.ENCRYPT_MODE, k); }
+                    public static void with(Init i, Cipher c, Key k) throws Exception { i.init(c, k); }
+                    public static Cipher create() throws Exception { return Cipher.getInstance("RC4"); }
+                }
+                """), null);
+        final Path app = TestJars.compile(tmp, "app", Map.of("org/app/App.java", """
+                package org.app;
+                import java.security.Key;
+                import javax.crypto.Cipher;
+                import org.lib.Ciphers;
+                public class App {
+                    static void helper(Key k) throws Exception { Ciphers.encrypt(Cipher.getInstance("AES"), k); }
+                    static void back(Key k) throws Exception {
+                        Ciphers.with((c, x) -> c.init(Cipher.DECRYPT_MODE, x), Cipher.getInstance("DES"), k);
+                    }
+                    static void created(Key k) throws Exception { Ciphers.create().init(Cipher.ENCRYPT_MODE, k); }
+                }
+                """), lib);
+        final ArtifactCoordinates l = coords("org.lib/lib/1.0");
+        final ArtifactCoordinates a = coords("org.app/app/1.0");
+        final Map<ArtifactCoordinates, Path> both = Map.of(l, lib, a, app);
+        assertEquals(List.of("RC4 [encrypt]"), functions(both, l));
+        assertEquals(List.of("AES [encrypt]", "DES-56 [decrypt]"), functions(both, a));
+    }
+
+    private static List<String> functions(Map<ArtifactCoordinates, Path> jars, ArtifactCoordinates scanned) throws IOException {
+        try (JarCache cache = new JarCache()) {
+            return bom(Scans.read(cache, jars).scan(scanned)).getComponents().stream()
+                    .filter(c -> c.getCryptoProperties().getAlgorithmProperties() != null)
+                    .map(c -> c.getName() + " " + Stream
+                            .ofNullable(c.getCryptoProperties().getAlgorithmProperties().getCryptoFunctions())
+                            .flatMap(List::stream).map(f -> f.getName()).toList())
+                    .sorted().toList();
+        }
+    }
 
     @Test
     void defaultMethodOfTheLibrary() throws Exception {

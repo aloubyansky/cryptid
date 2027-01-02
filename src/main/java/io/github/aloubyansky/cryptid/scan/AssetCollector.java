@@ -45,7 +45,7 @@ public final class AssetCollector {
      * @throws IllegalStateException if an occurrence has no code location
      */
     public void add(StatedAssets finding) {
-        add(finding, l -> AssetOccurrence.Role.USE);
+        add(finding, l -> AssetOccurrence.Role.USE, Set.of());
     }
 
     /**
@@ -53,12 +53,14 @@ public final class AssetCollector {
      *
      * @param finding the finding's assets
      * @param roles what the code at a location does with the asset
+     * @param limits the limits reached while finding it
      * @throws IllegalStateException if an occurrence has no code location
      */
-    public void add(StatedAssets finding, Function<CodeLocation, AssetOccurrence.Role> roles) {
+    public void add(StatedAssets finding, Function<CodeLocation, AssetOccurrence.Role> roles, Set<Limit> limits) {
         final Map<StatedAssets.Asset, CryptoAsset> added = new IdentityHashMap<>();
         final OccurrenceMarks limited = OccurrenceMarks
-                .limited(finding.limited() ? List.of(Limit.ALTERNATIVES_PER_OBJECT) : List.of());
+                .limited(finding.limited() ? List.of(Limit.ALTERNATIVES_PER_OBJECT) : List.of())
+                .merge(OccurrenceMarks.limited(limits));
         for (StatedAssets.Asset a : finding.assets()) {
             final CryptoAsset asset = asset(a, added);
             for (StatedAssets.Place p : a.places()) {

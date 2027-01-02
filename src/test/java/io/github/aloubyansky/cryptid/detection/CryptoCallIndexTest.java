@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import javax.tools.ToolProvider;
 
@@ -226,10 +225,10 @@ class CryptoCallIndexTest {
 
         // one of two keys: each an object of its own
         final CryptoApiCall choice = initOf(index, ".choice(");
-        final List<ObjectId> keys = index.objects(choice, choice.site().args()[1], CallChain.ROOT);
+        final List<ObjectId> keys = index.objects(choice, choice.site().args()[1], CallChain.ROOT).ids();
         assertEquals(2, keys.size(), keys.toString());
         for (ObjectId key : keys) {
-            final List<CryptoCallIndex.Reached> one = index.calls(key);
+            final List<CryptoCallIndex.Reached> one = index.calls(key).calls();
             assertEquals(1, one.size(), one.toString());
             assertTrue(one.get(0).call().site().method().contains(".either("), one.toString());
         }
@@ -258,12 +257,12 @@ class CryptoCallIndexTest {
 
     /** The calls of the objects a value of a call may be. */
     private static List<CryptoCallIndex.Reached> related(CryptoCallIndex index, CryptoApiCall at, AVal value, CallChain path) {
-        return index.objects(at, value, path).stream().flatMap(id -> index.calls(id).stream()).toList();
+        return index.objects(at, value, path).ids().stream().flatMap(id -> index.calls(id).calls().stream()).toList();
     }
 
     /** The calls of the object a call creates. */
     private static List<CryptoCallIndex.Reached> createdBy(CryptoCallIndex index, CryptoApiCall call) {
-        return index.calls(ObjectId.in(call, call.site().created(), CallChain.ROOT));
+        return index.calls(ObjectId.in(call, call.site().created(), CallChain.ROOT)).calls();
     }
 
     /**
@@ -318,7 +317,7 @@ class CryptoCallIndexTest {
                 return new Hierarchy().view(List.of());
             }
         };
-        final CryptoCallIndex index = new CryptoCallIndex(provider, Set.of(), program, types, providerArtifact,
+        final CryptoCallIndex index = new CryptoCallIndex(provider, program, types, providerArtifact,
                 new CryptoApiMatcher(CryptoApiSpecs.load()));
 
         final CryptoApiCall getInstance = call(index, "getInstance");

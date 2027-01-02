@@ -4,9 +4,9 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import io.github.aloubyansky.cryptid.ArtifactCoordinates;
+import io.github.aloubyansky.cryptid.Limit;
 import io.github.aloubyansky.cryptid.bytecode.AVal;
 import io.github.aloubyansky.cryptid.bytecode.Call;
 import io.github.aloubyansky.cryptid.bytecode.CallChain;
@@ -54,6 +54,24 @@ public final class CryptoCallIndex {
     public record Reached(CryptoApiCall call, CallChain path) {
     }
 
+    /**
+     * The calls of an object.
+     *
+     * @param calls the calls
+     * @param limited whether {@link Limit#PLACES_PER_OBJECT} ended the search, so that some may be missing
+     */
+    record CallsOn(List<Reached> calls, boolean limited) {
+    }
+
+    /**
+     * The objects a value may be.
+     *
+     * @param ids the objects
+     * @param limited whether {@link Limit#PLACES_PER_OBJECT} ended the search, so that some may be missing
+     */
+    record Objects(List<ObjectId> ids, boolean limited) {
+    }
+
     private final ObjectCallResolver objects;
     /** The known calls, once per spec matching each. */
     private final Map<CallSite, List<CryptoApiCall>> specified = new IdentityHashMap<>();
@@ -62,15 +80,14 @@ public final class CryptoCallIndex {
      * Indexes methods of an artifact.
      *
      * @param methods the methods
-     * @param followed the artifact's methods objects are followed through, {@code owner.name+descriptor}
      * @param program gives other methods, and callers
      * @param types the class table as the artifact sees it
      * @param artifact the artifact, or {@code null} if it has no coordinates
      * @param matcher the spec matcher
      */
-    public CryptoCallIndex(List<MethodResult> methods, Set<String> followed, CallResolver program, Types types,
+    public CryptoCallIndex(List<MethodResult> methods, CallResolver program, Types types,
             ArtifactCoordinates artifact, CryptoApiMatcher matcher) {
-        this.objects = new ObjectCallResolver(program, types, artifact, methods, followed, (call, seen) -> {
+        this.objects = new ObjectCallResolver(program, types, artifact, methods, (call, seen) -> {
             final List<ApiSpec> specs = matcher.match(call.call(), seen);
             if (specs.isEmpty()) {
                 return null;
@@ -118,8 +135,9 @@ public final class CryptoCallIndex {
      * @param path the chain {@code at} was reached by
      * @return the objects a specified API creates or is called on
      */
-    List<ObjectId> objects(CryptoApiCall at, AVal value, CallChain path) {
-        return objects.objects(at.call(), value, path).stream().map(o -> new ObjectId(o, 0)).toList();
+    Objects objects(CryptoApiCall at, AVal value, CallChain path) {
+        final ObjectCallResolver.Objects found = objects.objects(at.call(), value, path);
+        return new Objects(found.objects().stream().map(o -> new ObjectId(o, 0)).toList(), found.limited());
     }
 
     /**
@@ -147,13 +165,14 @@ public final class CryptoCallIndex {
      * @return the calls, each once: those of the method creating it in bytecode order, then those
      *         of other methods
      */
-    List<Reached> calls(ObjectId id) {
+    CallsOn calls(ObjectId id) {
+        final ObjectCallResolver.CallsOn found = objects.callsOn(id.object());
         final List<Reached> result = new ArrayList<>();
-        for (ObjectCallResolver.Reached r : objects.callsOn(id.object())) {
+        for (ObjectCallResolver.Reached r : found.calls()) {
             for (CryptoApiCall c : specified.get(r.call().call())) {
                 result.add(new Reached(c, r.chain()));
             }
         }
-        return result;
+        return new CallsOn(result, found.limited());
     }
 }
